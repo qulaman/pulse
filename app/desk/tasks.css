@@ -504,28 +504,39 @@
   /* the task's panel under the cards (D-233): the task on the left, its thread on the right  */
   /* ====================================================================================== */
   .tasks-wide {
+    /* the sheet's margins are the screen's own: its words start under the screen's title and its
+       cards, and end where the screen's content ends — the gutter, and on the right the room the
+       screen's scrollbar takes (`--desk-main-bar`, DeskShell). `--wide-in` — each side of the rule
+       between the halves */
+    --wide-in: 24px;
+    --wide-end: calc(var(--gutter) + var(--desk-main-bar, 0px));
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    /* the task keeps a column as wide as it reads (760 px of words); the thread takes the rest */
+    grid-template-columns: minmax(0, min(50%, calc(var(--gutter) + 760px + var(--wide-in)))) minmax(0, 1fr);
     min-height: 0;
 
-    /* each half scrolls by itself, with the sheet's own margins: what sticks in the panel beside
-       the screen (the answer field at the foot) sticks here the same way */
+    /* each half scrolls by itself: what sticks in the panel beside the screen (the answer field,
+       the form's foot) sticks here the same way, reaching the half's own edges */
     > .tasks-wide-main,
     > .tasks-wide-thread {
       min-width: 0;
       min-height: 0;
       overflow-y: auto;
-      padding: 16px 20px 24px;
       scrollbar-width: none;
     }
-    > .tasks-wide-main > *,
-    > .tasks-wide-thread > * {
-      max-width: 760px;
+    > .tasks-wide-main {
+      padding: 16px var(--wide-in) 24px var(--gutter);
+
+      .tasks-edit-foot {
+        margin-inline: calc(-1 * var(--gutter)) calc(-1 * var(--wide-in));
+        padding-inline: var(--gutter) var(--wide-in);
+      }
     }
     > .tasks-wide-thread {
       display: flex;
       flex-direction: column;
+      padding: 16px var(--wide-end) 24px var(--wide-in);
       border-left: 1px solid var(--rule-soft);
 
       /* the thread's head stands on the line of the panel's «×» and leaves it room */
@@ -536,7 +547,8 @@
       }
       > .tasks-dock {
         margin-top: auto;
-        max-width: none;
+        margin-inline: calc(-1 * var(--wide-in)) calc(-1 * var(--wide-end));
+        padding-inline: var(--wide-in) var(--wide-end);
       }
     }
     /* the «×» stands over the thread's half: the task's first line needs no room for it */
@@ -544,7 +556,6 @@
       padding-right: 0;
     }
   }
-
   /* the marked rows' bar: glass that floats over the table's foot */
   .tasks-bulk {
     gap: 2px;

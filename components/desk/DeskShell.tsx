@@ -127,13 +127,16 @@ function useScreenEdge(main: RefObject<HTMLElement | null>) {
       style.setProperty("--desk-main-left", `${box.left}px`);
       style.setProperty("--desk-main-top", `${box.top}px`);
       style.setProperty("--desk-main-right", `${box.right}px`);
+      // the room the screen keeps for its scrollbar: the panel under the screen ends its words where
+      // the screen's content ends (D-233)
+      style.setProperty("--desk-main-bar", `${Math.max(0, node.offsetWidth - node.clientWidth)}px`);
     };
     mark();
     const watch = new ResizeObserver(mark);
     watch.observe(node);
     return () => {
       watch.disconnect();
-      for (const name of ["--desk-main-left", "--desk-main-top", "--desk-main-right"]) style.removeProperty(name);
+      for (const name of ["--desk-main-left", "--desk-main-top", "--desk-main-right", "--desk-main-bar"]) style.removeProperty(name);
     };
   }, [main]);
 }

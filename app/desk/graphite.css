@@ -960,6 +960,12 @@
       margin: 0 8px 8px 0;
       animation-name: graphite-dock-in;
 
+      /* its «×»: the cross ends where the screen's content above ends — the gutter and the room of
+         the screen's scrollbar (`--desk-main-bar`, DeskShell); the button is 8 px wider than its cross */
+      .desk-panel-close {
+        right: calc(var(--gutter) + var(--desk-main-bar, 0px) - 8px);
+      }
+
       [data-panel-item] {
         display: flex;
         flex: 1;

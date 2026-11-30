@@ -212,7 +212,10 @@ function PanelEdge({ side, size, onResize }: { side: PanelSide; size: number; on
   const [least, most] = under ? [DOCK_MIN, DOCK_MAX] : [PANEL_MIN, PANEL_MAX];
   // the size it opens at before anybody drags it
   const usual = () => (under ? dockDefault(window.innerHeight) : PANEL_DEFAULT);
-  const step = (delta: number) => onResize(clamp(size + delta), "end");
+  // the size as it is drawn: a height kept on a tall monitor is held down by a smaller window
+  // (`dockHeightCss`), and a move starts from what the eye sees — not from the kept number
+  const drawn = () => clamp(size);
+  const step = (delta: number) => onResize(clamp(drawn() + delta), "end");
   const place = (event: { clientX: number; clientY: number }) => (under ? event.clientY : event.clientX);
   const release = () => {
     drag.current = null;
@@ -236,7 +239,8 @@ function PanelEdge({ side, size, onResize }: { side: PanelSide; size: number; on
         if (event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { at: place(event), size, last: size };
+        const from = drawn();
+        drag.current = { at: place(event), size: from, last: from };
         setActive(true);
         document.documentElement.setAttribute("data-desk-resizing", under ? "row" : "");
       }}
@@ -327,7 +331,7 @@ export function DeskPanelColumn({
     >
       {onResize ? <PanelEdge side={side} size={size ?? (under ? DOCK_DEFAULT : PANEL_DEFAULT)} onResize={onResize} /> : null}
       {/* on the middle of the content's first line: 16 px from the top, as the content starts */}
-      <div className="absolute right-3 top-4 z-10">
+      <div className="desk-panel-close absolute right-3 top-4 z-10">
         <Tooltip label="Закрыть" keys={["Esc"]} side="left">
           <button
             type="button"
