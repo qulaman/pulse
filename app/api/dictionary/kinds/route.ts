@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { userSupabase, withAuth } from "@/lib/api/handler";
-import { apiError, apiOk, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
+import { apiError, apiOk, INVALID_SETTINGS, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
 import { KIND_LABEL_MAX, applyKindEdit } from "@/lib/dictionary";
 import { loadCompanySettings } from "@/lib/roster";
 import { parseCompanySettings } from "@/lib/settings";
@@ -38,7 +38,7 @@ export const POST = withAuth<Body>(
       patch: { word_kinds: out.kinds, vocabulary_meta: out.meta } as Json,
     });
     if (error) {
-      return rpcFailure(error, { forbidden: NO_ACCESS }, "update_company_settings");
+      return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: INVALID_SETTINGS }, "update_company_settings");
     }
     return apiOk({ settings: parseCompanySettings(data) });
   },

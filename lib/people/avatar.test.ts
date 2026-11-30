@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { avatarPath, avatarPathFits, avatarPathOf, removableAvatarPath, squareCrop } from "./avatar";
+import { avatarPath, avatarPathFits, avatarPathOf, claimAvatar, removableAvatarPath, squareCrop } from "./avatar";
 
 const COMPANY = "11111111-1111-1111-1111-111111111111";
 const OTHER = "22222222-2222-2222-2222-222222222222";
@@ -53,6 +53,8 @@ describe("removableAvatarPath — what an old photo may take with it (D-229)", (
   it("a file another card of the company shows: left alone, whatever its address there", () => {
     expect(removable(own, [own])).toBeNull();
     expect(removable(own, [`${own}?v=2`])).toBeNull();
+    // an escaped letter spells the same file
+    expect(removable(own, [`${HOST}/${COMPANY}/%61aaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg`])).toBeNull();
   });
 
   it("another company's file, another bucket, another host: left alone", () => {
@@ -71,6 +73,34 @@ describe("removableAvatarPath — what an old photo may take with it (D-229)", (
   it("no photo, not an address: nothing to remove", () => {
     expect(removable(null)).toBeNull();
     expect(removable("not a url")).toBeNull();
+  });
+});
+
+describe("claimAvatar — which uploaded file may become a card's photo (D-229)", () => {
+  const path = `${COMPANY}/${KEY}.jpg`;
+  const now = Date.parse("2026-11-30T10:00:00Z");
+  const minutesAgo = (m: number) => new Date(now - m * 60_000).toISOString();
+
+  it("a fresh file nobody shows: yes", () => {
+    expect(claimAvatar(path, [], minutesAgo(1), now)).toBe("ok");
+    expect(claimAvatar(path, [null, `${HOST}/${COMPANY}/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg`], minutesAgo(60), now)).toBe("ok");
+  });
+
+  it("a file another card shows, in any spelling: taken", () => {
+    expect(claimAvatar(path, [`${HOST}/${path}`], minutesAgo(1), now)).toBe("taken");
+    expect(claimAvatar(path, [`${HOST}/${path}?v=2`], minutesAgo(1), now)).toBe("taken");
+    expect(claimAvatar(path, [`${HOST}/${COMPANY}/%61aaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jpg`], minutesAgo(1), now)).toBe("taken");
+  });
+
+  it("an old file is not claimed; no file at all is said so", () => {
+    expect(claimAvatar(path, [], minutesAgo(60 * 25), now)).toBe("stale");
+    expect(claimAvatar(path, [], "not a time", now)).toBe("stale");
+    expect(claimAvatar(path, [], null, now)).toBe("missing");
+  });
+
+  it("the store could not say when: the other cards decide alone", () => {
+    expect(claimAvatar(path, [], undefined, now)).toBe("ok");
+    expect(claimAvatar(path, [`${HOST}/${path}`], undefined, now)).toBe("taken");
   });
 });
 

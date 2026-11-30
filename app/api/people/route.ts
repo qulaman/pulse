@@ -121,7 +121,9 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
       const updated = await service
         .from("profiles")
         .update({ aliases: [...namesake.aliases, other.alias] })
-        .eq("id", namesake.id);
+        .eq("id", namesake.id)
+        // service role: the write stands on the caller's company too, not only on the roster it came from (principle 6)
+        .eq("company_id", profile.companyId);
       if (updated.error) console.error("namesake alias update failed:", updated.error.message);
     }
 

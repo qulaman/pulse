@@ -2765,6 +2765,7 @@ export type Database = {
         Args: { p_settings: Json }
         Returns: string[]
       }
+      company_settings_unsafe: { Args: { p_settings: Json }; Returns: string[] }
       confirm_voice_batch: {
         Args: { client_request_id: string; p_now?: string; payload: Json }
         Returns: Json

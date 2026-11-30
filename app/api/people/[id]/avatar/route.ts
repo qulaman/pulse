@@ -3,7 +3,7 @@ import { z } from "zod";
 import { PERSON_ID, userSupabase, withAuth, type HandlerContext } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { canEditPerson } from "@/lib/people/access";
-import { AVATAR_BUCKET, avatarPathFits, avatarPathOf, removableAvatarPath } from "@/lib/people/avatar";
+import { AVATAR_BUCKET, avatarPathFits, avatarPathOf, claimAvatar, loadOtherCardPhotos, removableAvatarPath } from "@/lib/people/avatar";
 import { createServiceSupabase } from "@/lib/supabase/service";
 
 const PutSchema = z.strictObject({
@@ -72,31 +72,40 @@ async function dropFile(cardId: string, url: string | null, keep: string | null,
   const candidate = avatarPathOf(url, companyId);
   if (!candidate || candidate === keep) return;
   const service = createServiceSupabase();
-  const { data: others, error: othersError } = await service
-    .from("profiles")
-    .select("avatar_url")
-    .eq("company_id", companyId)
-    .neq("id", cardId)
-    .like("avatar_url", `%${candidate}%`);
-  if (othersError) {
-    console.error("avatar owners read failed:", othersError.message);
-    return;
-  }
+  const others = await loadOtherCardPhotos(service, companyId, cardId);
+  if (!others) return;
   const bucket = service.storage.from(AVATAR_BUCKET);
-  const path = removableAvatarPath(
-    url,
-    companyId,
-    (p) => bucket.getPublicUrl(p).data.publicUrl,
-    (others ?? []).map((row) => row.avatar_url),
-  );
+  const path = removableAvatarPath(url, companyId, (p) => bucket.getPublicUrl(p).data.publicUrl, others);
   if (!path) return;
   const { error } = await bucket.remove([path]);
   if (error) console.error("old avatar remove failed:", error.message);
 }
 
 /**
+ * When the store says the file was put there: null — no such file; undefined — the file is there
+ * and the store gives no time for it (the other cards decide alone, `claimAvatar`); "unknown" — the
+ * store could not answer, and nothing is put on the card.
+ */
+async function uploadedAt(path: string): Promise<string | null | undefined | "unknown"> {
+  const { data, error } = await createServiceSupabase().storage.from(AVATAR_BUCKET).info(path);
+  if (!error) return data.createdAt ?? undefined;
+  const refusal = error as { status?: number; statusCode?: string | number };
+  if (refusal.status === 404 || String(refusal.statusCode) === "404" || /not.?found|no.?such.?key/i.test(error.message)) return null;
+  console.error("avatar info failed:", error.message);
+  return "unknown";
+}
+
+const CLAIM_REFUSALS = {
+  taken: { code: "photo_taken", message: "Этот файл уже занят — выберите фото заново" },
+  stale: { code: "photo_stale", message: "Фото загружено давно — выберите его заново" },
+  missing: { code: "photo_missing", message: "Фото не загрузилось — выберите его заново" },
+} as const;
+
+/**
  * Puts an uploaded photo on the card; the previous file goes. Idempotent: the same path again
- * changes nothing, and it is the path that the client fixed when the photo was chosen.
+ * changes nothing, and it is the path that the client fixed when the photo was chosen. Only a file
+ * nobody's card shows yet, uploaded a short while ago, becomes the photo (D-229): a card never takes
+ * over another card's picture.
  */
 export const PUT = withAuth<z.infer<typeof PutSchema>>(
   ["director", "secretary", "manager"],
@@ -106,7 +115,19 @@ export const PUT = withAuth<z.infer<typeof PutSchema>>(
     const { path } = ctx.body;
     if (!avatarPathFits(path, ctx.profile.companyId)) return apiError(400, "validation_error", "Неверный запрос");
 
-    const url = createServiceSupabase().storage.from(AVATAR_BUCKET).getPublicUrl(path).data.publicUrl;
+    const service = createServiceSupabase();
+    const url = service.storage.from(AVATAR_BUCKET).getPublicUrl(path).data.publicUrl;
+    if (card.avatar_url === url) return apiOk({ avatar_url: url });
+
+    const others = await loadOtherCardPhotos(service, ctx.profile.companyId, card.id);
+    const uploaded = await uploadedAt(path);
+    if (!others || uploaded === "unknown") return apiError(502, "update_failed", "Не получилось сохранить фото, попробуйте ещё раз");
+    const claim = claimAvatar(path, others, uploaded, Date.now());
+    if (claim !== "ok") {
+      const refusal = CLAIM_REFUSALS[claim];
+      return apiError(409, refusal.code, refusal.message);
+    }
+
     const refused = await writeUrl(ctx, card.id, url);
     if (refused) return refused;
     await dropFile(card.id, card.avatar_url, path, ctx.profile.companyId);

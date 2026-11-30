@@ -26,6 +26,8 @@ export const NO_TASK: RpcRefusal = [404, "Задача не найдена"];
 export const NO_PERSON: RpcRefusal = [404, "Такого сотрудника нет"];
 export const STATUS_MOVED: RpcRefusal = [409, "Так нельзя: статус уже изменился"];
 export const BAD_DEADLINE: RpcRefusal = [400, "Этот срок уже прошёл — выберите время впереди"];
+/** `update_company_settings` refuses a value its sweeps could not read: every writer answers it alike. */
+export const INVALID_SETTINGS: RpcRefusal = [400, "Неверное значение настройки", "validation_error"];
 
 /**
  * The answer to a refused RPC. The SQL raises a code word (`raise exception 'task_not_found'`);

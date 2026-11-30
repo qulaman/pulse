@@ -108,7 +108,8 @@ export const GET = withAuth("any", async ({ req, profile, params }) => {
   // a code from the developers' console has no issuer among the people (D-157)
   let issuer: string | null = null;
   if (last?.issued_by) {
-    const { data } = await service.from("profiles").select("full_name").eq("id", last.issued_by).maybeSingle();
+    // service role: only a person of the caller's company is named (principle 6)
+    const { data } = await service.from("profiles").select("full_name").eq("id", last.issued_by).eq("company_id", profile.companyId).maybeSingle();
     issuer = data?.full_name ?? null;
   }
 

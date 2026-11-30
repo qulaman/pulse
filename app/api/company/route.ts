@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { userSupabase, withAuth } from "@/lib/api/handler";
-import { apiError, apiOk, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
+import { apiError, apiOk, INVALID_SETTINGS, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
 import { loadBrand } from "@/lib/brand";
 import { accentRefusal } from "@/lib/brand-color";
 import { loadCompanySettings } from "@/lib/roster";
@@ -51,7 +51,7 @@ export const PATCH = withAuth<z.infer<typeof PatchSchema>>(
       const merged = { ...current.brand, ...body.brand };
       const { error } = await supabase.rpc("update_company_settings", { patch: { brand: merged } as Json });
       if (error) {
-        return rpcFailure(error, { forbidden: NO_ACCESS }, "update_company_settings");
+        return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: INVALID_SETTINGS }, "update_company_settings");
       }
     }
 

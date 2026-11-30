@@ -90,11 +90,13 @@ export async function opsRpc<Name extends keyof Rpcs>(
 /**
  * The tables of a company's export, `ops.export_tables()` word for word (db.test.ts compares them):
  * `ops_export_begin` answers with the export's id only, and the browser walks this list. No notes
- * and no boards (private, D-75), no codes, attempts, subscriptions or the outbox.
+ * and no boards (private, D-75), no login codes and attempts nor the wall's pairings (hashes), no
+ * subscriptions or the outbox, no pass in progress (`task_pass_marks`).
  */
 export const OPS_EXPORT_TABLES: readonly string[] = [
   "companies",
   "profiles",
+  "profile_phones",
   "departments",
   "tasks",
   "task_messages",

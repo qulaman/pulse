@@ -1,3 +1,7 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Database } from "@/lib/supabase/types";
+
 /** The bucket of the cards' photos (migration 20261104120000_person_contact). */
 export const AVATAR_BUCKET = "avatars";
 
@@ -38,12 +42,28 @@ export function avatarPathOf(url: string | null | undefined, companyId: string):
 }
 
 /**
+ * Whether a card's address names this stored file, in any spelling of it: a query, a fragment or an
+ * escaped letter still shows the same picture. Generous on purpose — «shown elsewhere» only ever
+ * keeps a file or refuses a claim, it never removes or gives anything.
+ */
+function showsFile(url: string | null, path: string): boolean {
+  if (!url) return false;
+  let text = url;
+  try {
+    text = decodeURIComponent(url);
+  } catch {
+    // a broken escape: the raw text is all there is to compare
+  }
+  return text.includes(path);
+}
+
+/**
  * The file a card's previous photo may take with it when the photo changes or goes (D-229): a file of
  * this company's folder in the avatars bucket whose address is exactly the one the server builds for
  * it — no other host or bucket, no query, fragment or dot segments — and that no other card of the
  * company shows. The path does not carry the person, so «nobody else shows it» is what makes the
- * file this card's. `otherCards` — the photo addresses of the company's other cards that may name
- * the same file. null — leave the storage alone.
+ * file this card's. `otherCards` — the photo addresses of the company's other cards. null — leave
+ * the storage alone.
  */
 export function removableAvatarPath(
   url: string | null | undefined,
@@ -53,7 +73,62 @@ export function removableAvatarPath(
 ): string | null {
   const path = avatarPathOf(url, companyId);
   if (!path || url !== publicUrlOf(path)) return null;
-  return otherCards.some((other) => other === url || avatarPathOf(other, companyId) === path) ? null : path;
+  return otherCards.some((other) => showsFile(other, path)) ? null : path;
+}
+
+/** How long an uploaded photo waits for its card: the form puts it on right after the upload. */
+export const AVATAR_CLAIM_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether an uploaded file may become a card's photo (D-229): only a file nobody's card shows yet,
+ * uploaded a short while ago — a card never takes over a picture another card shows. `uploadedAt`:
+ * the time the store gives for the file, null — the store has no such file, undefined — the store
+ * could not say (then the other cards decide alone).
+ */
+export function claimAvatar(
+  path: string,
+  otherCards: readonly (string | null)[],
+  uploadedAt: string | null | undefined,
+  now: number,
+): "ok" | "taken" | "stale" | "missing" {
+  if (otherCards.some((other) => showsFile(other, path))) return "taken";
+  if (uploadedAt === null) return "missing";
+  if (uploadedAt === undefined) return "ok";
+  const at = Date.parse(uploadedAt);
+  return Number.isNaN(at) || now - at > AVATAR_CLAIM_MS ? "stale" : "ok";
+}
+
+/** One read of the cards' photos; the answer of a read is cut at the store's row limit, so the list is read page by page. */
+const PHOTO_PAGE = 1000;
+
+/**
+ * The photo addresses of the company's other cards, read under the service role and bound to the
+ * company (principle 6); null — the read failed, and the caller then touches nothing. Read to the
+ * end, page by page: a list cut off at the row limit would read as «nobody shows this file». Not
+ * narrowed by the file in the query — an address may spell the same file another way (`showsFile`).
+ */
+export async function loadOtherCardPhotos(
+  service: SupabaseClient<Database>,
+  companyId: string,
+  exceptId: string,
+): Promise<(string | null)[] | null> {
+  const photos: (string | null)[] = [];
+  for (let from = 0; ; from += PHOTO_PAGE) {
+    const { data, error } = await service
+      .from("profiles")
+      .select("avatar_url")
+      .eq("company_id", companyId)
+      .neq("id", exceptId)
+      .not("avatar_url", "is", null)
+      .order("id")
+      .range(from, from + PHOTO_PAGE - 1);
+    if (error) {
+      console.error("card photos read failed:", error.message);
+      return null;
+    }
+    for (const row of data ?? []) photos.push(row.avatar_url);
+    if ((data?.length ?? 0) < PHOTO_PAGE) return photos;
+  }
 }
 
 /** The largest square of the picture, whole on the short side; a tall one keeps its upper part. */

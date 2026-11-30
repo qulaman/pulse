@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { userSupabase, withAuth } from "@/lib/api/handler";
-import { apiOk, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
+import { apiOk, INVALID_SETTINGS, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
 import { collectMisheard } from "@/lib/dictionary-learn";
 import { loadCompanySettings, loadRoster } from "@/lib/roster";
 import { DICTIONARY_DISMISSED_MAX, parseCompanySettings } from "@/lib/settings";
@@ -60,7 +60,7 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
       patch: { dictionary: { ...current.dictionary, dismissed } } as Json,
     });
     if (error) {
-      return rpcFailure(error, { forbidden: NO_ACCESS }, "update_company_settings");
+      return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: INVALID_SETTINGS }, "update_company_settings");
     }
     return apiOk({ dismissed });
   },

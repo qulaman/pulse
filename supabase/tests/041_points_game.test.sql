@@ -1,45 +1,128 @@
 -- D-133: очки и game feel — авто-правила на переходах задачи, серия в базе, реакции директора
 -- с ценой, «Оспорить» минус, публичные события Эфира.
 -- Counts are scoped to this file's rows: dev holds other people's tasks, ledgers and queues.
--- Fixtures — supabase/seed.sql: director …0001, Марат …0007, Ерлан Б. …0005.
+-- Fixtures — the copy of supabase/seed.sql below: director …0001, Марат …0007, Ерлан Б. …0005.
 begin;
 select plan(44);
 
+-- ---------------------------------------------------------------------------
+-- Own company. The file counts what its people see, and the demo company on dev holds live rows
+-- and people: supabase/seed.sql's company is rebuilt here under new ids — the same nine people,
+-- departments, tasks, messages, announcement and parse — inside this transaction only.
+-- ---------------------------------------------------------------------------
+insert into companies (id, name, settings) values
+  ('0410c000-0000-0000-0000-000000000000', 'pgtap-041 Demo Group', '{"delivery_window": {"from": "08:00", "to": "21:00"}}');
+
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at,
+                        confirmation_token, recovery_token, email_change, email_change_token_new,
+                        email_change_token_current, phone_change, phone_change_token, reauthentication_token)
+select '00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated',
+       'pgtap-041-' || right(u.id::text, 1) || '@demo.local', now(), now(), '', '', '', '', '', '', '', ''
+  from unnest(array['0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000002', '0410a000-0000-0000-0000-000000000003',
+                    '0410a000-0000-0000-0000-000000000004', '0410a000-0000-0000-0000-000000000005', '0410a000-0000-0000-0000-000000000006',
+                    '0410a000-0000-0000-0000-000000000007', '0410a000-0000-0000-0000-000000000008', '0410a000-0000-0000-0000-000000000009']::uuid[]) u(id);
+
+-- created in the seed's order: «the earliest active director» is the same one
+insert into profiles (id, company_id, full_name, role, "position", aliases, availability, created_at) values
+  ('0410a000-0000-0000-0000-000000000001', '0410c000-0000-0000-0000-000000000000', 'Директор Демо', 'director', 'Директор', '{"Директор"}', 'active', now() - interval '9 day'),
+  ('0410a000-0000-0000-0000-000000000002', '0410c000-0000-0000-0000-000000000000', 'Динара Ахметова', 'manager', 'Руководитель отдела', '{"Динара"}', 'active', now() - interval '8 day'),
+  ('0410a000-0000-0000-0000-000000000003', '0410c000-0000-0000-0000-000000000000', 'Тимур Салимов', 'shopkeeper', 'Кладовщик', '{"Тимур"}', 'active', now() - interval '7 day'),
+  ('0410a000-0000-0000-0000-000000000004', '0410c000-0000-0000-0000-000000000000', 'TV Kiosk', 'tv', null, '{}', 'active', now() - interval '6 day'),
+  ('0410a000-0000-0000-0000-000000000005', '0410c000-0000-0000-0000-000000000000', 'Ерлан Байжанов', 'employee', 'Менеджер', '{"Ерлан","Ерлан Б."}', 'active', now() - interval '5 day'),
+  ('0410a000-0000-0000-0000-000000000006', '0410c000-0000-0000-0000-000000000000', 'Ерлан Досов', 'employee', 'Менеджер', '{"Ерлан","Ерлан Д."}', 'active', now() - interval '4 day'),
+  ('0410a000-0000-0000-0000-000000000007', '0410c000-0000-0000-0000-000000000000', 'Марат Оспанов', 'employee', 'Специалист', '{"Марат"}', 'active', now() - interval '3 day'),
+  ('0410a000-0000-0000-0000-000000000008', '0410c000-0000-0000-0000-000000000000', 'Айгуль Сапарова', 'employee', 'Специалист', '{"Айгуль"}', 'vacation', now() - interval '2 day'),
+  ('0410a000-0000-0000-0000-000000000009', '0410c000-0000-0000-0000-000000000000', 'ТЕСТ', 'director', 'Тестовый директор', '{"Тест"}', 'active', now() - interval '1 day');
+
+insert into departments (id, company_id, name, head_id, parent_id) values
+  ('0410d000-0000-0000-0000-000000000001', '0410c000-0000-0000-0000-000000000000', 'Продажи', '0410a000-0000-0000-0000-000000000002', null),
+  ('0410d000-0000-0000-0000-000000000002', '0410c000-0000-0000-0000-000000000000', 'Склад', null, null);
+update profiles p set department_id = x.dep
+  from (values ('0410a000-0000-0000-0000-000000000002'::uuid, '0410d000-0000-0000-0000-000000000001'::uuid),
+               ('0410a000-0000-0000-0000-000000000007'::uuid, '0410d000-0000-0000-0000-000000000001'::uuid),
+               ('0410a000-0000-0000-0000-000000000003'::uuid, '0410d000-0000-0000-0000-000000000002'::uuid),
+               ('0410a000-0000-0000-0000-000000000008'::uuid, '0410d000-0000-0000-0000-000000000002'::uuid)) x(id, dep)
+ where p.id = x.id;
+
+insert into tasks (id, company_id, author_id, assignee_id, group_id, title, body, deadline, status,
+                   scheduled_send_at, accepted_at, completed_at, closed_at, source) values
+  ('0410b000-0000-0000-0000-000000000001', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000005', null, 'Подготовить отчёт по складу', null, null, 'scheduled',
+   now() + interval '1 day', null, null, null, 'voice'),
+  ('0410b000-0000-0000-0000-000000000002', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000005', '30000000-0000-0000-0000-000000000001', 'Собрать документы по Казхрому', 'До конца недели',
+   now() - interval '1 day', 'sent', null, null, null, null, 'voice'),
+  ('0410b000-0000-0000-0000-000000000010', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000006', '30000000-0000-0000-0000-000000000001', 'Собрать документы по Казхрому', 'До конца недели',
+   now() + interval '2 day', 'sent', null, null, null, null, 'voice'),
+  ('0410b000-0000-0000-0000-000000000003', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000006', null, 'Позвонить в КазАзот', null, now() + interval '3 day', 'accepted',
+   null, now() - interval '2 hour', null, null, 'typed'),
+  ('0410b000-0000-0000-0000-000000000004', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', null, 'Проверить остатки на Актобе-складе', null, null, 'in_progress',
+   null, now() - interval '5 hour', null, null, 'voice'),
+  ('0410b000-0000-0000-0000-000000000005', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000008', null, 'Сверить счета за август', null, null, 'pending_review',
+   null, now() - interval '1 day', now() - interval '1 hour', null, 'typed'),
+  ('0410b000-0000-0000-0000-000000000006', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000006', null, 'Отправить макет в Полиграф', null, null, 'done',
+   null, now() - interval '3 day', now() - interval '2 day', now() - interval '2 day', 'voice'),
+  ('0410b000-0000-0000-0000-000000000007', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', null, 'Переделать смету по ERG', 'Не те цены', now() + interval '1 day', 'rework',
+   null, now() - interval '2 day', now() - interval '1 day', null, 'voice'),
+  ('0410b000-0000-0000-0000-000000000008', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000008', null, 'Выехать на объект в субботу', null, null, 'declined',
+   null, null, null, now() - interval '6 hour', 'voice'),
+  ('0410b000-0000-0000-0000-000000000009', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000005', null, 'Забрать пропуска', null, null, 'revoked',
+   null, null, null, now() - interval '4 hour', 'typed');
+
+insert into task_messages (company_id, task_id, sender_id, type, content, meta) values
+  ('0410c000-0000-0000-0000-000000000000', '0410b000-0000-0000-0000-000000000002', '0410a000-0000-0000-0000-000000000005', 'text', 'Какие именно документы нужны — оригиналы или копии?', '{"is_question": true}'),
+  ('0410c000-0000-0000-0000-000000000000', '0410b000-0000-0000-0000-000000000008', '0410a000-0000-0000-0000-000000000008', 'text', 'Не могу: в отпуске', '{"reason": "vacation"}');
+
+insert into announcements (id, company_id, author_id, audio_path, transcript) values
+  ('0410e000-0000-0000-0000-000000000001', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', '0410c000-0000-0000-0000-000000000000/0410a000-0000-0000-0000-000000000001/ann-1.m4a', 'В пятницу собрание в 10:00 в большой переговорной.');
+insert into announcement_acks (announcement_id, user_id) values ('0410e000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000005');
+
+insert into ai_logs (id, company_id, user_id, kind, source, provider, model, transcript, parsed_entities, status, client_request_id) values
+  ('0410f000-0000-0000-0000-000000000001', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', 'parse', 'voice', 'anthropic', 'claude-haiku-4-5',
+   'Ерлану и Марату собрать документы по Казхрому до пятницы.', '[]', 'ok', '40000000-0000-0000-0000-000000000001');
+insert into inbox_items (id, company_id, user_id, status, audio_path, transcript, entities, client_request_id) values
+  ('04109000-0000-0000-0000-000000000001', '0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000001', 'parsed', '0410c000-0000-0000-0000-000000000000/0410a000-0000-0000-0000-000000000001/inbox-1.m4a',
+   'Ерлану и Марату собрать документы по Казхрому до пятницы.', '[]', '40000000-0000-0000-0000-000000000001');
+
+-- the seed's rows were written long before the test: the pushes and wall lines they queued now are not
+delete from notification_deliveries where created_at = now();
+delete from tv_events where created_at = now();
+-- ---------------------------------------------------------------------------
+
+
 update profiles set role = 'employee', is_active = true, availability = 'active'
- where id in ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000005');
+ where id in ('0410a000-0000-0000-0000-000000000007', '0410a000-0000-0000-0000-000000000005');
 update companies
    set settings = (coalesce(settings, '{}') - 'points_rules' - 'ether_events')
                   || '{"points_enabled": true, "delivery_window": {"from": "00:00", "to": "23:59"}}'::jsonb
- where id = '11111111-1111-1111-1111-111111111111';
+ where id = '0410c000-0000-0000-0000-000000000000';
 
 insert into tasks (id, company_id, author_id, assignee_id, title, status, deadline, created_at, completed_at) values
   -- sent five minutes ago: «Принял» now is quick
-  ('97000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap быстро', 'sent',
+  ('97000000-0000-0000-0000-000000000001', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap быстро', 'sent',
    now() + interval '2 days', now() - interval '5 minutes', null),
   -- sent an hour ago: no bonus (its push row is dropped below)
-  ('97000000-0000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap медленно', 'sent',
+  ('97000000-0000-0000-0000-000000000002', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap медленно', 'sent',
    now() + interval '2 days', now() - interval '1 hour', null),
   -- handed in after the half of its time, before the deadline: «в срок»
-  ('97000000-0000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap в срок', 'pending_review',
+  ('97000000-0000-0000-0000-000000000003', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap в срок', 'pending_review',
    now() + interval '1 hour', now() - interval '5 hours', now() - interval '1 hour'),
   -- handed in within the first half: «досрочно»
-  ('97000000-0000-0000-0000-000000000004', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap досрочно', 'pending_review',
+  ('97000000-0000-0000-0000-000000000004', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap досрочно', 'pending_review',
    now() + interval '10 hours', now() - interval '10 hours', now() - interval '9 hours'),
   -- handed in after the deadline: the penalty is off by default
-  ('97000000-0000-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap поздно', 'pending_review',
+  ('97000000-0000-0000-0000-000000000005', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap поздно', 'pending_review',
    now() - interval '2 hours', now() - interval '5 hours', now() - interval '1 hour'),
   -- for Ерлан, to accept with points switched off
-  ('97000000-0000-0000-0000-000000000006', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000005', 'pgtap без очков', 'pending_review',
+  ('97000000-0000-0000-0000-000000000006', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000005', 'pgtap без очков', 'pending_review',
    now() + interval '1 hour', now() - interval '5 hours', now() - interval '1 hour'),
   -- not reactable: still waiting for its morning
-  ('97000000-0000-0000-0000-000000000007', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap отложена', 'scheduled',
+  ('97000000-0000-0000-0000-000000000007', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap отложена', 'scheduled',
    null, now(), null);
 delete from notification_deliveries where task_id = '97000000-0000-0000-0000-000000000002';
 
@@ -47,7 +130,7 @@ delete from notification_deliveries where task_id = '97000000-0000-0000-0000-000
 -- 1. Auto-rules
 -- ---------------------------------------------------------------------------
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000007","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000007","role":"authenticated"}';
 select transition_task('97000000-0000-0000-0000-000000000001', 'accepted');
 select transition_task('97000000-0000-0000-0000-000000000002', 'accepted');
 
@@ -64,7 +147,7 @@ select is(
 );
 
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000001","role":"authenticated"}';
 select transition_task('97000000-0000-0000-0000-000000000003', 'done');
 select transition_task('97000000-0000-0000-0000-000000000004', 'done');
 select transition_task('97000000-0000-0000-0000-000000000005', 'done');
@@ -104,18 +187,18 @@ select is(
 
 -- the penalty, switched on, is not taken from somebody on leave
 update companies set settings = settings || '{"points_rules": {"late_on": true, "late": 7}}'::jsonb
- where id = '11111111-1111-1111-1111-111111111111';
+ where id = '0410c000-0000-0000-0000-000000000000';
 insert into tasks (id, company_id, author_id, assignee_id, title, status, deadline, created_at, completed_at) values
-  ('97000000-0000-0000-0000-000000000008', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap штраф', 'pending_review',
+  ('97000000-0000-0000-0000-000000000008', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap штраф', 'pending_review',
    now() - interval '2 hours', now() - interval '5 hours', now() - interval '1 hour'),
-  ('97000000-0000-0000-0000-000000000009', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000005', 'pgtap отпуск', 'pending_review',
+  ('97000000-0000-0000-0000-000000000009', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000005', 'pgtap отпуск', 'pending_review',
    now() - interval '2 hours', now() - interval '5 hours', now() - interval '1 hour');
-update profiles set availability = 'vacation' where id = '10000000-0000-0000-0000-000000000005';
+update profiles set availability = 'vacation' where id = '0410a000-0000-0000-0000-000000000005';
 
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000001","role":"authenticated"}';
 select transition_task('97000000-0000-0000-0000-000000000008', 'done');
 select transition_task('97000000-0000-0000-0000-000000000009', 'done');
 
@@ -130,13 +213,13 @@ select is(
   0,
   'late while on leave: no penalty (D-09)'
 );
-update profiles set availability = 'active' where id = '10000000-0000-0000-0000-000000000005';
+update profiles set availability = 'active' where id = '0410a000-0000-0000-0000-000000000005';
 
 -- points off: nothing at all
 update companies set settings = settings || '{"points_enabled": false}'::jsonb
- where id = '11111111-1111-1111-1111-111111111111';
+ where id = '0410c000-0000-0000-0000-000000000000';
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000001","role":"authenticated"}';
 select transition_task('97000000-0000-0000-0000-000000000006', 'done');
 set local role postgres;
 select is(
@@ -145,32 +228,32 @@ select is(
   'points switched off: no automatic row'
 );
 update companies set settings = (settings - 'points_rules') || '{"points_enabled": true}'::jsonb
- where id = '11111111-1111-1111-1111-111111111111';
+ where id = '0410c000-0000-0000-0000-000000000000';
 
 -- ---------------------------------------------------------------------------
 -- 2. The streak
 -- ---------------------------------------------------------------------------
 select is(
-  (select streak_count from profiles where id = '10000000-0000-0000-0000-000000000007'),
-  task_streak_of('11111111-1111-1111-1111-111111111111', '10000000-0000-0000-0000-000000000007'),
+  (select streak_count from profiles where id = '0410a000-0000-0000-0000-000000000007'),
+  task_streak_of('0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000007'),
   '«Принято» writes the streak into the profile'
 );
 -- three closings ahead of everything on dev: on time, late, on time — the newest run is one
 insert into tasks (id, company_id, author_id, assignee_id, title, status, deadline, created_at, completed_at, closed_at) values
-  ('97000000-0000-0000-0000-000000000011', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap серия 1', 'done',
+  ('97000000-0000-0000-0000-000000000011', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap серия 1', 'done',
    now() + interval '1 hour', now() - interval '1 hour', now(), now() + interval '1 minute'),
-  ('97000000-0000-0000-0000-000000000012', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap серия 2', 'done',
+  ('97000000-0000-0000-0000-000000000012', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap серия 2', 'done',
    now() - interval '1 hour', now() - interval '2 hours', now(), now() + interval '2 minutes'),
-  ('97000000-0000-0000-0000-000000000013', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap без срока', 'done',
+  ('97000000-0000-0000-0000-000000000013', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap без срока', 'done',
    null, now() - interval '1 hour', now(), now() + interval '3 minutes'),
-  ('97000000-0000-0000-0000-000000000014', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000007', 'pgtap серия 3', 'done',
+  ('97000000-0000-0000-0000-000000000014', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000001', '0410a000-0000-0000-0000-000000000007', 'pgtap серия 3', 'done',
    now() + interval '1 hour', now() - interval '1 hour', now(), now() + interval '4 minutes');
 select is(
-  task_streak_of('11111111-1111-1111-1111-111111111111', '10000000-0000-0000-0000-000000000007'),
+  task_streak_of('0410c000-0000-0000-0000-000000000000', '0410a000-0000-0000-0000-000000000007'),
   1,
   'the run stops at the first late handover; a task without a deadline neither counts nor breaks'
 );
@@ -179,7 +262,7 @@ select is(
 -- 3. Reactions
 -- ---------------------------------------------------------------------------
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000001","role":"authenticated"}';
 select is(
   (react_to_task('97000000-0000-0000-0000-000000000003', 'fire', '97000000-0000-0000-0000-0000000000a1') ->> 'points')::int,
   10,
@@ -236,7 +319,7 @@ select throws_ok(
   'only the seven reactions exist'
 );
 
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000007","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000007","role":"authenticated"}';
 select is(
   (select code from task_reactions where task_id = '97000000-0000-0000-0000-000000000004'),
   'clap',
@@ -247,7 +330,7 @@ select throws_ok(
   'P0001', 'forbidden',
   'only the director reacts'
 );
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000005","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000005","role":"authenticated"}';
 select is(
   (select count(*)::int from task_reactions where task_id = '97000000-0000-0000-0000-000000000004'),
   0,
@@ -259,13 +342,13 @@ select is(
 -- ---------------------------------------------------------------------------
 set local role postgres;
 insert into point_transactions (id, company_id, user_id, amount, reason, source, actor_id) values
-  ('97000000-0000-0000-0000-0000000000d1', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000007', -5, 'pgtap опоздал на планёрку', 'manual', '10000000-0000-0000-0000-000000000001'),
-  ('97000000-0000-0000-0000-0000000000d2', '11111111-1111-1111-1111-111111111111',
-   '10000000-0000-0000-0000-000000000007', 5, 'pgtap плюс', 'manual', '10000000-0000-0000-0000-000000000001');
+  ('97000000-0000-0000-0000-0000000000d1', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000007', -5, 'pgtap опоздал на планёрку', 'manual', '0410a000-0000-0000-0000-000000000001'),
+  ('97000000-0000-0000-0000-0000000000d2', '0410c000-0000-0000-0000-000000000000',
+   '0410a000-0000-0000-0000-000000000007', 5, 'pgtap плюс', 'manual', '0410a000-0000-0000-0000-000000000001');
 
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000007","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000007","role":"authenticated"}';
 select lives_ok(
   $$ select dispute_points('97000000-0000-0000-0000-0000000000d1', 'Я был у заказчика, директор знал') $$,
   'the person disputes their own minus'
@@ -280,7 +363,7 @@ select throws_ok(
   'P0001', 'not_disputable',
   'a plus is not disputed'
 );
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000005","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000005","role":"authenticated"}';
 select is(
   (select count(*)::int from point_disputes where transaction_id = '97000000-0000-0000-0000-0000000000d1'),
   0,
@@ -295,20 +378,20 @@ select throws_ok(
 set local role postgres;
 select is(
   (select category from notification_deliveries
-    where event_kind = 'points_dispute' and user_id = '10000000-0000-0000-0000-000000000001'
+    where event_kind = 'points_dispute' and user_id = '0410a000-0000-0000-0000-000000000001'
       and meta ->> 'body' like '%pgtap опоздал%'),
   'shop',
   'the director gets «Оспаривает» under «Магазин и очки»'
 );
 
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000007","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000007","role":"authenticated"}';
 select throws_ok(
   $$ select resolve_points_dispute((select id from point_disputes where transaction_id = '97000000-0000-0000-0000-0000000000d1'), true) $$,
   'P0001', 'forbidden',
   'only the director answers a dispute'
 );
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000001","role":"authenticated"}';
 select is(
   (resolve_points_dispute((select id from point_disputes where transaction_id = '97000000-0000-0000-0000-0000000000d1'), true, 'Верно, вернул') ->> 'status'),
   'refunded',
@@ -335,7 +418,7 @@ select is(
 );
 select is(
   (select meta ->> 'title' from notification_deliveries
-    where event_kind = 'points_answer' and user_id = '10000000-0000-0000-0000-000000000007'
+    where event_kind = 'points_answer' and user_id = '0410a000-0000-0000-0000-000000000007'
       and meta ->> 'body' = 'Верно, вернул'),
   'Очки вернули · +5',
   'the person hears the answer'
@@ -345,12 +428,12 @@ select is(
 -- 5. Эфир
 -- ---------------------------------------------------------------------------
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
-select award_points('10000000-0000-0000-0000-000000000007', 20, 'pgtap за выручку');
-select award_points('10000000-0000-0000-0000-000000000007', 15, 'pgtap тихо', null, false);
-select award_points('10000000-0000-0000-0000-000000000007', -3, 'pgtap минус');
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000001","role":"authenticated"}';
+select award_points('0410a000-0000-0000-0000-000000000007', 20, 'pgtap за выручку');
+select award_points('0410a000-0000-0000-0000-000000000007', 15, 'pgtap тихо', null, false);
+select award_points('0410a000-0000-0000-0000-000000000007', -3, 'pgtap минус');
 
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000005","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000005","role":"authenticated"}';
 select is(
   (select amount from ether_events where kind = 'praise' and title = 'pgtap за выручку'),
   20,
@@ -373,11 +456,13 @@ select is(
   'a quiet award stays off the wall too'
 );
 
--- a reward handed out is news for the team
+-- a reward handed out is news for the team; the company's shop has one reward of its own
+insert into shop_items (company_id, title, price, stock)
+values ('0410c000-0000-0000-0000-000000000000', 'pgtap-041 Кружка', 200, 5);
 insert into orders (id, company_id, user_id, item_id, price, status)
-select '97000000-0000-0000-0000-0000000000e1', '11111111-1111-1111-1111-111111111111',
-       '10000000-0000-0000-0000-000000000007', i.id, 200, 'approved'
-  from shop_items i where i.company_id = '11111111-1111-1111-1111-111111111111' order by i.price limit 1;
+select '97000000-0000-0000-0000-0000000000e1', '0410c000-0000-0000-0000-000000000000',
+       '0410a000-0000-0000-0000-000000000007', i.id, 200, 'approved'
+  from shop_items i where i.company_id = '0410c000-0000-0000-0000-000000000000' order by i.price limit 1;
 update orders set status = 'delivered', delivered_at = now() where id = '97000000-0000-0000-0000-0000000000e1';
 select is(
   (select count(*)::int from ether_events where kind = 'merch' and order_id = '97000000-0000-0000-0000-0000000000e1'),
@@ -386,10 +471,10 @@ select is(
 );
 
 update companies set settings = settings || '{"ether_events": {"merch": true, "praise": false}}'::jsonb
- where id = '11111111-1111-1111-1111-111111111111';
+ where id = '0410c000-0000-0000-0000-000000000000';
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
-select award_points('10000000-0000-0000-0000-000000000007', 20, 'pgtap выключено');
+set local request.jwt.claims = '{"sub":"0410a000-0000-0000-0000-000000000001","role":"authenticated"}';
+select award_points('0410a000-0000-0000-0000-000000000007', 20, 'pgtap выключено');
 set local role postgres;
 select is(
   (select count(*)::int from ether_events where title = 'pgtap выключено'),

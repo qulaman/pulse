@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { canChangeAccess } from "@/lib/people/access";
-import { AVATAR_BUCKET, avatarPathOf, removableAvatarPath } from "@/lib/people/avatar";
+import { AVATAR_BUCKET, avatarPathOf, loadOtherCardPhotos, removableAvatarPath } from "@/lib/people/avatar";
 import { OPEN, openWork, type OpenTask } from "@/lib/people/handover";
 import { AUTO_ROWS, HISTORY_SOURCES, STILL_REFERENCED, deleteRefusal, historyLines, sourceKey, type HistorySource } from "@/lib/people/history";
 import type { Role } from "@/lib/routes";
@@ -136,22 +136,11 @@ export const DELETE = withAuth(["director", "secretary"], async ({ profile, para
   // a colleague's photo never takes it away. A file left behind harms nobody, so it does not fail the answer
   const candidate = avatarPathOf(target.avatar_url, profile.companyId);
   if (candidate) {
-    const { data: others, error: othersError } = await service
-      .from("profiles")
-      .select("avatar_url")
-      .eq("company_id", profile.companyId)
-      .neq("id", target.id)
-      .like("avatar_url", `%${candidate}%`);
+    const others = await loadOtherCardPhotos(service, profile.companyId, target.id);
     const bucket = service.storage.from(AVATAR_BUCKET);
-    const photo = othersError
-      ? null
-      : removableAvatarPath(
-          target.avatar_url,
-          profile.companyId,
-          (p) => bucket.getPublicUrl(p).data.publicUrl,
-          (others ?? []).map((row) => row.avatar_url),
-        );
-    if (othersError) console.error("avatar owners read failed:", othersError.message);
+    const photo = others
+      ? removableAvatarPath(target.avatar_url, profile.companyId, (p) => bucket.getPublicUrl(p).data.publicUrl, others)
+      : null;
     if (photo) {
       const { error } = await bucket.remove([photo]);
       if (error) console.error("avatar remove failed:", error.message);

@@ -94,6 +94,7 @@ const TABLE_TEXT: Record<string, string> = {
   orders: "Заказы в магазине",
   point_disputes: "Споры по очкам",
   point_transactions: "Начисления очков",
+  profile_phones: "Телефоны людей",
   profiles: "Люди",
   push_subscriptions: "Телефоны с уведомлениями",
   recurrence_rules: "Повторяющиеся задачи",

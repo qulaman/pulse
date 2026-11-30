@@ -2,14 +2,97 @@
 -- trigger finds its first day, recurrence_spawn makes one task per day (never two), a missed day is
 -- not made late, a pause clears the wait, a person who left stops the rule; a meeting with
 -- `repeat` starts a series whose next meeting invites nobody; another company sees nothing.
--- Fixtures — supabase/seed.sql: director …0001, Айгуль …0008, Марат …0007.
+-- Fixtures — the copy of supabase/seed.sql below: director …0001, Айгуль …0008, Марат …0007.
 begin;
 select plan(25);
 
+-- ---------------------------------------------------------------------------
+-- Own company. The file counts what its people see, and the demo company on dev holds live rows
+-- and people: supabase/seed.sql's company is rebuilt here under new ids — the same nine people,
+-- departments, tasks, messages, announcement and parse — inside this transaction only.
+-- ---------------------------------------------------------------------------
+insert into companies (id, name, settings) values
+  ('0470c000-0000-0000-0000-000000000000', 'pgtap-047 Demo Group', '{"delivery_window": {"from": "08:00", "to": "21:00"}}');
+
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at,
+                        confirmation_token, recovery_token, email_change, email_change_token_new,
+                        email_change_token_current, phone_change, phone_change_token, reauthentication_token)
+select '00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated',
+       'pgtap-047-' || right(u.id::text, 1) || '@demo.local', now(), now(), '', '', '', '', '', '', '', ''
+  from unnest(array['0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000002', '0470a000-0000-0000-0000-000000000003',
+                    '0470a000-0000-0000-0000-000000000004', '0470a000-0000-0000-0000-000000000005', '0470a000-0000-0000-0000-000000000006',
+                    '0470a000-0000-0000-0000-000000000007', '0470a000-0000-0000-0000-000000000008', '0470a000-0000-0000-0000-000000000009']::uuid[]) u(id);
+
+-- created in the seed's order: «the earliest active director» is the same one
+insert into profiles (id, company_id, full_name, role, "position", aliases, availability, created_at) values
+  ('0470a000-0000-0000-0000-000000000001', '0470c000-0000-0000-0000-000000000000', 'Директор Демо', 'director', 'Директор', '{"Директор"}', 'active', now() - interval '9 day'),
+  ('0470a000-0000-0000-0000-000000000002', '0470c000-0000-0000-0000-000000000000', 'Динара Ахметова', 'manager', 'Руководитель отдела', '{"Динара"}', 'active', now() - interval '8 day'),
+  ('0470a000-0000-0000-0000-000000000003', '0470c000-0000-0000-0000-000000000000', 'Тимур Салимов', 'shopkeeper', 'Кладовщик', '{"Тимур"}', 'active', now() - interval '7 day'),
+  ('0470a000-0000-0000-0000-000000000004', '0470c000-0000-0000-0000-000000000000', 'TV Kiosk', 'tv', null, '{}', 'active', now() - interval '6 day'),
+  ('0470a000-0000-0000-0000-000000000005', '0470c000-0000-0000-0000-000000000000', 'Ерлан Байжанов', 'employee', 'Менеджер', '{"Ерлан","Ерлан Б."}', 'active', now() - interval '5 day'),
+  ('0470a000-0000-0000-0000-000000000006', '0470c000-0000-0000-0000-000000000000', 'Ерлан Досов', 'employee', 'Менеджер', '{"Ерлан","Ерлан Д."}', 'active', now() - interval '4 day'),
+  ('0470a000-0000-0000-0000-000000000007', '0470c000-0000-0000-0000-000000000000', 'Марат Оспанов', 'employee', 'Специалист', '{"Марат"}', 'active', now() - interval '3 day'),
+  ('0470a000-0000-0000-0000-000000000008', '0470c000-0000-0000-0000-000000000000', 'Айгуль Сапарова', 'employee', 'Специалист', '{"Айгуль"}', 'vacation', now() - interval '2 day'),
+  ('0470a000-0000-0000-0000-000000000009', '0470c000-0000-0000-0000-000000000000', 'ТЕСТ', 'director', 'Тестовый директор', '{"Тест"}', 'active', now() - interval '1 day');
+
+insert into departments (id, company_id, name, head_id, parent_id) values
+  ('0470d000-0000-0000-0000-000000000001', '0470c000-0000-0000-0000-000000000000', 'Продажи', '0470a000-0000-0000-0000-000000000002', null),
+  ('0470d000-0000-0000-0000-000000000002', '0470c000-0000-0000-0000-000000000000', 'Склад', null, null);
+update profiles p set department_id = x.dep
+  from (values ('0470a000-0000-0000-0000-000000000002'::uuid, '0470d000-0000-0000-0000-000000000001'::uuid),
+               ('0470a000-0000-0000-0000-000000000007'::uuid, '0470d000-0000-0000-0000-000000000001'::uuid),
+               ('0470a000-0000-0000-0000-000000000003'::uuid, '0470d000-0000-0000-0000-000000000002'::uuid),
+               ('0470a000-0000-0000-0000-000000000008'::uuid, '0470d000-0000-0000-0000-000000000002'::uuid)) x(id, dep)
+ where p.id = x.id;
+
+insert into tasks (id, company_id, author_id, assignee_id, group_id, title, body, deadline, status,
+                   scheduled_send_at, accepted_at, completed_at, closed_at, source) values
+  ('0470b000-0000-0000-0000-000000000001', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000005', null, 'Подготовить отчёт по складу', null, null, 'scheduled',
+   now() + interval '1 day', null, null, null, 'voice'),
+  ('0470b000-0000-0000-0000-000000000002', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000005', '30000000-0000-0000-0000-000000000001', 'Собрать документы по Казхрому', 'До конца недели',
+   now() - interval '1 day', 'sent', null, null, null, null, 'voice'),
+  ('0470b000-0000-0000-0000-000000000010', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000006', '30000000-0000-0000-0000-000000000001', 'Собрать документы по Казхрому', 'До конца недели',
+   now() + interval '2 day', 'sent', null, null, null, null, 'voice'),
+  ('0470b000-0000-0000-0000-000000000003', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000006', null, 'Позвонить в КазАзот', null, now() + interval '3 day', 'accepted',
+   null, now() - interval '2 hour', null, null, 'typed'),
+  ('0470b000-0000-0000-0000-000000000004', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000007', null, 'Проверить остатки на Актобе-складе', null, null, 'in_progress',
+   null, now() - interval '5 hour', null, null, 'voice'),
+  ('0470b000-0000-0000-0000-000000000005', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000008', null, 'Сверить счета за август', null, null, 'pending_review',
+   null, now() - interval '1 day', now() - interval '1 hour', null, 'typed'),
+  ('0470b000-0000-0000-0000-000000000006', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000006', null, 'Отправить макет в Полиграф', null, null, 'done',
+   null, now() - interval '3 day', now() - interval '2 day', now() - interval '2 day', 'voice'),
+  ('0470b000-0000-0000-0000-000000000007', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000007', null, 'Переделать смету по ERG', 'Не те цены', now() + interval '1 day', 'rework',
+   null, now() - interval '2 day', now() - interval '1 day', null, 'voice'),
+  ('0470b000-0000-0000-0000-000000000008', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000008', null, 'Выехать на объект в субботу', null, null, 'declined',
+   null, null, null, now() - interval '6 hour', 'voice'),
+  ('0470b000-0000-0000-0000-000000000009', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000005', null, 'Забрать пропуска', null, null, 'revoked',
+   null, null, null, now() - interval '4 hour', 'typed');
+
+insert into task_messages (company_id, task_id, sender_id, type, content, meta) values
+  ('0470c000-0000-0000-0000-000000000000', '0470b000-0000-0000-0000-000000000002', '0470a000-0000-0000-0000-000000000005', 'text', 'Какие именно документы нужны — оригиналы или копии?', '{"is_question": true}'),
+  ('0470c000-0000-0000-0000-000000000000', '0470b000-0000-0000-0000-000000000008', '0470a000-0000-0000-0000-000000000008', 'text', 'Не могу: в отпуске', '{"reason": "vacation"}');
+
+insert into announcements (id, company_id, author_id, audio_path, transcript) values
+  ('0470e000-0000-0000-0000-000000000001', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', '0470c000-0000-0000-0000-000000000000/0470a000-0000-0000-0000-000000000001/ann-1.m4a', 'В пятницу собрание в 10:00 в большой переговорной.');
+insert into announcement_acks (announcement_id, user_id) values ('0470e000-0000-0000-0000-000000000001', '0470a000-0000-0000-0000-000000000005');
+
+insert into ai_logs (id, company_id, user_id, kind, source, provider, model, transcript, parsed_entities, status, client_request_id) values
+  ('0470f000-0000-0000-0000-000000000001', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', 'parse', 'voice', 'anthropic', 'claude-haiku-4-5',
+   'Ерлану и Марату собрать документы по Казхрому до пятницы.', '[]', 'ok', '40000000-0000-0000-0000-000000000001');
+insert into inbox_items (id, company_id, user_id, status, audio_path, transcript, entities, client_request_id) values
+  ('04709000-0000-0000-0000-000000000001', '0470c000-0000-0000-0000-000000000000', '0470a000-0000-0000-0000-000000000001', 'parsed', '0470c000-0000-0000-0000-000000000000/0470a000-0000-0000-0000-000000000001/inbox-1.m4a',
+   'Ерлану и Марату собрать документы по Казхрому до пятницы.', '[]', '40000000-0000-0000-0000-000000000001');
+
+-- the seed's rows were written long before the test: the pushes and wall lines they queued now are not
+delete from notification_deliveries where created_at = now();
+delete from tv_events where created_at = now();
+-- ---------------------------------------------------------------------------
+
+
 update profiles set role = 'employee', is_active = true
- where id in ('10000000-0000-0000-0000-000000000007', '10000000-0000-0000-0000-000000000008');
+ where id in ('0470a000-0000-0000-0000-000000000007', '0470a000-0000-0000-0000-000000000008');
 update companies set settings = coalesce(settings, '{}') || '{"delivery_window": {"from": "08:00", "to": "21:00"}}'::jsonb
- where id = '11111111-1111-1111-1111-111111111111';
+ where id = '0470c000-0000-0000-0000-000000000000';
 -- the rules dev already has would answer the same ticks
 update recurrence_rules set is_active = false where is_active;
 
@@ -37,13 +120,13 @@ select (select d::date from generate_series((now() at time zone 'Asia/Aqtobe')::
 grant select on d148 to public;
 
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0470a000-0000-0000-0000-000000000001","role":"authenticated"}';
 
 -- 1. the director says «каждый понедельник Айгуль отчёт по ПЗТМ»
 select is(
   jsonb_array_length((select confirm_voice_batch(
     '{"source":"voice","transcript":"Каждый понедельник Айгуль отчёт по ПЗТМ","audio_path":"pgtap/148.webm","confirmed_entities":[
-       {"kind":"recurrence","assignee_id":"10000000-0000-0000-0000-000000000008","title":"pgtap-148 Отчёт по ПЗТМ",
+       {"kind":"recurrence","assignee_id":"0470a000-0000-0000-0000-000000000008","title":"pgtap-148 Отчёт по ПЗТМ",
         "every":"week","interval":1,"weekdays":[1],"month_day":0,"due_time":"18:00"}]}'::jsonb,
     '14800000-0000-0000-0000-000000000001'::uuid)->'recurrence_ids')),
   1,
@@ -88,7 +171,7 @@ select results_eq(
   $$select t.assignee_id, t.status::text, t.deadline, t.recurrence_on, t.source_audio_path
       from tasks t join recurrence_rules r on r.id = t.recurrence_rule_id
      where r.title = 'pgtap-148 Отчёт по ПЗТМ'$$,
-  $$select '10000000-0000-0000-0000-000000000008'::uuid, 'sent'::text,
+  $$select '0470a000-0000-0000-0000-000000000008'::uuid, 'sent'::text,
            (monday + time '18:00') at time zone 'Asia/Aqtobe', monday, 'pgtap/148.webm'::text from d148$$,
   'an ordinary task: to Айгуль, sent, due Monday 18:00, with the original voice'
 );
@@ -103,7 +186,7 @@ select is(
   (select count(*)::int from notification_deliveries nd
      join tasks t on t.id = nd.task_id
      join recurrence_rules r on r.id = t.recurrence_rule_id
-    where r.title = 'pgtap-148 Отчёт по ПЗТМ' and nd.user_id = '10000000-0000-0000-0000-000000000008'),
+    where r.title = 'pgtap-148 Отчёт по ПЗТМ' and nd.user_id = '0470a000-0000-0000-0000-000000000008'),
   1,
   'Айгуль gets her push like for any task'
 );
@@ -139,7 +222,7 @@ select is(
 
 -- 3. the director's hands
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0470a000-0000-0000-0000-000000000001","role":"authenticated"}';
 
 update recurrence_rules set is_active = false where title = 'pgtap-148 Отчёт по ПЗТМ';
 select is(
@@ -156,7 +239,7 @@ select is(
 );
 
 select throws_ok(
-  $$update recurrence_rules set author_id = '10000000-0000-0000-0000-000000000007' where title = 'pgtap-148 Отчёт по ПЗТМ'$$,
+  $$update recurrence_rules set author_id = '0470a000-0000-0000-0000-000000000007' where title = 'pgtap-148 Отчёт по ПЗТМ'$$,
   'P0001', 'forbidden_field_update',
   'whose rule it is does not change'
 );
@@ -168,7 +251,7 @@ select throws_ok(
 );
 
 -- an employee reads the rule of her task but cannot touch it
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000008","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0470a000-0000-0000-0000-000000000008","role":"authenticated"}';
 select is(
   (select count(*)::int from recurrence_rules where title = 'pgtap-148 Отчёт по ПЗТМ'),
   1,
@@ -192,7 +275,7 @@ select is(
 -- 4. a person who left stops the rule
 set local role postgres;
 set local request.jwt.claims = '{"role":"service_role"}';
-update profiles set is_active = false where id = '10000000-0000-0000-0000-000000000008';
+update profiles set is_active = false where id = '0470a000-0000-0000-0000-000000000008';
 update recurrence_rules set next_run_at = now() - interval '1 minute' where title = 'pgtap-148 Отчёт по ПЗТМ';
 select recurrence_spawn(now());
 select is(
@@ -200,18 +283,18 @@ select is(
   '(f,assignee_inactive)',
   'the assignee left — the rule stops and says why'
 );
-update profiles set is_active = true where id = '10000000-0000-0000-0000-000000000008';
+update profiles set is_active = true where id = '0470a000-0000-0000-0000-000000000008';
 
 -- 5. a meeting series: «каждую среду в десять планёрка, Марат»
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated"}';
+set local request.jwt.claims = '{"sub":"0470a000-0000-0000-0000-000000000001","role":"authenticated"}';
 select confirm_voice_batch(
   jsonb_build_object('source', 'voice', 'transcript', 'Каждую среду в десять планёрка с Маратом',
     'confirmed_entities', jsonb_build_array(jsonb_build_object(
       'kind', 'event', 'title', 'pgtap-148 Планёрка', 'body', null, 'location', 'в офисе',
       'starts_at_iso', to_char((select wednesday from d148), 'YYYY-MM-DD') || 'T10:00:00+05:00',
       'ends_at_iso', to_char((select wednesday from d148), 'YYYY-MM-DD') || 'T10:30:00+05:00',
-      'participant_ids', jsonb_build_array('10000000-0000-0000-0000-000000000007'),
+      'participant_ids', jsonb_build_array('0470a000-0000-0000-0000-000000000007'),
       'everyone', false, 'remind_before_min', 15, 'repeat', 'week'))),
   '14800000-0000-0000-0000-000000000002'::uuid);
 
@@ -242,7 +325,7 @@ select results_eq(
 
 select is(
   (select count(*)::int from notification_deliveries nd
-    where nd.event_kind = 'event_invite' and nd.user_id = '10000000-0000-0000-0000-000000000007'
+    where nd.event_kind = 'event_invite' and nd.user_id = '0470a000-0000-0000-0000-000000000007'
       and nd.meta->>'url' in (select '/calendar?e=' || e.id from events e where e.title = 'pgtap-148 Планёрка')),
   1,
   'Марат was invited once — to the first meeting, not to every one'

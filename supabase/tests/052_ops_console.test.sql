@@ -308,7 +308,8 @@ select is_empty(
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = 'public' and c.relkind = 'r'
        and not (c.relname = any(ops.export_tables()))
-       and c.relname not in ('notes', 'mind_boards', 'login_codes', 'login_attempts', 'push_subscriptions', 'notification_deliveries')$$,
+       and c.relname not in ('notes', 'mind_boards', 'login_codes', 'login_attempts', 'tv_pairings', 'tv_pair_attempts',
+                             'push_subscriptions', 'notification_deliveries', 'task_pass_marks')$$,
   'every public table is on the export''s white list or named as left out'
 );
 
@@ -929,7 +930,8 @@ select lives_ok($$select ops_revoke_operator(pg_temp.u(24))$$, 'an operator is r
 reset role;
 select is((select revoked_at is null from ops.operators where user_id = pg_temp.u(22)), true, 'the grant clears revoked_at');
 select is((select count(*)::int from auth.sessions where user_id = pg_temp.u(24)), 0, 'the revocation drops his sessions');
-select is((select count(*)::int from ops.audit where action in ('grant_operator', 'revoke_operator') and operator_id is null), 2, 'both are journaled, by nobody');
+-- this test's two only: the journal of dev keeps the grants of earlier days
+select is((select count(*)::int from ops.audit where action in ('grant_operator', 'revoke_operator') and operator_id is null and at >= now()), 2, 'both are journaled, by nobody');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"05200000-0000-0000-0000-000000000024","role":"authenticated","session_id":"05200000-0000-0000-0000-000000000248"}';
 select throws_ok($$select ops_operators()$$, 'P0001', 'ops_denied', 'a revoked operator is out at once');

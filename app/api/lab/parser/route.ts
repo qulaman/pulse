@@ -4,7 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 
 import { userSupabase, withAuth } from "@/lib/api/handler";
-import { apiError, apiOk, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
+import { apiError, apiOk, INVALID_SETTINGS, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
 import { casesForKinds, loadCorpus } from "@/lib/ai/evals/corpus";
 import { passesGates } from "@/lib/ai/evals/score";
 import { collectRun, evalSecret, runFingerprint } from "@/lib/ai/evals/stamp";
@@ -189,7 +189,7 @@ export const PUT = withAuth<z.infer<typeof SaveSchema>>(
     const supabase = await userSupabase(req);
     const { data, error } = await supabase.rpc("update_company_settings", { patch: { parser_rules: next } as unknown as Json });
     if (error) {
-      return rpcFailure(error, { forbidden: NO_ACCESS }, "parser rules save");
+      return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: INVALID_SETTINGS }, "parser rules save");
     }
     return apiOk({ versions: parseCompanySettings(data).parser_rules.versions });
   },

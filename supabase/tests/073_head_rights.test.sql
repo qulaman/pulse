@@ -1540,6 +1540,9 @@ select is(
 -- a broken value already stored (only the service could write it now) stops no tick: the window
 -- reads as the default, company A is untouched, the tick over all companies runs
 set local request.jwt.claims = '{}';
+-- from 20261130120000_closures a constraint refuses this write under any role; taken off inside this
+-- rolled-back test to show the readers' own guard
+alter table companies drop constraint if exists companies_settings_valid;
 update companies c set settings = c.settings || '{"delivery_window": {"from": "zz", "to": "8"}}'::jsonb
  where c.id = '07300000-0000-0000-0000-000000000b00';
 select is(

@@ -15,6 +15,7 @@
     "db:push": "supabase db push",
     "db:reset": "supabase db reset --linked",
     "test:rls": "supabase test db --linked",
+    "test:rls:dev": "node scripts/pgtap.mjs",
     "db:types": "supabase gen types typescript --linked --schema public > lib/supabase/types.ts",
     "db:index": "tsx scripts/schema-index.ts",
     "decisions:index": "tsx scripts/decisions-index.ts",

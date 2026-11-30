@@ -64,6 +64,8 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
           forbidden: NO_ACCESS,
           assignee_not_found: NO_PERSON,
           same_assignee: [409, "Себя предложить нельзя"],
+          // a head hands his task in only after deciding on the work handed in to him (D-230)
+          subtask_waits: [409, "Сначала примите, верните или отзовите работу, которую вам сдали"],
         },
         "transition_task",
       );

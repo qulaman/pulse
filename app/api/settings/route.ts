@@ -1,5 +1,5 @@
 import { userSupabase, withAuth } from "@/lib/api/handler";
-import { apiOk, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
+import { apiOk, INVALID_SETTINGS, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
 import { todayYmd } from "@/lib/datetime/calendar";
 import { loadCompanySettings } from "@/lib/roster";
 import { mergeSettingsPatch } from "@/lib/ops/settings";
@@ -28,7 +28,7 @@ export const PATCH = withAuth<SettingsPatch>(
     if (error) {
       // the base refuses a value its sweeps could not read (a clock, a number of days) — zod above
       // lets nearly all of them through already, this is the answer for what it missed
-      return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: [400, "Неверное значение настройки", "validation_error"] }, "update_company_settings");
+      return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: INVALID_SETTINGS }, "update_company_settings");
     }
     return apiOk({ settings: parseCompanySettings(data) });
   },
