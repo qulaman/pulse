@@ -40,7 +40,7 @@ const ICON: Partial<Record<MoveKey, ReactNode>> = {
  * «Команда» with its dialog, «Начислить очки…» opens the points dialog here (`node`), the
  * availability is written at once and the reports re-read it.
  */
-export function usePersonMoves(place: MovePlace) {
+export function usePersonMoves(place: MovePlace, branch?: ReadonlySet<string>) {
   const { pointsEnabled } = useDeskScope();
   const me = useMe();
   const router = useRouter();
@@ -62,7 +62,8 @@ export function usePersonMoves(place: MovePlace) {
     [people.data],
   );
 
-  const setOf = (person: Person, held?: number) => (viewer ? personMoves(person, { place, viewer, pointsOn: pointsEnabled, reportsOn, held }) : { main: [], more: [] });
+  // `branch` — a head's people (D-229): he edits theirs, and nothing else changes for him
+  const setOf = (person: Person, held?: number) => (viewer ? personMoves(person, { place, viewer, pointsOn: pointsEnabled, reportsOn, held, branch }) : { main: [], more: [] });
 
   const availability = (person: Person, next: Availability) =>
     update.mutate(

@@ -172,36 +172,6 @@ export function departmentNamed(name: string, departments: readonly DepartmentRe
   return departments.find((d) => significant(d.name).join(" ") === said) ?? null;
 }
 
-/** A department and every department under it. */
-function branch(rootId: string, departments: readonly DepartmentRef[]): Set<string> {
-  const out = new Set<string>([rootId]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const d of departments) {
-      if (!out.has(d.id) && d.parent_id && out.has(d.parent_id)) {
-        out.add(d.id);
-        grew = true;
-      }
-    }
-  }
-  return out;
-}
-
-/**
- * The departments a speaker may give a task to (D-225): the director — every department of the
- * company; a head — the departments under their own, whose heads are people of the branch
- * (D-222). The head's own department is not one: «всему отделу» is not one person's task, and
- * its head is the speaker.
- */
-export function departmentsForSpeaker(all: readonly DepartmentRef[], speaker: { role: string; userId: string }): DepartmentRef[] {
-  if (speaker.role !== "manager") return [...all];
-  const own = all.find((d) => d.head_id === speaker.userId);
-  if (!own) return [];
-  const below = branch(own.id, all);
-  below.delete(own.id);
-  return all.filter((d) => below.has(d.id));
-}
-
 /** The names the model is shown, in a stable order — the prompt is cached per company (docs/AI.md §9). */
 export function departmentNames(departments: readonly DepartmentRef[]): string[] {
   return departments.map((d) => d.name).sort((a, b) => a.localeCompare(b, "ru"));

@@ -37,7 +37,7 @@ import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { useSearchHold } from "@/lib/ui/searchHold";
 
-import { delegatesByParent } from "@/lib/tasks/department";
+import { delegatesByParent, isDirectorTask } from "@/lib/tasks/department";
 import { HEAD_TAB_LABEL, headScreen, quietWord } from "@/lib/tasks/head-view";
 import type { Me } from "@/lib/tasks/queries";
 
@@ -81,6 +81,7 @@ export function DirectorTasksView({
   title = "Задачи",
   switcher,
   onlyIds = null,
+  onGive,
 }: {
   meId: string;
   companyId: string;
@@ -125,6 +126,8 @@ export function DirectorTasksView({
   switcher?: ReactNode;
   /** Whom «Передать» and «Выдать снова» may give a task to — the head's branch. */
   onlyIds?: ReadonlySet<string> | null;
+  /** A head's «+» (D-227): «Новая задача», with the person the list is narrowed to, if any. */
+  onGive?: (personId: string | null) => void;
 }) {
   const head = viewer?.role === "manager";
   const labels = head ? HEAD_TAB_LABEL : DIRECTOR_TAB_LABEL;
@@ -145,13 +148,14 @@ export function DirectorTasksView({
   const searchField = useRef<HTMLInputElement>(null);
   const holdSearch = useSearchHold(searchField, query);
 
-  // the board holds the company; only this director's tasks — only the author's answer closes a question
+  // the board holds the company; the director's rows are his lane — every task without a department,
+  // whoever gave it: he is the one who answers its question and decides its refusal (`task_owner`)
   const rows = useMemo(() => {
     const map = new Map<string, BoardTask>();
     // a head's rows are the department's work they run: whoever of the branch gave it (D-222)
-    for (const row of board) if (head ? !quiet.has(row.id) : row.author_id === meId || vacant.has(row.id)) map.set(row.id, row);
+    for (const row of board) if (head ? !quiet.has(row.id) : isDirectorTask(row) || vacant.has(row.id)) map.set(row.id, row);
     return map;
-  }, [board, meId, head, quiet, vacant]);
+  }, [board, head, quiet, vacant]);
   // a department's card, unfolded under «Отделы», reads the same board: its question, its refusal
   const boardById = useMemo(() => new Map(board.map((row) => [row.id, row])), [board]);
   // a task of his a head passed down: who does it now (D-223), from the subtask on the board
@@ -292,15 +296,26 @@ export function DirectorTasksView({
         title={title}
         tone={screen.tone}
         actions={
-          <HeadButton
-            label={searchOpen ? "Закрыть поиск" : "Поиск по задачам"}
-            icon={searchOpen ? "close" : "search"}
-            pressed={searchOpen}
-            onClick={() => {
-              if (searchOpen) setQuery("");
-              setSearchOpen((open) => !open);
-            }}
-          />
+          <>
+            {/* a head gives a task by hand (D-227): to the person the list is narrowed to, or to anybody of the branch */}
+            {onGive ? (
+              <HeadButton
+                label={person ? `Новая задача · ${person.name}` : "Новая задача"}
+                icon="plus"
+                testId="head-give"
+                onClick={() => onGive(personId)}
+              />
+            ) : null}
+            <HeadButton
+              label={searchOpen ? "Закрыть поиск" : "Поиск по задачам"}
+              icon={searchOpen ? "close" : "search"}
+              pressed={searchOpen}
+              onClick={() => {
+                if (searchOpen) setQuery("");
+                setSearchOpen((open) => !open);
+              }}
+            />
+          </>
         }
       />
 

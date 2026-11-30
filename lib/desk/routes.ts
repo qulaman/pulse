@@ -1,26 +1,33 @@
 import type { Role } from "@/lib/routes";
 
 /**
- * The desktop of the director and the secretary (D-153): a working surface of its own under
- * `/desk/*`, over the same data and the same session. Who lands where, which phone address has
- * a desktop twin, and what the side navigation lists — one table for `proxy.ts`, the desk's
- * layout and its shell.
+ * The desktop of the director, the secretary (D-153) and the head of a department (D-229): a working
+ * surface of its own under `/desk/*`, over the same data and the same session. Who lands where,
+ * which phone address has a desktop twin, what each role may open and what the side navigation
+ * lists — one table for `proxy.ts`, the desk's layouts (`guardDesk`) and its shell.
  */
 
-export type DeskRole = "director" | "secretary";
+/** The head of a department works on the desk too (D-229): his tasks, his team, his profile. */
+export type DeskRole = "director" | "secretary" | "manager";
 
 export function isDeskRole(role: Role | undefined): role is DeskRole {
-  return role === "director" || role === "secretary";
+  return role === "director" || role === "secretary" || role === "manager";
 }
 
-/** The desk's home of each role: the director's day at a glance (D-154), the secretary's «Секретарь» with her queue. */
+/**
+ * The desk's home of each role: the director's day at a glance (D-154), the secretary's «Секретарь»
+ * with her queue, the head's «Задачи» — his own orders and his department's (D-229).
+ */
 export const DESK_HOME: Record<DeskRole, string> = {
   director: "/desk/today",
   secretary: "/desk/errands",
+  manager: "/desk/tasks",
 };
 
 export function deskHomeFor(role: Role | undefined): string {
-  return role === "secretary" ? DESK_HOME.secretary : DESK_HOME.director;
+  if (role === "secretary") return DESK_HOME.secretary;
+  if (role === "manager") return DESK_HOME.manager;
+  return DESK_HOME.director;
 }
 
 export type DeskBadge = "tasks" | "errands" | "calendar" | "rating" | "shop";
@@ -74,11 +81,16 @@ export const DESK_NAV: Record<DeskRole, DeskNavItem[]> = {
     { href: "/desk/ether", label: "Эфир", group: "air", key: "A" },
     { href: "/desk/settings", label: "Настройки", group: "setup", key: "H" },
   ],
+  // a head (D-229): his orders and his department's, his branch — nothing of the director's desk
+  manager: [
+    { href: "/desk/tasks", label: "Задачи", group: "work", badge: "tasks", key: "T" },
+    { href: "/desk/team", label: "Команда", group: "people", key: "K" },
+  ],
 };
 
 export const DESK_PROFILE = "/desk/profile";
 
-/** «G P» — the profile, at the foot of the navigation for both roles. */
+/** «G P» — the profile, at the foot of the navigation for every role. */
 export const DESK_PROFILE_KEY = "P";
 
 /**
@@ -121,10 +133,23 @@ export function deskDevToolsOpen(role: Role | undefined, devTools: boolean): boo
   return role === "director" && devTools;
 }
 
+/**
+ * What a head opens on the desk (D-229) — by a list of what he may, not of what he may not: a new
+ * section of the director's is closed to him until it is named here. «Команда» is his branch; a new
+ * person is the director's and the secretary's to add.
+ */
+const HEAD_OPEN = ["/desk/tasks", "/desk/team", DESK_PROFILE];
+const HEAD_CLOSED = ["/desk/team/new"];
+
 /** May this role see this desk screen; `/desk` itself is everybody's (it only leads home). */
 export function deskAllows(pathname: string, role: Role | undefined): boolean {
   if (!isDeskRole(role)) return false;
   if (role === "director") return true;
+  if (role === "manager") {
+    const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+    if (path === "/desk") return true;
+    return HEAD_OPEN.some((base) => within(path, base)) && !HEAD_CLOSED.some((base) => within(path, base));
+  }
   return !DIRECTOR_ONLY.some((base) => within(pathname, base));
 }
 
@@ -163,6 +188,7 @@ const ID = "([^/]+)";
  */
 export function deskRouteFor(pathname: string, search: string, role: Role | undefined): string | null {
   if (!isDeskRole(role)) return null;
+  if (role === "manager") return headRouteFor(pathname, search);
   const director = role === "director";
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   const none = new URLSearchParams();
@@ -231,9 +257,35 @@ export function deskRouteFor(pathname: string, search: string, role: Role | unde
 }
 
 /**
+ * A head's phone addresses on the desk (D-229): his Лента and «Дела» are «Задачи» (the part of
+ * «Дела» he was on — `?view=` — goes along), a task opens in its panel, his people in «Команда»,
+ * the profile; everything else of his phone has no desk screen and opens as it is.
+ */
+function headRouteFor(pathname: string, search: string): string | null {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  switch (path) {
+    case "/feed":
+      return DESK_HOME.manager;
+    case "/tasks":
+      return withQuery(DESK_HOME.manager, keep(search, ["view"]));
+    case "/people":
+      return "/desk/team";
+    case "/profile":
+      return DESK_PROFILE;
+  }
+  let match = new RegExp(`^/tasks/${ID}$`).exec(path);
+  if (match) return withQuery(DESK_HOME.manager, new URLSearchParams({ id: match[1] }));
+  match = new RegExp(`^/people/${ID}/edit$`).exec(path);
+  if (match) return withQuery(`/desk/team/${match[1]}`, new URLSearchParams({ edit: "1" }));
+  match = new RegExp(`^/people/${ID}$`).exec(path);
+  if (match && match[1] !== "new") return `/desk/team/${match[1]}`;
+  return null;
+}
+
+/**
  * Whether the address may have a desk twin for some desk role — the proxy asks for the role only
  * then, so every other address of a desktop browser costs nothing extra.
  */
 export function mayHaveDeskRoute(pathname: string): boolean {
-  return deskRouteFor(pathname, "", "director") !== null || deskRouteFor(pathname, "", "secretary") !== null;
+  return (["director", "secretary", "manager"] as const).some((role) => deskRouteFor(pathname, "", role) !== null);
 }

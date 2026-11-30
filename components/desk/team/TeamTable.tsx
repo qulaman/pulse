@@ -2,13 +2,14 @@
 
 import { LayoutGrid, List, Monitor, Network } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from "react";
 
 import { useDeskParams, writeDeskAddress } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
 import { DataGrid, type Column, type Group } from "@/components/desk/ui/DataGrid";
 import { InPanel } from "@/components/desk/ui/DeskPanel";
+import { DeskScreenBone } from "@/components/desk/ui/DeskScreenBone";
 import { EmptyState } from "@/components/desk/ui/EmptyState";
 import { useContextMenu, type MenuItem } from "@/components/desk/ui/Menu";
 import { Num } from "@/components/desk/ui/Num";
@@ -31,11 +32,11 @@ import { stepSpatial, type Way } from "@/lib/desk/spatial";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { personFeedHref } from "@/lib/desk/reports-address";
 import { useCompanySettings } from "@/lib/dictionary-queries";
-import { canChangeAccess, canEditPerson, type Who } from "@/lib/people/access";
+import { canChangeAccess, canEditPerson, canHeadEdit, type Who } from "@/lib/people/access";
 import { usePhones, useSetWorking } from "@/lib/people/card-queries";
 import { useTeamLoads, type Load } from "@/lib/people/loads";
 import { bossOf, departmentOf, departmentPath, headedBy, type Department } from "@/lib/people/org";
-import { useDepartments } from "@/lib/people/org-queries";
+import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { ROLE_LABEL, isTeamMember, usePeople, type Person, type Role } from "@/lib/people/queries";
 import { absenceOf, countTeam, isGoneMember } from "@/lib/people/team";
 import { useTeamBalances } from "@/lib/points/queries";
@@ -44,6 +45,7 @@ import { usePushHealth } from "@/lib/push/health-query";
 import { useComposeStore } from "@/lib/store/compose";
 import { sortByUrgency, useMe, useSentTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { noPushIds, taskAttention } from "@/lib/tasks/attention";
+import { useHeadTasks } from "@/lib/tasks/department-queries";
 import { isOverdue, pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
 
 import { HeroBone, DeskHero, type HeroFact } from "./Hero";
@@ -53,6 +55,7 @@ import { PersonPeek } from "./PersonPeek";
 import { PersonStats } from "./PersonStats";
 import { RemoveDialog, type RemoveMode } from "./RemoveDialog";
 import { useLiveStructure } from "./DepartmentDialogs";
+import type { HeadScope } from "./head";
 import { TeamCard, type CardTab } from "./TeamCard";
 import { TeamGrid, TilesBone, tileState, type TileFacts } from "./TeamGrid";
 import { TeamStructure } from "./TeamStructure";
@@ -219,6 +222,12 @@ type ViewProps = {
   tasks: TaskWithPeople[];
   report: Map<string, TeamDayRow> | null;
   now: Date;
+  /**
+   * A head's «Команда» (D-229): `people` is he and his branch; the work of his people is in sight as
+   * the director's is, his people's cards are his to edit in their fields, his tree is the structure;
+   * no new person, no «Удалить…», no login, no roles.
+   */
+  head?: HeadScope | null;
 };
 
 /**
@@ -238,8 +247,11 @@ type ViewProps = {
  * `?view=structure` — the departments as a tree (D-221, `TeamStructure`): the grid's card under the
  * node, the grid's keys, the toolbar's search and filters fading the circles they leave out.
  */
-function TeamTableView({ director, companyId, me, people, departments, departmentsFailed, loading, failed, retrying, onRetry, loads, balances, pointsOn, push, tasks, report, now }: ViewProps) {
+function TeamTableView({ director, companyId, me, people, departments, departmentsFailed, loading, failed, retrying, onRetry, loads, balances, pointsOn, push, tasks, report, now, head = null }: ViewProps) {
+  // who sees the work of the people: the director over the company, a head over his branch (D-229)
+  const lead = director || head !== null;
   const router = useRouter();
+  const pathname = usePathname();
   const setWorking = useSetWorking();
   const structureActions = useLiveStructure();
   const [removing, setRemoving] = useState<{ person: Person; mode: RemoveMode } | null>(null);
@@ -263,7 +275,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
   const [selected, setSelected] = useState<string | null>(openId);
   const search = useRef<HTMLInputElement>(null);
   const menu = useContextMenu();
-  const moves = usePersonMoves("card");
+  const moves = usePersonMoves("card", head?.branch);
   const [box, width] = useBoxWidth();
   const phones = usePhones();
 
@@ -330,12 +342,12 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     {
       key: "name",
       title: "Имя",
-      width: director ? "minmax(180px,1.25fr)" : "minmax(220px,1fr)",
+      width: lead ? "minmax(180px,1.25fr)" : "minmax(220px,1fr)",
       sort: byName,
       render: (p) => <NameCell person={p} />,
     },
   ];
-  if (!director) {
+  if (!lead) {
     columns.push({
       key: "role",
       title: "Роль",
@@ -344,7 +356,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
       render: (p) => <span className={p.is_active ? "" : "text-muted"}>{ROLE_LABEL[p.role]}</span>,
     });
   }
-  if (director) {
+  if (lead) {
     columns.push(
       {
         key: "load",
@@ -393,13 +405,16 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
       });
     }
   }
-  columns.push({
-    key: "login",
-    title: "Уведомления",
-    width: "minmax(124px,160px)",
-    sort: (a, b) => Number(unreachable(push?.get(a.id))) - Number(unreachable(push?.get(b.id))) || byName(a, b),
-    render: (p) => <LoginCell person={p} health={push?.get(p.id)} />,
-  });
+  // the push channel is the director's and the secretary's to look after: a head has no column of it (D-229)
+  if (!head) {
+    columns.push({
+      key: "login",
+      title: "Уведомления",
+      width: "minmax(124px,160px)",
+      sort: (a, b) => Number(unreachable(push?.get(a.id))) - Number(unreachable(push?.get(b.id))) || byName(a, b),
+      render: (p) => <LoginCell person={p} health={push?.get(p.id)} />,
+    });
+  }
 
   // the hero: who is here, and the trouble — each number a filter of the table
   // «на месте» and «отсутствуют» by the one rule of the product (lib/people/team.ts, D-194): «отошёл до …» is away too
@@ -417,16 +432,17 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
   // a trouble that is not there takes no room: the line under the figure says «просрочек нет»
   const trouble = (key: Filter, value: number, label: string, tone: Tone | null): HeroFact[] =>
     value > 0 || filter === key ? [{ key, value, label, tone, onClick: toggle(key), active: filter === key, title: filter === key ? "Показать всех" : "Показать только их" }] : [];
-  const facts: HeroFact[] = director
+  const facts: HeroFact[] = lead
     ? [
-        ...trouble("left", orphaned, `${pluralRu(orphaned, ["задача", "задачи", "задач"])} у ушедших`, "danger"),
+        // who left is the director's to hand over (D-160): a head sees them as history only
+        ...(head ? [] : trouble("left", orphaned, `${pluralRu(orphaned, ["задача", "задачи", "задач"])} у ушедших`, "danger")),
         ...trouble("overdue", lateCount, "с просрочкой", "danger"),
         ...trouble("review", reviewCount, "на проверке", "warn"),
-        ...trouble("unreachable", deaf, "без уведомлений", null),
+        ...(head ? [] : trouble("unreachable", deaf, "без уведомлений", null)),
         { key: "open", value: open, label: pluralRu(open, ["открытая задача", "открытые задачи", "открытых задач"]), href: "/desk/tasks", title: "Открыть «Задачи»" },
       ]
     : [...trouble("unreachable", deaf, "без уведомлений", null), ...trouble("away", away, "не на месте", null)];
-  const calm = director && lateCount === 0 && reviewCount === 0 ? "просрочек нет" : null;
+  const calm = lead && lateCount === 0 && reviewCount === 0 ? "просрочек нет" : null;
   const sub = [away > 0 ? `из ${counted(staff.length, ["человека", "человек", "человек"])} · ${counted(away, ["отсутствует", "отсутствуют", "отсутствуют"])}` : "вся команда", calm]
     .filter(Boolean)
     .join(" · ");
@@ -437,7 +453,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     if (face !== "grid") next.set("view", face);
     if (id) next.set("p", id);
     const query = next.toString();
-    return query ? `/desk/team?${query}` : "/desk/team";
+    // the screen's own path (`/desk/team`; the sandbox's on /dev/structure?as=head)
+    return query ? `${pathname}?${query}` : pathname;
   };
   // the card under the row and the panel: a quick hand on the keys sees the card at once, the move
   // still playing ends there
@@ -453,7 +470,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
   const byId = (id: string | null) => (id ? (all.find((p) => p.id === id) ?? null) : null);
   // a director gets no orders here, and nobody gives one to themselves
   const givable = (p: Person) => director && works(p) && p.role !== "director" && p.id !== me?.id;
-  const editable = (p: Person) => (me ? canEditPerson(me, p) : false);
+  // a head: the cards of his own working people (D-229); the others — as `lib/people/access.ts` says
+  const editable = (p: Person) => (!me ? false : head ? canHeadEdit(me, p, head.branch) : canEditPerson(me, p));
   const give = (p: Person) => useComposeStore.getState().request("", { id: p.id, name: p.full_name, address: addressOf(p) });
   // the grid edits in the card under the row; the table — on the card's page
   const edit = (p: Person) => {
@@ -545,7 +563,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
       peek(null, true);
       return true;
     }
-    if (event.code === "KeyN") {
+    // new people are the director's and the secretary's (D-229)
+    if (event.code === "KeyN" && !head) {
       router.push("/desk/team/new");
       return true;
     }
@@ -597,8 +616,13 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     { keys: ["E"], label: inPlace ? "Изменить в карточке" : "Изменить карточку" },
     ...(inPlace ? [{ keys: ["Esc"], label: "Закрыть карточку" }] : []),
     ...(director ? [{ keys: ["T"], label: "Дать задачу" }] : []),
-    { keys: ["Del"], label: "Удалить (у ушедшего — насовсем)" },
-    { keys: ["N"], label: "Новый сотрудник" },
+    // a head neither removes nor adds people (D-229)
+    ...(head
+      ? []
+      : [
+          { keys: ["Del"], label: "Удалить (у ушедшего — насовсем)" },
+          { keys: ["N"], label: "Новый сотрудник" },
+        ]),
     { keys: ["F"], label: "Поиск по команде" },
   ]);
 
@@ -651,7 +675,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
         phonesReady={!phones.isPending}
         load={load(opened) ?? (opened.is_active ? undefined : loads[opened.id])}
         stale={staleIds.has(opened.id)}
-        tasks={director ? openTasksOf(opened.id) : NO_TASKS}
+        tasks={lead ? openTasksOf(opened.id) : NO_TASKS}
         push={push?.get(opened.id)}
         now={now}
         tab={cardTab}
@@ -660,6 +684,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
         onEditing={setEditing}
         moves={barOf(opened, "team-card", { onClose: () => peek(null) })}
         stats={director && crew(opened) ? statsOf(opened) : null}
+        head={head ?? undefined}
       />
     ) : null;
 
@@ -667,12 +692,15 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     <DeskPage width="full">
       <PageTitle
         title="Команда"
+        // new people are the director's and the secretary's (D-229): a head's «Команда» has no button for it
         actions={
-          <Tooltip label="Добавить человека" keys={["N"]} side="bottom">
-            <Button size="sm" onClick={() => router.push("/desk/team/new")} data-testid="desk-team-new">
-              Новый сотрудник
-            </Button>
-          </Tooltip>
+          head ? undefined : (
+            <Tooltip label="Добавить человека" keys={["N"]} side="bottom">
+              <Button size="sm" onClick={() => router.push("/desk/team/new")} data-testid="desk-team-new">
+                Новый сотрудник
+              </Button>
+            </Tooltip>
+          )
         }
       />
       {failed ? (
@@ -775,7 +803,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
         <ViewTransition update={SWITCH_SWAP} default="none">
           {loading ? (
             view === "list" ? (
-              <GridBone columns={director ? 6 : 3} />
+              <GridBone columns={lead ? 6 : 3} />
             ) : (
               <TilesBone />
             )
@@ -784,7 +812,9 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
               people={all}
               departments={departments}
               failed={departmentsFailed}
-              canManage={me?.role === "director" || me?.role === "secretary"}
+              // a head shapes the groups of his own tree (D-229)
+              canManage={me?.role === "director" || me?.role === "secretary" || head !== null}
+              head={head ?? undefined}
               stateOf={(p) => tileState(p, factsOf(p).load, crew(p), staleIds.has(p.id))}
               faded={(p) => !shownIds.has(p.id)}
               chosenId={chosenId}
@@ -813,7 +843,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
             ) : (
               <TeamGrid
                 groups={groups}
-                director={director}
+                // the tiles' facts of work: the director's and a head's over his people
+                director={lead}
                 crew={crew}
                 factsOf={factsOf}
                 chosenId={chosenId}
@@ -1028,7 +1059,66 @@ function SecretaryTeam() {
   );
 }
 
+/**
+ * A head's «Команда» (D-229): he and his branch — the people of the department he heads and of its
+ * groups, those who left among them as history; the work of his people from the tasks he sees
+ * (`useHeadTasks`), no reports, no points, no push column. Somebody with the role who heads no
+ * department has no team here yet: the screen says who gives one.
+ */
+function HeadTeam() {
+  const now = useMinute();
+  const me = useMe();
+  const userId = me.data?.userId;
+  const people = usePeople();
+  const departments = useDepartments();
+  const mine = useMyBranch(userId);
+  const loads = useTeamLoads();
+  const tasks = useHeadTasks(userId, mine.reach, Boolean(mine.department));
+  const head = useMemo<HeadScope | null>(
+    () => (mine.department ? { department: mine.department, tree: mine.reach.departments, branch: mine.branch } : null),
+    [mine.department, mine.reach, mine.branch],
+  );
+  const team = useMemo(() => people.data?.filter((p) => p.id === userId || mine.branch.has(p.id)), [people.data, userId, mine.branch]);
+  if (mine.isLoading) return <DeskScreenBone title="Команда" width="full" />;
+  if (!head) {
+    return (
+      <DeskPage width="full">
+        <PageTitle title="Команда" />
+        <EmptyState title="Вы пока не ведёте отдел" hint="Отдел и его людей назначают директор и секретарь — тогда здесь появится ваша команда." />
+      </DeskPage>
+    );
+  }
+  return (
+    <TeamTableView
+      director={false}
+      head={head}
+      companyId={me.data?.companyId}
+      me={me.data ? { id: me.data.userId, role: me.data.role } : null}
+      people={team}
+      departments={departments.data ?? NO_DEPARTMENTS}
+      departmentsFailed={departments.isLoadingError}
+      loading={people.isLoading || loads.isLoading}
+      failed={people.isLoadingError}
+      retrying={people.isFetching || loads.isFetching}
+      onRetry={() => {
+        void people.refetch();
+        void loads.refetch();
+      }}
+      loads={loads.data ?? NO_LOADS}
+      balances={NO_BALANCES}
+      pointsOn={false}
+      push={undefined}
+      tasks={tasks.data ?? NO_TASKS}
+      report={null}
+      now={now}
+    />
+  );
+}
+
 export function TeamTable() {
   const { role } = useDeskScope();
+  // the head's own view (D-229): the role is read from `me`, so the screen knows it whatever the shell's list of desk roles says
+  const me = useMe();
+  if (me.data?.role === "manager") return <HeadTeam />;
   return role === "director" ? <DirectorTeam /> : <SecretaryTeam />;
 }

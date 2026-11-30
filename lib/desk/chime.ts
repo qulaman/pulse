@@ -115,11 +115,12 @@ export function reminderSoundOn(): boolean {
   return value !== "off";
 }
 
-/** Whether this browser chimes and rings: on for the secretary, off for the director until chosen. */
-export function useDeskSound(role: "director" | "secretary"): boolean {
+/** Whether this browser chimes and rings: on for the secretary, off for the director (and a head, D-229) until chosen. */
+export function useDeskSound(role: "director" | "secretary" | "manager"): boolean {
+  const kind = role === "secretary" ? "secretary" : "director";
   return useSyncExternalStore(
     subscribeSound,
-    () => memory ?? parseSound(readSoundValue(), role),
+    () => memory ?? parseSound(readSoundValue(), kind),
     () => false,
   );
 }

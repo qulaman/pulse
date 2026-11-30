@@ -1,5 +1,6 @@
 import { isStaleUnaccepted } from "./attention";
 import { canDelegate, NO_REACH, runsTask, type Reach } from "./department";
+import { delegatedAtOf, handoffSteps, passedByHolderOf, passedFromOf, type HandoffStep, type SubtaskTimes } from "./handoffs";
 import { holderByline, STAGE_WORD } from "./issued";
 import { handedInPartly, isWorking, lastNudgeAt, latestSuggestion, latestTimeRequest, metaOf, WORKING, type Suggestion, type TimeRequest } from "./lifecycle";
 import { REASON_TONE, REASON_WORD, reasonFor, statusWord } from "./overview";
@@ -68,7 +69,7 @@ export type Doing = {
 
 /**
  * What the holder of the task presses (principle 2, three at most): the employee's keys — «Принял /
- * Уточнить / Не могу»; a head's — «Принял / Передать… / Не могу» (D-223), «Уточнить» a step away in
+ * Уточнить / Не могу»; a head's — «Принял / Делегировать / Не могу» (D-223, D-226), «Уточнить» and «Передать» a step away in
  * «⋯»; none while the work is passed down — the row of the person doing it stands there instead.
  */
 export type HolderKeys = "employee" | "head" | null;
@@ -90,6 +91,10 @@ export type TaskDetailModel = {
   fromWords: string | null;
   /** The report of the person who did the work, copied up from the subtask (`meta.from_task`): over «Принять». */
   upReport: TaskMessage | null;
+  /** Who the work went to and when (D-226): «Делегировал Стасу · 11:49», «Стас принял · 11:52», «Передал Айгуль · …» — under the path. */
+  handoffs: HandoffStep[];
+  /** The new task of a pass: «передал Марат» by the giver's name (D-226); null — not passed on by its holder. */
+  passedFrom: { name: string; at: string } | null;
   /** The assignee reading their own order: who and when are said once, at the top (D-173). */
   mine: boolean;
   /** The employee's open question — the director answers it on the screen. */
@@ -154,6 +159,7 @@ export function taskDetailModel(
     noPush,
     reach = NO_REACH,
     delegate = null,
+    lastSubtask = null,
   }: {
     /** whose pushes do not reach them (`noPushIds`): their new task is amber at once */
     noPush?: ReadonlySet<string>;
@@ -161,6 +167,8 @@ export function taskDetailModel(
     reach?: Reach;
     /** the live subtask of this task (`delegatesByParent`), or the one in its «Отменить» window */
     delegate?: DetailDelegate | null;
+    /** the newest subtask whatever its state — its times say how the delegation went (D-226) */
+    lastSubtask?: SubtaskTimes | null;
   } = {},
 ): TaskDetailModel {
   const isDirector = reader.role === "director";
@@ -188,6 +196,13 @@ export function taskDetailModel(
     doing,
     fromWords: mine ? holderByline(task) : null,
     upReport: runs && task.status === "pending_review" ? upReportOf(messages, task.completed_at) : null,
+    handoffs: handoffSteps({
+      delegate: lastSubtask,
+      delegatedAt: lastSubtask ? delegatedAtOf(messages, lastSubtask.id) : null,
+      passed: task.status === "revoked" && task.passed_to ? passedByHolderOf(messages, task) : null,
+      passedFrom: passedFromOf(messages),
+    }),
+    passedFrom: passedFromOf(messages),
     mine,
     question,
     declineReason: latestDeclineReason(messages),

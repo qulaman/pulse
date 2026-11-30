@@ -51,6 +51,7 @@ function row(
     parent_task_id: null,
     delegated_from: null,
     department_id: null,
+    passed_by: null,
     passed_to: null,
     priority: "normal",
     recurrence_rule_id: null,

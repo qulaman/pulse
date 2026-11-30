@@ -308,6 +308,7 @@ export function PersonPicker({
   suggestedIds = [],
   withNote = false,
   notice = null,
+  onlyIds = null,
   onPick,
 }: {
   title: string;
@@ -317,6 +318,8 @@ export function PersonPicker({
   withNote?: boolean;
   /** what the move does beyond the new person — a department's task becoming the director's (D-224) */
   notice?: string | null;
+  /** only these people — a head passes and gives inside his branch (D-229); null — the whole team */
+  onlyIds?: ReadonlySet<string> | null;
   onPick: (person: Picked, note: string) => void;
 }) {
   const roster = useRoster();
@@ -328,13 +331,13 @@ export function PersonPicker({
   const list = useRef<HTMLUListElement>(null);
 
   const people = useMemo(() => {
-    const found = searchPeople(roster.data ?? [], query);
+    const found = searchPeople((roster.data ?? []).filter((person) => !onlyIds || onlyIds.has(person.id)), query);
     // the team first; a director is in the list, last — work is rarely handed up
     const team = [...found.filter((person) => person.role !== "director"), ...found.filter((person) => person.role === "director")];
     if (query.trim()) return team;
     const top = new Set(suggestedIds);
     return [...team.filter((person) => top.has(person.id)), ...team.filter((person) => !top.has(person.id))];
-  }, [roster.data, query, suggestedIds]);
+  }, [roster.data, query, suggestedIds, onlyIds]);
   const live = people.filter((person) => person.id !== currentId);
   const active = live[Math.min(at, live.length - 1)] ?? null;
   // the list keeps the height it opened with: a popover placed over its anchor must not shrink away from it as the search narrows

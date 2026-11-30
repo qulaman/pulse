@@ -68,6 +68,38 @@ export function fromName(fullName: string | null | undefined): string {
 }
 
 /**
+ * A first name in the dative — «Стасу», «Дане», «Алии», «Сергею» (D-226: «Делегировал Стасу»). As
+ * the genitive: where the ending alone does not tell the gender, the surname decides, and when it
+ * cannot either the name stays as the roster has it — «Передал Айгуль» is right, «Айгулю» is not.
+ */
+export function dativeFirst(name: string, gender: Gender): string {
+  const lower = name.toLowerCase();
+  if (lower.length < 2) return name;
+  if (lower.endsWith("ия")) return `${name.slice(0, -1)}и`;
+  if (lower.endsWith("я") || lower.endsWith("а")) return `${name.slice(0, -1)}е`;
+  if (lower.endsWith("й")) return gender === "f" ? name : `${name.slice(0, -1)}ю`;
+  if (lower.endsWith("ь")) return gender === "m" ? `${name.slice(0, -1)}ю` : name;
+  if (CONSONANT.test(lower)) return gender === "m" ? `${name}у` : name;
+  return name;
+}
+
+function dativeSurname(surname: string, gender: Gender): string {
+  const lower = surname.toLowerCase();
+  if (gender === "f" && /(ова|ева|ёва|ина|ына)$/.test(lower)) return `${surname.slice(0, -1)}ой`;
+  if (gender === "m" && /(ов|ев|ёв|ин|ын)$/.test(lower)) return `${surname}у`;
+  return surname;
+}
+
+/** The screen's name of a person (`shortName`) in the dative: «Стасу», «Ерлану Б.». */
+export function dativeName(fullName: string | null | undefined): string {
+  const short = shortName(fullName);
+  if (!short) return "";
+  const gender = genderOf((fullName ?? "").trim().split(/\s+/)[1]);
+  const [first, ...rest] = short.split(" ");
+  return [dativeFirst(first!, gender), ...rest.map((word) => (word.endsWith(".") ? word : dativeSurname(word, gender)))].join(" ");
+}
+
+/**
  * The stage of the subtask on its parent's card — the one ladder of D-194 (Поручено → В работе →
  * На проверке → Готово), a return in place of «В работе», a refusal where it happened.
  */

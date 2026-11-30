@@ -36,7 +36,7 @@ export function EmployeeTaskCard({
   onAction,
   reaction = null,
   reactionPoints = null,
-  pass = false,
+  delegable = false,
   delegate = null,
 }: {
   task: TaskWithPeople;
@@ -50,8 +50,8 @@ export function EmployeeTaskCard({
   reaction?: ReactionCode | null;
   /** What it brought, when points are on. */
   reactionPoints?: number | null;
-  /** A head holding the task may pass it down (D-223): «Передать…» in place of «Уточнить». */
-  pass?: boolean;
+  /** A head holding the task may delegate it (D-223, D-226): «Делегировать» in place of «Уточнить». */
+  delegable?: boolean;
   /** The head passed it down: «делает Ерлан · в работе» in place of the keys (D-223). */
   delegate?: Delegate | null;
 }) {
@@ -136,7 +136,7 @@ export function EmployeeTaskCard({
           </span>
         </p>
       ) : (
-        <EmployeeKeys status={task.status} pass={pass} onPress={(action) => onAction(action, task)} />
+        <EmployeeKeys status={task.status} delegable={delegable} onPress={(action) => onAction(action, task)} />
       )}
 
       <CardFoot href={`/tasks/${task.id}`} />

@@ -37,6 +37,25 @@ export function avatarPathOf(url: string | null | undefined, companyId: string):
   return avatarPathFits(path, companyId) ? path : null;
 }
 
+/**
+ * The file a card's previous photo may take with it when the photo changes or goes (D-229): a file of
+ * this company's folder in the avatars bucket whose address is exactly the one the server builds for
+ * it — no other host or bucket, no query, fragment or dot segments — and that no other card of the
+ * company shows. The path does not carry the person, so «nobody else shows it» is what makes the
+ * file this card's. `otherCards` — the photo addresses of the company's other cards that may name
+ * the same file. null — leave the storage alone.
+ */
+export function removableAvatarPath(
+  url: string | null | undefined,
+  companyId: string,
+  publicUrlOf: (path: string) => string,
+  otherCards: readonly (string | null)[],
+): string | null {
+  const path = avatarPathOf(url, companyId);
+  if (!path || url !== publicUrlOf(path)) return null;
+  return otherCards.some((other) => other === url || avatarPathOf(other, companyId) === path) ? null : path;
+}
+
 /** The largest square of the picture, whole on the short side; a tall one keeps its upper part. */
 export function squareCrop(width: number, height: number): { sx: number; sy: number; side: number } {
   const side = Math.min(width, height);

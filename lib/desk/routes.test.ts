@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { chordHref, DESK_NAV, deskAllows, deskDevToolsOpen, deskHomeFor, deskNavActive, deskRouteFor, mayHaveDeskRoute } from "./routes";
+import { chordHref, DESK_NAV, deskAllows, deskDevToolsOpen, deskHomeFor, deskNavActive, deskRouteFor, isDeskRole, mayHaveDeskRoute } from "./routes";
 
 describe("deskHomeFor (D-153)", () => {
-  it("sends the director to tasks and the secretary to the errands", () => {
+  it("sends the director to his day, the secretary to the errands, a head to his tasks", () => {
     expect(deskHomeFor("director")).toBe("/desk/today");
     expect(deskHomeFor("secretary")).toBe("/desk/errands");
+    expect(deskHomeFor("manager")).toBe("/desk/tasks");
+  });
+
+  it("gives the desk to the director, the secretary and a head — nobody else", () => {
+    for (const role of ["director", "secretary", "manager"] as const) expect(isDeskRole(role)).toBe(true);
+    for (const role of ["employee", "shopkeeper", "tv", undefined] as const) expect(isDeskRole(role)).toBe(false);
   });
 });
 
@@ -107,11 +113,37 @@ describe("deskRouteFor — the secretary", () => {
   });
 });
 
+describe("deskRouteFor — the head of a department (D-229)", () => {
+  const to = (path: string, search = "") => deskRouteFor(path, search, "manager");
+
+  it("takes his Лента and «Дела» to «Задачи», keeping the part of «Дела» he was on", () => {
+    expect(to("/feed")).toBe("/desk/tasks");
+    expect(to("/tasks")).toBe("/desk/tasks");
+    expect(to("/tasks", "?view=department")).toBe("/desk/tasks?view=department");
+    expect(to("/tasks/t9")).toBe("/desk/tasks?id=t9");
+  });
+
+  it("opens his people in «Команда» and his profile; a new person is not his", () => {
+    expect(to("/people")).toBe("/desk/team");
+    expect(to("/people/p3")).toBe("/desk/team/p3");
+    expect(to("/people/p3/edit")).toBe("/desk/team/p3?edit=1");
+    expect(to("/people/new")).toBeNull();
+    expect(to("/profile")).toBe("/desk/profile");
+  });
+
+  it("has no desk twin for the director's screens and his phone's other ones", () => {
+    for (const path of ["/pulse", "/sent", "/confirm", "/settings", "/lab", "/admin", "/secretary", "/calendar", "/notes", "/screen", "/reports", "/rating", "/shop", "/ether", "/report"]) {
+      expect(to(path)).toBeNull();
+    }
+  });
+});
+
 describe("deskRouteFor — everyone else", () => {
   it("has no desk for the team and the kiosk", () => {
-    for (const role of ["employee", "manager", "shopkeeper", "tv", undefined] as const) {
+    for (const role of ["employee", "shopkeeper", "tv", undefined] as const) {
       expect(deskRouteFor("/profile", "", role)).toBeNull();
       expect(deskRouteFor("/pulse", "", role)).toBeNull();
+      expect(deskRouteFor("/tasks", "", role)).toBeNull();
     }
   });
 });
@@ -122,7 +154,8 @@ describe("mayHaveDeskRoute", () => {
     expect(mayHaveDeskRoute("/pulse")).toBe(true);
     expect(mayHaveDeskRoute("/tasks/x")).toBe(true);
     expect(mayHaveDeskRoute("/ether")).toBe(true);
-    expect(mayHaveDeskRoute("/tasks")).toBe(false);
+    // a head's «Дела» (D-229)
+    expect(mayHaveDeskRoute("/tasks")).toBe(true);
     expect(mayHaveDeskRoute("/report")).toBe(false);
     expect(mayHaveDeskRoute("/desk/tasks")).toBe(false);
   });
@@ -138,6 +171,48 @@ describe("deskAllows and the navigation", () => {
       expect(deskAllows(path, "secretary")).toBe(true);
     }
     expect(deskAllows("/desk/tasks", "employee")).toBe(false);
+  });
+
+  it("lets the head of a department open his tasks, his team and his profile — and nothing else (D-229)", () => {
+    for (const path of ["/desk", "/desk/tasks", "/desk/tasks/", "/desk/team", "/desk/team/p1", "/desk/profile"]) {
+      expect(deskAllows(path, "manager")).toBe(true);
+    }
+    for (const path of [
+      "/desk/today",
+      "/desk/inbox",
+      "/desk/team/new",
+      "/desk/reports",
+      "/desk/errands",
+      "/desk/rating",
+      "/desk/shop",
+      "/desk/calendar",
+      "/desk/notes",
+      "/desk/notes/b/1",
+      "/desk/boards",
+      "/desk/boards/1",
+      "/desk/ether",
+      "/desk/screen",
+      "/desk/settings",
+      "/desk/settings/dictionary",
+      "/desk/settings/lab",
+      "/desk/settings/data",
+      "/desk/settings/points",
+      "/desk/tasksx",
+      "/desk/anything-new",
+    ]) {
+      expect(deskAllows(path, "manager")).toBe(false);
+    }
+    expect(deskHomeFor("manager")).toBe("/desk/tasks");
+    for (const item of DESK_NAV.manager) expect(deskAllows(item.href, "manager")).toBe(true);
+    expect(DESK_NAV.manager.map((item) => item.label)).toEqual(["Задачи", "Команда"]);
+    expect(deskNavActive("/desk/team/p1", "manager")).toBe("/desk/team");
+  });
+
+  it("keys a head's letters to his sections only", () => {
+    expect(chordHref("KeyT", "manager")).toBe("/desk/tasks");
+    expect(chordHref("KeyK", "manager")).toBe("/desk/team");
+    expect(chordHref("KeyP", "manager")).toBe("/desk/profile");
+    for (const code of ["KeyS", "KeyI", "KeyO", "KeyZ", "KeyC", "KeyN", "KeyD", "KeyA", "KeyE", "KeyH", "KeyR", "KeyM"]) expect(chordHref(code, "manager")).toBeNull();
   });
 
   it("opens the developers' tools to the director of a company with the flag, and to nobody else", () => {
@@ -179,7 +254,7 @@ describe("chordHref (D-154 wave 3)", () => {
   });
 
   it("gives every section of a role its own letter", () => {
-    for (const role of ["director", "secretary"] as const) {
+    for (const role of ["director", "secretary", "manager"] as const) {
       const keys = DESK_NAV[role].map((item) => item.key);
       expect(keys.every(Boolean)).toBe(true);
       expect(new Set([...keys, "P"]).size).toBe(keys.length + 1);

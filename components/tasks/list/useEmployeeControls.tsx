@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useFlightTarget } from "@/components/feed/FlightTarget";
 import { PeoplePicker } from "@/components/people/PeoplePicker";
@@ -10,10 +10,12 @@ import { SHEET_CLOSE_MS } from "@/components/ui/Sheet";
 import { toast } from "@/components/ui/Toast";
 import { haptic } from "@/lib/haptics";
 import { shortName } from "@/lib/people/names";
+import { useMyBranch } from "@/lib/people/org-queries";
+import { useRoster } from "@/lib/people/roster";
 import { bossText } from "@/lib/tasks/issued";
 import { NOT_MINE, requestToast } from "@/lib/tasks/lifecycle";
 import { showHandedIn, type TaskActions } from "@/lib/tasks/mutations";
-import type { TaskWithPeople } from "@/lib/tasks/queries";
+import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 import { TEXT } from "@/lib/tasks/status-text";
 import { flyAway, flyInto } from "@/lib/ui/flyAway";
 
@@ -21,9 +23,14 @@ import type { EmployeeAction } from "./EmployeeKeys";
 
 /**
  * `timeOnly` — «Не могу» opened from the deadline capsule: only its «Нужно больше времени» (D-187).
- * `delegate` — a head's «Передать…» (D-223): the people of the branch, a word to them.
+ * `suggest` — «Это не ко мне» of an employee: a colleague suggested to whoever runs the task (D-128).
+ * `delegate` — a head's «Делегировать» (D-223, D-226): the people of the branch, a word to them.
+ * `pass` — a head's «Передать» (D-226): anybody of the team, a word to them; the task leaves the head.
  */
-type SheetState = { name: "ask" | "cant" | "report" | "pass" | "delegate"; taskId: string; words?: string; timeOnly?: boolean } | null;
+type SheetState = { name: "ask" | "cant" | "report" | "suggest" | "delegate" | "pass"; taskId: string; words?: string; timeOnly?: boolean } | null;
+
+/** The statuses a holder may still hand the task on from (`pass_task`, `delegate_task`). */
+const HANDABLE = new Set(["sent", "accepted", "rework"]);
 
 /**
  * What the employee's three buttons do, wherever a task shows them — a card of «Мои дела»
@@ -43,18 +50,37 @@ export function useEmployeeControls({
   companyId,
   tasks,
   branch = null,
+  me = null,
 }: {
   actions: TaskActions;
   companyId: string;
   tasks: readonly TaskWithPeople[];
-  /** The people under the reader, when the reader heads a department: whom «Передать…» offers (D-223). */
+  /** The people under the reader, when the reader heads a department: whom «Делегировать» offers (D-223). */
   branch?: ReadonlySet<string> | null;
-}): { press: (action: EmployeeAction, task: TaskWithPeople, card?: HTMLElement | null) => void; sheets: ReactNode } {
+  /** The reader: a manager holding a task may «Передать» it to anybody of the team (D-226). */
+  me?: Pick<Me, "userId" | "role"> | null;
+}): { press: (action: EmployeeAction, task: TaskWithPeople, card?: HTMLElement | null) => void; sheets: ReactNode; canPass: (task: TaskWithPeople) => boolean } {
   const queryClient = useQueryClient();
   const flight = useFlightTarget();
   const [sheet, setSheet] = useState<SheetState>(null);
-  // the head's word to the person a task is passed to (D-223), kept while the picker is up
-  const [passNote, setPassNote] = useState("");
+  // the head's word to the person a task is delegated or passed to, kept while the picker is up
+  const [handNote, setHandNote] = useState("");
+  // «Передать» offers the whole team but the reader: the director and the screen are not in it (D-226)
+  const roster = useRoster();
+  const notTeam = useMemo(
+    () => [...(me ? [me.userId] : []), ...(roster.data ?? []).filter((person) => person.role === "director").map((person) => person.id)],
+    [me, roster.data],
+  );
+  // a task of the head's own tree is his to delegate, never to pass on: the copy would stay with
+  // his department and he would accept it himself — `pass_task` refuses it, so the key is not offered
+  const { reach } = useMyBranch(me?.userId, me?.role === "manager");
+  const canPass = (task: TaskWithPeople) =>
+    Boolean(actions.pass) &&
+    me?.role === "manager" &&
+    reach.departments.size > 0 &&
+    task.assignee_id === me.userId &&
+    HANDABLE.has(task.status) &&
+    !(task.department_id && reach.departments.has(task.department_id));
   // the card «Выполнено» was pressed on: its copy goes up from there once the report is handed in
   const reportCard = useRef<{ taskId: string; node: HTMLElement } | null>(null);
   // the task the sheets were last opened for: they stay mounted while they slide away
@@ -95,9 +121,9 @@ export function useEmployeeControls({
       open({ name: "cant", taskId: task.id, timeOnly: true });
       return;
     }
-    if (action === "pass") {
-      setPassNote("");
-      open({ name: "delegate", taskId: task.id });
+    if (action === "delegate" || action === "pass") {
+      setHandNote("");
+      open({ name: action, taskId: task.id });
       return;
     }
     reportCard.current = action === "complete" && card ? { taskId: task.id, node: card } : null;
@@ -117,31 +143,37 @@ export function useEmployeeControls({
         }}
       />
       {sheetTask && branch && actions.delegate ? (
-        // «Передать…» (D-223): the one people picker (D-108), the branch only; a tap on a name passes it
+        // «Делегировать» (D-223, D-226): the one people picker (D-108), the branch only; a tap on a name delegates
         <PeoplePicker
           open={sheet?.name === "delegate"}
           onClose={() => setSheet((was) => (was?.name === "delegate" ? null : was))}
-          title="Кому передать?"
+          title="Кому делегировать?"
           subject={sheetTask.title}
           hint="Задача останется на вас, человек получит её с вашими словами и голосом"
           onlyIds={branch}
           hideIds={[sheetTask.assignee_id]}
-          footer={
-            <input
-              type="text"
-              value={passNote}
-              onChange={(event) => setPassNote(event.target.value)}
-              maxLength={500}
-              placeholder="Пару слов — по желанию"
-              aria-label="Слова тому, кому передаёте"
-              data-testid="delegate-note"
-              className="field min-h-[44px] w-full px-3 text-[16px] outline-none placeholder:text-muted focus:border-accent"
-            />
-          }
+          footer={<NoteField value={handNote} onChange={setHandNote} label="Слова тому, кому делегируете" testId="delegate-note" />}
           onPick={(person) => {
             haptic(12);
-            actions.delegate?.({ taskId: sheetTask.id, assigneeId: person.id, assigneeName: person.full_name, note: passNote.trim() || undefined });
-            setPassNote("");
+            actions.delegate?.({ taskId: sheetTask.id, assigneeId: person.id, assigneeName: person.full_name, note: handNote.trim() || undefined });
+            setHandNote("");
+          }}
+        />
+      ) : null}
+      {sheetTask && canPass(sheetTask) ? (
+        // «Передать» (D-226): the whole team but the reader — the task leaves the head for good
+        <PeoplePicker
+          open={sheet?.name === "pass"}
+          onClose={() => setSheet((was) => (was?.name === "pass" ? null : was))}
+          title="Кому передать?"
+          subject={sheetTask.title}
+          hint="Задача уйдёт от вас совсем"
+          hideIds={notTeam}
+          footer={<NoteField value={handNote} onChange={setHandNote} label="Слова тому, кому передаёте" testId="pass-note" />}
+          onPick={(person) => {
+            haptic(12);
+            actions.pass?.({ taskId: sheetTask.id, assigneeId: person.id, assigneeName: person.full_name, note: handNote.trim() || undefined });
+            setHandNote("");
           }}
         />
       ) : null}
@@ -163,17 +195,20 @@ export function useEmployeeControls({
             toast(bossText(reason.startsWith(NOT_MINE) ? "Вернул директору" : "Сообщил директору", sheetTask));
           }}
           onPass={(words) => {
-            // the sheet leaves first, the picker slides in after it (as «Все действия» does)
+            // the sheet leaves first, the picker slides in after it (as «Все действия» does); a head
+            // hands it on himself — «Кому передать?» and the task is gone, no hint to anybody (D-226)
             const taskId = sheetTask.id;
+            const head = canPass(sheetTask);
             setSheet(null);
-            setTimeout(() => open({ name: "pass", taskId, words }), SHEET_CLOSE_MS);
+            if (head) setHandNote(words);
+            setTimeout(() => open({ name: head ? "pass" : "suggest", taskId, words }), SHEET_CLOSE_MS);
           }}
         />
       ) : null}
       {sheetTask ? (
         <PeoplePicker
-          open={sheet?.name === "pass"}
-          onClose={() => setSheet((was) => (was?.name === "pass" ? null : was))}
+          open={sheet?.name === "suggest"}
+          onClose={() => setSheet((was) => (was?.name === "suggest" ? null : was))}
           title={TEXT.passTitle}
           subject={sheetTask.title}
           hint={bossText(TEXT.passHint, sheetTask)}
@@ -228,5 +263,21 @@ export function useEmployeeControls({
     </>
   );
 
-  return { press, sheets };
+  return { press, sheets, canPass };
+}
+
+/** The word that rides with a hand-on — the subtask's or the new task's first line, and its push. */
+function NoteField({ value, onChange, label, testId }: { value: string; onChange: (value: string) => void; label: string; testId: string }) {
+  return (
+    <input
+      type="text"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      maxLength={500}
+      placeholder="Пару слов — по желанию"
+      aria-label={label}
+      data-testid={testId}
+      className="field min-h-[44px] w-full px-3 text-[16px] outline-none placeholder:text-muted focus:border-accent"
+    />
+  );
 }

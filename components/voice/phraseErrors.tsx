@@ -31,10 +31,6 @@ export const ERROR_VIEW: Record<IngestErrorCode, ErrorView> = {
   rate_limited: { line: "Слишком часто. Минуту подожду", action: "retry" },
   upload_failed: { line: "Не смог сохранить аудио — повторить?", action: "retry" },
   network: { line: "Нет связи. Попробую ещё раз", action: "retry" },
-  // a head's phrase (D-222): what a head may not give — the words are kept, «Сделать задачей» picks a person of the branch
-  manager_tasks_only: { line: "Руководитель выдаёт задачи своим людям", showTranscript: true, action: "manual" },
-  not_your_person: { line: "Этот человек не в вашем отделе", showTranscript: true, action: "manual" },
-  no_department: { line: "У вас пока нет отдела — задачи выдаёт директор", showTranscript: true },
   unknown: { line: "Что-то пошло не так — повторить?", action: "retry" },
 };
 
@@ -57,10 +53,6 @@ export const ERROR_THING: Record<IngestErrorCode, GlyphId | null> = {
   parse_failed: "question",
   parse_refused: "question",
   parse_empty: "question",
-  // the card that cannot go (D-222)
-  manager_tasks_only: "card-x",
-  not_your_person: "card-x",
-  no_department: "card-x",
   unknown: "question",
 };
 

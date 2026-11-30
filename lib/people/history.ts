@@ -97,6 +97,7 @@ export const SERVICE_SOURCES: readonly { table: string; column: string; why: str
   // a duplicate made head by mistake still goes: the department stays «Без руководителя» (set
   // null), and the «Удалить» dialog asks for its new head first (D-221)
   { table: "departments", column: "head_id", why: "the head's place: set null, the department waits for another head" },
+  { table: "tasks", column: "passed_by", why: "who passed the task on (D-226): set null — the one who did held the old task, and that is the history" },
 ];
 
 /** Written about the person by the robot; the key does not cascade, so the delete clears them first. */

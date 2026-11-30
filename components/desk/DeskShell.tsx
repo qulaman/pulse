@@ -179,7 +179,8 @@ function useDeskKeys(role: DeskRole, panel: { isOpen: boolean; close: () => void
 
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      if (role === "director" && isCommandKey(event)) {
+      // the director's order line; a head's search of his sections and tasks (D-229) — the same field id
+      if (role !== "secretary" && isCommandKey(event)) {
         if (focusCommandLine()) event.preventDefault();
         return;
       }
@@ -285,12 +286,14 @@ function DeskSignals({ role, meId }: { role: DeskRole; meId: string }) {
   const pathname = usePathname();
   const settled = useSettled();
   const secretary = role === "secretary";
-  const errands = useErrands(settled);
-  const visits = useVisits(settled);
+  // a head's tab says his «Задачи» number alone (D-229): the requests and the door are not his
+  const isHead = role === "manager";
+  const errands = useErrands(settled && !isHead);
+  const visits = useVisits(settled && !isHead);
   const catalogue = useSecretaryActions(settled && secretary);
   // the director's answer leaves the secretary's tab a minute after it came
   const now = useNow(secretary ? 10_000 : 60_000);
-  const sound = useDeskSound(role);
+  const sound = useDeskSound(secretary ? "secretary" : "director");
   const unlocked = useAudioUnlocked();
   // a reminder of his own that has just rung on this desk (D-177) says itself in the tab
   const reminder = useReminderFlag();
@@ -476,18 +479,33 @@ function frameShortcuts(role: DeskRole): Shortcut[] {
 }
 
 /**
- * The desk of the director and the secretary (D-153): side navigation, the top bar with the order
- * line, the screen in `<main>` — the only part that scrolls — and the right-hand panel as a third
+ * The desk of the director, the secretary and a head of a department (D-153, D-229): side navigation,
+ * the top bar with the order line (a head's — his search, no order line), the screen in `<main>` — the only part that scrolls — and the right-hand panel as a third
  * column of the grid while something is open in it. The navigation folds to icons and the panel
  * is as wide as it was left (D-154 wave 3): both remembered by the browser, the fold also by a
  * cookie the layout reads (`navFolded`), so the first frame is drawn right. A screen the role may
  * not have (the secretary's direct address to the director's tasks) leads to the role's desk home.
  */
-export function DeskShell({ me, role, brand, navFolded = false, children }: { me: Me; role: DeskRole; brand: DeskBrand; navFolded?: boolean; children: ReactNode }) {
+export function DeskShell({
+  me,
+  role,
+  brand,
+  navFolded = false,
+  preview = false,
+  children,
+}: {
+  me: Me;
+  role: DeskRole;
+  brand: DeskBrand;
+  navFolded?: boolean;
+  /** a /dev sandbox draws the frame round fixtures, outside `/desk`: no address of the role to guard */
+  preview?: boolean;
+  children: ReactNode;
+}) {
   const panel = useDeskPanelState();
   const pathname = usePathname();
   const router = useRouter();
-  const allowed = deskAllows(pathname, role);
+  const allowed = preview || deskAllows(pathname, role);
   const narrow = useMediaQuery("(max-width: 959px)");
   const folded = useSyncExternalStore(subscribeFrame, () => readNavFolded() ?? navFolded, () => navFolded);
   const panelWidth = useSyncExternalStore(subscribeFrame, () => readPanelWidth() ?? PANEL_DEFAULT, () => PANEL_DEFAULT);

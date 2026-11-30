@@ -34,10 +34,11 @@ const SAVE_REFUSALS: Record<string, RpcRefusal> = {
  * A department created or written whole (D-221): its name, its head and where it stands. One RPC
  * under the caller's own rights — the rules (who may, a head of this company, no loop) live in the
  * SQL; a head who was an employee becomes a manager in the same step. A repeat with the same
- * `client_request_id` gets the first answer back.
+ * `client_request_id` gets the first answer back. A head of a department splits their own into
+ * groups (D-229): the SQL lets them write the departments under their own and nothing else.
  */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director", "secretary"],
+  ["director", "secretary", "manager"],
   async ({ req, body }) => {
     const supabase = await userSupabase(req);
     const { data, error } = await supabase.rpc("save_department", {

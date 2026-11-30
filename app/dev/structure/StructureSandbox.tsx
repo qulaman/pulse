@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useState } from "react";
 
 import "@/app/desk/journal.css";
@@ -7,14 +8,20 @@ import "@/app/desk/graphite.css";
 import "@/app/desk/team.css";
 import "@/app/desk/structure.css";
 
+import { DeskAddress } from "@/components/desk/DeskAddress";
+import { DeskScope } from "@/components/desk/DeskScope";
 import type { StructureActions } from "@/components/desk/team/DepartmentDialogs";
 import { TeamStructure } from "@/components/desk/team/TeamStructure";
+import { TeamTable } from "@/components/desk/team/TeamTable";
 import { StructureList } from "@/components/people/StructureList";
+import type { Load } from "@/lib/people/loads";
 import { applyDelete, applyJoin, applySave, headedBy, type Department } from "@/lib/people/org";
 import { DepartmentRefusal } from "@/lib/people/org-mutations";
-import type { Person } from "@/lib/people/queries";
+import { departmentKeys } from "@/lib/people/org-queries";
+import { peopleKeys, type Person } from "@/lib/people/queries";
+import type { Me } from "@/lib/tasks/queries";
 
-import { CASES, companyOf, stateFor, type StructureCase } from "./fixtures";
+import { CASES, companyOf, HEAD_ID, headCompanyOf, stateFor, type StructureCase } from "./fixtures";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -23,7 +30,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * the page's own copy — the SQL's refusals played here (`name_taken`, `head_taken`, `cycle`) — or
  * the phone's read-only list (`?phone=1`). Nothing is read or written.
  */
-export function StructureSandbox({ initialCase, phone, theme }: { initialCase: StructureCase; phone: boolean; theme: "dark" | "light" }) {
+export function StructureSandbox({ initialCase, phone, theme, asHead = false }: { initialCase: StructureCase; phone: boolean; theme: "dark" | "light"; asHead?: boolean }) {
   const [which, setWhich] = useState<StructureCase>(initialCase);
   const [company, setCompany] = useState(() => companyOf(initialCase));
   const [openId, setOpenId] = useState<string | null>(null);
@@ -102,6 +109,15 @@ export function StructureSandbox({ initialCase, phone, theme }: { initialCase: S
     );
   }
 
+  if (asHead) {
+    return (
+      <div className="min-h-dvh py-6" style={{ background: "var(--page)", color: "var(--text)", paddingLeft: 277, paddingRight: 28 }}>
+        {switcher}
+        <HeadDesk key={which} which={which} />
+      </div>
+    );
+  }
+
   return (
     // the desk's work area as wide as on /desk: the side menu and the gutters taken off (1440 → 1135, 1280 → 975)
     <div className="min-h-dvh py-6" style={{ background: "var(--page)", color: "var(--text)", paddingLeft: 277, paddingRight: 28 }}>
@@ -123,6 +139,43 @@ export function StructureSandbox({ initialCase, phone, theme }: { initialCase: S
         />
       </div>
     </div>
+  );
+}
+
+/** Rings for the head's grid: loads made from the sandbox's states, the same every time. */
+function loadsOf(people: readonly Person[]): Record<string, Load> {
+  const loads: Record<string, Load> = {};
+  for (const person of people) {
+    const state = stateFor(person);
+    if (state === "work") loads[person.id] = { active: 2, overdue: 0, review: 0, nearest: null, waiting: 0 };
+    if (state === "late") loads[person.id] = { active: 2, overdue: 1, review: 0, nearest: "2026-11-27T06:00:00Z", waiting: 0 };
+    if (state === "review") loads[person.id] = { active: 1, overdue: 0, review: 1, nearest: null, waiting: 0 };
+    if (state === "waiting" || state === "stale") loads[person.id] = { active: 1, overdue: 0, review: 0, nearest: null, waiting: 1 };
+  }
+  return loads;
+}
+
+/**
+ * The very «Команда» of a head (`?as=head`, D-229) on the sandbox's company: the desk's screen with
+ * Марат as `me`, the roster, the departments and the loads put in the cache up front. Writes go to
+ * the server as on the desk — the screenshots answer them in the browser; nothing is written here.
+ */
+function HeadDesk({ which }: { which: StructureCase }) {
+  const queryClient = useQueryClient();
+  const [me] = useState<Me>(() => {
+    const company = headCompanyOf(which);
+    queryClient.setQueryData(peopleKeys.all, company.people);
+    queryClient.setQueryData(departmentKeys.all, company.departments);
+    queryClient.setQueryData(["tasks", "team-loads"], loadsOf(company.people));
+    const head = company.people.find((p) => p.id === HEAD_ID);
+    return { userId: HEAD_ID, companyId: "dev-company", role: "manager", isActive: true, fullName: head?.full_name ?? "Руководитель" };
+  });
+  return (
+    <DeskAddress>
+      <DeskScope me={me} role="director" pointsEnabled={false}>
+        <TeamTable />
+      </DeskScope>
+    </DeskAddress>
   );
 }
 

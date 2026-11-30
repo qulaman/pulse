@@ -50,10 +50,6 @@ export const ERROR_ACT: Record<IngestErrorCode, MascotAct> = {
   // «долго думаю», «слишком часто»: a look at the watch
   ai_timeout: "watch",
   rate_limited: "watch",
-  // a head's phrase the rules do not let go (D-222): a shrug — not a mishearing
-  manager_tasks_only: "shrug",
-  not_your_person: "shrug",
-  no_department: "shrug",
 };
 
 /** mm:ss since the hold started; the caption paints it without re-rendering the board. */

@@ -336,7 +336,8 @@ function TasksView({
   const archiveStatus = archiveStatusOf(status);
   // the archive is the director's own (with words typed — the company's, kept to the lane below);
   // the departments' closed pages come with their own list
-  const archive = useTaskArchive(me.userId, { range, who, status: archiveStatus, text: query }, archiveTab && whose !== "departments");
+  // the director's archive is his lane, as his list is (D-224): a closed task of another author stays in «Закрытые»
+  const archive = useTaskArchive(me.userId, { range, who, status: archiveStatus, text: query }, archiveTab && whose !== "departments", me.role === "director");
   const search = useTaskSearch({ text: query, assignees: who ? [who] : NO_PEOPLE, closedOnly: true, enabled: !archiveTab });
   const archiveLoad = whose === "departments" ? READY : loadStateOf(archive.query);
   const archiveRows = useMemo(() => (whose === "departments" ? NO_TASKS : archive.rows.filter((task) => fitsWhose(task, whose))), [archive.rows, whose]);

@@ -26,7 +26,9 @@ export const PATCH = withAuth<SettingsPatch>(
     const supabase = await userSupabase(req);
     const { data, error } = await supabase.rpc("update_company_settings", { patch: patch as Json });
     if (error) {
-      return rpcFailure(error, { forbidden: NO_ACCESS }, "update_company_settings");
+      // the base refuses a value its sweeps could not read (a clock, a number of days) — zod above
+      // lets nearly all of them through already, this is the answer for what it missed
+      return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: [400, "Неверное значение настройки", "validation_error"] }, "update_company_settings");
     }
     return apiOk({ settings: parseCompanySettings(data) });
   },

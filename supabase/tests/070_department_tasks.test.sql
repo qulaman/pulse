@@ -645,7 +645,7 @@ select is(
 select is(
   (select m.content || ' / ' || (m.meta ->> 'delegated_to')
      from task_messages m where m.task_id = '07000000-0000-0000-0000-000000000101' and m.meta ? 'delegated_to'),
-  'Передал: Айгуль pgtap-070 / ' || (select r ->> 'child_task_id' from r070 where k = 'd1'),
+  'Делегировал: Айгуль pgtap-070 / ' || (select r ->> 'child_task_id' from r070 where k = 'd1'),
   'the manager''s task says who does it now'
 );
 select is(
@@ -653,7 +653,7 @@ select is(
      from task_messages m, r070
     where r070.k = 'd1' and m.task_id = (r070.r ->> 'child_task_id')::uuid
       and (m.meta ? 'delegated_from' or m.meta ? 'handoff_note')),
-  'Передана от Марат / Возьмите цифры у склада',
+  'Делегировал Марат / Возьмите цифры у склада',
   'the subtask says where it came from, and the manager''s word'
 );
 select ok(

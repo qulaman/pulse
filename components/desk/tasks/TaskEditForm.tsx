@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { delegateWords, takeOverWords } from "@/lib/desk/departments";
 import { shortName } from "@/lib/people/names";
-import { useDepartments } from "@/lib/people/org-queries";
+import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { useRoster } from "@/lib/people/roster";
 import { delegatesByParent, isDirectorTask } from "@/lib/tasks/department";
 import { useSubtasks } from "@/lib/tasks/department-queries";
@@ -110,7 +110,11 @@ function GrowArea({
 export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved: boolean) => void }) {
   const task = desk.task as TaskWithPeople;
   const roster = useRoster();
-  const meId = useMe().data?.userId ?? null;
+  const meData = useMe().data;
+  const meId = meData?.userId ?? null;
+  // a head changes his department's task inside his branch (D-229): «Кому» offers his people only
+  const head = meData?.role === "manager";
+  const { branch } = useMyBranch(meId ?? undefined, head);
   const reach = useCallFirst();
   const hours = useQuietHours();
   const [draft, setDraft] = useState<EditDraft>(() => draftOf(task));
@@ -126,8 +130,9 @@ export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved:
     () =>
       (roster.data ?? [])
         .filter((person) => person.id !== meId || person.id === task.assignee_id)
+        .filter((person) => !head || branch.has(person.id) || person.id === task.assignee_id)
         .map((person) => ({ id: person.id, full_name: person.full_name, position: person.position })),
-    [roster.data, meId, task.assignee_id],
+    [roster.data, meId, task.assignee_id, head, branch],
   );
   // a person picked before the work was handed in is not sent once it is (canChangePerson)
   const plan = withoutMove(planOf(task, draft), task);
@@ -148,7 +153,7 @@ export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved:
   const subtasks = useSubtasks(passable ? task.id : null);
   const delegate = delegatesByParent(subtasks.data ?? []).get(task.id) ?? null;
   // a department's task given to another person by the director becomes his (D-224)
-  const downLine = moving && takeOverWords(task) ? takeOverWords(task) : delegate ? delegateWords(task, delegate, { moving: Boolean(plan.assignee), changed: plan.changed }) : null;
+  const downLine = moving && !head && takeOverWords(task) ? takeOverWords(task) : delegate ? delegateWords(task, delegate, { moving: Boolean(plan.assignee), changed: plan.changed }) : null;
 
   const set = (patch: Partial<EditDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));

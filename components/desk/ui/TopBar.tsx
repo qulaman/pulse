@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { DirectorBusyLine } from "@/components/desk/calendar/DirectorBusyLine";
 import { DeskPulse } from "@/components/desk/ui/DeskPulse";
 import { CommandLine } from "@/components/desk/CommandLine";
+import { HeadSearch } from "@/components/desk/HeadSearch";
 import { useScreenKeys } from "@/components/desk/team/keys";
 import { Menu, type MenuItem } from "@/components/desk/ui/Menu";
 import { Avatar } from "@/components/desk/ui/PersonCell";
@@ -170,7 +171,8 @@ function SecretaryCalls() {
 export function TopBar({ fullName, role, folded = false, onToggleNav }: { fullName: string; role: DeskRole; folded?: boolean; onToggleNav?: () => void }) {
   return (
     <header className="desk-head flex h-[72px] shrink-0 items-center gap-4 border-b border-border px-6">
-      {role === "director" ? <CommandLine /> : <SecretaryCalls />}
+      {/* a head has no order line — voice and the parser are the director's (D-229): his line finds */}
+      {role === "director" ? <CommandLine /> : role === "manager" ? <HeadSearch /> : <SecretaryCalls />}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <DeskPulse />
         <ThemeButton />

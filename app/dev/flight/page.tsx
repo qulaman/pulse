@@ -29,6 +29,7 @@ function task(id: string, status: TaskStatus, title: string, body: string | null
     parent_task_id: null,
     delegated_from: null,
     department_id: null,
+    passed_by: null,
     passed_to: null,
     group_id: null,
     title,

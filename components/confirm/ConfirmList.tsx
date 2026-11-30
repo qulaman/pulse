@@ -6,9 +6,8 @@ import { DeadlineSheet } from "@/components/confirm/DeadlineSheet";
 import { EntityCard } from "@/components/confirm/EntityCard";
 import { useLearnName } from "@/components/dictionary/useLearnName";
 import { PeoplePicker } from "@/components/people/PeoplePicker";
-import { departmentQuestion, pickedMatch } from "@/lib/confirm/department";
 import { namesById } from "@/lib/confirm/entities";
-import { useMyBranch } from "@/lib/people/org-queries";
+import { departmentQuestion, pickedMatch } from "@/lib/confirm/department";
 import { useRoster } from "@/lib/people/roster";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { useIngestStore } from "@/lib/store/ingest";
@@ -39,10 +38,6 @@ export function ConfirmList({
   const me = useMe();
   const myId = me.data?.userId;
   const pointsEnabled = usePointsEnabled().data === true;
-  // a head gives tasks to the people of the branch only (D-222): the cards offer nobody else
-  const head = me.data?.role === "manager";
-  const { branch } = useMyBranch(myId, head);
-  const only = head ? branch : null;
 
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [deadlineIndex, setDeadlineIndex] = useState<number | null>(null);
@@ -51,18 +46,17 @@ export function ConfirmList({
   const people = useMemo(
     () =>
       (roster.data ?? [])
-        .filter((user) => user.id !== myId && (!only || only.has(user.id)))
+        .filter((user) => user.id !== myId)
         .map((user) => ({ user_id: user.id, full_name: user.full_name })),
-    [roster.data, myId, only],
+    [roster.data, myId],
   );
 
   const learnName = useLearnName();
 
   const pickAssignee = (index: number, user: { user_id: string; full_name: string }) => {
-    // a name the AI could not place, now placed by hand: remembered at once, «Отменить» 5 s (D-192) —
-    // the company's dictionary is the director's to teach; a head's pick only places the card
+    // a name the AI could not place, now placed by hand: remembered at once, «Отменить» 5 s (D-192)
     const before = entities[index];
-    if (before && !head) learnName(before, user);
+    if (before) learnName(before, user);
     editEntity(index, {
       assignee_id: user.user_id,
       assignee_name: null,
@@ -113,7 +107,6 @@ export function ConfirmList({
         open={openAssignee !== null}
         onClose={() => onAssigneeIndex(null)}
         title="Кому?"
-        onlyIds={only}
         subject={openAssignee?.kind === "task" ? openAssignee.title : null}
         hint={
           departmentQuestion(openAssignee?.assignee) ??

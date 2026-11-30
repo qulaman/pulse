@@ -10,7 +10,7 @@
  * where their work lives («Задачи человека», «Отчёты человека», «Начислить очки…»), today's
  * availability, the login, and the move that ends something, last and red.
  */
-import { canChangeAccess, canEditPerson, canResetLogin, type Who } from "@/lib/people/access";
+import { canChangeAccess, canEditPerson, canHeadEdit, canResetLogin, type Who } from "@/lib/people/access";
 import { isTeamMember } from "@/lib/people/team";
 import type { Database } from "@/lib/supabase/types";
 
@@ -41,7 +41,11 @@ export type MoveContext = {
   reportsOn?: boolean;
   /** Open work still on a person who left — «Передать задачи…» shows while there is some. */
   held?: number;
+  /** A head's branch (D-229, `useMyBranch`): he edits the cards of these people only, in his own way. */
+  branch?: ReadonlySet<string>;
 };
+
+const NOBODY: ReadonlySet<string> = new Set();
 
 export type PersonMoveSet = {
   /** The buttons of the head, in this order. */
@@ -58,7 +62,8 @@ export function personMoves(person: MovePerson, ctx: MoveContext): PersonMoveSet
   const director = viewer.role === "director";
   const member = isTeamMember(person);
   const kiosk = person.role === "tv";
-  const mayEdit = canEditPerson(viewer, person);
+  // a head (D-229): the cards of his own working people, never his own here (that is the profile's)
+  const mayEdit = viewer.role === "manager" ? canHeadEdit(viewer, person, ctx.branch ?? NOBODY) : canEditPerson(viewer, person);
   const access = canChangeAccess(viewer, person);
 
   const main: Move[] = [];

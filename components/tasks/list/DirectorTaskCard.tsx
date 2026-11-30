@@ -9,6 +9,7 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
+import { handoffSteps } from "@/lib/tasks/handoffs";
 import { delegateStage, directorBylineParts, type Delegate } from "@/lib/tasks/issued";
 import { BLIND_NUDGE_HINT, firstMoveOf, isWaiting, keysBesideCall, keysFor, type DeskAction, type DeskReason, type FirstMove } from "@/lib/tasks/reasons";
 import { isWorking, untilWords, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
@@ -469,7 +470,7 @@ export function DirectorTaskCard({
 
       <div className="mt-4">
         {/* the date is the head's; the steps say how much of the time is gone (D-187) */}
-        <TaskPath steps={stepsOf(task, now)} now={now} clock={pathClockOf(task, now)} />
+        <TaskPath steps={stepsOf(task, now)} now={now} clock={pathClockOf(task, now)} branch={delegate ? handoffSteps({ delegate }) : undefined} />
       </div>
 
       {/* D-32: until it is accepted, the push receipt in words — «не открывал с 9:14» */}

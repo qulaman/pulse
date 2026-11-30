@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
@@ -62,7 +62,7 @@ function faceFree(): boolean {
  * this tab parked comes back to the face by itself when its cards are ready and the director is
  * on Пульс — he saw «разберу, как появится сеть» and is waiting for them.
  */
-function useKeptReplay(userId: string | undefined, pathname: string, home: string) {
+function useKeptReplay(userId: string | undefined, pathname: string) {
   const queryClient = useQueryClient();
   // read at the end of a round, not a reason to start one
   const at = useRef(pathname);
@@ -83,7 +83,7 @@ function useKeptReplay(userId: string | undefined, pathname: string, home: strin
         void queryClient.invalidateQueries({ queryKey: ["calendar"] });
       }
       const back = ready.find((phrase) => wasParkedHere(phrase.id));
-      if (back && at.current === home && faceFree() && document.visibilityState === "visible") {
+      if (back && at.current === "/pulse" && faceFree() && document.visibilityState === "visible") {
         useIngestStore.getState().restore(back);
       }
     },
@@ -115,9 +115,8 @@ function readyLine(phrase: KeptPhrase): string {
  * pill — «Ждёт сети: 2 записи» while they are on their way, «Запись 14:05: 2 задачи · открыть»
  * when one waits for his tap. The phrase on the face right now is the face's business.
  */
-export function KeptPhrases({ home = "/pulse" }: { home?: string } = {}) {
+export function KeptPhrases() {
   const me = useMe();
-  const router = useRouter();
   const userId = me.data?.userId;
   const pathname = usePathname();
   const phrases = usePhrases(userId);
@@ -129,7 +128,7 @@ export function KeptPhrases({ home = "/pulse" }: { home?: string } = {}) {
   useEffect(() => {
     bindIngestOwner(userId ?? null);
   }, [userId]);
-  useKeptReplay(userId, pathname, home);
+  useKeptReplay(userId, pathname);
 
   const view = keptView(phrases, live);
   // one pill at a time: while a phrase is on the face (its draft pill, its overlay) this one waits
@@ -146,12 +145,7 @@ export function KeptPhrases({ home = "/pulse" }: { home?: string } = {}) {
 
   const open = () => {
     if (view.kind !== "ready") return;
-    if (!restore(view.phrase)) {
-      toast("Сначала закончите с текущей фразой");
-      return;
-    }
-    // a head's cards live under the face on Пульс only (D-222): the phrase is taken there
-    if (home !== "/pulse" && pathname !== home) router.push(home);
+    if (!restore(view.phrase)) toast("Сначала закончите с текущей фразой");
   };
 
   return (

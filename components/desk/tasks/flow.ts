@@ -6,6 +6,7 @@ import { writeDeskAddress } from "@/components/desk/DeskAddress";
 import { withParams } from "@/lib/desk/address-state";
 import { inPlaceOf, widthBucket } from "@/lib/desk/tasks";
 import type { BoardTask } from "@/lib/pulse/board";
+import { isDirectorTask } from "@/lib/tasks/department";
 import type { DeskReason } from "@/lib/tasks/desk";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { reasonFor } from "@/lib/tasks/overview";
@@ -119,16 +120,18 @@ export function usePanelFlow(ids: readonly string[], openId: string | null, open
 }
 
 /**
- * The board as one director's lists read it (D-154): `rows` — his own (only the author's answer
- * closes a question), `boardById` — every row of the company, `reasons` — why each of his tasks
- * waits on him (`reasonFor`). Kept by identity while nothing under them changes.
+ * The board as one director's lists read it (D-154, D-224): `rows` — the rows of his lane, every task
+ * with no department whoever gave it (the lane he runs, `can_run_task`: another director's order, a
+ * head's from before the departments — its question, its request for time and its refusal are his to
+ * answer), `boardById` — every row of the company, `reasons` — why each task of his list waits on him
+ * (`reasonFor`). Kept by identity while nothing under them changes.
  */
-export function useDirectorBoard(board: readonly BoardTask[], all: readonly TaskWithPeople[], meId: string, now: Date) {
+export function useDirectorBoard(board: readonly BoardTask[], all: readonly TaskWithPeople[], _meId: string, now: Date) {
   const rows = useMemo(() => {
     const map = new Map<string, BoardTask>();
-    for (const row of board) if (row.author_id === meId) map.set(row.id, row);
+    for (const row of board) if (isDirectorTask(row)) map.set(row.id, row);
     return map;
-  }, [board, meId]);
+  }, [board]);
   const boardById = useMemo(() => new Map(board.map((row) => [row.id, row])), [board]);
   const reasons = useMemo(() => {
     const map = new Map<string, DeskReason>();

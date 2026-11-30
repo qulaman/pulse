@@ -7,7 +7,6 @@ import { AuthError, getSessionProfile, homeForRole } from "@/lib/auth";
 import { loadBrand } from "@/lib/brand";
 import { NAV_COOKIE, navFoldedFromCookie } from "@/lib/desk/frame";
 import { isDeskRole } from "@/lib/desk/routes";
-import { canManageTeam } from "@/lib/routes";
 
 import "./journal.css";
 // «Графит» (D-171) over the journal: after it, so a tie of specificity is its
@@ -51,9 +50,10 @@ import "./transitions.css";
 export const metadata: Metadata = { title: "Pulse" };
 
 /**
- * The desk (D-153): the director's and the secretary's working surface on a computer, a shell of
- * its own like the wall's (`app/tv/layout.tsx`). Everyone else goes home; the screens below are
- * client pages over the same hooks as the phone.
+ * The desk (D-153): the director's, the secretary's and a head's (D-229) working surface on a
+ * computer, a shell of its own like the wall's (`app/tv/layout.tsx`). Everyone else goes home; the
+ * screens below are client pages over the same hooks as the phone, and every section the role may
+ * not have turns it home on the server (`guardDesk` in the section's layout).
  */
 export default async function DeskLayout({ children }: { children: React.ReactNode }) {
   let profile;
@@ -63,7 +63,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
     if (error instanceof AuthError) redirect("/login");
     throw error;
   }
-  if (!canManageTeam(profile.role) || !isDeskRole(profile.role)) redirect(homeForRole(profile.role));
+  if (!isDeskRole(profile.role)) redirect(homeForRole(profile.role));
   // the client's logo and the points switch, from the company row the root layout has read (D-126)
   const { name, logoUrl, pointsEnabled } = await loadBrand(profile.companyId);
   // the navigation as this browser left it — folded to icons or wide (D-154 wave 3)

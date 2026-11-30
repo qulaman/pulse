@@ -188,7 +188,7 @@ describe("departments on the task's own screen (D-222, D-223)", () => {
   const ofDepartment = (change: Partial<TaskWithPeople> = {}) =>
     task({ department_id: "sales", author_id: "u-head", author: { full_name: "Марат Оспанов" }, ...change } as Partial<TaskWithPeople>);
 
-  it("the director's order to a head: «Принял / Передать… / Не могу»", () => {
+  it("the director's order to a head: «Принял / Делегировать / Не могу»", () => {
     const model = taskDetailModel(toHead(), [], HEAD, NOW, 0, { reach: branch });
     expect(model.mine).toBe(true);
     expect(model.runs).toBe(false);

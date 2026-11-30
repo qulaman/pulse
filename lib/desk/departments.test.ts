@@ -144,8 +144,8 @@ describe("the form of a task passed down", () => {
   const child = { assignee: { full_name: "Ерлан Беков" } };
 
   it("says who does it, what another person does to the subtask, and that a change reaches it", () => {
-    expect(delegateWords(parent, child, { moving: false, changed: false })).toBe("Задача передана вниз: Марат → Ерлан");
-    expect(delegateWords(parent, child, { moving: true, changed: true })).toBe("Задача передана вниз: Марат → Ерлан. Подзадача будет отозвана");
+    expect(delegateWords(parent, child, { moving: false, changed: false })).toBe("Задача делегирована: Марат → Ерлан");
+    expect(delegateWords(parent, child, { moving: true, changed: true })).toBe("Задача делегирована: Марат → Ерлан. Подзадача будет отозвана");
     expect(delegateWords(parent, child, { moving: false, changed: true })).toBe("Ерлан получит ту же правку в своей подзадаче");
   });
 });

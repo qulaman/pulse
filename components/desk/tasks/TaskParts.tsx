@@ -201,7 +201,7 @@ function Path({ desk, now }: { desk: DeskTask; now: Date }) {
 /** «Изменить» (E): the task's panel or card turns into its form (D-203); none on a closed task. */
 export function EditTaskButton({ desk, className = "ml-auto" }: { desk: DeskTask; className?: string }) {
   const task = desk.task as TaskWithPeople;
-  if (!canEdit(task.status)) return null;
+  if (!canEdit(task.status) || desk.readOnly) return null;
   return (
     <Tooltip label="Изменить задачу" keys={["E"]} side="left" className={`${className} inline-flex shrink-0`}>
       <button type="button" onClick={() => desk.acts.press("edit", task)} data-testid="desk-task-edit" className="tasks-edit-open">
@@ -230,6 +230,7 @@ export function TaskHead({
   form = false,
   lineage = null,
   crumb = null,
+  branch = null,
 }: {
   desk: DeskTask;
   now: Date;
@@ -241,13 +242,16 @@ export function TaskHead({
   lineage?: ReactNode;
   /** the line over the title: the director's task a subtask was made of (D-223) */
   crumb?: ReactNode;
+  /** under the four steps: who the work went to and when — delegated, taken, handed in, passed on (D-226) */
+  branch?: ReactNode;
 }) {
   const task = desk.task as TaskWithPeople;
   const stage = stageOf(task, desk.reason, now);
   const closed = task.status === "done" || task.status === "revoked";
   const gone = useGoneIds().has(task.assignee_id) && !closed;
   const flags = { request: Boolean(desk.signals.request), suggestion: Boolean(task.status === "declined" && desk.signals.suggestion) };
-  const all = allActionsFor(task, flags);
+  // a task the reader sees and does not run (a head's view of the director's order, D-229): plain values
+  const all = desk.readOnly ? [] : allActionsFor(task, flags);
   const canPass = all.includes("reassign");
   const canDate = all.includes("extend") || all.includes("retime");
   const due = deadlineLabel(task, now);
@@ -261,7 +265,7 @@ export function TaskHead({
   // the person's face before the name, as the table has it (D-174)
   const avatars = useAvatars();
   const who = <FaceName id={task.assignee_id} name={task.assignee?.full_name} avatar={avatars.get(task.assignee_id)} size={22} gone={gone} full />;
-  const editable = canEdit(task.status);
+  const editable = canEdit(task.status) && !desk.readOnly;
   const edit = () => desk.acts.press("edit", task);
   const title = (
     <h2
@@ -363,6 +367,7 @@ export function TaskHead({
 
           <div className="tasks-path">
             <Path desk={desk} now={now} />
+            {branch}
           </div>
         </>
       )}
@@ -605,13 +610,22 @@ export function TaskKeys({ desk, me, now, pointsEnabled, scope }: { desk: DeskTa
   const task = desk.task as TaskWithPeople;
   const reactions = useTaskReactions();
   const reacted = Boolean(reactions.data?.[task.id]);
-  const canReact = isReactable(task, me.userId) && showsReactionBar(task.status, reacted);
+  // reactions carry points: the director's alone, never a head's (D-229, D-30)
+  const canReact = !desk.head && isReactable(task, me.userId) && showsReactionBar(task.status, reacted);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   // a holder whose pushes do not reach: «Позвонить» first, the number copied (owner, 2026-11-25)
   const reach = useCallFirst();
   const first = firstMoveOf(task, desk.keys, { noPush: reach.noPush, phone: reach.phoneOf(task.assignee_id) });
   const keys = first?.kind === "call" ? keysBesideCall(desk.keys) : desk.keys;
   const wide = keys[0] && first?.kind !== "call" ? wideLabelOf(keys[0], desk.signals.request, desk.signals.suggestion, now) : null;
+  // seen, not run: no keys and no «Ещё» — the head reads it, its holder's head or the director runs it
+  if (desk.readOnly) {
+    return (
+      <p className="text-[13px] leading-5 text-muted" data-testid="desk-task-readonly">
+        Задачу ведёт {task.department_id ? "руководитель отдела выше" : "директор"} — здесь её можно только смотреть
+      </p>
+    );
+  }
   return (
     <div data-testid="desk-task-keys">
       <div className="flex flex-wrap items-center gap-2">

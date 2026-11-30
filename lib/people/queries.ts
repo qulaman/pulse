@@ -129,6 +129,8 @@ export function personSaveError(message: string): string {
   // a head leaves the department they head only once it has another head (D-221)
   if (message.includes("head_stays")) return "Сначала назначьте отделу другого руководителя";
   if (message.includes("forbidden_field_update")) return "Это поле менять нельзя";
+  // a head outside his own people, or a policy that is not there yet: the plain refusal (D-229)
+  if (message.includes("forbidden")) return "Нет доступа";
   if (message.includes("not_permitted")) return "Эту карточку менять нельзя";
   return "Не получилось сохранить";
 }

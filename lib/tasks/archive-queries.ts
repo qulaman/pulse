@@ -5,11 +5,11 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { create } from "zustand";
 
 import { appendPage, ARCHIVE_STATUSES, foldFirstPage, rangeBounds, searchWords, wordPattern, type ArchiveStatus, type DayRange } from "@/lib/desk/archive";
-import { useRealtimeInvalidate } from "@/lib/realtime/useRealtimeQuery";
+import { useRealtimeInvalidate, useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { useDebounced } from "@/lib/useDebounced";
 
-import { CLOSED_PAGE, CLOSED_STATUSES, TASK_SELECT, taskKeys, type TaskWithPeople } from "./query-core";
+import { CLOSED_PAGE, CLOSED_STATUSES, TASK_SELECT, taskKeys, type TaskRow, type TaskWithPeople } from "./query-core";
 
 /* -------------------------------------------------------------------------- */
 /* The desk's archive and search: all of history, read from the server         */
@@ -28,7 +28,12 @@ const useTotals = create<Record<string, number>>(() => ({}));
 
 export type ArchiveFilter = { range: DayRange | null; who: string | null; status: ArchiveStatus | null; text: string };
 
-type ArchiveScope = ArchiveFilter & { author: string | null };
+/**
+ * Whose closed work: `author` — the reader's orders; `lane` — the director's lane instead (D-224):
+ * every task with no department, whoever gave it, as his «Задачи» list reads it (`useSentTasks`).
+ * Neither — a search over everything RLS lets the reader see.
+ */
+type ArchiveScope = ArchiveFilter & { author: string | null; lane: boolean };
 
 const closedOrder = (task: TaskWithPeople) => task.closed_at ?? task.updated_at;
 
@@ -39,7 +44,8 @@ async function fetchArchivePage(scope: ArchiveScope, offset: number, signal?: Ab
     .from("tasks")
     .select(TASK_SELECT, { count: "exact" })
     .in("status", scope.status ? [scope.status] : [...ARCHIVE_STATUSES]);
-  if (scope.author) request = request.eq("author_id", scope.author);
+  if (scope.lane) request = request.is("department_id", null);
+  else if (scope.author) request = request.eq("author_id", scope.author);
   if (scope.who) request = request.eq("assignee_id", scope.who);
   if (gte) request = request.gte("closed_at", gte);
   if (lt) request = request.lt("closed_at", lt);
@@ -57,19 +63,20 @@ async function fetchArchivePage(scope: ArchiveScope, offset: number, signal?: Ab
 
 /**
  * «Закрытые» as an archive (D-130, the desk's second wave): done and recalled tasks of a range of
- * days, by the server, a page at a time. The list is the director's own, as «Задачи» is; a search
+ * days, by the server, a page at a time. The list is the reader's own, as «Задачи» is — the director's
+ * is his lane (`lane`, D-224), any task with no department; a search
  * goes over everything `tasks_select` lets the person see — the company's boundary is RLS's,
  * `company_id = auth_company_id()` stands in the policy as a condition of its own. The rows stay a
  * plain array under the tasks' root, so an optimistic patch and a delete find them. «Показать ещё»
  * asks for the next page alone, an event for the first page alone (`foldFirstPage`): the phone's
  * limit-and-refetch would cost more with every page, and stop dead at PostgREST's max_rows.
  */
-export function useTaskArchive(userId: string, filter: ArchiveFilter, enabled = true) {
+export function useTaskArchive(userId: string, filter: ArchiveFilter, enabled = true, lane = false) {
   const queryClient = useQueryClient();
   const text = useDebounced(filter.text, SEARCH_PAUSE_MS);
   const typed = searchWords(text).join(" ");
-  const scope: ArchiveScope = { ...filter, text: typed, author: typed ? null : userId };
-  const name = JSON.stringify([scope.author, scope.range, scope.who, scope.status, scope.text]);
+  const scope: ArchiveScope = { ...filter, text: typed, author: typed ? null : userId, lane: lane && !typed };
+  const name = JSON.stringify([scope.author, scope.lane, scope.range, scope.who, scope.status, scope.text]);
   const queryKey = taskKeys.archive(name);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -87,8 +94,22 @@ export function useTaskArchive(userId: string, filter: ArchiveFilter, enabled = 
       return foldFirstPage(rows, queryClient.getQueryData<TaskWithPeople[]>(queryKey) ?? NO_TASKS, CLOSED_PAGE, closedOrder);
     },
   });
-  // a task closing arrives on the director's own socket; deletes come by `useTaskDeletes`
-  useRealtimeInvalidate({ table: "tasks", filter: `author_id=eq.${userId}` }, queryKey, enabled);
+  // a task closing arrives on the reader's own socket; deletes come by `useTaskDeletes`. The lane has
+  // no column to filter a socket by: the director hears the company's tasks (the board's own socket)
+  // and reads again on a change of a task with no department or of one the page holds
+  useRealtimeInvalidate({ table: "tasks", filter: `author_id=eq.${userId}` }, queryKey, enabled && !lane);
+  useRealtimeListener<TaskRow>(
+    { table: "tasks" },
+    (payload) => {
+      if (payload.eventType === "DELETE") return;
+      const row = payload.new as Partial<TaskRow>;
+      const held = queryClient.getQueryData<TaskWithPeople[]>(queryKey)?.some((task) => task.id === row.id);
+      if (row.department_id == null || held) void queryClient.invalidateQueries({ queryKey });
+    },
+    () => void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false }),
+    "archive-lane",
+    enabled && lane,
+  );
   const total = useTotals((state) => state[name]);
 
   const more = async () => {

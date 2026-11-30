@@ -101,8 +101,8 @@ function isValidIso(value: string): boolean {
 /**
  * Semantic validation on top of the schema (docs/AI.md §3). The API guarantees the
  * shape; what it cannot guarantee is that ids exist, amounts are legal and dates parse.
- * `departments` — the ones the speaker may give a task to (`departmentsForSpeaker`): a task
- * said to a department goes to its head (D-225).
+ * `departments` — the company's departments: a task said to a department goes to its head
+ * (D-225).
  */
 export function postprocess(
   entities: Entity[],

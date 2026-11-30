@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { TaskDetail } from "@/components/tasks/detail/TaskDetail";
+import { GiveSheet } from "@/components/tasks/give/GiveSheet";
 import { DirectorTasksView } from "@/components/tasks/list/DirectorTasksView";
 import { EmployeeTasksView } from "@/components/tasks/list/EmployeeTasksView";
 import { HeadSwitch } from "@/components/tasks/list/HeadSwitch";
@@ -80,7 +81,27 @@ function caseOf(name: string): { me: Me; task: TaskWithPeople; subtasks: TaskWit
     task("h-child", { title: KP, by: "marat", to: "madi", status, dept: "dept-sales", from: "h-parent", created: -2, accepted: status === "sent" ? undefined : -1.5, audio: true, ...change });
   switch (name) {
     case "head-passed":
-      return { me: MARAT, task: parent("accepted", -3), subtasks: [child("accepted")], caption: "Поручение директора у руководителя — передано Мади" };
+      return { me: MARAT, task: parent("accepted", -3), subtasks: [child("accepted")], caption: "Поручение директора у руководителя — делегировано Мади" };
+    case "head-delegated-in":
+      // delegated, taken and handed in: the three times on the path (D-226)
+      return { me: MARAT, task: parent("accepted", -3), subtasks: [child("pending_review", { completed: -0.3 })], caption: "Делегировано — Мади принял и сдал: три времени в пути" };
+    case "head-gave-away":
+      // «Передать»: the task left Марат for Айгуль (D-226)
+      return {
+        me: MARAT,
+        task: { ...parent("accepted", -3), status: "revoked", passed_to: CAST.aigul.id, passed: { full_name: CAST.aigul.full_name }, closed_at: at(-1) } as TaskWithPeople,
+        subtasks: [],
+        extra: (t) => [system(t.id, "Передана: " + CAST.aigul.full_name, { reassigned_to: "h-copy", assignee_id: CAST.aigul.id }, CAST.marat, -1)],
+        caption: "Передано Айгуль — задача ушла от руководителя",
+      };
+    case "pass-copy":
+      return {
+        me: { userId: CAST.aigul.id, companyId: "company", role: "employee", isActive: true, fullName: CAST.aigul.full_name },
+        task: task("h-copy", { title: KP, by: "director", to: "aigul", status: "sent", created: -1, audio: true }),
+        subtasks: [],
+        extra: (t) => [system(t.id, "Передана от " + CAST.marat.full_name, { passed_from: "h-parent", from_assignee_id: CAST.marat.id }, CAST.marat, -1)],
+        caption: "Переданная задача у нового исполнителя — «передал Марат»",
+      };
     case "head-refused":
       return { me: MARAT, task: parent("accepted", -3), subtasks: [child("declined", { closed: -0.5 })], caption: "Подзадача отклонена — решение руководителя" };
     case "child-holder":
@@ -122,7 +143,12 @@ function caseOf(name: string): { me: Me; task: TaskWithPeople; subtasks: TaskWit
   }
 }
 
-export const CASES = ["head-new", "head-passed", "head-refused", "child-holder", "child-review", "dept-director", "director-passed", "director-up", "head-reads"] as const;
+/** A system line of the thread, as the server writes it. */
+function system(taskId: string, content: string, meta: Record<string, unknown>, by: { id: string; full_name: string }, hours: number): TaskMessage {
+  return { id: `${taskId}-s${content.length}`, task_id: taskId, company_id: "company", sender_id: by.id, type: "system", content, file_path: null, meta, seq: 80, created_at: at(hours) as string, sender: { full_name: by.full_name } } as unknown as TaskMessage;
+}
+
+export const CASES = ["head-new", "head-passed", "head-delegated-in", "head-refused", "head-gave-away", "pass-copy", "child-holder", "child-review", "dept-director", "director-passed", "director-up", "head-reads"] as const;
 
 function useClient() {
   return useSyncExternalStore(
@@ -132,11 +158,12 @@ function useClient() {
   );
 }
 
-export function HeadSandbox({ screen, name }: { screen: "task" | "tasks"; name: string }) {
+export function HeadSandbox({ screen, name, staleRoster = false }: { screen: "task" | "tasks"; name: string; staleRoster?: boolean }) {
   const client = useClient();
   const queryClient = useQueryClient();
-  // the people pickers read the roster: the cast, not a query
-  useState(() => queryClient.setQueryData(rosterKey, ROSTER));
+  // the people pickers read the roster: the cast, not a query. `staleRoster` — the cached roster of a
+  // phone that has not heard of the head's people yet: the picker asks the network for them
+  useState(() => queryClient.setQueryData(rosterKey, staleRoster ? ROSTER.filter((person) => !REACH.people.has(person.id)) : ROSTER));
   if (!client) return null;
   return screen === "tasks" ? <TasksSandbox view={name === "department" ? "department" : "mine"} /> : <TaskSandbox key={name} name={name} />;
 }
@@ -165,8 +192,13 @@ function memoryActions(patch: (taskId: string, change: Partial<TaskWithPeople>) 
     delegate: ({ taskId, assigneeId, assigneeName }) => {
       // the real one waits out «Отменить» (D-139): here the toast says the same, the subtask comes at once
       patch(taskId, { status: "accepted", accepted_at: stamp() });
-      toast(`Передал · ${assigneeName.split(" ")[0]}`, { action: { label: "Отменить", onClick: () => {} }, lifetimeMs: 5_400, windowMs: 5_000 });
+      toast(`Делегировал · ${assigneeName.split(" ")[0]}`, { action: { label: "Отменить", onClick: () => {} }, lifetimeMs: 5_400, windowMs: 5_000 });
       onDelegate?.(taskId, assigneeName, assigneeId);
+    },
+    // «Передать» (D-226): the task leaves the head — the real one waits out «Отменить» too
+    pass: ({ taskId, assigneeId, assigneeName }) => {
+      patch(taskId, { status: "revoked", passed_to: assigneeId, passed: { full_name: assigneeName }, closed_at: stamp() });
+      toast(`Передал · ${assigneeName.split(" ")[0]}`, { action: { label: "Отменить", onClick: () => {} }, lifetimeMs: 5_400, windowMs: 5_000 });
     },
     busy: false,
   };
@@ -228,6 +260,7 @@ function TaskSandbox({ name }: { name: string }) {
 function TasksSandbox({ view: first }: { view: HeadView }) {
   const now = useMemo(() => new Date(), []);
   const [view, setView] = useState<HeadView>(first);
+  const [giving, setGiving] = useState<{ preset: string | null } | null>(null);
   const [rows, setRows] = useState<TaskWithPeople[]>(() => [
     // his own: the director's order, new; another passed down to Мади
     task("m-new", { title: "Сверить остатки по складу с 1С", by: "director", to: "marat", status: "sent", deadline: 6, created: -1 }),
@@ -295,6 +328,7 @@ function TasksSandbox({ view: first }: { view: HeadView }) {
           title="Продажи"
           switcher={switcher}
           onlyIds={REACH.people}
+          onGive={(personId) => setGiving({ preset: personId })}
         />
       ) : (
         <EmployeeTasksView
@@ -306,8 +340,18 @@ function TasksSandbox({ view: first }: { view: HeadView }) {
           now={now}
           switcher={switcher}
           head={{ branch: REACH.people, delegates }}
+          passer
         />
       )}
+      <GiveSheet
+        open={giving !== null}
+        onClose={() => setGiving(null)}
+        branch={REACH.people}
+        head={{ id: MARAT.userId, full_name: MARAT.fullName }}
+        departmentId="dept-sales"
+        companyId="company"
+        preset={giving?.preset ?? null}
+      />
     </div>
   );
 }

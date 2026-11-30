@@ -99,13 +99,14 @@ export function useSaveDepartment() {
  */
 export function useDeleteDepartment() {
   const queryClient = useQueryClient();
-  return useMutation<void, DepartmentRefusal, { id: string; client_request_id: string }, Snapshot>({
+  // `lift` — a head's group (D-229): the SQL moves its people one step up, still his; drawn so at once
+  return useMutation<void, DepartmentRefusal, { id: string; client_request_id: string; lift?: boolean }, Snapshot>({
     mutationFn: async ({ id, client_request_id }) => {
       await send(`/api/departments/${id}`, "DELETE", { client_request_id }, "Не получилось удалить отдел");
     },
-    onMutate: async ({ id }) => {
+    onMutate: async ({ id, lift }) => {
       const before = await snapshot(queryClient);
-      const next = applyDelete(before.departments ?? [], before.people ?? [], id);
+      const next = applyDelete(before.departments ?? [], before.people ?? [], id, { lift });
       put(queryClient, { departments: before.departments ? next.departments : undefined, people: before.people ? next.people : undefined });
       return before;
     },

@@ -17,8 +17,12 @@ import { isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
  */
 
 export type Person = { id: string; fullName: string; alias: string | null };
-/** A person and what he carries, as the board already knows it. */
-export type Member = Person & { tasks: CrewTask[] };
+/**
+ * A person and what he carries, as the board already knows it. A head in the director's field
+ * (D-228, lib/idle/crew.ts) carries his people too: `people` right under him, `branch` — every task
+ * of everybody under him at any depth, `size` — how many people that is. Absent — a person alone.
+ */
+export type Member = Person & { tasks: CrewTask[]; people?: Member[]; branch?: CrewTask[]; size?: number };
 
 /**
  * A person picked on the screen (D-84): who, what goes in front of the phrase («Марату, »), and

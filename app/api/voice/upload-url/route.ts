@@ -20,6 +20,10 @@ const BodySchema = z.strictObject({
 export const POST = withAuth<z.infer<typeof BodySchema>>(
   "any",
   async ({ profile, body }) => {
+    // a phrase to the parser is the director's alone (D-227); a voice message in a thread is anybody's
+    if (body.context === "director_input" && profile.role !== "director") {
+      return apiError(403, "forbidden", "Нет доступа");
+    }
     const path = `${profile.companyId}/${profile.userId}/${body.client_request_id}.${body.ext}`;
     const supabase = createServiceSupabase();
 

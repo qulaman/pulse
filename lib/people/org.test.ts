@@ -12,6 +12,7 @@ import {
   departmentOf,
   departmentOptions,
   departmentPath,
+  findNode,
   headedBy,
   headOptions,
   joinOptions,
@@ -236,6 +237,19 @@ describe("pickers of the structure", () => {
     expect(after.people.filter((p) => p.department_id === "sales")).toEqual([]);
     expect(applyDelete(departments, people, "opt").departments.find((d) => d.id === "sales")?.parent_id).toBeNull();
     expect(applyDelete(departments, people, "nope").departments).toHaveLength(3);
+  });
+
+  it("a head's group goes with its people one step up, still in his tree", () => {
+    const after = applyDelete(departments, people, "opt", { lift: true });
+    expect(after.people.filter((p) => p.department_id === "sales").map((p) => p.id).sort()).toEqual(["aigul", "dina", "erlan", "gone", "marat"]);
+    expect(after.departments.map((d) => d.id)).toEqual(["sales", "store"]);
+  });
+
+  it("finds a department's node however deep", () => {
+    const tree = orgTree(people, departments);
+    expect(findNode(tree, "opt")?.head?.id).toBe("dina");
+    expect(findNode(tree, "sales")?.children).toHaveLength(1);
+    expect(findNode(tree, "nope")).toBeNull();
   });
 
   it("a join moves the people named, nobody else", () => {

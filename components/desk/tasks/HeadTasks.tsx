@@ -1,0 +1,601 @@
+"use client";
+
+import { Plus } from "lucide-react";
+import { useCallback, useMemo, useRef, useState, ViewTransition, type KeyboardEvent } from "react";
+
+import { useDeskParams } from "@/components/desk/DeskAddress";
+import { useScreenKeys } from "@/components/desk/team/keys";
+import { DataGrid, type Column, type Group } from "@/components/desk/ui/DataGrid";
+import { InPanel, useDeskPanel } from "@/components/desk/ui/DeskPanel";
+import { useAvatars } from "@/components/desk/ui/Face";
+import type { MenuItem } from "@/components/desk/ui/Menu";
+import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
+import { useShortcuts } from "@/components/desk/ui/Shortcuts";
+import { SearchField, SegmentTabs, Select, Toolbar } from "@/components/desk/ui/Toolbar";
+import { Tooltip } from "@/components/desk/ui/Tooltip";
+import { When } from "@/components/desk/ui/When";
+import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
+import { useEmployeeControls } from "@/components/tasks/list/useEmployeeControls";
+import { Button } from "@/components/ui/Button";
+import { firstHeadTab, headPartFor, headReasons, headTabOf, ownMainMove, ownSections, OWN_TAB_LABEL, OWN_TABS, parseOwnTab } from "@/lib/desk/head";
+import { rowKeys, rowMoves, tableSections, groupOf, loadStateOf, type Move } from "@/lib/desk/tasks";
+import { isPlainKey } from "@/lib/desk/keys";
+import { SWITCH_SWAP } from "@/lib/desk/motion";
+import { shortName, useNamesKey } from "@/lib/people/names";
+import { useMyBranch } from "@/lib/people/org-queries";
+import { useGoneIds, usePeople } from "@/lib/people/queries";
+import { delegatesByParent } from "@/lib/tasks/department";
+import { useBossWords, useHeadTasks } from "@/lib/tasks/department-queries";
+import { decisionsOf, defaultHeadView, departmentLane, HEAD_TAB_LABEL, headViewOf, type HeadView } from "@/lib/tasks/head-view";
+import { awaitsMyMove } from "@/lib/tasks/my-move";
+import { useTaskActions } from "@/lib/tasks/mutations";
+import { employeeTabOf, statusWord, type DirectorTab } from "@/lib/tasks/overview";
+import { useMe, useMyTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { useTaskReceipts } from "@/lib/tasks/receipts";
+import { deadlineLabel, isOverdue } from "@/lib/tasks/status-text";
+import { useHydrated } from "@/lib/useHydrated";
+import { useNow } from "@/lib/useNow";
+
+import type { BoardTask } from "@/lib/pulse/board";
+import type { Department } from "@/lib/people/org";
+import type { Reach } from "@/lib/tasks/department";
+import type { EmployeeTab } from "@/lib/tasks/overview";
+
+import { taggedActions, usePanelFlow, useWidthBucket, writeParams } from "./flow";
+import { HeadOwnPanel, ownMenu } from "./HeadOwnPanel";
+import { FailedScreen, LoadFailure } from "./LoadState";
+import { NewTaskDialog } from "./NewTaskDialog";
+import { MiniButton, MoreButton } from "./RowMoves";
+import { TasksSkeleton } from "./TasksScreen";
+import { taskColumns } from "./taskColumns";
+import { pressTaskKey } from "./taskKeys";
+import { TaskPanel } from "./TaskPanel";
+import { useRowActs } from "./useRowActs";
+
+const NO_ROWS: BoardTask[] = [];
+const NO_TASKS: TaskWithPeople[] = [];
+const NONE: ReadonlySet<string> = new Set();
+const NO_LIMIT_ACTIONS = ["remove"] as const;
+
+/**
+ * «Задачи» of a head of a department on the desk (D-229) — his phone's «Дела» at a computer: «Мои
+ * дела» (his own orders, as their holder: «Принял», «Выполнено» with a report, «Не могу», «Уточнить»,
+ * «Делегировать» to his people, «Передать» to anybody) and «Отдел» (his department's work, as the one
+ * who runs it: «Ждут меня · У отдела · Закрытые», the director's table and panel in his hand — no
+ * «Удалить», no repeats, no reactions with points; the director's orders to his people quiet, to be
+ * read). «Новая задача» gives by hand: voice and the parser are the director's (the owner, 2026-11-30).
+ */
+export function HeadTasksScreen() {
+  useNamesKey();
+  const me = useMe();
+  const own = useMyTasks(me.data?.userId);
+  const { department, branch, reach, isLoading } = useMyBranch(me.data?.userId, true);
+  const rows = useHeadTasks(me.data?.userId, reach, Boolean(department));
+  // «у руководителя» or «у директора» follows the department tree on every word of a card (D-222)
+  useBossWords(true);
+  const hydrated = useHydrated();
+  if (!hydrated || !me.data || me.isPending || isLoading || (own.isPending && !own.isError)) return <TasksSkeleton moment={false} />;
+  const ownLoad = loadStateOf(own);
+  if (ownLoad.kind === "failed") return <FailedScreen title="Задачи" what="задачи" offline={ownLoad.offline} busy={own.isFetching} onRetry={() => void own.refetch()} />;
+  return (
+    <HeadTasksView
+      me={me.data}
+      own={own.data ?? NO_TASKS}
+      rows={rows.data}
+      rowsFailed={loadStateOf(rows).kind === "failed"}
+      onRowsRetry={() => void rows.refetch()}
+      department={department}
+      branch={branch}
+      reach={reach}
+    />
+  );
+}
+
+export function HeadTasksView({
+  me,
+  own,
+  rows,
+  rowsFailed,
+  onRowsRetry,
+  department,
+  branch,
+  reach,
+}: {
+  me: Me;
+  /** the head's own orders (`useMyTasks`) */
+  own: readonly TaskWithPeople[];
+  /** the department's work as board rows (`useHeadTasks`); undefined while it comes */
+  rows: readonly BoardTask[] | undefined;
+  rowsFailed: boolean;
+  onRowsRetry: () => void;
+  department: Department | null;
+  branch: ReadonlySet<string>;
+  reach: Reach;
+}) {
+  const params = useDeskParams();
+  const now = useNow();
+  const actions = useTaskActions(me);
+  const people = usePeople();
+  const who = useMemo(() => ({ userId: me.userId, role: me.role }), [me.userId, me.role]);
+  const lane = useMemo(() => (rows ? departmentLane(rows, who, reach) : null), [rows, who, reach]);
+  // the head's own orders delegated: who does each (D-223) — the subtasks are his department's work
+  const delegates = useMemo(() => delegatesByParent(rows ?? NO_ROWS), [rows]);
+
+  const chosen = headViewOf(params.get("view"));
+  // the first look is decided once the department's work is read, and kept (the phone's rule)
+  const [firstLook, setFirstLook] = useState<HeadView | null>(null);
+  if (firstLook === null && (lane || rowsFailed || !department)) setFirstLook(lane ? defaultHeadView(lane.all, who, reach) : "mine");
+  // a task named by its id (a push, the phone's link `/tasks/<id>`) opens the part whose list holds it
+  const ownIds = useMemo(() => new Set(own.map((task) => task.id)), [own]);
+  const laneIds = useMemo(() => (lane ? new Set(lane.all.map((task) => task.id)) : null), [lane]);
+  const view: HeadView = department ? headPartFor({ chosen, openId: params.get("id"), ownIds, laneIds, firstLook }) : "mine";
+  const setView = (next: HeadView) => writeParams({ view: next, tab: null, group: null, id: null }, { type: "desk-switch" });
+
+  const mineWaiting = own.filter((task) => awaitsMyMove(task, now)).length;
+  const decisions = lane ? decisionsOf(lane.all, who, reach).length : 0;
+
+  // «Новая задача»: `?new=1` — the palette and the key open it as the button does
+  const giving = params.get("new") === "1";
+  const openGive = () => writeParams({ new: "1" });
+  const closeGive = () => writeParams({ new: null });
+  const branchPeople = useMemo(
+    () => (people.data ?? []).filter((person) => branch.has(person.id) && person.is_active).map((person) => ({ id: person.id, full_name: person.full_name, position: person.position })),
+    [people.data, branch],
+  );
+  // N on «Мои дела» — on «Отдел» the row's N reminds, as on the director's table
+  useScreenKeys((event) => {
+    if (!department || event.shiftKey || event.code !== "KeyN" || view !== "mine") return false;
+    openGive();
+    return true;
+  });
+  useShortcuts("Задачи", [
+    { keys: ["N"], label: "Новая задача (в «Моих делах»)" },
+    { keys: ["↑", "↓"], label: "Выбрать строку" },
+    { keys: ["Enter"], label: "Открыть в панели" },
+  ]);
+
+  return (
+    <DeskPage width="full">
+      <PageTitle
+        title="Задачи"
+        actions={
+          department ? (
+            <>
+              <SegmentTabs<HeadView>
+                aria-label="Мои дела или отдел"
+                value={view}
+                onChange={setView}
+                items={[
+                  { value: "mine", label: "Мои дела", count: mineWaiting },
+                  { value: "department", label: "Отдел", count: decisions },
+                ]}
+              />
+              <Tooltip label="Новая задача — своим людям" keys={view === "mine" ? ["N"] : undefined} side="bottom">
+                <Button size="sm" icon={<Plus size={16} />} onClick={openGive} data-testid="desk-new-task-open">
+                  Новая задача
+                </Button>
+              </Tooltip>
+            </>
+          ) : undefined
+        }
+      />
+
+      {view === "department" && department ? (
+        rowsFailed && !lane ? (
+          <LoadFailure what="задачи отдела" offline={false} busy={false} onRetry={onRowsRetry} />
+        ) : lane ? (
+          // mounted once the work is read: its first tab is decided on what waits (`firstHeadTab`)
+          <HeadDepartment me={me} lane={lane} rows={rows ?? NO_ROWS} reach={reach} branch={branch} actions={actions} now={now} />
+        ) : (
+          <p className="px-1 py-6 text-[14px] leading-5 text-muted" data-testid="desk-head-department-loading">
+            Загружаю задачи отдела…
+          </p>
+        )
+      ) : (
+        <HeadMine me={me} own={own} delegates={delegates} branch={branch} actions={actions} now={now} />
+      )}
+
+      {department ? (
+        <NewTaskDialog
+          open={giving}
+          onClose={closeGive}
+          people={branchPeople}
+          head={{ id: me.userId, full_name: me.fullName }}
+          departmentId={department.id}
+          companyId={me.companyId}
+        />
+      ) : null}
+    </DeskPage>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* «Мои дела»: the head's own orders, as their holder                          */
+/* -------------------------------------------------------------------------- */
+
+function HeadMine({
+  me,
+  own,
+  delegates,
+  branch,
+  actions,
+  now,
+}: {
+  me: Me;
+  own: readonly TaskWithPeople[];
+  delegates: ReadonlyMap<string, TaskWithPeople>;
+  branch: ReadonlySet<string>;
+  actions: ReturnType<typeof useTaskActions>;
+  now: Date;
+}) {
+  const params = useDeskParams();
+  const openId = params.get("id");
+  const [selected, setSelected] = useState<string | null>(null);
+  const firstTab: EmployeeTab = own.some((task) => employeeTabOf(task) === "new") ? "new" : "working";
+  const tab = parseOwnTab(params.get("tab")) ?? firstTab;
+  const sections = useMemo(() => ownSections(own, tab, now), [own, tab, now]);
+  const counts = useMemo(() => {
+    const by: Record<EmployeeTab, number> = { new: 0, working: 0, closed: 0 };
+    for (const task of own) by[employeeTabOf(task)] += 1;
+    return by;
+  }, [own]);
+  const controls = useEmployeeControls({ actions, companyId: me.companyId, tasks: own, branch: branch.size > 0 ? branch : null, me });
+  const openTask = useCallback((id: string) => writeParams({ id }, { type: "desk-pick" }), []);
+  const closeTask = useCallback(() => writeParams({ id: null }), []);
+  const menuOf = (task: TaskWithPeople) =>
+    ownMenu(task, { me, branch, delegated: delegates.has(task.id), press: controls.press, canPass: controls.canPass(task), onOpen: () => openTask(task.id) });
+
+  const columns: Column<TaskWithPeople>[] = [
+    {
+      key: "what",
+      title: "Что",
+      width: "minmax(200px,1fr)",
+      render: (task) => {
+        const doer = delegates.get(task.id);
+        const move = ownMainMove(task);
+        return (
+          // `w-full`: the first cell of the desk's table is a flex box (the mark's slot) — the title's
+          // container must not shrink to nothing in it
+          <span className="tasks-what flex w-full min-w-0 items-center gap-2.5">
+            <span className="shrink-0">
+              <StatusGlyph status={task.status} overdue={isOverdue(task, now)} size={16} />
+            </span>
+            <span className="min-w-0 truncate font-medium" title={task.title}>
+              {task.title}
+            </span>
+            {doer ? <span className="shrink-0 text-[13px] text-muted">· делает {shortName(doer.assignee?.full_name)}</span> : null}
+            {move ? (
+              <span className="tasks-cell-moves pointer-events-none ml-auto hidden shrink-0 items-center [.desk-row:hover_&]:pointer-events-auto [.desk-row:hover_&]:flex">
+                <MiniButton
+                  label={move === "accept" ? "Принял" : "Выполнено"}
+                  main
+                  onPress={() => controls.press(move, task)}
+                  testId={`desk-own-${move}`}
+                />
+              </span>
+            ) : null}
+          </span>
+        );
+      },
+    },
+    {
+      key: "issuer",
+      title: "Выдал",
+      width: "150px",
+      render: (task) => (
+        <span className="block truncate text-[13px] text-text/80" title={task.author?.full_name ?? undefined}>
+          {shortName(task.author?.full_name) || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "due",
+      title: "Срок",
+      width: "150px",
+      render: (task) => {
+        const label = deadlineLabel(task, now);
+        return (
+          <span className={`block truncate whitespace-nowrap text-[13px] ${label.none ? "text-muted" : ""}`}>
+            <When overdue={label.overdue}>{label.text}</When>
+          </span>
+        );
+      },
+    },
+    {
+      key: "stage",
+      title: "Стадия",
+      width: "150px",
+      render: (task) => <span className="block truncate text-[13px] text-text/80">{statusWord(task, "employee", now)}</span>,
+    },
+    {
+      key: "more",
+      title: "",
+      width: "44px",
+      align: "right",
+      render: (task) => (
+        <span className="flex justify-end">
+          <MoreButton taskId={task.id} items={() => menuOf(task)} />
+        </span>
+      ),
+    },
+  ];
+  const groups: Group<TaskWithPeople>[] = sections.map((section) => ({ key: section.key, title: section.title, tone: section.tone, rows: section.tasks }));
+
+  return (
+    <>
+      <Toolbar>
+        <SegmentTabs<EmployeeTab>
+          aria-label="Мои дела"
+          value={tab}
+          onChange={(next) => writeParams({ tab: next }, { type: "desk-switch" })}
+          items={OWN_TABS.map((value) => ({ value, label: OWN_TAB_LABEL[value], count: counts[value] }))}
+        />
+      </Toolbar>
+      <ViewTransition update={SWITCH_SWAP} default="none">
+        <div data-desk-tasks="" data-testid="desk-head-mine">
+          <DataGrid<TaskWithPeople>
+            aria-label="Мои дела"
+            columns={columns}
+            groups={groups}
+            rowKey={(task) => task.id}
+            selectedKey={openId ?? selected}
+            onSelect={(task) => setSelected(task.id)}
+            onActivate={(task) => openTask(task.id)}
+            onRowClick={(task) => openTask(task.id)}
+            empty={
+              <p className="px-1 py-6 text-[14px] leading-5 text-muted">
+                {tab === "new" ? "Новых поручений нет" : tab === "working" ? "В работе ничего нет" : "Закрытых пока нет"}
+              </p>
+            }
+          />
+        </div>
+      </ViewTransition>
+      {controls.sheets}
+      {openId && own.some((task) => task.id === openId) ? (
+        <InPanel panelKey={`own:${openId}`} onClose={closeTask}>
+          <HeadOwnPanel
+            key={openId}
+            taskId={openId}
+            me={me}
+            actions={actions}
+            now={now}
+            delegated={delegates.has(openId)}
+            branch={branch}
+            controls={controls}
+            onOpenTask={openTask}
+          />
+        </InPanel>
+      ) : null}
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* «Отдел»: the department's work, as the one who runs it                       */
+/* -------------------------------------------------------------------------- */
+
+function HeadDepartment({
+  me,
+  lane,
+  rows,
+  reach,
+  branch,
+  actions,
+  now,
+}: {
+  me: Me;
+  lane: { all: BoardTask[]; quiet: ReadonlySet<string> } | null;
+  rows: readonly BoardTask[];
+  reach: Reach;
+  branch: ReadonlySet<string>;
+  actions: ReturnType<typeof useTaskActions>;
+  now: Date;
+}) {
+  const params = useDeskParams();
+  const panel = useDeskPanel();
+  const avatars = useAvatars();
+  const goneIds = useGoneIds();
+  const gridBox = useRef<HTMLDivElement>(null);
+  const bucket = useWidthBucket(gridBox);
+  const openId = params.get("id");
+  const all = lane?.all ?? NO_ROWS;
+  const quiet = lane?.quiet ?? NONE;
+  const who = useMemo(() => ({ userId: me.userId, role: me.role }), [me.userId, me.role]);
+  const reasons = useMemo(() => headReasons(all, who, reach, now), [all, who, reach, now]);
+  const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  const tabOf = useCallback((task: TaskWithPeople) => headTabOf(task, reasons.get(task.id) ?? null), [reasons]);
+
+  const who_ = params.get("who");
+  const [query, setQuery] = useState(() => params.get("q") ?? "");
+  const scoped = useMemo(() => {
+    const words = query.trim().toLowerCase();
+    return all.filter((task) => (!who_ || task.assignee_id === who_) && (!words || task.title.toLowerCase().includes(words) || (task.assignee?.full_name ?? "").toLowerCase().includes(words)));
+  }, [all, who_, query]);
+  const piles = useMemo(() => {
+    const by: Record<DirectorTab, BoardTask[]> = { yours: [], working: [], closed: [] };
+    for (const task of scoped) by[tabOf(task)].push(task);
+    return by;
+  }, [scoped, tabOf]);
+  // the work is read before this part is mounted: the first look is decided on what waits
+  const [firstTab] = useState<DirectorTab>(() => firstHeadTab(reasons));
+  const asked = params.get("tab");
+  const tab: DirectorTab = asked === "yours" || asked === "working" || asked === "closed" ? asked : firstTab;
+  const group = groupOf(tab, params.get("group"));
+  const shown = piles[tab];
+  const sections = useMemo(() => tableSections(tab, group, shown, reasons, now), [tab, group, shown, reasons, now]);
+  const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
+
+  const openTask = useCallback((id: string) => writeParams({ id }, { type: "desk-pick" }), []);
+  const closeTask = useCallback(() => writeParams({ id: null }), []);
+  const flow = usePanelFlow(ids, openId, openTask);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [editFor, setEditFor] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const limits = useMemo(() => ({ hide: NO_LIMIT_ACTIONS, people: branch, readOnly: (task: TaskWithPeople) => quiet.has(task.id) }), [branch, quiet]);
+  const acts = useRowActs({
+    actions,
+    mark: flow.mark,
+    tasks: all,
+    rowOf: (id) => byId.get(id),
+    now,
+    companyId: me.companyId,
+    openId,
+    openTask,
+    closeTask,
+    onReply: (task) => {
+      setFocus(task.id);
+      openTask(task.id);
+    },
+    onEdit: (task) => {
+      setEditFor(task.id);
+      openTask(task.id);
+    },
+    limits,
+  });
+  const sentIds = useMemo(() => all.filter((task) => task.status === "sent").map((task) => task.id), [all]);
+  const receipts = useTaskReceipts(sentIds);
+
+  const movesOf = (task: TaskWithPeople): Move[] => {
+    if (quiet.has(task.id)) return [];
+    const row = byId.get(task.id);
+    return rowMoves(task, reasons.get(task.id) ?? null, { request: row?.time_request, suggestion: row?.suggestion, nudgedAt: row?.nudged_at }, now);
+  };
+  const keysOf = (task: TaskWithPeople) => (quiet.has(task.id) ? [] : rowKeys(task, { request: Boolean(byId.get(task.id)?.time_request) }));
+  const menuOf = (task: TaskWithPeople): MenuItem[] => acts.menu(task, { onOpenRow: () => openTask(task.id) });
+
+  const { columns, tight } = taskColumns({
+    shown,
+    archived: NO_TASKS,
+    archivedIds: NONE,
+    rows: byId,
+    reasons,
+    receipts: receipts.data,
+    now,
+    meId: me.userId,
+    bucket,
+    group,
+    archiveTab: tab === "closed",
+    panelOpen: panel.isOpen,
+    openId,
+    picked: NONE,
+    avatars,
+    goneIds,
+    drafts: NONE,
+    // who issued: the head himself, a head above, the director (seen, not run)
+    issuer: (task) => (task.author_id === me.userId ? "Вы" : shortName(task.author?.full_name) || "—"),
+    pickable: false,
+    quietIds: quiet,
+    onPick: () => undefined,
+    movesOf,
+    onMove: (move, task, target) => {
+      if (move.held) return;
+      setSelected(task.id);
+      acts.press(move.action, task, target ? { at: target } : undefined);
+    },
+    menuOf: (task) => {
+      setSelected(task.id);
+      return menuOf(task);
+    },
+  });
+
+  const onKey = (event: KeyboardEvent<HTMLDivElement>, row: TaskWithPeople | null) => {
+    if (!row || !isPlainKey(event) || event.shiftKey) return false;
+    const taken = pressTaskKey(event.code, row, {
+      root: gridBox.current,
+      letters: keysOf(row),
+      onLetter: (action) => (action === "reply" ? (setFocus(row.id), openTask(row.id)) : acts.press(action, row)),
+    });
+    if (taken) event.preventDefault();
+    return taken;
+  };
+
+  const peopleOptions = useMemo(() => {
+    const names = new Map<string, { id: string; name: string; open: number }>();
+    for (const task of all) {
+      const known = names.get(task.assignee_id) ?? { id: task.assignee_id, name: task.assignee?.full_name ?? "", open: 0 };
+      if (task.status !== "done" && task.status !== "revoked") known.open += 1;
+      names.set(task.assignee_id, known);
+    }
+    return [...names.values()].sort((a, b) => b.open - a.open || a.name.localeCompare(b.name, "ru"));
+  }, [all]);
+
+  const groups: Group<TaskWithPeople>[] = sections.map((section) => ({ key: section.key, title: section.title, tone: section.tone, rows: section.tasks }));
+  const row = openId ? byId.get(openId) : undefined;
+
+  return (
+    <>
+      <Toolbar>
+        <SegmentTabs<DirectorTab>
+          aria-label="Отдел"
+          value={tab}
+          onChange={(next) => writeParams({ tab: next }, { type: "desk-switch" })}
+          items={(["yours", "working", "closed"] as const).map((value) => ({ value, label: HEAD_TAB_LABEL[value], count: piles[value].length }))}
+        />
+        <Select aria-label="Человек" value={who_ ?? ""} onChange={(event) => writeParams({ who: event.target.value || null })} className={tight ? "w-[116px]" : "w-[160px]"}>
+          <option value="">Все люди</option>
+          {peopleOptions.map((option) => (
+            <option key={option.id} value={option.id}>
+              {shortName(option.name)}
+              {option.open > 0 ? ` · ${option.open}` : ""}
+            </option>
+          ))}
+        </Select>
+        <SearchField
+          value={query}
+          onChange={(value) => {
+            setQuery(value);
+            writeParams({ q: value.trim() ? value : null });
+          }}
+          placeholder={tight ? "Поиск" : "Поиск по задачам отдела"}
+          width={tight ? 128 : 200}
+        />
+      </Toolbar>
+      <ViewTransition update={SWITCH_SWAP} default="none">
+        <div ref={gridBox} data-desk-tasks="" data-testid="desk-head-department">
+          <DataGrid<TaskWithPeople>
+            aria-label="Отдел"
+            columns={columns}
+            groups={groups}
+            rowKey={(task) => task.id}
+            selectedKey={openId ?? selected}
+            onSelect={(task) => setSelected(task.id)}
+            onActivate={(task) => openTask(task.id)}
+            onRowClick={(task) => openTask(task.id)}
+            onKey={onKey}
+            empty={
+              !lane ? (
+                <p className="px-1 py-6 text-[14px] leading-5 text-muted">Загружаю задачи отдела…</p>
+              ) : (
+                <p className="px-1 py-6 text-[14px] leading-5 text-muted">
+                  {tab === "yours" ? "Ваших решений ничего не ждёт" : tab === "working" ? "У отдела нет открытых задач — «Новая задача» сверху" : "Закрытых пока нет"}
+                </p>
+              )
+            }
+          />
+        </div>
+      </ViewTransition>
+      {acts.node}
+      {openId && byId.has(openId) ? (
+        <InPanel panelKey={`task:${openId}`} onClose={closeTask}>
+          <TaskPanel
+            key={openId}
+            taskId={openId}
+            me={me}
+            row={row}
+            base={taggedActions(actions, flow.mark)}
+            now={now}
+            pointsEnabled={false}
+            onOpenTask={openTask}
+            onClose={closeTask}
+            next={flow.next}
+            focusToken={focus === openId ? 1 : 0}
+            onFocused={() => setFocus(null)}
+            editToken={editFor === openId ? 1 : 0}
+            onEditing={() => setEditFor(null)}
+            limits={limits}
+          />
+        </InPanel>
+      ) : null}
+    </>
+  );
+}

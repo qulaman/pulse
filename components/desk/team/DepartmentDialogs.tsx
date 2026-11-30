@@ -23,6 +23,7 @@ import { DepartmentRefusal, useDeleteDepartment, useJoinDepartment, useSaveDepar
 import { textHas } from "@/lib/people/search";
 import type { Person } from "@/lib/people/queries";
 
+import type { HeadScope } from "./head";
 import { counted } from "./shared";
 
 const NAME_MAX = 60;
@@ -35,9 +36,18 @@ const PEOPLE: [string, string, string] = ["человек", "человека", 
  */
 export type StructureActions = {
   save: (input: SaveDepartment) => Promise<unknown>;
-  remove: (input: { id: string; client_request_id: string }) => Promise<unknown>;
+  /** `lift` — a head's group: its people go one step up with it (D-229) */
+  remove: (input: { id: string; client_request_id: string; lift?: boolean }) => Promise<unknown>;
   join: (input: { ids: string[]; departmentId: string }) => Promise<unknown>;
 };
+
+/**
+ * `forbidden` is no word about a field: the move is not this viewer's (a head outside his tree, a
+ * key of somebody else's). Said once in a toast; the dialog goes, the structure is back as it was.
+ */
+function refusedOutright(refusal: unknown): boolean {
+  return (refusal instanceof DepartmentRefusal && refusal.code === "forbidden") || (refusal instanceof Error && refusal.message === "Нет доступа");
+}
 
 /** The structure's moves on the company's real rows: `save_department`, `delete_department`, the cards' «Отдел». */
 export function useLiveStructure(): StructureActions {
@@ -57,6 +67,14 @@ const TITLE: Record<DepartmentAsk["kind"], string> = {
   parent: "Перенести отдел",
 };
 
+/** A head's departments under his own are «группы» in his words (D-229); in the data — departments. */
+const GROUP_TITLE: Record<DepartmentAsk["kind"], string> = {
+  new: "Новая группа",
+  name: "Переименовать группу",
+  head: "Руководитель группы",
+  parent: "Перенести группу",
+};
+
 /** Which field a refusal of `save_department` belongs to. */
 function fieldOf(code: string): "name" | "head" | "parent" | null {
   if (code === "name_taken" || code === "invalid_name") return "name";
@@ -66,16 +84,17 @@ function fieldOf(code: string): "name" | "head" | "parent" | null {
 }
 
 /** The toast after a save, in the words of what changed. */
-function savedWords(ask: DepartmentAsk, draft: DepartmentDraft, people: readonly Person[], departments: readonly Department[]): string {
+function savedWords(ask: DepartmentAsk, draft: DepartmentDraft, people: readonly Person[], departments: readonly Department[], group: boolean): string {
   const name = draft.name.trim();
-  if (ask.kind === "new") return `Отдел «${name}» создан`;
-  if (ask.kind === "name") return `Отдел называется «${name}»`;
+  const what = group ? "Группа" : "Отдел";
+  if (ask.kind === "new") return `${what} «${name}» ${group ? "создана" : "создан"}`;
+  if (ask.kind === "name") return `${what} называется «${name}»`;
   if (ask.kind === "head") {
     const head = people.find((p) => p.id === draft.head_id);
-    return head ? `Руководитель отдела «${name}» — ${shortName(head.full_name)}` : `Отдел «${name}» — без руководителя`;
+    return head ? `Руководитель ${group ? "группы" : "отдела"} «${name}» — ${shortName(head.full_name)}` : `${what} «${name}» — без руководителя`;
   }
   const parent = departments.find((d) => d.id === draft.parent_id);
-  return parent ? `Отдел «${name}» входит в «${parent.name}»` : `Отдел «${name}» подчиняется директору`;
+  return parent ? `${what} «${name}» входит в «${parent.name}»` : `${what} «${name}» подчиняется директору`;
 }
 
 /**
@@ -90,13 +109,17 @@ export function DepartmentDialog({
   departments,
   actions,
   onClose,
+  head: scope,
 }: {
   ask: DepartmentAsk;
   people: Person[];
   departments: Department[];
   actions: StructureActions;
   onClose: () => void;
+  /** A head's group (D-229): its head from his people, its place inside his tree, «группа» in the words. */
+  head?: HeadScope;
 }) {
+  const group = Boolean(scope);
   const was = ask.kind === "new" ? null : ask.department;
   const [name, setName] = useState(was?.name ?? "");
   const [headId, setHeadId] = useState(was?.head_id ?? "");
@@ -106,8 +129,9 @@ export function DepartmentDialog({
   // one request for the dialog's life: a second press is the same save (principle 7)
   const [requestId] = useState(() => crypto.randomUUID());
 
-  const heads = useMemo(() => headOptions(was?.id ?? null, people, departments), [was, people, departments]);
-  const parents = useMemo(() => parentOptions(was?.id ?? null, departments), [was, departments]);
+  // a head picks from his own people and places a group inside his own tree — the SQL says `forbidden` to the rest
+  const heads = useMemo(() => headOptions(was?.id ?? null, scope ? people.filter((p) => scope.branch.has(p.id)) : people, departments), [was, people, departments, scope]);
+  const parents = useMemo(() => parentOptions(was?.id ?? null, departments).filter((option) => !scope || scope.tree.has(option.id)), [was, departments, scope]);
   const head = heads.find((option) => option.person.id === headId)?.person ?? null;
   const trimmed = name.trim();
   const tooLong = trimmed.length > NAME_MAX;
@@ -117,7 +141,7 @@ export function DepartmentDialog({
     event?.preventDefault();
     if (busy) return;
     if (!trimmed) {
-      setError({ field: "name", text: "Назовите отдел" });
+      setError({ field: "name", text: group ? "Назовите группу" : "Назовите отдел" });
       return;
     }
     if (tooLong) return;
@@ -126,9 +150,14 @@ export function DepartmentDialog({
     setError(null);
     try {
       await actions.save({ ...draft, client_request_id: requestId });
-      toast(savedWords(ask, draft, people, departments));
+      toast(savedWords(ask, draft, people, departments, group));
       onClose();
     } catch (refusal) {
+      if (refusedOutright(refusal)) {
+        toast("Нет доступа");
+        onClose();
+        return;
+      }
       const code = refusal instanceof DepartmentRefusal ? refusal.code : "failed";
       setError({ field: fieldOf(code), text: refusal instanceof Error ? refusal.message : "Не получилось сохранить отдел" });
       setBusy(false);
@@ -138,19 +167,24 @@ export function DepartmentDialog({
   // what the save does to the person chosen, said before it: the SQL makes an employee a manager and moves them in
   const promote = head?.role === "employee";
   const movesIn = head ? (was ? head.department_id !== was.id : true) : false;
-  const into = head?.department_id ? "перейдёт в этот отдел" : "войдёт в этот отдел";
+  const unit = group ? "группу" : "отдел";
+  const into = head?.department_id ? `перейдёт в эт${group ? "у" : "от"} ${unit}` : `войдёт в эт${group ? "у" : "от"} ${unit}`;
+  const usual = `Выдаёт задачи людям ${group ? "группы" : "отдела"} и принимает их работу`;
   const headHint = !head
-    ? "Руководитель выдаёт задачи людям отдела и принимает их работу"
+    ? group
+      ? "Руководитель группы выдаёт задачи её людям и принимает их работу"
+      : "Руководитель выдаёт задачи людям отдела и принимает их работу"
     : promote && movesIn
       ? `Станет руководителем и ${into}`
       : promote
         ? "Станет руководителем: роль сменится сама"
         : movesIn
           ? into.replace(/^./, (first) => first.toUpperCase())
-          : "Выдаёт задачи людям отдела и принимает их работу";
+          : usual;
+  const titles = group ? GROUP_TITLE : TITLE;
 
   return (
-    <Dialog open onClose={() => (busy ? undefined : onClose())} title={was && ask.kind !== "new" ? `${TITLE[ask.kind]} «${was.name}»` : TITLE[ask.kind]} width="sm">
+    <Dialog open onClose={() => (busy ? undefined : onClose())} title={was && ask.kind !== "new" ? `${titles[ask.kind]} «${was.name}»` : titles[ask.kind]} width="sm">
       <form className="org-form flex flex-col gap-4" onSubmit={(event) => void submit(event)} data-testid="department-dialog" data-ask={ask.kind} noValidate>
         <label className="flex flex-col gap-1.5">
           <span className="org-form-label">Название</span>
@@ -161,7 +195,7 @@ export function DepartmentDialog({
               setName(event.target.value);
               if (error?.field === "name") setError(null);
             }}
-            placeholder="Например, Продажи"
+            placeholder={group ? "Например, Розница" : "Например, Продажи"}
             maxLength={NAME_MAX + 20}
             autoComplete="off"
             aria-invalid={Boolean(nameProblem)}
@@ -218,7 +252,8 @@ export function DepartmentDialog({
             data-autofocus={ask.kind === "parent" ? "" : undefined}
             data-testid="department-parent"
           >
-            <option value="">Ни в какой — подчиняется директору</option>
+            {/* a head's group stays inside his tree: no way out of it from here */}
+            {group ? null : <option value="">Ни в какой — подчиняется директору</option>}
             {parents.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
@@ -230,7 +265,7 @@ export function DepartmentDialog({
               {error.text}
             </span>
           ) : (
-            <span className="text-[12px] leading-4 text-muted">Руководитель отдела выше видит и этот отдел</span>
+            <span className="text-[12px] leading-4 text-muted">{group ? "Группа остаётся в вашем отделе — вы видите её работу" : "Руководитель отдела выше видит и этот отдел"}</span>
           )}
         </label>
 
@@ -270,46 +305,64 @@ export function DeleteDepartmentDialog({
   departments,
   actions,
   onClose,
+  head: scope,
 }: {
   department: Department;
   people: Person[];
   departments: Department[];
   actions: StructureActions;
   onClose: () => void;
+  /** A head's group (D-229): its people go one step up with it, still his — the SQL does so for him. */
+  head?: HeadScope;
 }) {
+  const group = Boolean(scope);
   const outcome = useMemo(() => deleteOutcome(department.id, people, departments), [department.id, people, departments]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DepartmentRefusal | null>(null);
   const [requestId] = useState(() => crypto.randomUUID());
   const parent = outcome.parent ? `«${departmentPath(outcome.parent, departments)}»` : null;
-  const children =
-    outcome.children.length === 1
+  const children = group
+    ? outcome.children.length === 1
+      ? `Вложенная группа «${outcome.children[0].name}» перейдёт в ${parent ?? "ваш отдел"}.`
+      : `Вложенные группы ${outcome.children.map((d) => `«${d.name}»`).join(", ")} перейдут в ${parent ?? "ваш отдел"}.`
+    : outcome.children.length === 1
       ? `Вложенный отдел «${outcome.children[0].name}» ${parent ? `перейдёт в ${parent}` : "станет отделом верхнего уровня — под директором"}.`
       : `Вложенные отделы ${outcome.children.map((d) => `«${d.name}»`).join(", ")} ${parent ? `перейдут в ${parent}` : "станут отделами верхнего уровня — под директором"}.`;
+  const peopleWords =
+    outcome.people.length === 0
+      ? group
+        ? "В группе никого нет."
+        : "В отделе никого нет."
+      : group
+        ? `${counted(outcome.people.length, PEOPLE)} перейдут в ${parent ?? "ваш отдел"} и останутся в вашей команде: ${namesLine(outcome.people)}.`
+        : `${counted(outcome.people.length, PEOPLE)} останутся без отдела и будут подчиняться директору: ${namesLine(outcome.people)}.`;
 
   const confirm = async () => {
     setBusy(true);
     setError(null);
     try {
-      await actions.remove({ id: department.id, client_request_id: requestId });
-      toast(`Отдел «${department.name}» удалён`);
+      await actions.remove({ id: department.id, client_request_id: requestId, lift: group });
+      toast(`${group ? "Группа" : "Отдел"} «${department.name}» ${group ? "удалена" : "удалён"}`);
       onClose();
     } catch (refusal) {
-      setError(refusal instanceof DepartmentRefusal ? refusal : new DepartmentRefusal("failed", "Не получилось удалить отдел"));
+      if (refusedOutright(refusal)) {
+        toast("Нет доступа");
+        onClose();
+        return;
+      }
+      setError(refusal instanceof DepartmentRefusal ? refusal : new DepartmentRefusal("failed", group ? "Не получилось удалить группу" : "Не получилось удалить отдел"));
       setBusy(false);
     }
   };
 
   return (
-    <Dialog open onClose={() => (busy ? undefined : onClose())} title="Удалить отдел" width="sm">
+    <Dialog open onClose={() => (busy ? undefined : onClose())} title={group ? "Удалить группу" : "Удалить отдел"} width="sm">
       <div className="flex flex-col gap-3" data-testid="department-delete">
         <p className="text-[14px] font-semibold leading-5" title={departmentPath(department, departments)}>
           «{department.name}»
         </p>
         <p className="text-[14px] leading-5 text-muted" data-testid="department-delete-people">
-          {outcome.people.length > 0
-            ? `${counted(outcome.people.length, PEOPLE)} останутся без отдела и будут подчиняться директору: ${namesLine(outcome.people)}.`
-            : "В отделе никого нет."}
+          {peopleWords}
         </p>
         {outcome.children.length > 0 ? (
           <p className="text-[14px] leading-5 text-muted" data-testid="department-delete-children">
@@ -355,14 +408,20 @@ export function JoinDialog({
   departments,
   actions,
   onClose,
+  head: scope,
 }: {
   department: Department;
   people: Person[];
   departments: Department[];
   actions: StructureActions;
   onClose: () => void;
+  /** A head moves his own people between his groups only (D-229): nobody from outside his branch. */
+  head?: HeadScope;
 }) {
-  const options = useMemo(() => joinOptions(department.id, people, departments), [department.id, people, departments]);
+  const options = useMemo(
+    () => joinOptions(department.id, scope ? people.filter((p) => scope.branch.has(p.id)) : people, departments),
+    [department.id, people, departments, scope],
+  );
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -390,9 +449,14 @@ export function JoinDialog({
     setError(null);
     try {
       await actions.join({ ids: [...picked], departmentId: department.id });
-      toast(`В отдел «${department.name}»: ${counted(picked.size, PEOPLE)}`);
+      toast(`В ${scope ? "группу" : "отдел"} «${department.name}»: ${counted(picked.size, PEOPLE)}`);
       onClose();
     } catch (refusal) {
+      if (refusedOutright(refusal)) {
+        toast("Нет доступа");
+        onClose();
+        return;
+      }
       setError(refusal instanceof Error ? refusal.message : "Не получилось перевести");
       setBusy(false);
     }
@@ -402,7 +466,7 @@ export function JoinDialog({
     <Dialog open onClose={() => (busy ? undefined : onClose())} title={`Добавить людей в «${department.name}»`} width="md">
       <div className="flex flex-col gap-3" data-testid="department-join">
         {options.length === 0 ? (
-          <p className="text-[14px] leading-5 text-muted">Все работающие люди уже в этом отделе.</p>
+          <p className="text-[14px] leading-5 text-muted">{scope ? "Все ваши люди уже в этой группе." : "Все работающие люди уже в этом отделе."}</p>
         ) : (
           <>
             <label className="org-search">

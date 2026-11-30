@@ -9,6 +9,7 @@ import { CrewCircle, IdleCircle } from "@/components/pulse/CrewCircle";
 import { alignField, BEATS, restingClock, waveLife, type FieldClock } from "@/components/pulse/beat";
 import { fieldRadius, fieldWaveDelay } from "@/components/pulse/IdleField";
 import { haptic } from "@/lib/haptics";
+import { crewTasks } from "@/lib/idle/crew";
 import { lookOf, wordOf, type CrewTask, type Look } from "@/lib/idle/look";
 import { addressOf, RING_OUT, teamField, type Member, type Pick, type Seat } from "@/lib/idle/people";
 import { shortName, useNamesKey, initialsOf } from "@/lib/people/names";
@@ -94,7 +95,8 @@ export function PeopleField({
   // ---- the moment of acceptance: gold for a moment, then the circle goes down ---------------
   // A task the screen saw open and now sees done has just been accepted. It keeps its person
   // lit in gold for DONE_MS; a done task the screen never saw open is old news and is ignored.
-  const statuses = useMemo(() => new Map(members.flatMap((m) => m.tasks.map((t) => [t.id, t.status] as const))), [members]);
+  // a head's circle carries his branch (D-228): its acceptances are his gold too
+  const statuses = useMemo(() => new Map(members.flatMap((m) => crewTasks(m).map((t) => [t.id, t.status] as const))), [members]);
   const [seen, setSeen] = useState(statuses);
   const [golden, setGolden] = useState<Set<string>>(() => new Set());
   // The gold counts in this very render, not only in the one the state update brings: whatever
@@ -131,8 +133,12 @@ export function PeopleField({
   const crew = useMemo(
     () =>
       members.map((member) => {
-        const tasks = member.tasks.filter((t) => t.status !== "done" || gold.has(t.id));
-        return { member, tasks, look: lookOf(tasks), sign: signOf(tasks) };
+        const keep = (t: CrewTask) => t.status !== "done" || gold.has(t.id);
+        // his own tasks for his card; the circle says his branch's work too — a head's people are
+        // not in the field, their alarms over the director's tasks show on him (D-228)
+        const tasks = member.tasks.filter(keep);
+        const carried = member.branch?.length ? crewTasks(member).filter(keep) : tasks;
+        return { member, tasks, look: lookOf(carried), sign: signOf(carried) };
       }),
     [members, gold],
   );
@@ -211,22 +217,23 @@ export function PeopleField({
 
   // ---- the card of a lit one -----------------------------------------------------------------
   const [opened, setOpened] = useState<string | null>(null);
-  const openedCrew = opened ? (crew.find((c) => c.member.id === opened && c.look.busy && c.look.ring !== "done") ?? null) : null;
+  // a head's card opens whatever his circle says: his people are in it (D-228)
+  const openedCrew = opened ? (crew.find((c) => c.member.id === opened && ((c.look.busy && c.look.ring !== "done") || Boolean(c.member.people?.length))) ?? null) : null;
   const openedSeat = openedCrew ? (layout.seats.get(openedCrew.member.id) ?? null) : null;
   const closeCard = () => {
     setOpened(null);
     onLook?.(null);
   };
-  // «+» on his card: one more task for somebody who already has some — the card goes and the face
-  // turns to him, as it does for a pick among those with nothing to do (D-84, D-216)
-  const addFor = (id: string) => {
-    const entry = crew.find((c) => c.member.id === id);
-    const seat = layout.seats.get(id);
-    if (!entry || !seat) return;
+  // «+» on a card: one more task for whoever it shows — the card goes and the face turns to him, as it
+  // does for a pick among those with nothing to do (D-84, D-216); somebody of a head's people is not
+  // in the field, so the face looks at the head's circle the card came from (D-228)
+  const addFor = (person: Member) => {
+    const seat = opened ? layout.seats.get(opened) : undefined;
+    if (!seat) return;
     haptic([12, 24, 12]);
     setOpened(null);
     onLook?.(null);
-    onPick?.({ id, name: shortName(entry.member.fullName), address: addressOf(entry.member), x: seat.x, y: seat.y });
+    onPick?.({ id: person.id, name: shortName(person.fullName), address: addressOf(person), x: seat.x, y: seat.y });
   };
   // The handlers read the latest screen through a ref, so they never change and a move of one
   // person re-renders that one person, not the whole team.
@@ -276,12 +283,13 @@ export function PeopleField({
     const entry = crew.find((c) => c.member.id === id);
     const seat = layout.seats.get(id);
     if (!entry || !seat) return;
-    const busy = entry.look.busy;
+    // a head opens his card even with nothing to do: his people are in it (D-228)
+    const busy = entry.look.busy || Boolean(entry.member.people?.length);
     haptic(busy ? [10] : [12, 24, 12]);
     const pick: Pick = { id, name: shortName(entry.member.fullName), address: addressOf(entry.member), x: seat.x, y: seat.y };
     if (busy) {
       // the moment of gold is not a card: the task is already closed
-      if (entry.look.ring === "done") return;
+      if (entry.look.ring === "done" && !entry.member.people?.length) return;
       const again = opened === id;
       setOpened(again ? null : id);
       onLook?.(again ? null : pick);
@@ -344,6 +352,7 @@ export function PeopleField({
             tasks={tasks}
             sign={sign}
             look={look}
+            count={member.size ?? 0}
             x={seat.x}
             y={seat.y}
             size={layout.size}
@@ -373,9 +382,9 @@ export function PeopleField({
             seat={openedSeat}
             box={box}
             reach={layout.size / 2 + RING_OUT + 6}
-            allHref={allHref?.(openedCrew.member.id)}
+            allHref={allHref}
             onMore={onTaskMore}
-            onAdd={onPick ? () => addFor(openedCrew.member.id) : undefined}
+            onAdd={onPick ? addFor : undefined}
             onClose={closeCard}
           />
         ) : null}
@@ -394,6 +403,7 @@ const Seated = memo(
     id,
     fullName,
     look,
+    count,
     x,
     y,
     size,
@@ -410,6 +420,8 @@ const Seated = memo(
     tasks: CrewTask[];
     sign: string;
     look: Look;
+    /** a head: how many people stand behind him (D-228) */
+    count: number;
     x: number;
     y: number;
     size: number;
@@ -429,9 +441,11 @@ const Seated = memo(
       ? look.lead
         ? `${name}: ${look.lead.title} — ${wordOf(look.lead)}`
         : `${name}: в работе`
-      : picked
-        ? `${name}: выбран — снять выбор`
-        : `${name}: без задач — дать задачу`;
+      : count > 0
+        ? `${name}: люди отдела — ${count}`
+        : picked
+          ? `${name}: выбран — снять выбор`
+          : `${name}: без задач — дать задачу`;
     return (
       <button
         type="button"
@@ -462,7 +476,11 @@ const Seated = memo(
         <span className="crew-anim block" style={{ animation: brush }}>
           <span className="crew-press block">
             <span className="block" style={{ animation: lifted ? "crew-lift 240ms var(--ease-out) forwards" : undefined }}>
-              {look.busy ? <CrewCircle id={id} initials={initials} size={size} look={look} fresh={fresh} /> : <IdleCircle id={id} initials={initials} size={size} picked={picked} />}
+              {look.busy ? (
+                <CrewCircle id={id} initials={initials} size={size} look={look} fresh={fresh} people={count} />
+              ) : (
+                <IdleCircle id={id} initials={initials} size={size} picked={picked} count={count} />
+              )}
             </span>
           </span>
         </span>
@@ -483,6 +501,7 @@ const Seated = memo(
     a.look.busy === b.look.busy &&
     a.look.ring === b.look.ring &&
     a.look.accepted === b.look.accepted &&
+    a.count === b.count &&
     a.fullName === b.fullName &&
     a.x === b.x &&
     a.y === b.y &&

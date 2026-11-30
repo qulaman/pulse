@@ -61,8 +61,10 @@ import { askSecretary, usePendingErrands } from "@/lib/errands/pending";
 import { activeCount, isActive } from "@/lib/errands/queries";
 import { etaLeftMin, sceneOfAction, untilLine, urgencyOf } from "@/lib/errands/scene";
 import { useEther } from "@/lib/ether/queries";
-import { tasksOf, type Pick } from "@/lib/idle/people";
+import { crewTree, fieldMembers } from "@/lib/idle/crew";
+import { tasksOf, type Member, type Pick } from "@/lib/idle/people";
 import { shortName, useNamesKey } from "@/lib/people/names";
+import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
 import { useOpenDisputes } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
@@ -109,6 +111,9 @@ function moveScene(scene: Scene, move: SceneMove): Scene {
   return { mode: move.mode, panel: move.panel, view, cameFrom: view !== scene.view ? scene.view : scene.cameFrom };
 }
 const AT_REST: Scene = { mode: "idle", panel: null, view: "idle", cameFrom: "idle" };
+
+/** The field before the structure and the board have come: nobody yet (D-228). */
+const NO_MEMBERS: Member[] = [];
 
 /** The cards band against the words' band while a phrase of several things waits (D-146). */
 const CROWDED_GROW = 8;
@@ -247,6 +252,14 @@ export default function PulsePage() {
   const events = useMemo(() => calendar.data ?? [], [calendar.data]);
   const people = usePeople();
   const peopleRows = hydrated ? people.data : undefined;
+  // the structure decides who stands in the field (D-228), so the field waits for it together with the
+  // board — nobody is drawn and then sent away (D-122). Both come from the cache every director's screen
+  // shares (and the phone's copy); a base without departments (an error) or no network with nothing
+  // kept is the field as it always was
+  const departments = useDepartments();
+  const departmentRows = hydrated ? departments.data : undefined;
+  const settled = (query: { data: unknown; isError: boolean; fetchStatus: string }) => query.data !== undefined || query.isError || query.fetchStatus === "paused";
+  const fieldReady = hydrated && settled(departments) && settled(board);
   // the secretary's desk next to the face and everything round it — only when the company has
   // somebody to ask (D-79 §4, D-85)
   const desk = useDeskState({ people: peopleRows, hydrated, now, events });
@@ -628,15 +641,20 @@ export default function PulsePage() {
       ),
       now.getTime(),
     );
+    // only those who answer to the director stand in the field (D-228): the heads carry their people,
+    // their branch's work and its alarms over his tasks (lib/idle/crew.ts); the secretaries sit at the desk (D-85)
+    const tree = crewTree(
+      team.filter((p) => p.role !== "secretary"),
+      peopleRows ?? [],
+      departmentRows,
+    );
     return {
-      members: team
-        .filter((p) => p.role !== "secretary")
-        .map((p) => ({ id: p.id, fullName: p.full_name, alias: p.aliases?.[0] ?? null, tasks: byPerson[p.id] ?? [] })),
+      members: fieldMembers(tree, (p) => ({ id: p.id, fullName: p.full_name, alias: p.aliases?.[0] ?? null, tasks: byPerson[p.id] ?? [] })),
     };
     // «от Ерлана Б.» once the roster tells the namesakes apart
     // eslint-disable-next-line react-hooks/exhaustive-deps -- namesKey re-reads the names inside fromName
-  }, [team, allRows, now, meId, namesKey, vacant]);
-  const teamScene = useMemo(() => ({ ...field, onTaskMore: moreOf }), [field, moreOf]);
+  }, [team, allRows, now, meId, namesKey, vacant, peopleRows, departmentRows]);
+  const teamScene = useMemo(() => ({ members: fieldReady ? field.members : NO_MEMBERS, onTaskMore: moreOf }), [field, fieldReady, moreOf]);
   const onPickOrb = useStableCallback((orb: Pick | null) => {
     // a sleeping face wakes up with a stretch before it looks
     if (orb && !picked && !asking && restFace === "sleeping") setWakeKey((key) => key + 1);

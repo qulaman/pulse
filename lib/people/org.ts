@@ -253,14 +253,36 @@ export function applySave<P extends OrgPerson>(departments: readonly Department[
   };
 }
 
-/** The structure once `delete_department` has run: its people without a department, the departments under it one step up. */
-export function applyDelete<P extends OrgPerson>(departments: readonly Department[], people: readonly P[], departmentId: string): { departments: Department[]; people: P[] } {
+/**
+ * The structure once `delete_department` has run: the departments under it one step up; its people
+ * without a department — or, a head's group (`lift`, D-229), one step up with them, still his.
+ */
+export function applyDelete<P extends OrgPerson>(
+  departments: readonly Department[],
+  people: readonly P[],
+  departmentId: string,
+  { lift = false }: { lift?: boolean } = {},
+): { departments: Department[]; people: P[] } {
   const gone = departments.find((d) => d.id === departmentId);
   if (!gone) return { departments: [...departments], people: [...people] };
+  const to = lift ? gone.parent_id : null;
   return {
     departments: departments.filter((d) => d.id !== departmentId).map((d) => (d.parent_id === departmentId ? { ...d, parent_id: gone.parent_id } : d)),
-    people: people.map((p) => (p.department_id === departmentId ? { ...p, department_id: null } : p)),
+    people: people.map((p) => (p.department_id === departmentId ? { ...p, department_id: to } : p)),
   };
+}
+
+/** A department's node in the picture, wherever it stands — a head's own tree starts there (D-229). */
+export function findNode<P extends OrgPerson>(tree: OrgTree<P>, departmentId: string): OrgNode<P> | null {
+  const walk = (nodes: readonly OrgNode<P>[]): OrgNode<P> | null => {
+    for (const node of nodes) {
+      if (node.department.id === departmentId) return node;
+      const below = walk(node.children);
+      if (below) return below;
+    }
+    return null;
+  };
+  return walk(tree.roots);
 }
 
 /** The people once they are moved into a department (or out of any, `null`). */

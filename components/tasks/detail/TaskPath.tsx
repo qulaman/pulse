@@ -3,6 +3,7 @@
 import { motion } from "motion/react";
 
 import { stepTime } from "@/components/tasks/list/TaskList";
+import { handoffTime, type HandoffStep } from "@/lib/tasks/handoffs";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { timeLeft, type Step } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
@@ -49,8 +50,9 @@ const RING_R = (RING - RING_STROKE) / 2;
  * state while the screen is open plays its entrance again. Transform and opacity only, but the
  * ring's arc (one small path).
  */
-export function TaskPath({ steps, now, clock }: { steps: readonly Step[]; now: Date; clock: PathClock | null }) {
+export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: readonly Step[]; now: Date; clock: PathClock | null; branch?: readonly HandoffStep[] }) {
   return (
+    <>
     <ol className="grid grid-cols-4" data-testid="task-steps">
       {steps.map((step, index) => {
         const next = steps[index + 1];
@@ -120,6 +122,45 @@ export function TaskPath({ steps, now, clock }: { steps: readonly Step[]; now: D
             </span>
             <span className="nums mt-0.5 h-[14px] max-w-full truncate px-0.5 text-[11px] leading-[14px] text-muted">{step.at ? stepTime(step.at, now) : ""}</span>
           </li>
+        );
+      })}
+    </ol>
+    {branch.length > 0 ? <Branch steps={branch} now={now} /> : null}
+    </>
+  );
+}
+
+const NO_BRANCH: readonly HandoffStep[] = [];
+
+/** Where a branch starts: under the middle of the station it hangs from — the last two share the second's place (room for the words). */
+const ANCHOR_LEFT: Record<HandoffStep["anchor"], string> = { handed: "12.5%", work: "37.5%", closed: "37.5%" };
+
+/**
+ * Who the work went to and when (D-226), hanging from its station: a thin line down from the
+ * station and the handoffs on it, each a dot in its state's colour and «Делегировал Стасу · 11:49».
+ * Part of the path, drawn with it — not a table of its own.
+ */
+function Branch({ steps, now }: { steps: readonly HandoffStep[]; now: Date }) {
+  const left = ANCHOR_LEFT[steps[0]!.anchor];
+  return (
+    <ol className="relative mt-1 flex flex-col gap-1 pb-0.5" style={{ paddingLeft: `calc(${left} - 1px)` }} data-testid="task-handoffs">
+      {steps.map((step, index) => {
+        const color = COLOR[step.state];
+        return (
+          <motion.li
+            key={step.key}
+            className="relative flex min-w-0 items-center gap-2 border-l-2 pl-3 text-[13px] leading-[18px]"
+            style={{ borderColor: "var(--border)" }}
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: EASE, delay: 0.4 + index * STAGGER }}
+          >
+            <span aria-hidden className="absolute -left-[5px] h-2 w-2 rounded-full" style={{ background: color }} />
+            <span className="min-w-0 truncate" style={{ color: step.state === "bad" ? color : "var(--text)" }}>
+              {step.text}
+              <span className="nums text-muted"> · {handoffTime(step.at, now)}</span>
+            </span>
+          </motion.li>
         );
       })}
     </ol>

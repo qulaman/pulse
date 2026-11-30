@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assignableRoles, canChangeAccess, canDeletePerson, canEditPerson, canResetLogin } from "./access";
+import { assignableRoles, canChangeAccess, canDeletePerson, canEditPerson, canHeadEdit, canResetLogin, headEditable } from "./access";
 
 const director = { id: "d1", role: "director" as const };
 const director2 = { id: "d2", role: "director" as const };
@@ -85,5 +85,41 @@ describe("canDeletePerson", () => {
     expect(canDeletePerson(secretary, secretary)).toBe(false);
     expect(canDeletePerson(secretary, director)).toBe(false);
     expect(canDeletePerson(marat, kiosk)).toBe(false);
+  });
+});
+
+describe("headEditable", () => {
+  const head = { id: "m1", role: "manager" as const };
+  const branch = new Set(["e1", "e2", "sec-in", "left"]);
+  const mine = { id: "e1", role: "employee" as const, is_active: true };
+
+  it("lets a head change the work fields of his own working person, nothing else", () => {
+    expect(headEditable(head, mine, branch)).toEqual(["position", "phone", "photo", "availability", "department"]);
+    expect(canHeadEdit(head, { id: "e2", role: "manager" }, branch)).toBe(true);
+    // a secretary of his department is his person too
+    expect(canHeadEdit(head, { id: "sec-in", role: "secretary" }, branch)).toBe(true);
+  });
+
+  it("not a person of a neighbour department, the director, a secretary outside, himself or who left", () => {
+    expect(canHeadEdit(head, { id: "x9", role: "employee" }, branch)).toBe(false);
+    expect(canHeadEdit(head, director, branch)).toBe(false);
+    expect(canHeadEdit(head, secretary, branch)).toBe(false);
+    expect(canHeadEdit(head, head, new Set([head.id]))).toBe(false);
+    expect(canHeadEdit(head, { id: "left", role: "employee", is_active: false }, branch)).toBe(false);
+    expect(canHeadEdit(head, { id: "e1", role: "director" }, branch)).toBe(false);
+  });
+
+  it("gives nothing to anyone but a head", () => {
+    expect(headEditable(director, mine, branch)).toEqual([]);
+    expect(headEditable(secretary, mine, branch)).toEqual([]);
+    expect(headEditable(marat, mine, branch)).toEqual([]);
+  });
+
+  it("leaves the director's and the secretary's rules as they were", () => {
+    expect(canEditPerson(director, mine)).toBe(true);
+    expect(canEditPerson(secretary, mine)).toBe(true);
+    expect(canEditPerson(head, mine)).toBe(false);
+    expect(canChangeAccess(head, mine)).toBe(false);
+    expect(canResetLogin(head, mine)).toBe(false);
   });
 });

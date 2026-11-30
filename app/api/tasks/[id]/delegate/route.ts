@@ -13,7 +13,7 @@ const BodySchema = z.strictObject({
 });
 
 /**
- * «Передать…» (D-223): a head holding the director's task hands the work to a person of the
+ * «Делегировать» (D-223, D-226): a head holding the director's task hands the work to a person of the
  * branch. The task stays with the head, who answers for it; the person gets a subtask with the
  * same words, deadline and recording. One RPC does it all; the outbox trigger pushes the person,
  * the director hears nothing. The answer: `{ result: { task_id, child_task_id, assignee,
@@ -37,7 +37,7 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
           task_not_found: NO_TASK,
           assignee_not_found: NO_PERSON,
           not_your_person: [403, "Этот человек не в вашем отделе"],
-          already_delegated: [409, "Задача уже передана"],
+          already_delegated: [409, "Задача уже делегирована"],
           invalid_transition: STATUS_MOVED,
           forbidden: NO_ACCESS,
         },

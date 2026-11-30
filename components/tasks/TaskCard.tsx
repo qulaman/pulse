@@ -12,7 +12,7 @@ import type { DeskAction } from "@/lib/tasks/reasons";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import type { QuickAnswer } from "@/lib/tasks/answers";
 import type { TaskActions } from "@/lib/tasks/mutations";
-import type { TaskWithPeople } from "@/lib/tasks/queries";
+import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 import { BUTTON, deadlineLabel, reworkBannerText, STATUS_LABEL, TEXT } from "@/lib/tasks/status-text";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
 import { bossLead, delegateStage, directorByline, holderByline, type Delegate } from "@/lib/tasks/issued";
@@ -52,8 +52,10 @@ export type TaskCardProps = {
    * head holding it «делает Ерлан · в работе» in the place of the keys.
    */
   delegate?: Delegate | null;
-  /** The employee's card of a head (D-223): «Передать…» in the place of «Уточнить», to these people. */
-  passTo?: ReadonlySet<string> | null;
+  /** The employee's card of a head (D-223, D-226): «Делегировать» in the place of «Уточнить», to these people. */
+  delegateTo?: ReadonlySet<string> | null;
+  /** The reader, when a manager: «Не могу → Это не ко мне» hands the task over himself (D-226). */
+  me?: Pick<Me, "userId" | "role"> | null;
   /** The director's card of a department's task waiting for him — nobody heads its branch (D-224): the department's name. */
   vacant?: string | null;
 };
@@ -66,7 +68,7 @@ export type TaskCardProps = {
  * every screen: the employee's «Не могу» asks for time or names a colleague here too, the
  * director answers a request for time and hands a task to the suggested person in one tap.
  */
-export function TaskCard({ task, variant, actions, companyId, declineReason, question, href, unreachable = false, delegate = null, passTo = null, vacant = null }: TaskCardProps) {
+export function TaskCard({ task, variant, actions, companyId, declineReason, question, href, unreachable = false, delegate = null, delegateTo = null, me = null, vacant = null }: TaskCardProps) {
   const router = useRouter();
   // who gave it and who does it (D-222, D-223, D-224): «Марат → Ерлан», «Марат · делает Ерлан · в работе»,
   // «Ерлан · Склад · без руководителя» to the director, «от Марата» to the holder of a department's task;
@@ -97,7 +99,7 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
     // on the task's own page there is nothing left to look at
     afterRemove: href ? undefined : () => router.back(),
   });
-  const employee = useEmployeeControls({ actions, companyId, tasks: [task], branch: passTo });
+  const employee = useEmployeeControls({ actions, companyId, tasks: [task], branch: delegateTo, me });
   // the card itself: on Лента a press answers by sending a copy of it flying (D-167)
   const card = useRef<HTMLElement>(null);
 
@@ -197,7 +199,7 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
           </span>
         </p>
       ) : variant === "employee" ? (
-        <EmployeeKeys status={task.status} className="relative" pass={Boolean(passTo)} onPress={(action) => employee.press(action, task, card.current)} />
+        <EmployeeKeys status={task.status} className="relative" delegable={Boolean(delegateTo)} onPress={(action) => employee.press(action, task, card.current)} />
       ) : (
         <div className="relative mt-4 flex flex-wrap gap-2">
           <DirectorButtons

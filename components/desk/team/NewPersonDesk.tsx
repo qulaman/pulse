@@ -6,10 +6,12 @@ import { useRouter } from "next/navigation";
 import { useState, ViewTransition, type ReactNode } from "react";
 
 import { useDeskParams, writeDeskAddress } from "@/components/desk/DeskAddress";
+import { EmptyState } from "@/components/desk/ui/EmptyState";
 import { Face } from "@/components/desk/ui/Face";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { SegmentTabs } from "@/components/desk/ui/Toolbar";
+import { Button } from "@/components/ui/Button";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { assignableRoles } from "@/lib/people/access";
@@ -150,6 +152,26 @@ export function NewPersonDesk() {
   // a list on its way stays on its tab: its progress and its failures are said there
   const [busy, setBusy] = useState(false);
   useShortcuts("Новый сотрудник", tab === "list" ? LIST_KEYS : ONE_KEYS);
+
+  // a head adds nobody (D-229): new people are the director's and the secretary's
+  if (me.data?.role === "manager") {
+    return (
+      <DeskPage>
+        <PageTitle title="Новый сотрудник" />
+        <EmptyState
+          title="Новых сотрудников заводят директор и секретарь"
+          hint="Людей вашего отдела можно переводить между группами — в «Команде → Структура»"
+          action={
+            <Link href="/desk/team?view=structure">
+              <Button size="sm" variant="secondary">
+                Открыть «Структуру»
+              </Button>
+            </Link>
+          }
+        />
+      </DeskPage>
+    );
+  }
 
   return (
     <DeskPage>

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { canChangeAccess } from "@/lib/people/access";
-import { AVATAR_BUCKET, avatarPathOf } from "@/lib/people/avatar";
+import { AVATAR_BUCKET, avatarPathOf, removableAvatarPath } from "@/lib/people/avatar";
 import { OPEN, openWork, type OpenTask } from "@/lib/people/handover";
 import { AUTO_ROWS, HISTORY_SOURCES, STILL_REFERENCED, deleteRefusal, historyLines, sourceKey, type HistorySource } from "@/lib/people/history";
 import type { Role } from "@/lib/routes";
@@ -132,11 +132,30 @@ export const DELETE = withAuth(["director", "secretary"], async ({ profile, para
     return apiError(502, "auth_failed", "Не получилось удалить карточку, попробуйте ещё раз");
   }
 
-  // the photo goes with the card; a file left behind harms nobody, so it does not fail the answer
-  const photo = avatarPathOf(target.avatar_url, profile.companyId);
-  if (photo) {
-    const { error } = await service.storage.from(AVATAR_BUCKET).remove([photo]);
-    if (error) console.error("avatar remove failed:", error.message);
+  // the photo goes with the card — only the card's own file (`removableAvatarPath`): a card pointed at
+  // a colleague's photo never takes it away. A file left behind harms nobody, so it does not fail the answer
+  const candidate = avatarPathOf(target.avatar_url, profile.companyId);
+  if (candidate) {
+    const { data: others, error: othersError } = await service
+      .from("profiles")
+      .select("avatar_url")
+      .eq("company_id", profile.companyId)
+      .neq("id", target.id)
+      .like("avatar_url", `%${candidate}%`);
+    const bucket = service.storage.from(AVATAR_BUCKET);
+    const photo = othersError
+      ? null
+      : removableAvatarPath(
+          target.avatar_url,
+          profile.companyId,
+          (p) => bucket.getPublicUrl(p).data.publicUrl,
+          (others ?? []).map((row) => row.avatar_url),
+        );
+    if (othersError) console.error("avatar owners read failed:", othersError.message);
+    if (photo) {
+      const { error } = await bucket.remove([photo]);
+      if (error) console.error("avatar remove failed:", error.message);
+    }
   }
   return apiOk({ deleted: true });
 });

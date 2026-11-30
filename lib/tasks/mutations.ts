@@ -14,7 +14,8 @@ import { voiceApi, VoiceApiError } from "@/lib/voice/api";
 import { markBoardRead } from "./board-queries";
 import { departmentTaskKeys } from "./department-queries";
 import { forgetHold, holdForUndo, Undone } from "./grace";
-import { usePassingStore } from "./passing";
+import { useDelegatingStore } from "./delegating";
+import { giveBody, giveReceipt, pendingGiven, type GiveDraft } from "./give";
 import { heldKeys } from "./held";
 import { NUDGE_EVERY_MS } from "./lifecycle";
 import { taskKeys, type Me, type TaskWithPeople } from "./query-core";
@@ -29,6 +30,7 @@ import {
   rollbackTask,
   snapshotTasks,
   type TaskSnapshot,
+  type TaskPatch,
 } from "./task-cache";
 import { useSendMessage, type SendMessageInput } from "./thread-mutations";
 
@@ -153,13 +155,122 @@ export function useTransition() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* «Передать…» — a head hands the director's task down (D-223)                 */
+/* «Новая задача» — a head gives a task by hand (D-227)                        */
+/* -------------------------------------------------------------------------- */
+
+export type GiveInput = {
+  draft: GiveDraft;
+  /** the names of the people for the receipt and the rows shown at the tap */
+  people: readonly { id: string; full_name: string }[];
+  head: { id: string; full_name: string };
+  departmentId: string | null;
+  companyId: string;
+  /** outside the delivery window — when it goes (`useQuietHours`), for the rows shown at the tap */
+  heldUntil: string | null;
+};
+
+/**
+ * «Поручить» (D-227): one call, `POST /api/tasks` with the tap's key — a repeat is the same tasks.
+ * «У отдела» shows them at the tap (`pendingGiven` into every head list); the receipt is said at
+ * the tap too («Поручено · Стас»). Without network the call waits in the outbox and goes once
+ * (D-130), the rows stay; a refusal takes them back with the server's words.
+ */
+export function useGiveTask() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: async (input: GiveInput & { requestId: string }) => {
+      await postJson("/api/tasks", giveBody(input.draft, input.requestId));
+    },
+    onMutate: async (input) => {
+      const rows = pendingGiven(input.draft, { ...input, now: new Date() });
+      await queryClient.cancelQueries({ queryKey: [...taskKeys.root, "head"] });
+      queryClient.setQueriesData({ queryKey: [...taskKeys.root, "head"] }, (old: unknown) => (Array.isArray(old) ? [...rows, ...old] : old));
+      toast(giveReceipt(input.draft.assigneeIds.map((id) => input.people.find((person) => person.id === id)?.full_name ?? "")));
+      return { ids: rows.map((row) => row.id) };
+    },
+    onError: (error, _input, context) => {
+      const offline = isNetworkError(error) || error instanceof NetworkError;
+      if (offline) return;
+      const gone = new Set(context?.ids ?? []);
+      queryClient.setQueriesData({ queryKey: [...taskKeys.root, "head"] }, (old: unknown) =>
+        Array.isArray(old) ? old.filter((row) => !gone.has((row as { id?: string }).id ?? "")) : old,
+      );
+      toastError(error);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: [...taskKeys.root, "head"] });
+      void queryClient.invalidateQueries({ queryKey: ["head-decisions"] });
+    },
+  });
+  return {
+    give: (input: GiveInput) => {
+      sound("send");
+      mutation.mutate({ ...input, requestId: crypto.randomUUID() });
+    },
+    busy: mutation.isPending,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* «Передать» — a head hands the task over to anybody of the team (D-226)      */
+/* -------------------------------------------------------------------------- */
+
+export type PassInput = {
+  taskId: string;
+  assigneeId: string;
+  /** the person's full name — «Передал · Айгуль», and «Передана · Айгуль» on the old task */
+  assigneeName: string;
+  /** the head's word to the person, in the new task and its push */
+  note?: string;
+  requestId: string;
+};
+
+/**
+ * «Передать» (D-226): the task leaves the head for good — the old one closes as passed on, the person
+ * gets a copy with the same author, department and recording (`pass_task`). Every list shows the old
+ * one closed at the tap («Передана · Айгуль»); the server hears of it once «Отменить» is over (D-139),
+ * and without network the call waits in the outbox and goes once (D-130). Taken back or refused — the
+ * task comes back to the head's hands as it was.
+ */
+export function usePass() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: PassInput) => {
+      const path = `/api/tasks/${input.taskId}/pass`;
+      const payload = { assignee_id: input.assigneeId, ...(input.note?.trim() ? { note: input.note.trim() } : {}), client_request_id: input.requestId };
+      const who = shortName(input.assigneeName) || input.assigneeName;
+      await holdForUndo({ id: input.requestId, path, payload, taskId: input.taskId, text: `Передал · ${who}` });
+      await postJson(path, payload);
+    },
+    onMutate: async (input) => {
+      const at = new Date().toISOString();
+      const patch = (old: unknown) =>
+        patchCached(old, input.taskId, { status: "revoked", passed_to: input.assigneeId, closed_at: at, passed: { full_name: input.assigneeName } } as TaskPatch);
+      const snapshot = await optimistic(queryClient, patch);
+      overlays.set(input.requestId, patch);
+      return { snapshot };
+    },
+    onError: (error, input, context) => {
+      takeBack(queryClient, { taskId: input.taskId, requestId: input.requestId, undo: "window" }, context?.snapshot);
+      if (error instanceof Undone) return;
+      toastError(error);
+    },
+    onSettled: (_data, _error, input) => {
+      settleWindow(input.requestId);
+      invalidateTasks(queryClient, input.taskId);
+    },
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* «Делегировать» — a head hands the task down to the branch (D-223, D-226)    */
 /* -------------------------------------------------------------------------- */
 
 export type DelegateInput = {
   taskId: string;
   assigneeId: string;
-  /** the person's full name — the receipt says it as the screen does («Передал · Ерлан») */
+  /** the person's full name — the receipt says it as the screen does («Делегировал · Ерлан») */
   assigneeName: string;
   /** the head's word to the person, in the subtask and its push */
   note?: string;
@@ -167,8 +278,8 @@ export type DelegateInput = {
 };
 
 /**
- * «Передать…»: the head's task stays with the head (now «в работе»), the person gets a subtask. The
- * screen says «делает Ерлан» at the tap (`usePassingStore`); the server hears of it once «Отменить» is
+ * «Делегировать»: the head's task stays with the head (now «в работе»), the person gets a subtask. The
+ * screen says «делает Ерлан» at the tap (`useDelegatingStore`); the server hears of it once «Отменить» is
  * over (D-139), and without network the call waits in the outbox and goes once (D-130 — the key is
  * the tap's). Taken back or refused — the head's task goes back as it was, the keys with it.
  */
@@ -180,7 +291,7 @@ export function useDelegate() {
       const path = `/api/tasks/${input.taskId}/delegate`;
       const payload = { assignee_id: input.assigneeId, ...(input.note?.trim() ? { note: input.note.trim() } : {}), client_request_id: input.requestId };
       const who = shortName(input.assigneeName) || input.assigneeName;
-      await holdForUndo({ id: input.requestId, path, payload, taskId: input.taskId, text: `Передал · ${who}` });
+      await holdForUndo({ id: input.requestId, path, payload, taskId: input.taskId, text: `Делегировал · ${who}` });
       await postJson(path, payload);
     },
     onMutate: async (input) => {
@@ -188,7 +299,7 @@ export function useDelegate() {
       const patch = (old: unknown) => patchCached(old, input.taskId, { status: "accepted" });
       const snapshot = await optimistic(queryClient, patch);
       overlays.set(input.requestId, patch);
-      usePassingStore.getState().start(input.taskId, { assigneeId: input.assigneeId, name: input.assigneeName, at: Date.now() });
+      useDelegatingStore.getState().start(input.taskId, { assigneeId: input.assigneeId, name: input.assigneeName, at: Date.now() });
       return { snapshot };
     },
     onSuccess: async (_data, input) => {
@@ -201,7 +312,7 @@ export function useDelegate() {
       toastError(error);
     },
     onSettled: (_data, _error, input) => {
-      usePassingStore.getState().done(input.taskId);
+      useDelegatingStore.getState().done(input.taskId);
       settleWindow(input.requestId);
       invalidateTasks(queryClient, input.taskId);
     },
@@ -813,10 +924,12 @@ export type TaskActions = {
   /** «Прочитал» / the thread opened: the read cursor up to this seq. */
   markRead: (input: MarkReadInput) => void;
   /**
-   * «Передать…» of a head (D-223): the task stays on the head, the person gets a subtask. Optional —
-   * the sandboxes and the desk have no heads; `useTaskActions` always gives it.
+   * «Делегировать» of a head (D-223, D-226): the task stays on the head, the person gets a subtask.
+   * Optional — the sandboxes and the desk have no heads; `useTaskActions` always gives it.
    */
   delegate?: (input: Omit<DelegateInput, "requestId">) => void;
+  /** «Передать» of a head (D-226): the task leaves the head for good, to anybody of the team. Optional, as `delegate`. */
+  pass?: (input: Omit<PassInput, "requestId">) => void;
   busy: boolean;
 };
 
@@ -860,6 +973,7 @@ export function useTaskActions(me: Me | undefined): TaskActions {
   const reissue = useReissue();
   const markRead = useMarkRead(me);
   const delegate = useDelegate();
+  const pass = usePass();
 
   return {
     transition: (input) => {
@@ -872,6 +986,10 @@ export function useTaskActions(me: Me | undefined): TaskActions {
     delegate: (input) => {
       sound("send");
       delegate.mutate({ ...input, requestId: crypto.randomUUID() });
+    },
+    pass: (input) => {
+      sound("send");
+      pass.mutate({ ...input, requestId: crypto.randomUUID() });
     },
     extend: (input) => extend.mutate({ ...input, requestId: crypto.randomUUID() }),
     reassign: (input) => {
@@ -919,6 +1037,7 @@ export function useTaskActions(me: Me | undefined): TaskActions {
       answerTime.isPending ||
       nudge.isPending ||
       reissue.isPending ||
-      delegate.isPending,
+      delegate.isPending ||
+      pass.isPending,
   };
 }

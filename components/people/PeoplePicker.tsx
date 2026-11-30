@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
 import { Button } from "@/components/ui/Button";
@@ -92,6 +92,23 @@ function PickerBody(props: PeoplePickerProps) {
 
   const hidden = useMemo(() => new Set(props.hideIds ?? []), [props.hideIds]);
   const only = props.onlyIds ?? null;
+  // The roster is shared by every picker and kept for five minutes (D-126) — long enough for a
+  // person added a moment ago to be missing from it: a list narrowed to a head's branch then came
+  // up empty («Делегировать» right after the director put somebody into the department). When the
+  // caller names a person the cached roster does not know, the opening asks for the people anew;
+  // what is cached shows meanwhile. Somebody of the branch who left stays unknown — one request
+  // per opening, no more.
+  const { refetch } = roster;
+  const { open } = props;
+  const unknown = useMemo(() => {
+    if (!only || !roster.data) return false;
+    const known = new Set(roster.data.map((person) => person.id));
+    for (const id of only) if (!known.has(id)) return true;
+    return false;
+  }, [only, roster.data]);
+  useEffect(() => {
+    if (open && unknown) void refetch({ cancelRefetch: false });
+  }, [open, unknown, refetch]);
   const people = useMemo(() => (roster.data ?? []).filter((person) => !hidden.has(person.id) && (!only || only.has(person.id))), [roster.data, hidden, only]);
   const found = useMemo(() => searchPeople(people, query), [people, query]);
 
@@ -199,7 +216,8 @@ function PickerBody(props: PeoplePickerProps) {
 
         {roster.data && found.length === 0 ? (
           <p className="px-2 py-4 text-center text-[14px] leading-5 text-muted" data-testid="people-picker-empty">
-            {query.trim() ? "Никого не нашёл — проверьте имя" : "Пока некого выбрать"}
+            {/* an empty list while the fresh one is on its way is not «nobody» yet */}
+            {query.trim() ? "Никого не нашёл — проверьте имя" : roster.isFetching ? "Обновляю список людей…" : "Пока некого выбрать"}
           </p>
         ) : null}
       </div>

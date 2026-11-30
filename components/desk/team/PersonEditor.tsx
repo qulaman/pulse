@@ -45,7 +45,24 @@ type Field = PersonField;
  * department, or the director. A head keeps the department they head: another head is set in
  * «Структура», and the row says so with the way there.
  */
-function DepartmentRows({ id, personId, value, role, roster, onChange }: { id: string; personId?: string; value: string | null; role: Role; roster: Person[]; onChange: (departmentId: string | null) => void }) {
+function DepartmentRows({
+  id,
+  personId,
+  value,
+  role,
+  roster,
+  onChange,
+  tree,
+}: {
+  id: string;
+  personId?: string;
+  value: string | null;
+  role: Role;
+  roster: Person[];
+  onChange: (departmentId: string | null) => void;
+  /** A head's tree (D-229): only its departments, and no «Без отдела» — nobody leaves his tree by his hand. */
+  tree?: ReadonlySet<string>;
+}) {
   const departments = useDepartments();
   const list = departments.data;
   if (!list) {
@@ -87,8 +104,8 @@ function DepartmentRows({ id, personId, value, role, roster, onChange }: { id: s
     <>
       <FormRow label="Отдел" htmlFor={id} hint={list.length === 0 ? "Отделов пока нет — их заводят в «Структуре»" : undefined}>
         <Select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} className="w-full max-w-[280px]" data-testid="person-department">
-          <option value="">Без отдела</option>
-          {departmentOptions(list).map((option) => (
+          {tree ? null : <option value="">Без отдела</option>}
+          {departmentOptions(list, tree ? new Set(list.filter((d) => !tree.has(d.id)).map((d) => d.id)) : undefined).map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}
             </option>
@@ -162,6 +179,7 @@ export function PersonEditor({
   onSubmit,
   onCancel,
   preview,
+  head,
 }: {
   initial: DeskDraft;
   /** Whose form this is: a draft that left without a word waits under this key. */
@@ -184,11 +202,22 @@ export function PersonEditor({
   onCancel?: () => void;
   /** Creating: the card being made, drawn beside the form from what it holds (NewPersonDesk). */
   preview?: (view: EditorView) => ReactNode;
+  /**
+   * A head edits a card of his own people (D-229): the position, the phone, the photo, the
+   * presence and the department inside his tree (`tree`) — the name, the spoken forms and the
+   * role are shown, not offered.
+   */
+  head?: { tree: ReadonlySet<string> };
 }) {
   const { ids, draft, set, setName, photo, setPhoto, suggestion, setAliasesTouched, withEmail, setWithEmail, person, dirty, problems, twin, twinAsked, errorOf, touch, submit, cancel, leaving, setLeaving, promoting, setPromoting, form, discard } =
     usePersonForm({ initial, draftKey, mode, roster, everyone, pending, onSubmit, onCancel });
+  const read = (text: string) => (text ? <span className="text-[14px] leading-5">{text}</span> : <span className="text-[14px] leading-5 text-muted">—</span>);
 
-  const nameRow = (
+  const nameRow = head ? (
+    <FormRow label="Имя и фамилия" align="text">
+      {read(draft.full_name)}
+    </FormRow>
+  ) : (
     <FormRow
       label={person ? "Имя и фамилия" : "Название экрана"}
       htmlFor={ids.name}
@@ -245,6 +274,11 @@ export function PersonEditor({
           data-testid="person-phone"
         />
       </FormRow>
+      {head ? (
+        <FormRow label="Как называет директор" align="text">
+          {read(splitAliases(draft.aliases).join(", "))}
+        </FormRow>
+      ) : (
       <FormRow
         label="Как называет директор"
         htmlFor={ids.aliases}
@@ -261,9 +295,19 @@ export function PersonEditor({
           placeholder="Например: Ваня, Иван П."
         />
       </FormRow>
+      )}
     </>
   ) : null;
-  const roleRows = lockedRole ? (
+  const roleRows = head ? (
+    <>
+      <FormRow label="Роль" align="text">
+        {read(ROLE_LABEL[draft.role])}
+      </FormRow>
+      {hasDepartment(draft.role) ? (
+        <DepartmentRows id={ids.department} personId={personId} value={draft.department_id} role={draft.role} roster={roster} onChange={(department_id) => set({ department_id })} tree={head.tree} />
+      ) : null}
+    </>
+  ) : lockedRole ? (
     <FormRow label="Роль" align="text" hint={lockedRole}>
       <span className="text-[14px] leading-5">{ROLE_LABEL[draft.role]}</span>
     </FormRow>

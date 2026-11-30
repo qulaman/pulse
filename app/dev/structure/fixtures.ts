@@ -141,6 +141,26 @@ export function companyOf(which: StructureCase): { people: Person[]; departments
   return { people: [director, ...people], departments: [sales, opt, almaty, supply, site, books] };
 }
 
+/** The head the sandbox looks through (`?as=head`, D-229): Марат, «Продажи». */
+export const HEAD_ID = "p-03";
+
+/**
+ * A head's company (D-229): the case's company with one more group under «Продажи» that nobody
+ * heads, two of its people moved there — a head's tree with a group and a vacancy.
+ */
+export function headCompanyOf(which: StructureCase): { people: Person[]; departments: Department[] } {
+  const base = companyOf(which === "empty" || which === "one" ? "four" : which);
+  const sales = base.departments.find((d) => d.id === "d-sales");
+  if (!sales) return base;
+  const retail = department("d-retail", "Розница", null, sales.id);
+  const moved = base.people.filter((p) => p.department_id === sales.id && p.id !== sales.head_id).slice(-2);
+  for (const p of moved) p.department_id = retail.id;
+  // one of his people left: history in his «Ушедшие»
+  const left = base.people.find((p) => p.department_id === sales.id && p.id !== sales.head_id);
+  if (left && which === "fifty") left.is_active = false;
+  return { people: base.people, departments: [...base.departments, retail] };
+}
+
 /** A ring for each circle, so the tree is seen with its colours: the same every time. */
 export function stateFor(person: Person): TileState | undefined {
   if (person.role === "director") return "quiet";

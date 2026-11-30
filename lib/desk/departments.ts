@@ -156,10 +156,9 @@ export function handWords(task: { author: { full_name: string } | null; assignee
 }
 
 /**
- * The form «Изменить задачу» of the director's task its head passed down (D-223), in one line: another
- * person — a plain «Передать», the server recalls the subtask; any other change — the cascade carries
- * it to the subtask's doer. Names in the nominative only (CONTRACT §1: «Марат → Ерлан»). Null — nothing
- * changed yet.
+ * The form «Изменить задачу» of a task its head delegated (D-223, D-226), in one line: another person
+ * — a plain «Передать», the server recalls the subtask; any other change — the cascade carries it to
+ * the subtask's doer. Names in the nominative only (CONTRACT §1: «Марат → Ерлан»).
  */
 export function delegateWords(
   task: { assignee: { full_name: string } | null },
@@ -167,8 +166,8 @@ export function delegateWords(
   { moving, changed }: { moving: boolean; changed: boolean },
 ): string | null {
   const doer = shortName(subtask.assignee?.full_name) || "исполнитель";
-  if (moving) return `Задача передана вниз: ${shortName(task.assignee?.full_name) || "руководитель"} → ${doer}. Подзадача будет отозвана`;
-  return changed ? `${doer} получит ту же правку в своей подзадаче` : `Задача передана вниз: ${shortName(task.assignee?.full_name) || "руководитель"} → ${doer}`;
+  if (moving) return `Задача делегирована: ${shortName(task.assignee?.full_name) || "руководитель"} → ${doer}. Подзадача будет отозвана`;
+  return changed ? `${doer} получит ту же правку в своей подзадаче` : `Задача делегирована: ${shortName(task.assignee?.full_name) || "руководитель"} → ${doer}`;
 }
 
 /**

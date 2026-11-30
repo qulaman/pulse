@@ -83,12 +83,6 @@ export type IngestErrorCode =
   | "rate_limited"
   | "upload_failed"
   | "network"
-  /** A head's phrase held nothing a head may give — tasks to the branch only (D-222, `forbidden_kind` too). */
-  | "manager_tasks_only"
-  /** A head's task to somebody outside the branch (D-222). */
-  | "not_your_person"
-  /** A head with no department: tasks are the director's to give (D-222). */
-  | "no_department"
   | "unknown";
 
 export type RetryFrom = "upload" | "transcribe" | "parse" | "send";
@@ -131,13 +125,7 @@ const KNOWN_CODES = new Set<string>([
   "rate_limited",
   "upload_failed",
   "network",
-  "manager_tasks_only",
-  "not_your_person",
-  "no_department",
 ]);
-
-/** The server's words for the same refusal: `confirm` says `forbidden_kind` where `parse` says `manager_tasks_only` (D-222). */
-const CODE_ALIAS: Record<string, IngestErrorCode> = { forbidden_kind: "manager_tasks_only" };
 
 export type IngestState = {
   stage: IngestStage;
@@ -179,11 +167,6 @@ export type IngestState = {
   /** Untouched parser output — the diff behind the "share of edits" metric (D-35). */
   parsedEntities: PostprocessedEntity[];
   suspicious: boolean;
-  /**
-   * What the server left out of the phrase, in its words — a head's phrase keeps its tasks for the
-   * branch and drops the rest (D-222): «Руководитель выдаёт задачи своим людям». Said with the cards.
-   */
-  notice: string | null;
 };
 
 type IngestActions = {
@@ -241,7 +224,6 @@ const initialState: IngestState = {
   entities: [],
   parsedEntities: [],
   suspicious: false,
-  notice: null,
 };
 
 /**
@@ -276,7 +258,6 @@ function classify(cause: unknown): IngestErrorCode {
   if (cause instanceof VoiceApiError && KNOWN_CODES.has(cause.code)) {
     return cause.code as IngestErrorCode;
   }
-  if (cause instanceof VoiceApiError && CODE_ALIAS[cause.code]) return CODE_ALIAS[cause.code];
   return "unknown";
 }
 
@@ -290,8 +271,6 @@ function retryTargetFor(code: IngestErrorCode, from: RetryFrom): RetryFrom | nul
   if (code === "stt_failed") return "transcribe";
   // A guard-rejected transcript will not improve on a re-run — the fix is to speak again.
   if (code === "empty_transcript" || code === "mic_denied" || code === "mic_unavailable") return null;
-  // a head's refusal is the rule, not a hiccup: the same words get the same answer (D-222)
-  if (code === "manager_tasks_only" || code === "not_your_person" || code === "no_department") return null;
   return from;
 }
 
@@ -609,7 +588,6 @@ export const useIngestStore = create<IngestState & IngestActions>((set, get) => 
           ...(pinned ? { assignee_id: pinned.id } : {}),
         });
         const entities = res.entities ?? [];
-        set({ notice: res.notice?.message_ru ?? null });
         if (res.inbox_id) set({ inboxId: res.inbox_id });
         if (res.suspicious !== undefined) set({ suspicious: res.suspicious });
         await settle(entities, entities, res.errand ?? null);

@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+
+import type { Reach } from "@/lib/tasks/department";
+
+import { firstHeadTab, headPartFor, headReasons, headTabOf, ownMainMove, ownSections, parseOwnTab } from "./head";
+
+const NOW = new Date("2026-11-30T09:00:00Z");
+const HOUR = 3_600_000;
+const at = (hours: number) => new Date(NOW.getTime() + hours * HOUR).toISOString();
+
+const marat = { userId: "marat", role: "manager" } as const;
+// Марат heads «Продажи» (Ерлан, Айгуль)
+const reach: Reach = { people: new Set(["erlan", "aigul"]), departments: new Set(["sales"]) };
+
+const row = (id: string, patch: Record<string, unknown> = {}) => ({
+  id,
+  status: "accepted" as const,
+  deadline: null as string | null,
+  priority: "normal",
+  created_at: at(-10),
+  closed_at: null as string | null,
+  updated_at: at(-1),
+  scheduled_send_at: null,
+  assignee: { full_name: "Ерлан Беков" },
+  assignee_id: "erlan",
+  author_id: "marat",
+  department_id: "sales" as string | null,
+  question: null as string | null,
+  time_request: null as unknown,
+  ...patch,
+});
+
+describe("«Мои дела» of a head on the desk (D-229)", () => {
+  it("reads the tab from the address, nothing odd", () => {
+    expect(parseOwnTab("working")).toBe("working");
+    expect(parseOwnTab("yours")).toBeNull();
+    expect(parseOwnTab(null)).toBeNull();
+  });
+
+  it("puts a new or returned order under «Ждут вас», work in hand by the phone's piles, history by the day", () => {
+    const tasks = [
+      row("new", { status: "sent", deadline: at(30) }),
+      row("back", { status: "rework", deadline: at(5) }),
+      row("work", { status: "accepted", deadline: at(-2) }),
+      row("given", { status: "pending_review" }),
+      row("done", { status: "done", closed_at: at(-3) }),
+    ];
+    expect(ownSections(tasks, "new", NOW).flatMap((s) => s.tasks.map((t) => t.id))).toEqual(["back", "new"]);
+    expect(ownSections(tasks, "working", NOW).flatMap((s) => s.tasks.map((t) => t.id)).sort()).toEqual(["given", "work"]);
+    expect(ownSections(tasks, "closed", NOW).flatMap((s) => s.tasks.map((t) => t.id))).toEqual(["done"]);
+    expect(ownSections([], "new", NOW)).toEqual([]);
+  });
+
+  it("offers the holder's own move on the row: «Принял» on a new order, «Выполнено» on work in hand", () => {
+    expect(ownMainMove({ status: "sent" })).toBe("accept");
+    expect(ownMainMove({ status: "accepted" })).toBe("complete");
+    expect(ownMainMove({ status: "rework" })).toBe("complete");
+    expect(ownMainMove({ status: "pending_review" })).toBeNull();
+    expect(ownMainMove({ status: "done" })).toBeNull();
+  });
+});
+
+describe("«Отдел» of a head on the desk (D-229)", () => {
+  it("waits for the head only on what he runs: his department's hand-ins, questions, refusals, late work", () => {
+    const rows = [
+      row("handed", { status: "pending_review" }),
+      row("asks", { question: "какой адрес?" }),
+      row("refused", { status: "declined" }),
+      row("late", { deadline: at(-5) }),
+      row("calm", { deadline: at(20) }),
+      // the director's order to his person: seen, never his move
+      row("director", { department_id: null, author_id: "boss", status: "pending_review" }),
+      // his own order is «Мои дела»
+      row("mine", { assignee_id: "marat", status: "pending_review" }),
+    ];
+    const reasons = headReasons(rows, marat, reach, NOW);
+    expect(Object.fromEntries(reasons)).toEqual({ handed: "review", asks: "question", refused: "declined", late: "overdue" });
+  });
+
+  it("stands a row in «Ждут меня» with a reason, closed ones in «Закрытые», the rest in «У отдела»", () => {
+    expect(headTabOf({ status: "pending_review" }, "review")).toBe("yours");
+    expect(headTabOf({ status: "pending_review" }, null)).toBe("working");
+    expect(headTabOf({ status: "declined" }, null)).toBe("working");
+    expect(headTabOf({ status: "done" }, null)).toBe("closed");
+    expect(headTabOf({ status: "revoked" }, null)).toBe("closed");
+  });
+});
+
+describe("which part of «Задачи» opens (D-229)", () => {
+  const ownIds = new Set(["own-1"]);
+  const laneIds = new Set(["dept-1"]);
+
+  it("the part the address names wins", () => {
+    expect(headPartFor({ chosen: "department", openId: "own-1", ownIds, laneIds, firstLook: "mine" })).toBe("department");
+  });
+
+  it("a task named by its id opens the part whose list holds it, whatever the first look", () => {
+    expect(headPartFor({ chosen: null, openId: "own-1", ownIds, laneIds, firstLook: "department" })).toBe("mine");
+    expect(headPartFor({ chosen: null, openId: "dept-1", ownIds, laneIds, firstLook: "mine" })).toBe("department");
+  });
+
+  it("a task neither list holds yet, or no task — the first look, «Мои дела» before it is decided", () => {
+    expect(headPartFor({ chosen: null, openId: "dept-1", ownIds, laneIds: null, firstLook: null })).toBe("mine");
+    expect(headPartFor({ chosen: null, openId: null, ownIds, laneIds, firstLook: "department" })).toBe("department");
+  });
+
+  it("«Отдел» opens on «Ждут меня» while anything waits for the head", () => {
+    expect(firstHeadTab(new Map([["t", "review" as const]]))).toBe("yours");
+    expect(firstHeadTab(new Map())).toBe("working");
+  });
+});

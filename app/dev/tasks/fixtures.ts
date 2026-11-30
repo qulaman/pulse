@@ -143,6 +143,7 @@ export function build(): { tasks: TaskWithPeople[]; board: BoardTask[] } {
       parent_task_id: null,
       delegated_from: null,
       department_id: null,
+      passed_by: null,
       passed_to: f.passedTo ? CAST[f.passedTo].id : null,
       passed: f.passedTo ? { full_name: PEOPLE[f.passedTo] } : null,
       group_id: null,

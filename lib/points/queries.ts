@@ -191,11 +191,13 @@ export function useDeliveryWindow() {
   return useQuery({
     queryKey: ["company", "delivery_window"],
     staleTime: 5 * 60_000,
-    queryFn: async (): Promise<{ from?: string; to?: string } | undefined> => {
+    // null, not undefined, for a company that never set its window: a query may not answer
+    // `undefined` — TanStack logs it as an error every time the confirmation cards come up
+    queryFn: async (): Promise<{ from?: string; to?: string } | null> => {
       const supabase = createBrowserSupabase();
       const { data } = await supabase.from("companies").select("settings").limit(1).maybeSingle();
       const settings = data?.settings as { delivery_window?: { from?: string; to?: string } } | null;
-      return settings?.delivery_window;
+      return settings?.delivery_window ?? null;
     },
   });
 }

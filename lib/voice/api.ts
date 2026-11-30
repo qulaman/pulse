@@ -49,8 +49,6 @@ export type ParseResponse = {
   suspicious?: boolean;
   /** The matcher caught «Кофе» before the model (D-79): an errand for the secretary, not an entity. */
   errand?: { code: string; label: string; note: string | null } | null;
-  /** A head's phrase: what the server left out of it — a head gives tasks to the branch only (D-222). */
-  notice?: { code: "manager_tasks_only"; message_ru: string; dropped: number } | null;
 };
 
 export type TranscribeRequest = {

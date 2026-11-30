@@ -14,8 +14,9 @@ import { DeskComposer, DeskThread } from "./DeskThread";
 import { LoadFailure } from "./LoadState";
 import { pressTaskKey } from "./taskKeys";
 import { TaskEditForm } from "./TaskEditForm";
-import { ParentCrumb, TaskLineage } from "./TaskLineage";
+import { HandoffBranch, ParentCrumb, TaskLineage } from "./TaskLineage";
 import { focusReply, TaskAbout, TaskHead, TaskKeys, TaskWaits } from "./TaskParts";
+import type { DeskLimits } from "./useDeskActs";
 import { useDeskTask, type DeskTask } from "./useDeskTask";
 
 /** The task has left the tab it was opened from (accepted, returned, answered): one press to the next. */
@@ -78,6 +79,7 @@ export function TaskPanel({
   editToken = 0,
   onEditing,
   bodyKeys = true,
+  limits,
 }: {
   taskId: string;
   me: Me;
@@ -96,9 +98,11 @@ export function TaskPanel({
   /** the form is up: the screen drops its wish */
   onEditing?: () => void;
   bodyKeys?: boolean;
+  /** a head's hand (D-229): what is not his, whom he passes to, the tasks he only sees */
+  limits?: DeskLimits;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const desk = useDeskTask({ taskId, me, row, base, now, onOpenTask, onReply: () => focusReply(root.current), afterRemove: onClose });
+  const desk = useDeskTask({ taskId, me, row, base, now, onOpenTask, onReply: () => focusReply(root.current), afterRemove: onClose, limits });
   const ready = Boolean(desk.task);
   useTaskKeys(desk, root, bodyKeys, now);
   useShortcuts("Панель задачи", [
@@ -196,6 +200,8 @@ export function TaskPanel({
             // a department's task, a task passed down, a subtask (D-222, D-223)
             lineage={<TaskLineage task={task} now={now} onOpen={onOpenTask} />}
             crumb={<ParentCrumb task={task} onOpen={onOpenTask} />}
+            // who the work went to and when (D-226): «Делегировал Стасу · 11:49 · Стас принял · 11:52»
+            branch={<HandoffBranch task={task} messages={desk.messages} now={now} />}
           />
           <TaskWaits desk={desk} now={now} onWords={() => focusReply(root.current)} />
 
@@ -219,7 +225,7 @@ export function TaskPanel({
               padding: the dock reaches over it to the panel's edge, so no word of the thread shows below the
               field (D-194) */}
           <div className="tasks-dock sticky -bottom-6 z-[1] -mx-5 -mb-6 bg-surface px-5 pb-7 pt-2">
-            {task.status === "revoked" ? (
+            {desk.readOnly ? null : task.status === "revoked" ? (
               <p className="pb-2 text-[13px] leading-5 text-muted" data-testid="thread-closed">
                 Задача отозвана — переписка закрыта
               </p>

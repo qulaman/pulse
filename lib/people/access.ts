@@ -45,6 +45,31 @@ export function canDeletePerson(editor: Who, target: Who): boolean {
   return target.role !== "director" && canChangeAccess(editor, target);
 }
 
+/** What a head may change on a card of his own people (D-229): the work of a team, never the access. */
+export type HeadField = "position" | "phone" | "photo" | "availability" | "department";
+
+export const HEAD_FIELDS: readonly HeadField[] = ["position", "phone", "photo", "availability", "department"];
+
+const NO_FIELDS: readonly HeadField[] = [];
+
+/**
+ * The fields a head may change on this card (D-229): a working person of his branch (`branch` —
+ * `useMyBranch`) — the position, the phone, the photo, vacation and sick leave, the department
+ * inside his tree. The name, the role, the spoken forms, the login stay the director's and the
+ * secretary's; his own card is the profile's, as anybody's; who left is history. The same rule
+ * stands in SQL (`profiles_guard`, `profiles_update_manager`).
+ */
+export function headEditable(editor: Who, target: Who & { is_active?: boolean }, branch: ReadonlySet<string>): readonly HeadField[] {
+  if (editor.role !== "manager" || editor.id === target.id) return NO_FIELDS;
+  if (target.is_active === false || target.role === "director" || target.role === "tv") return NO_FIELDS;
+  return branch.has(target.id) ? HEAD_FIELDS : NO_FIELDS;
+}
+
+/** A head may change this card at all (some of its fields — `headEditable`). */
+export function canHeadEdit(editor: Who, target: Who & { is_active?: boolean }, branch: ReadonlySet<string>): boolean {
+  return headEditable(editor, target, branch).length > 0;
+}
+
 /**
  * Login (password and email): the director — anyone but another director; the secretary —
  * anyone but a director. Taking over a director's login is the one escalation that matters.

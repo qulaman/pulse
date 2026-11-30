@@ -14,7 +14,7 @@ import type { TaskActions } from "@/lib/tasks/mutations";
 import { reasonFor } from "@/lib/tasks/overview";
 import { useTaskThread, type Me, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
 
-import { useDeskActs } from "./useDeskActs";
+import { useDeskActs, type DeskLimits } from "./useDeskActs";
 
 /** What waits on a task besides its status — the board row's when there is one, else read from the thread. */
 export type Signals = {
@@ -64,6 +64,7 @@ export function useDeskTask({
   onOpenTask,
   onReply,
   afterRemove,
+  limits,
 }: {
   taskId: string;
   me: Me;
@@ -75,15 +76,20 @@ export function useDeskTask({
   /** «Ответить» (O, a question's «Ответить словами»): the caret into this task's answer field */
   onReply: () => void;
   afterRemove?: () => void;
+  /** a head's hand (D-229): what is not his, whom he passes to, and the tasks he only sees (`useDeskActs`) */
+  limits?: DeskLimits;
 }) {
   const { task, messages } = useTaskThread(taskId);
   const data = task.data;
   const taskLoad = loadStateOf(task);
   const signals = signalsOf(data, row, messages.data);
   const reason: DeskReason | null = data ? reasonFor(data, signals.question, now, Boolean(signals.request)) : null;
-  const keys: DeskAction[] = data
-    ? screenKeysFor(data, { question: Boolean(signals.question), request: Boolean(signals.request), suggestion: Boolean(signals.suggestion) }, now)
-    : [];
+  // a task a head sees and does not run has no keys; what is not his is never offered (D-229)
+  const readOnly = Boolean(data && limits?.readOnly?.(data));
+  const keys: DeskAction[] =
+    data && !readOnly
+      ? screenKeysFor(data, { question: Boolean(signals.question), request: Boolean(signals.request), suggestion: Boolean(signals.suggestion) }, now).filter((key) => !limits?.hide?.includes(key))
+      : [];
   // the panel in its form (D-203): a task of its own — another task opens as itself
   const [editingId, setEditingId] = useState<string | null>(null);
   // another task in the same place: whatever form was up is dropped, it does not come back later
@@ -94,7 +100,7 @@ export function useDeskTask({
   }
   const editing = editingId === taskId && Boolean(data);
   const setEditing = useCallback((on: boolean) => setEditingId(on ? taskId : null), [taskId]);
-  const letters: RowKey[] = data ? rowKeys(data, { request: Boolean(signals.request) }) : [];
+  const letters: RowKey[] = data && !readOnly ? rowKeys(data, { request: Boolean(signals.request) }).filter((key) => !limits?.hide?.includes(key.action as DeskAction)) : [];
 
   const acts = useDeskActs({
     base,
@@ -106,6 +112,7 @@ export function useDeskTask({
     onOpen: onOpenTask,
     onEdit: (task) => setEditingId(task.id),
     afterRemove: afterRemove ? () => afterRemove() : undefined,
+    limits,
   });
 
   const rules = useRecurrenceRules(Boolean(data?.recurrence_rule_id));
@@ -149,6 +156,10 @@ export function useDeskTask({
     rule,
     editing,
     setEditing,
+    /** a task the reader sees and does not run (a head's view of the director's order, D-229) */
+    readOnly,
+    /** the reader heads a department (D-229): no reactions with points, the moves inside his branch */
+    head: Boolean(limits),
   };
 }
 

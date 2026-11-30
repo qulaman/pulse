@@ -50,6 +50,10 @@ export type TaskColumnsInput = {
    * own, and the column would say «Вы» on every row.
    */
   issuer?: ((task: TaskWithPeople) => string) | null;
+  /** no marks: a head's «Отдел» has no bulk moves (D-229) */
+  pickable?: boolean;
+  /** rows seen and not run — the director's orders to a head's people (D-229): quiet ink */
+  quietIds?: ReadonlySet<string>;
   /** the mark's checkbox: the row is marked (or not) and becomes the chosen one */
   onPick: (id: string) => void;
   movesOf: (task: TaskWithPeople) => Move[];
@@ -83,6 +87,8 @@ export function taskColumns({
   goneIds,
   drafts,
   issuer = null,
+  pickable = true,
+  quietIds,
   onPick,
   movesOf,
   onMove,
@@ -91,6 +97,8 @@ export function taskColumns({
   // grouped by the person, the group's head names them: the column would only repeat it
   const byPerson = group === "person";
   const closedRow = (task: TaskWithPeople) => task.status === "done" || task.status === "revoked" || archivedIds.has(task.id);
+  // closed, or seen and not run (D-229): the quiet ink of the person and the title
+  const quietRow = (task: TaskWithPeople) => closedRow(task) || Boolean(quietIds?.has(task.id));
   // the list's own width decides, the panel open or not: a wide window keeps the receipts and the
   // thread's last word in their rows rather than a gap after «Что» (D-194)
   const showDelivery = columnFits("delivery", bucket) && shown.some((task) => task.status === "sent" || task.status === "scheduled");
@@ -184,7 +192,7 @@ export function taskColumns({
                   id={task.assignee_id}
                   name={task.assignee?.full_name}
                   avatar={avatars.get(task.assignee_id)}
-                  muted={closedRow(task)}
+                  muted={quietRow(task)}
                   gone={!closedRow(task) && goneIds.has(task.assignee_id)}
                 />
               </span>
@@ -228,7 +236,7 @@ export function taskColumns({
             <span className="flex min-w-0 items-baseline gap-2" title={under ? `${task.title}\n${under}` : task.title}>
               {/* the title flies into the panel's head while the task is open there (D-184) */}
               <Morph part="task" id={task.id} off={panelOpen && openId === task.id}>
-                <span className={`min-w-0 shrink truncate font-medium ${closedRow(task) ? "text-text/70" : ""}`}>{task.title}</span>
+                <span className={`min-w-0 shrink truncate font-medium ${quietRow(task) ? "text-text/70" : ""}`}>{task.title}</span>
               </Morph>
               {under ? <span className="tasks-under min-w-0 max-w-[45%] shrink-[2] truncate text-[13px] text-muted">{under}</span> : null}
             </span>
@@ -378,6 +386,6 @@ export function taskColumns({
   ];
 
   const tight = !columnFits("delivery", bucket);
-  const givenWay = new Set([!showWho && "who", (!showDue || archiveTab) && "due", !showDue && "closed", !showStage && "stage"]);
+  const givenWay = new Set([!pickable && "pick", !showWho && "who", (!showDue || archiveTab) && "due", !showDue && "closed", !showStage && "stage"]);
   return { columns: everyColumn.filter((column) => !givenWay.has(column.key)), tight };
 }

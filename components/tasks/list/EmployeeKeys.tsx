@@ -8,12 +8,14 @@ import { Icon } from "../icons";
 
 /**
  * `time` — the deadline capsule of the task's screen: «Нужно больше времени» alone (D-187), no key of its own.
- * `pass` — a head's «Передать…» (D-223): the task stays on the head, a person of the branch does it.
+ * `delegate` — a head's «Делегировать» (D-223, D-226): the task stays on the head, a person of the branch does it.
+ * `pass` — a head's «Передать» (D-226): the task leaves the head for good, to anybody of the team; no key
+ * of its own — it lives in «⋯» and behind «Не могу → Это не ко мне».
  */
-export type EmployeeAction = "accept" | "ask" | "decline" | "complete" | "time" | "pass";
+export type EmployeeAction = "accept" | "ask" | "decline" | "complete" | "time" | "delegate" | "pass";
 
-/** «Передать…» — the head's second key, in the place of «Уточнить» (CONTRACT §1). */
-export const PASS_KEY = "Передать…";
+/** «Делегировать» — the head's second key, in the place of «Уточнить» (CONTRACT2 §1). */
+export const DELEGATE_KEY = "Делегировать";
 
 /** A key of a new order's row: its words' width plus an equal share, as on Лента's card (D-173). */
 const KEY = "min-w-0 flex-auto !px-2 whitespace-nowrap [&>span]:gap-1";
@@ -30,20 +32,20 @@ export function EmployeeKeys({
   status,
   onPress,
   className = "",
-  pass = false,
+  delegable = false,
 }: {
   status: TaskStatus;
   onPress: (action: EmployeeAction) => void;
   className?: string;
   /**
-   * A head holding the task (D-223): «Передать…» takes the place of «Уточнить» — still three keys
+   * A head holding the task (D-223): «Делегировать» takes the place of «Уточнить» — still three keys
    * (principle 2); «Уточнить» lives a step away, in «⋯» of the task's screen.
    */
-  pass?: boolean;
+  delegable?: boolean;
 }) {
-  const second = pass ? (
-    <Button data-testid="task-action-pass" variant="secondary" className={KEY} icon={<Icon name="swap" />} onClick={() => onPress("pass")}>
-      {PASS_KEY}
+  const second = delegable ? (
+    <Button data-testid="task-action-delegate" variant="secondary" className={KEY} icon={<Icon name="swap" />} onClick={() => onPress("delegate")}>
+      {DELEGATE_KEY}
     </Button>
   ) : (
     <Button variant="secondary" className={KEY} icon={<Icon name="question" />} onClick={() => onPress("ask")}>
@@ -73,9 +75,9 @@ export function EmployeeKeys({
         <Button data-testid="task-action-complete" className="col-span-2 whitespace-nowrap" icon={<Icon name="check" />} onClick={() => onPress("complete")}>
           {BUTTON.complete}
         </Button>
-        {pass ? (
-          <Button data-testid="task-action-pass" variant="secondary" className="!px-2 whitespace-nowrap" icon={<Icon name="swap" />} onClick={() => onPress("pass")}>
-            {PASS_KEY}
+        {delegable ? (
+          <Button data-testid="task-action-delegate" variant="secondary" className="!px-2 whitespace-nowrap" icon={<Icon name="swap" />} onClick={() => onPress("delegate")}>
+            {DELEGATE_KEY}
           </Button>
         ) : (
           <Button variant="secondary" className="!px-2 whitespace-nowrap" icon={<Icon name="question" />} onClick={() => onPress("ask")}>

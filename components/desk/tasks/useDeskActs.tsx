@@ -31,6 +31,9 @@ export type ActFlags = { question: string | null; request: TimeRequest | null; s
 
 const NO_FLAGS: ActFlags = { question: null, request: null, suggestion: null };
 
+/** A head's hand on the desk (D-229) — see `useDeskActs`. */
+export type DeskLimits = { hide?: readonly DeskAction[]; people?: ReadonlySet<string> | null; readOnly?: (task: TaskWithPeople) => boolean };
+
 /** Where a press came from: a point or an element to hang the picker from, and the part of the screen to look in first. */
 export type ActFrom = { at?: Anchor; scope?: Element | null };
 
@@ -80,6 +83,7 @@ export function useDeskActs({
   onEdit,
   afterRemove,
   reachOf,
+  limits,
 }: {
   base: TaskActions;
   /** every task these moves may be asked about */
@@ -100,6 +104,14 @@ export function useDeskActs({
   onEdit?: (task: TaskWithPeople) => void;
   /** after «Удалить» of the task on screen */
   afterRemove?: (taskId: string) => void;
+  /**
+   * A head's hand on the desk (D-229): `hide` — what is not his (no «Удалить…»: cleaning up is the
+   * director's), `people` — whom «Передать» and «Выдать снова» offer (his branch), `readOnly` — the
+   * tasks he sees and does not run (the director's order to his person): no move at all. No repeats
+   * either — they are the director's (D-148). The database refuses the rest; this only keeps the
+   * screen from offering it.
+   */
+  limits?: DeskLimits;
 }) {
   const queryClient = useQueryClient();
   // what asks now, with the tasks it asks about held: a task that leaves the list meanwhile is still the one asked about
@@ -160,7 +172,11 @@ export function useDeskActs({
     toast(named("Ответ ушёл", task));
   };
 
+  /** May this hand do this to the task (a head's limits; the director may everything). */
+  const allowed = (action: DeskAction | "reply" | "edit", task: TaskWithPeople) =>
+    action === "open" || (!limits?.readOnly?.(task) && !limits?.hide?.includes(action as DeskAction));
   const press = (action: DeskAction | "reply" | "edit", task: TaskWithPeople, from?: ActFrom) => {
+    if (!allowed(action, task)) return;
     switch (action) {
       case "edit":
         if (onEdit && canEdit(task.status)) onEdit(task);
@@ -242,7 +258,7 @@ export function useDeskActs({
   const menu = (task: TaskWithPeople, { onOpenRow, extra = [] }: { onOpenRow?: () => void; extra?: MenuItem[] } = {}): MenuItem[] => {
     const flags = flagsOf(task.id);
     const keys = rowKeys(task, { request: Boolean(flags.request) });
-    const all = allActionsFor(task, { request: Boolean(flags.request), suggestion: Boolean(task.status === "declined" && flags.suggestion) });
+    const all = allActionsFor(task, { request: Boolean(flags.request), suggestion: Boolean(task.status === "declined" && flags.suggestion) }).filter((action) => allowed(action, task));
     const item = (action: DeskAction): MenuItem => ({
       key: action,
       label: action === "handoff" && flags.suggestion ? `Передать · ${shortName(flags.suggestion.name)}` : ACT_LABEL[action],
@@ -252,13 +268,14 @@ export function useDeskActs({
     });
     const items: MenuItem[] = [];
     if (onOpenRow) items.push({ key: "open-row", label: "Открыть", hint: "Enter", onSelect: onOpenRow });
-    if (task.status !== "revoked") items.push({ key: "reply", label: flags.question ? "Ответить на вопрос" : "Написать в переписку", hint: keyOfAction("reply", keys), onSelect: () => onReply(task) });
+    if (task.status !== "revoked" && allowed("reply", task)) items.push({ key: "reply", label: flags.question ? "Ответить на вопрос" : "Написать в переписку", hint: keyOfAction("reply", keys), onSelect: () => onReply(task) });
     // the whole task in one form: the words, the details, the deadline, the person (D-200)
-    if (onEdit && canEdit(task.status)) items.push({ key: "edit", label: "Изменить…", hint: keyOfAction("edit", keys), onSelect: () => press("edit", task) });
+    if (onEdit && canEdit(task.status) && allowed("edit", task)) items.push({ key: "edit", label: "Изменить…", hint: keyOfAction("edit", keys), onSelect: () => press("edit", task) });
     const moves = all.filter((action) => !isDangerAction(action));
     if (items.length > 0 && moves.length > 0) items.push("separator");
     items.push(...moves.map(item));
-    const rule = task.recurrence_rule_id ? (rules.data?.find((one) => one.id === task.recurrence_rule_id) ?? null) : null;
+    // a repeat is the director's (D-148): a head's menu has no switch of it
+    const rule = task.recurrence_rule_id && !limits ? (rules.data?.find((one) => one.id === task.recurrence_rule_id) ?? null) : null;
     const tail: MenuItem[] = [...extra];
     if (rule) {
       tail.push({
@@ -351,8 +368,9 @@ export function useDeskActs({
             currentId={ask.mode === "reassign" ? first.assignee_id : null}
             suggestedIds={suggestion ? [suggestion.id] : []}
             withNote={ask.mode === "reassign"}
-            // a department's task passed on by the director becomes his (D-224)
-            notice={ask.mode === "reassign" ? takeOverWords(first) : null}
+            // a department's task passed on by the director becomes his (D-224); a head passes inside his branch
+            notice={ask.mode === "reassign" && !limits ? takeOverWords(first) : null}
+            onlyIds={limits?.people ?? null}
             onPick={(person, note) => (ask.mode === "reassign" ? reassignTo(first, person, note, ask.anchor) : reissueTo(first, person, ask.anchor))}
           />
         </Popover>

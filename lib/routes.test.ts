@@ -27,6 +27,12 @@ describe("tabBarRole", () => {
     expect(homeForRole("secretary")).toBe("/feed");
   });
 
+  it("keeps a head of a department on the team's phone home and out of the roster's admin: his desk is his own (D-229)", () => {
+    expect(homeForRole("manager")).toBe("/feed");
+    expect(canManageTeam("manager")).toBe(false);
+    expect(tabBarRole("manager")).toBe("employee");
+  });
+
   it("lands the shop keeper on Лента too: a task can go to him (D-146)", () => {
     expect(homeForRole("shopkeeper")).toBe("/feed");
     expect(homeForRole("tv")).toBe("/tv");

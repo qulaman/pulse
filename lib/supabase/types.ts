@@ -1911,6 +1911,30 @@ export type Database = {
           },
         ]
       }
+      task_pass_marks: {
+        Row: {
+          assignee_id: string
+          new_task_id: string
+          task_id: string
+          txid: number
+          user_id: string
+        }
+        Insert: {
+          assignee_id: string
+          new_task_id: string
+          task_id: string
+          txid?: number
+          user_id: string
+        }
+        Update: {
+          assignee_id?: string
+          new_task_id?: string
+          task_id?: string
+          txid?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
       task_reactions: {
         Row: {
           author_id: string
@@ -2022,6 +2046,7 @@ export type Database = {
           group_id: string | null
           id: string
           parent_task_id: string | null
+          passed_by: string | null
           passed_to: string | null
           priority: Database["public"]["Enums"]["task_priority"]
           recurrence_on: string | null
@@ -2049,6 +2074,7 @@ export type Database = {
           group_id?: string | null
           id?: string
           parent_task_id?: string | null
+          passed_by?: string | null
           passed_to?: string | null
           priority?: Database["public"]["Enums"]["task_priority"]
           recurrence_on?: string | null
@@ -2076,6 +2102,7 @@ export type Database = {
           group_id?: string | null
           id?: string
           parent_task_id?: string | null
+          passed_by?: string | null
           passed_to?: string | null
           priority?: Database["public"]["Enums"]["task_priority"]
           recurrence_on?: string | null
@@ -2129,6 +2156,13 @@ export type Database = {
             columns: ["parent_task_id"]
             isOneToOne: false
             referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_passed_by_fkey"
+            columns: ["passed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
           {
@@ -2727,6 +2761,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      company_settings_problems: {
+        Args: { p_settings: Json }
+        Returns: string[]
+      }
       confirm_voice_batch: {
         Args: { client_request_id: string; p_now?: string; payload: Json }
         Returns: Json
@@ -3048,6 +3086,7 @@ export type Database = {
       }
       notify_prefs_defaults: { Args: never; Returns: Json }
       notify_prefs_of: { Args: { p_user: string }; Returns: Json }
+      notify_prefs_problems: { Args: { p_prefs: Json }; Returns: string[] }
       nudge_task: {
         Args: { client_request_id?: string; task_id: string }
         Returns: Json
@@ -3196,6 +3235,15 @@ export type Database = {
         Returns: Json
       }
       overdue_alerts_due: { Args: { p_now?: string }; Returns: number }
+      pass_task: {
+        Args: {
+          client_request_id?: string
+          new_assignee_id: string
+          note?: string
+          task_id: string
+        }
+        Returns: Json
+      }
       person_daily_reports: {
         Args: { p_from: string; p_to: string; p_user_id: string }
         Returns: Json
@@ -3361,6 +3409,15 @@ export type Database = {
           p_status: Database["public"]["Enums"]["order_status"]
         }
         Returns: Json
+      }
+      settings_clock_ok: {
+        Args: { p_midnight?: boolean; p_value: Json }
+        Returns: boolean
+      }
+      settings_day_ok: { Args: { p_value: Json }; Returns: boolean }
+      settings_int_ok: {
+        Args: { p_hi: number; p_lo: number; p_value: Json }
+        Returns: boolean
       }
       submit_daily_report: {
         Args: {

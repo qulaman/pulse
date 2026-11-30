@@ -1,14 +1,10 @@
 import "server-only";
 
-import type { SupabaseClient } from "@supabase/supabase-js";
-
-import { departmentsForSpeaker, type DepartmentRef } from "@/lib/ai/departments";
+import type { DepartmentRef } from "@/lib/ai/departments";
 import { countByAssignee, pickHintRoster } from "@/lib/ai/hint-roster";
 import { buildVocabularyHints } from "@/lib/ai/stt";
-import type { SessionProfile } from "@/lib/auth";
 import type { RosterUser } from "@/lib/matchName";
 import { createServiceSupabase } from "@/lib/supabase/service";
-import type { Database } from "@/lib/supabase/types";
 
 export type RosterProfile = RosterUser & { position: string | null };
 
@@ -48,72 +44,29 @@ export async function loadRoster(companyId: string): Promise<RosterProfile[]> {
   return toRoster(data);
 }
 
-/**
- * Whom a head of a department may give a task to (D-222): the people of the branch — the
- * department they run and every department under it, the head excluded. Who that is, the database
- * says: `subordinates()` under the head's own token, the very rule the task insert checks — never a
- * list the phone sent. The rows are then read like the company roster: working people only.
- */
-export async function loadBranchRoster(
-  caller: SupabaseClient<Database>,
-  companyId: string,
-  headId: string,
-): Promise<RosterProfile[]> {
-  const { data: ids, error: branchError } = await caller.rpc("subordinates", { mgr: headId });
-  if (branchError) throw new Error(`branch read failed: ${branchError.message}`);
-  const branch = (ids ?? []).filter((id): id is string => typeof id === "string");
-  if (branch.length === 0) return [];
-
-  const supabase = createServiceSupabase();
-  const { data, error } = await supabase
-    .from("profiles")
-    .select(ROSTER_COLUMNS)
-    .eq("company_id", companyId)
-    .eq("is_active", true)
-    .neq("role", "tv")
-    .in("id", branch)
-    .order("id");
-
-  if (error) throw new Error(`branch roster read failed: ${error.message}`);
-  return toRoster(data);
-}
-
-/**
- * The names a speaker's phrase is heard and matched against (D-222): the director's — the whole
- * company; a head's — the branch, so neither the recogniser's hints nor the matcher can put
- * somebody outside it on a card.
- */
-export async function loadSpeakerRoster(
-  profile: Pick<SessionProfile, "role" | "companyId" | "userId">,
-  caller: () => Promise<SupabaseClient<Database>>,
-): Promise<RosterProfile[]> {
-  if (profile.role !== "manager") return loadRoster(profile.companyId);
-  return loadBranchRoster(await caller(), profile.companyId, profile.userId);
-}
-
 // PostgREST «no such table» and Postgres «undefined_table»: the structure is not built in this database yet
 const NO_TABLE = new Set(["PGRST205", "42P01"]);
 
 /**
- * The departments a speaker's phrase may be addressed to (D-225): the company's, read under the
- * service role and filtered by the caller's company (principle 6), then narrowed to the speaker —
- * every department for the director, the ones under their own for a head (`departmentsForSpeaker`).
+ * The departments the director's phrase may be addressed to (D-225): every department of the
+ * company, read under the service role and filtered by the caller's company (principle 6). Voice
+ * and the parser are the director's alone (D-227).
  * A failed read is «no departments»: the parse goes on exactly as it did without them, a voice
  * order must not fail for a list it can live without.
  */
-export async function loadSpeakerDepartments(profile: Pick<SessionProfile, "role" | "companyId" | "userId">): Promise<DepartmentRef[]> {
+export async function loadSpeakerDepartments(companyId: string): Promise<DepartmentRef[]> {
   try {
     const supabase = createServiceSupabase();
     const { data, error } = await supabase
       .from("departments")
       .select("id, name, head_id, parent_id")
-      .eq("company_id", profile.companyId)
+      .eq("company_id", companyId)
       .order("name");
     if (error) {
       if (!NO_TABLE.has(error.code)) console.warn("departments read failed:", error.message);
       return [];
     }
-    return departmentsForSpeaker(data ?? [], profile);
+    return data ?? [];
   } catch (error) {
     console.warn("departments read failed:", (error as Error).message);
     return [];

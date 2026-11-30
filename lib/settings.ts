@@ -92,9 +92,16 @@ export const MatchingSettingsSchema = z
   })
   .partial();
 
+/**
+ * A clock the database can read as a time: 00:00–23:59, and 24:00 for «до конца суток». The base
+ * checks the same on write (`company_settings_problems`): the sweep reads the window of every
+ * company in one statement, and one «25:99» would stop it for all of them.
+ */
+const CLOCK = /^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
 export const DeliveryWindowSchema = z.object({
-  from: z.string().regex(/^\d{2}:\d{2}$/).default("08:00"),
-  to: z.string().regex(/^\d{2}:\d{2}$/).default("21:00"),
+  from: z.string().regex(CLOCK).default("08:00"),
+  to: z.string().regex(CLOCK).default("21:00"),
 });
 
 /**

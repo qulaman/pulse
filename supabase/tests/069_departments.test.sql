@@ -275,7 +275,8 @@ select throws_ok(
   $$ select save_department(pg_temp.d('Продажи'), 'Продажи', pg_temp.u(3), null) $$,
   'P0001', 'forbidden', 'a manager does not write even his own department'
 );
-select throws_ok($$ select delete_department(pg_temp.d('Розница')) $$, 'P0001', 'forbidden', 'nor deletes one under him');
+-- a group under his own he may remove (D-229, 073_head_rights); his own department he may not
+select throws_ok($$ select delete_department(pg_temp.d('Продажи')) $$, 'P0001', 'forbidden', 'nor deletes his own');
 select pg_temp.login(10);
 select throws_ok($$ select save_department(null, 'Стена', null, null) $$, 'P0001', 'forbidden', 'the wall writes nothing');
 select pg_temp.login(9);
@@ -448,13 +449,13 @@ reset role;
 select is((select head_id from departments where id = pg_temp.d('Логистика')), null, '«Логистика» is without a head');
 select is((select department_id from profiles where id = pg_temp.u(7)), pg_temp.d('Продажи'), 'and he is in «Продажи»');
 
--- the head taken off by save_department stays in the department as a manager
+-- the head taken off by save_department stays in the department; leading nothing, an employee (D-229)
 select pg_temp.login(1);
 select lives_ok($$ select save_department(pg_temp.d('Продажи'), 'Продажи', null, null) $$, '«Продажи» without a head');
 reset role;
 select is(
   (select role::text || ' ' || (department_id = pg_temp.d('Продажи'))::text from profiles where id = pg_temp.u(3)),
-  'manager true', 'Марат stays in «Продажи», a manager'
+  'employee true', 'Марат stays in «Продажи», an employee again'
 );
 select pg_temp.login(1);
 select lives_ok($$ select save_department(pg_temp.d('Продажи'), 'Продажи', pg_temp.u(3), null) $$, 'and leads it again');
@@ -491,7 +492,7 @@ reset role;
 select is((select parent_id from departments where id = pg_temp.d('Розница')), null, '«Розница» goes to the top');
 select is(
   (select role::text || ' ' || coalesce(department_id::text, 'none') from profiles where id = pg_temp.u(3)),
-  'manager none', 'its head stays a manager, without a department'
+  'employee none', 'its head, without a department, leads nothing: an employee again (D-229)'
 );
 
 -- a person of a department made director leaves it, without a refusal

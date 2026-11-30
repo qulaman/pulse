@@ -43,7 +43,7 @@ export function isWithinDeliveryWindow(now: Date = new Date(), window?: Delivery
  */
 export function useQuietHours(): { quiet: boolean; opensAt: string } {
   const hydrated = useHydrated();
-  const window = useDeliveryWindow().data;
+  const window = useDeliveryWindow().data ?? undefined;
   return { quiet: hydrated && !isWithinDeliveryWindow(new Date(), window), opensAt: window?.from ?? `0${WINDOW_OPEN_HOUR}:00` };
 }
 

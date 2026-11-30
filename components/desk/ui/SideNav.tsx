@@ -23,7 +23,7 @@ import { useOpenDisputes } from "@/lib/points/game";
 import { ordersWaiting } from "@/lib/shop/format";
 import { useOrders } from "@/lib/shop/queries";
 import { useDeskOwnBoard } from "@/components/desk/tasks/useDeskDepartments";
-import { inboxCounts, inboxOf, useMe } from "@/lib/tasks/queries";
+import { inboxCounts, inboxOf, useFreshTaskCount, useMe } from "@/lib/tasks/queries";
 import { useNow } from "@/lib/useNow";
 import { useVisits } from "@/lib/visits/queries";
 import { awaitingDirector } from "@/lib/visits/text";
@@ -69,13 +69,19 @@ export function useDeskBadges(role: DeskRole): DeskBadges {
   // with no head all the way up, whose work waits for him (`useDeskOwnBoard`, D-224)
   const { own } = useDeskOwnBoard(me, director && settled);
   const inbox = useMemo(() => ({ data: own ? inboxOf(own, new Date(), me?.userId ?? "") : undefined }), [own, me?.userId]);
-  const errands = useErrands(settled);
+  // a head (D-229) has «Задачи» and «Команда» only: his number is his phone's «Дела» one — his own
+  // orders waiting for his move and his department's work waiting for his decision, one sum already
+  // (`useFreshTaskCount` adds the decisions for a head)
+  const head = role === "manager";
+  const fresh = useFreshTaskCount(head && settled ? me?.userId : undefined);
+  const errands = useErrands(settled && !head);
   const visits = useVisits(director && settled);
-  const calendar = useCalendar(settled);
+  const calendar = useCalendar(settled && !head);
   const now = useNow();
   const myId = me?.userId;
   return useMemo(() => {
-    const ask = inbox.data ? inboxCounts(inbox.data) : null;
+    const ask = head ? null : inbox.data ? inboxCounts(inbox.data) : null;
+    if (head) return { counts: { tasks: fresh.data ?? 0 }, tones: { tasks: "warn" } };
     const open = director
       ? activeCount(errands.data) + awaitingDirector(visits.data ?? []).length
       : (errands.data ?? []).filter((errand) => errand.status === "sent").length;
@@ -91,7 +97,7 @@ export function useDeskBadges(role: DeskRole): DeskBadges {
       },
       tones: { tasks: ask && ask.overdue > 0 ? "danger" : "warn", errands: "accent", calendar: owed > 0 ? "warn" : "muted", rating: "warn", shop: "warn" },
     };
-  }, [calendar.data, director, disputes.data, errands.data, game, inbox.data, myId, now, orders.data, visits.data]);
+  }, [calendar.data, director, disputes.data, errands.data, game, inbox.data, myId, now, orders.data, visits.data, head, fresh.data]);
 }
 
 /** Each section's own sign (D-214): beside the name in the wide navigation, alone when folded. */

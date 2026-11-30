@@ -99,6 +99,12 @@ export function TaskStatusCard({
           <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="task-people">
             {/* a department's task tells its holder who gave it, «от Марата», one quiet line (D-222) */}
             {from ? <Person name={from} short={Boolean(to)} words={model.fromWords} /> : null}
+            {/* a task passed on by its holder: who handed it over, quietly, next to its author (D-226) */}
+            {model.passedFrom ? (
+              <span className="shrink-0 text-muted" data-testid="task-passed-from">
+                · передал {shortName(model.passedFrom.name)}
+              </span>
+            ) : null}
             {from && to ? (
               <span className="text-muted/80" aria-label="поручил">
                 <Icon name="right" size={13} />
@@ -125,7 +131,7 @@ export function TaskStatusCard({
       <div className="mt-4">
         {/* the date is the capsule's; the path says how much of the time is gone (D-187). The holder
             reads a new one as «Ждёт вас», not «В работе» (D-173) */}
-        <TaskPath steps={stepsOf(task, now, { declinedAt: model.declinedAt, forAssignee: mine })} now={now} clock={pathClockOf(task, now)} />
+        <TaskPath steps={stepsOf(task, now, { declinedAt: model.declinedAt, forAssignee: mine })} now={now} clock={pathClockOf(task, now)} branch={model.handoffs} />
       </div>
 
       {/* what waits on this task: the employee's question, a refusal, a return, a recall */}
@@ -213,7 +219,7 @@ export function TaskStatusCard({
             <span>{bossText(TEXT.underReview, task)}</span>
           </p>
         ) : model.holderKeys ? (
-          <EmployeeKeys status={task.status} onPress={onEmployeeKey} pass={model.holderKeys === "head"} />
+          <EmployeeKeys status={task.status} onPress={onEmployeeKey} delegable={model.holderKeys === "head"} />
         ) : null
       ) : null}
 

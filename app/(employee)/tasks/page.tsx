@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { ReportEntryRow } from "@/components/daily-report/ReportEntryRow";
+import { GiveSheet } from "@/components/tasks/give/GiveSheet";
 import { DirectorTasksView } from "@/components/tasks/list/DirectorTasksView";
 import { EmployeeTasksView } from "@/components/tasks/list/EmployeeTasksView";
 import { HeadSwitch } from "@/components/tasks/list/HeadSwitch";
@@ -56,6 +57,8 @@ export default function TasksPage() {
   // the first look is decided once the department's work is read, and kept: a decision arriving later
   // does not throw the head out of «Мои дела» from under the finger
   const [firstLook, setFirstLook] = useState<HeadView | null>(null);
+  // «Новая задача» open, with the person it was opened for
+  const [giving, setGiving] = useState<{ preset: string | null } | null>(null);
   // a read that failed or waits for the network (D-127) opens on the head's own orders
   const laneSettled = lane !== null || headRows.isError || headRows.fetchStatus === "paused";
   if (head && firstLook === null && who && laneSettled) setFirstLook(lane ? defaultHeadView(lane.all, who, reach) : "mine");
@@ -79,6 +82,7 @@ export default function TasksPage() {
 
   if (head && view === "department" && lane) {
     return (
+      <>
       <DirectorTasksView
         meId={me.data.userId}
         companyId={me.data.companyId}
@@ -91,7 +95,19 @@ export default function TasksPage() {
         title={department?.name ?? "Отдел"}
         switcher={switcher}
         onlyIds={branch}
+        onGive={(personId) => setGiving({ preset: personId })}
       />
+      {/* «Новая задача» (D-227): by hand, to the people of the branch */}
+      <GiveSheet
+        open={giving !== null}
+        onClose={() => setGiving(null)}
+        branch={branch}
+        head={{ id: me.data.userId, full_name: me.data.fullName }}
+        departmentId={department?.id ?? null}
+        companyId={me.data.companyId}
+        preset={giving?.preset ?? null}
+      />
+      </>
     );
   }
 
@@ -106,6 +122,7 @@ export default function TasksPage() {
       report={<ReportEntryRow />}
       switcher={switcher}
       head={headProps}
+      passer={role === "manager"}
     />
   );
 }

@@ -5,7 +5,7 @@ import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 
 import { taggedActions } from "./flow";
-import { useDeskActs } from "./useDeskActs";
+import { useDeskActs, type DeskLimits } from "./useDeskActs";
 
 /**
  * The director's moves over a list of tasks — the table of «Задачи», the decisions of «Сегодня»:
@@ -26,6 +26,7 @@ export function useRowActs({
   onReply,
   onEdit,
   reachOf,
+  limits,
 }: {
   actions: TaskActions;
   mark: (taskId: string) => void;
@@ -44,6 +45,8 @@ export function useRowActs({
   onEdit: (task: TaskWithPeople) => void;
   /** what a move on these tasks reaches beyond the director's own (D-224) */
   reachOf?: (tasks: readonly TaskWithPeople[]) => string | null;
+  /** a head's hand (D-229): what is not his, whom he passes to, the tasks he only sees */
+  limits?: DeskLimits;
 }) {
   const base = taggedActions(
     {
@@ -66,6 +69,7 @@ export function useRowActs({
     onReply,
     onEdit,
     reachOf,
+    limits,
     onOpen: openTask,
     afterRemove: (id) => {
       if (openId === id) closeTask();

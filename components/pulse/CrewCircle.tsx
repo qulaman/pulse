@@ -46,6 +46,7 @@ export const CrewCircle = memo(function CrewCircle({
   size,
   look,
   fresh = false,
+  people = 0,
 }: {
   id: string;
   initials: string;
@@ -53,6 +54,8 @@ export const CrewCircle = memo(function CrewCircle({
   look: Look;
   /** has just landed from the flight: the ring swings into place */
   fresh?: boolean;
+  /** a head in the director's field: how many people stand behind him (D-228) */
+  people?: number;
 }) {
   const tone = look.tone;
   const box = size + RING_OUT * 2;
@@ -151,9 +154,29 @@ export const CrewCircle = memo(function CrewCircle({
       ) : null}
 
       {look.badge ? <CrewBadge key={look.badge} badge={look.badge} size={size} /> : null}
+      {people > 0 ? <CrewCount count={people} size={size} /> : null}
     </span>
   );
 });
+
+/**
+ * How many people stand behind a head (D-228): a small number at five o'clock, clear of the badge at
+ * one — on the circle itself, not a label round the mark.
+ */
+export function CrewCount({ count, size }: { count: number; size: number }) {
+  const r = size / 2 + RING_OUT - 1;
+  const h = 14;
+  return (
+    <span
+      aria-hidden
+      data-testid="crew-count"
+      className="nums absolute flex items-center justify-center rounded-full border border-border bg-surface px-1 font-display text-[9px] font-bold leading-none text-muted"
+      style={{ minWidth: h, height: h, left: size / 2 + r * 0.707 - h / 2, top: size / 2 + r * 0.707 - h / 2 }}
+    >
+      {count}
+    </span>
+  );
+}
 
 /** Something to read or to settle, on the ring at one o'clock: a refusal, a question, a word. */
 function CrewBadge({ badge, size }: { badge: NonNullable<Look["badge"]>; size: number }) {
@@ -194,7 +217,7 @@ function CrewBadge({ badge, size }: { badge: NonNullable<Look["badge"]>; size: n
  * to do, and it shows. Picked, it turns the brand colour and a ring keeps breathing out of it,
  * a beacon for the face's look (D-84).
  */
-export function IdleCircle({ id, initials, size, picked = false }: { id: string; initials: string; size: number; picked?: boolean }) {
+export function IdleCircle({ id, initials, size, picked = false, count = 0 }: { id: string; initials: string; size: number; picked?: boolean; count?: number }) {
   const h = hashOf(id, 9);
   const dx = (((h % 29) - 14) / 10).toFixed(1);
   const dy = ((((h >>> 5) % 21) - 10) / 10).toFixed(1);
@@ -227,6 +250,7 @@ export function IdleCircle({ id, initials, size, picked = false }: { id: string;
           <span aria-hidden className="absolute rounded-full border-2 border-accent" style={{ inset: -RING_OUT, animation: "pick-pulse 1.6s ease-out infinite" }} />
         </>
       ) : null}
+      {count > 0 ? <CrewCount count={count} size={size} /> : null}
     </span>
   );
 }

@@ -2,11 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
 import { isDesktopUa, VIEW_COOKIE, wantsPhoneView } from "@/lib/desk/device";
-import { deskHomeFor, deskRouteFor, mayHaveDeskRoute } from "@/lib/desk/routes";
+import { deskHomeFor, deskRouteFor, isDeskRole, mayHaveDeskRoute } from "@/lib/desk/routes";
 import { getPublicEnv } from "@/lib/env.public";
 import { isOpsHost, requestHost } from "@/lib/ops/guard";
 import { isOpsPath } from "@/lib/ops/paths";
-import { canManageTeam, homeForRole } from "@/lib/routes";
+import { homeForRole } from "@/lib/routes";
 import type { Database } from "@/lib/supabase/types";
 
 function isPublicPath(pathname: string): boolean {
@@ -92,11 +92,11 @@ export async function proxy(request: NextRequest) {
       return isSignInPath(pathname) ? response : redirectTo(request, response, "/login");
     }
     // a computer goes straight to the desk's home: one hop instead of two (D-153)
-    const desk = onDesk(request) && canManageTeam(profile.role);
+    const desk = onDesk(request) && isDeskRole(profile.role);
     return redirectTo(request, response, desk ? deskHomeFor(profile.role) : homeForRole(profile.role));
   }
 
-  // The director and the secretary on a computer work on the desk (D-153): a phone address with a
+  // The director, the secretary and a head on a computer work on the desk (D-153, D-229): a phone address with a
   // desk twin — a push opened on the computer, a bookmark — moves there. A phone pays nothing: the
   // role is asked only for a desktop browser on such an address.
   if (onDesk(request) && mayHaveDeskRoute(pathname)) {

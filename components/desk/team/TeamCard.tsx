@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { Morph } from "@/components/desk/ui/Morph";
 import { SegmentTabs } from "@/components/desk/ui/Toolbar";
-import { assignableRoles, canChangeAccess, canEditPerson, type Who } from "@/lib/people/access";
+import { assignableRoles, canChangeAccess, canEditPerson, canHeadEdit, type Who } from "@/lib/people/access";
 import { useSavePhone, useSavePhoto } from "@/lib/people/card-queries";
 import type { Load } from "@/lib/people/loads";
 import { looseManager } from "@/lib/people/org";
@@ -15,7 +15,8 @@ import { AVAILABILITY_LABEL, ROLE_LABEL, useUpdatePerson, type Person } from "@/
 import type { Health } from "@/lib/push/health";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 
-import { deskDraftOf, deskPatchOf } from "./draft";
+import { deskDraftOf, deskPatchOf, headPatchOf } from "./draft";
+import type { HeadScope } from "./head";
 import { CopyButton } from "./fields";
 import { CardFacts, PushBlock } from "./PersonDesk";
 import { OpenTasks } from "./PersonPeek";
@@ -53,9 +54,12 @@ export function TeamCard({
   onEditing,
   moves,
   stats,
+  head,
 }: {
   person: Person;
   director: boolean;
+  /** A head over his own team (D-229): the tasks he sees, his people's cards in his own way, no push check. */
+  head?: HeadScope;
   /** a person who gets the work: the dashboard and the tasks are theirs */
   crew: boolean;
   me: Who;
@@ -82,11 +86,12 @@ export function TeamCard({
   const update = useUpdatePerson();
   const savePhoto = useSavePhoto();
   const savePhone = useSavePhone();
-  const mayEdit = canEditPerson(me, person);
-  const access = canChangeAccess(me, person);
+  // a head: the cards of his own working people, in the fields the SQL lets him (D-229)
+  const mayEdit = head ? canHeadEdit(me, person, head.branch) : canEditPerson(me, person);
+  const access = head ? false : canChangeAccess(me, person);
   const works = person.is_active && person.role !== "tv";
   const showStats = director && crew && Boolean(stats);
-  const showTasks = director && works;
+  const showTasks = (director || Boolean(head)) && works;
   // the page's order: the numbers, the work, the facts (D-194)
   const tabs = [
     ...(showStats ? [{ value: "stats" as const, label: "Показатели" }] : []),
@@ -167,7 +172,12 @@ export function TeamCard({
               {!mayEdit ? (
                 <>
                   <CardFacts person={person} phone={phone} people={roster} />
-                  <p className="pt-2 text-[12px] leading-4 text-muted">Карточку директора меняет только директор</p>
+                  {head ? (
+                    // a head: his own card is the profile's; who left is history (D-229)
+                    person.id === me.id ? <p className="pt-2 text-[12px] leading-4 text-muted">Свою карточку меняют в «Профиле»</p> : null
+                  ) : (
+                    <p className="pt-2 text-[12px] leading-4 text-muted">Карточку директора меняет только директор</p>
+                  )}
                 </>
               ) : editing && !phonesReady ? null : editing ? (
                 <PersonEditor
@@ -187,11 +197,12 @@ export function TeamCard({
                   }
                   roster={roster.filter((m) => m.id !== person.id && m.is_active && m.role !== "tv")}
                   pending={update.isPending || savePhoto.isPending || savePhone.isPending}
+                  head={head ? { tree: head.tree } : undefined}
                   onSubmit={async (draft, photo, { leaving }) => {
                     if (!companyId) throw new Error("Нет компании — обновите страницу");
                     // the photo first: it is what fails, and then nothing else has been written
                     await savePhoto.mutateAsync({ id: person.id, companyId, photo });
-                    await update.mutateAsync({ id: person.id, patch: deskPatchOf(draft, access) });
+                    await update.mutateAsync({ id: person.id, patch: head ? headPatchOf(draft) : deskPatchOf(draft, access) });
                     const typed = cleanPhone(draft.phone);
                     if (typed !== phone) await savePhone.mutateAsync({ id: person.id, companyId, phone: typed });
                     if (!leaving) onEditing(false);
@@ -202,7 +213,8 @@ export function TeamCard({
                 <CardFacts person={person} phone={phone} people={roster} onEdit={edit} />
               )}
             </div>
-            {mayEdit && works && !editing ? (
+            {/* «Прислать проверку» is the director's and the secretary's: a head has no push button here (D-229) */}
+            {mayEdit && works && !editing && !head ? (
               <div className="min-w-0">
                 <PushBlock userId={person.id} />
               </div>

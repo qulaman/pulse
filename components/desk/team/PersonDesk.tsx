@@ -28,11 +28,11 @@ import { todayYmd } from "@/lib/datetime/calendar";
 import { pointsTone } from "@/lib/desk/format";
 import { DESK_STATUS_LABEL } from "@/lib/desk/tasks";
 import { useCompanySettings } from "@/lib/dictionary-queries";
-import { assignableRoles, canChangeAccess, canEditPerson, canResetLogin, type Who } from "@/lib/people/access";
+import { assignableRoles, canChangeAccess, canEditPerson, canHeadEdit, canResetLogin, type Who } from "@/lib/people/access";
 import { usePhones, useSavePhone, useSavePhoto, useSetWorking, useStanding } from "@/lib/people/card-queries";
 import { useTeamLoads } from "@/lib/people/loads";
 import { bossOf, branchOf, departmentOf, departmentPath, headedBy, looseManager, type Department } from "@/lib/people/org";
-import { useDepartments } from "@/lib/people/org-queries";
+import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { cleanPhone, phoneHref } from "@/lib/people/phone";
 import {
   AVAILABILITY_LABEL,
@@ -51,7 +51,7 @@ import { useMe, useSentTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { personFeedHref } from "@/lib/desk/reports-address";
 import { deadlineLabel, isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
 
-import { deskDraftOf, deskPatchOf } from "./draft";
+import { deskDraftOf, deskPatchOf, headPatchOf } from "./draft";
 import { NextWithoutLogin } from "./NextWithoutLogin";
 import { CopyButton, FormRow } from "./fields";
 import { dropHandover, peekHandover } from "./handoff";
@@ -561,7 +561,10 @@ export function PersonDesk({ id }: { id: string }) {
   const phones = usePhones();
   const phone = phones.data?.[id] ?? null;
   const setWorking = useSetWorking();
-  const moves = usePersonMoves("page");
+  // a head (D-229): the cards of his own branch, in his own way; the role is read from `me`
+  const isHead = me.data?.role === "manager";
+  const mine = useMyBranch(isHead ? me.data?.userId : undefined, isHead);
+  const moves = usePersonMoves("page", isHead ? mine.branch : undefined);
   const now = useMinute();
   const router = useRouter();
   const pathname = usePathname();
@@ -585,7 +588,7 @@ export function PersonDesk({ id }: { id: string }) {
   // the roster carries the same row: one of the two answering is enough to know the person
   const p = person.data ?? people.data?.find((row) => row.id === id);
   const editor: Who | null = me.data ? { id: me.data.userId, role: me.data.role } : null;
-  const mayEdit = Boolean(p && editor && canEditPerson(editor, p));
+  const mayEdit = Boolean(p && editor && (isHead ? canHeadEdit(editor, p, mine.branch) : canEditPerson(editor, p)));
   // only «Передать задачи…» of a person who left waits on it: «Удалить…» is never late (D-160)
   const standing = useStanding(id, Boolean(p && !p.is_active && editor && canChangeAccess(editor, p)));
   const works = Boolean(p?.is_active && p.role !== "tv");
@@ -647,7 +650,26 @@ export function PersonDesk({ id }: { id: string }) {
   }
   // the roster's row is enough to draw the card at once — from «Команда» the person is always in
   // it, so the page lands with its circle in the first frame (D-184) instead of a bone, then a card
-  if (!me.data || (!p && (person.isLoading || people.isLoading))) return <PersonBone />;
+  if (!me.data || (!p && (person.isLoading || people.isLoading)) || (isHead && mine.isLoading)) return <PersonBone />;
+  // a head's «Команда» is his branch (D-229): a card outside it is not his to open here
+  if (isHead && p && p.id !== me.data.userId && !mine.branch.has(p.id)) {
+    return (
+      <DeskPage>
+        <PageTitle title="Карточка" />
+        <EmptyState
+          title="Этот человек не в вашей команде"
+          hint="Здесь — карточки людей вашего отдела и его групп"
+          action={
+            <Link href="/desk/team">
+              <Button size="sm" variant="secondary">
+                Открыть «Команду»
+              </Button>
+            </Link>
+          }
+        />
+      </DeskPage>
+    );
+  }
   if (!p || !editor) {
     return (
       <DeskPage>
@@ -729,7 +751,12 @@ export function PersonDesk({ id }: { id: string }) {
         {!mayEdit ? (
           <>
             <CardFacts person={p} phone={phone} people={roster} />
-            <p className="person-note">Карточку директора меняет только директор</p>
+            {isHead ? (
+              // a head: his own card is the profile's; who left is history (D-229)
+              p.id === editor.id ? <p className="person-note">Свою карточку меняют в «Профиле»</p> : null
+            ) : (
+              <p className="person-note">Карточку директора меняет только директор</p>
+            )}
           </>
         ) : editing && phones.isPending ? null : editing ? (
           <PersonEditor
@@ -749,10 +776,11 @@ export function PersonDesk({ id }: { id: string }) {
             }
             roster={roster.filter((m) => m.id !== id && m.is_active && m.role !== "tv")}
             pending={update.isPending || savePhoto.isPending || savePhone.isPending}
+            head={isHead ? { tree: mine.reach.departments } : undefined}
             onSubmit={async (draft, photo, { leaving }) => {
               // the photo first: it is what fails, and then nothing else has been written
               await savePhoto.mutateAsync({ id, companyId: me.data.companyId, photo });
-              await update.mutateAsync({ id, patch: deskPatchOf(draft, access) });
+              await update.mutateAsync({ id, patch: isHead ? headPatchOf(draft) : deskPatchOf(draft, access) });
               const typed = cleanPhone(draft.phone);
               if (typed !== phone) await savePhone.mutateAsync({ id, companyId: me.data.companyId, phone: typed });
               if (!leaving) setEditing(false);
@@ -800,7 +828,8 @@ export function PersonDesk({ id }: { id: string }) {
             {/* a login just created is handed over even where it cannot be managed later (a new director); who left has none */}
             {p.is_active && (manageLogin || handed) ? <LoginBlock person={p} handed={handed} manage={manageLogin} focus={focusLogin} /> : null}
             {p.is_active && manageLogin ? <NextWithoutLogin personId={p.id} /> : null}
-            {mayEdit && works ? <PushBlock userId={p.id} /> : null}
+            {/* «Прислать проверку» is the director's and the secretary's (D-229) */}
+            {mayEdit && works && !isHead ? <PushBlock userId={p.id} /> : null}
           </div>
         </div>
       </div>

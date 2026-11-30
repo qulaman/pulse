@@ -65,6 +65,7 @@ export function EmployeeTasksView({
   report,
   switcher,
   head,
+  passer = false,
 }: {
   meId: string;
   companyId: string;
@@ -80,9 +81,11 @@ export function EmployeeTasksView({
   switcher?: ReactNode;
   /**
    * The reader heads a department (D-223): their orders may be passed down to the branch — the card
-   * offers «Передать…», and an order passed down says who does it (`delegates` by the head's task).
+   * offers «Делегировать», and an order delegated says who does it (`delegates` by the head's task).
    */
   head?: { branch: ReadonlySet<string>; delegates: ReadonlyMap<string, Delegate> };
+  /** The reader is a manager: «Не могу → Это не ко мне» hands the order over himself (D-226). */
+  passer?: boolean;
 }) {
   // the director's reactions (D-133): a gold outline and a badge on the card
   const reactions = useTaskReactions();
@@ -129,8 +132,8 @@ export function EmployeeTasksView({
 
   const byId = (id: string) => all.find((task) => task.id === id) ?? null;
 
-  const { press, sheets } = useEmployeeControls({ actions, companyId, tasks: all, branch: head?.branch ?? null });
-  const headMe = { userId: meId, role: "manager" as const };
+  const headMe = useMemo(() => ({ userId: meId, role: "manager" as const }), [meId]);
+  const { press, sheets } = useEmployeeControls({ actions, companyId, tasks: all, branch: head?.branch ?? null, me: passer ? headMe : null });
 
   // D-173: a second tap right after a move is the same tap again, not a move on the card that has
   // just opened under the finger — the buttons ignore it for a moment (no visual change)
@@ -206,7 +209,7 @@ export function EmployeeTasksView({
               onAction={move}
               reaction={reactions.data?.[task.id] ?? null}
               reactionPoints={pointsEnabled && reactions.data?.[task.id] ? prices[reactions.data[task.id]] : null}
-              pass={head ? canDelegate(task, headMe, head.branch.size > 0, head.delegates.has(task.id)) : false}
+              delegable={head ? canDelegate(task, headMe, head.branch.size > 0, head.delegates.has(task.id)) : false}
               delegate={head?.delegates.get(task.id) ?? null}
             />
           )}

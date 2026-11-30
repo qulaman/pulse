@@ -9,15 +9,17 @@ import { Morph } from "@/components/desk/ui/Morph";
 import { Button } from "@/components/ui/Button";
 import { pyramidLayout } from "@/lib/desk/pyramid";
 import { shortName } from "@/lib/people/names";
-import { branchSize, departmentPath, nodeSize, orgTree, type Department, type OrgNode } from "@/lib/people/org";
+import { branchSize, departmentPath, findNode, nodeSize, orgTree, type Department, type OrgNode } from "@/lib/people/org";
 import { ROLE_LABEL, type Person } from "@/lib/people/queries";
 
 import { DeleteDepartmentDialog, DepartmentDialog, JoinDialog, type DepartmentAsk, type StructureActions } from "./DepartmentDialogs";
+import type { HeadScope } from "./head";
 import { counted } from "./shared";
 import { TileFace, type TileState } from "./TeamGrid";
 
 const PEOPLE: [string, string, string] = ["человек", "человека", "человек"];
 const DEPARTMENTS: [string, string, string] = ["отдел", "отдела", "отделов"];
+const GROUPS: [string, string, string] = ["группа", "группы", "групп"];
 /** A column of the pyramid: never narrower — three circles and a name stand in it (D-221). */
 const COLUMN = { minCol: 240, gap: 16 };
 
@@ -47,6 +49,12 @@ export type TeamStructureProps = {
   onCard: (id: string) => void;
   onMenu: (id: string, event: MouseEvent) => void;
   actions: StructureActions;
+  /**
+   * A head's «Команда» (D-229): his tree only — he on top, his groups in the row, his department's
+   * own people as «Без группы»; his own department has no «⋯» (its name, head and place are the
+   * director's), its groups have theirs, in the words of a group.
+   */
+  head?: HeadScope;
 };
 
 /**
@@ -248,7 +256,10 @@ function HeadChip({ person, state, faded, chosen, open, onOpen, onCard }: { pers
   );
 }
 
-type Drawn = Pick<TeamStructureProps, "stateOf" | "faded" | "chosenId" | "openId" | "onOpen" | "onCard" | "canManage">;
+type Drawn = Pick<TeamStructureProps, "stateOf" | "faded" | "chosenId" | "openId" | "onOpen" | "onCard" | "canManage"> & {
+  /** A head's tree (D-229): the departments under his own are «группы» in the words. */
+  group: boolean;
+};
 
 /** Whether the open person stands in this node (the head or a member). */
 function holds(node: OrgNode<Person>, id: string | null): boolean {
@@ -292,16 +303,16 @@ function DepartmentNode({
     { key: "name", label: "Переименовать…", icon: <Pencil size={16} />, onSelect: () => onAsk({ kind: "ask", ask: { kind: "name", department } }) },
     { key: "head", label: head ? "Сменить руководителя…" : "Назначить руководителя…", icon: <UserRoundCog size={16} />, onSelect: () => onAsk({ kind: "ask", ask: { kind: "head", department } }) },
     { key: "join", label: "Добавить людей…", icon: <UserPlus size={16} />, onSelect: () => onAsk({ kind: "join", department }) },
-    { key: "parent", label: "Перенести в другой отдел…", icon: <FolderInput size={16} />, onSelect: () => onAsk({ kind: "ask", ask: { kind: "parent", department } }) },
-    { key: "child", label: "Новый отдел внутри…", icon: <FolderPlus size={16} />, onSelect: () => onAsk({ kind: "ask", ask: { kind: "new", parentId: department.id } }) },
+    { key: "parent", label: drawn.group ? "Перенести в другую группу…" : "Перенести в другой отдел…", icon: <FolderInput size={16} />, onSelect: () => onAsk({ kind: "ask", ask: { kind: "parent", department } }) },
+    { key: "child", label: drawn.group ? "Новая группа внутри…" : "Новый отдел внутри…", icon: <FolderPlus size={16} />, onSelect: () => onAsk({ kind: "ask", ask: { kind: "new", parentId: department.id } }) },
     "separator",
-    { key: "delete", label: "Удалить отдел…", icon: <Trash2 size={16} />, danger: true, onSelect: () => onAsk({ kind: "delete", department }) },
+    { key: "delete", label: drawn.group ? "Удалить группу…" : "Удалить отдел…", icon: <Trash2 size={16} />, danger: true, onSelect: () => onAsk({ kind: "delete", department }) },
   ];
   const pending = department.id.startsWith("pending-");
   const manage = drawn.canManage && !pending;
   return (
     <>
-      <article className="org-node" data-vacant={head ? undefined : ""} data-shut={shut ? "" : undefined} data-pending={pending ? "" : undefined} aria-label={`Отдел ${path}`} data-testid="org-node" data-department={department.id}>
+      <article className="org-node" data-vacant={head ? undefined : ""} data-shut={shut ? "" : undefined} data-pending={pending ? "" : undefined} aria-label={`${drawn.group ? "Группа" : "Отдел"} ${path}`} data-testid="org-node" data-department={department.id}>
         <header className="org-node-head">
           <button
             type="button"
@@ -414,17 +425,23 @@ function DepartmentNode({
  * Space and Esc as in the grid (the screen's keys). A node folds. The director and the secretary
  * make and change departments from «⋯» and «Новый отдел» — no dragging.
  */
-export function TeamStructure({ people, departments, failed = false, canManage, stateOf, faded, chosenId, openId, card, onOpen, onCard, onMenu, actions }: TeamStructureProps) {
+export function TeamStructure({ people, departments, failed = false, canManage, stateOf, faded, chosenId, openId, card, onOpen, onCard, onMenu, actions, head }: TeamStructureProps) {
   const tree = useMemo(() => orgTree(people, departments), [people, departments]);
   const directors = useMemo(() => people.filter((p) => p.is_active && p.role === "director").sort((a, b) => a.full_name.localeCompare(b.full_name, "ru")), [people]);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<Open>(null);
   const top = useRef<HTMLDivElement>(null);
 
-  const team = tree.loose.length + tree.roots.reduce((sum, node) => sum + branchSize(node), 0);
-  const vacant = departments.filter((d) => !d.head_id || !people.some((p) => p.id === d.head_id && p.is_active)).length;
-  const folding = departments.length > 0;
-  const allShut = folding && departments.every((d) => folded.has(d.id));
+  // a head's tree (D-229): he on top, his groups in the row, his department's own people as «Без группы»
+  const own = head ? findNode(tree, head.department.id) : null;
+  const tops = head ? (own?.head ? [own.head] : people.filter((p) => p.id === head.department.head_id && p.is_active)) : directors;
+  const nodes = head ? (own?.children ?? []) : tree.roots;
+  const loose = head ? (own?.members ?? []) : tree.loose;
+  const shaped = head ? departments.filter((d) => head.tree.has(d.id) && d.id !== head.department.id) : departments;
+  const team = head ? (own ? branchSize(own) - (own.head ? 1 : 0) : 0) : tree.loose.length + tree.roots.reduce((sum, node) => sum + branchSize(node), 0);
+  const vacant = shaped.filter((d) => !d.head_id || !people.some((p) => p.id === d.head_id && p.is_active)).length;
+  const folding = shaped.length > 0;
+  const allShut = folding && shaped.every((d) => folded.has(d.id));
   const fold = (id: string) =>
     setFolded((was) => {
       const next = new Set(was);
@@ -432,33 +449,34 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
       else next.add(id);
       return next;
     });
-  const drawn: Drawn = { stateOf, faded, chosenId, openId, onOpen, onCard, canManage };
-  const directorOpen = directors.some((p) => p.id === openId);
-  const looseHolds = tree.loose.some((p) => p.id === openId);
+  const drawn: Drawn = { stateOf, faded, chosenId, openId, onOpen, onCard, canManage, group: Boolean(head) };
+  const topOpen = tops.some((p) => p.id === openId);
+  const looseHolds = loose.some((p) => p.id === openId);
+  const newOne = () => setOpen({ kind: "ask", ask: { kind: "new", parentId: head ? head.department.id : null } });
 
   const columns: Child[] = [
-    ...tree.roots.map((node) => ({
+    ...nodes.map((node) => ({
       key: node.department.id,
       holds: holdsBelow(node, openId),
       draw: (width: number) => <DepartmentNode node={node} width={width} departments={departments} folded={folded} onFold={fold} onAsk={setOpen} drawn={drawn} />,
     })),
-    ...(tree.loose.length > 0
+    ...(loose.length > 0
       ? [
           {
             key: "loose",
             holds: looseHolds,
             draw: () => (
-              <section className="org-node org-loose" aria-label="Без отдела" data-testid="org-loose">
+              <section className="org-node org-loose" aria-label={head ? "Без группы" : "Без отдела"} data-testid="org-loose">
                 <header className="org-node-head">
                   <div className="org-node-title">
-                    <h3 className="org-node-name">Без отдела</h3>
+                    <h3 className="org-node-name">{head ? "Без группы" : "Без отдела"}</h3>
                     <span className="org-node-count nums">
-                      {counted(tree.loose.length, PEOPLE)} <span className="text-muted">· подчиняются директору</span>
+                      {counted(loose.length, PEOPLE)} <span className="text-muted">· {head ? "подчиняются вам" : "подчиняются директору"}</span>
                     </span>
                   </div>
                 </header>
-                <div className="org-people" role="list" aria-label="Люди без отдела">
-                  {tree.loose.map((person) => (
+                <div className="org-people" role="list" aria-label={head ? "Люди без группы" : "Люди без отдела"}>
+                  {loose.map((person) => (
                     <PersonDot
                       key={person.id}
                       person={person}
@@ -489,20 +507,21 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
     >
       <div className="org-tools">
         <p className="org-top-facts nums" data-testid="org-facts">
-          {counted(team, PEOPLE)} · {departments.length === 0 ? "отделов нет" : counted(departments.length, DEPARTMENTS)}
+          {counted(team, PEOPLE)} ·{" "}
+          {head ? (shaped.length === 0 ? "групп нет" : counted(shaped.length, GROUPS)) : departments.length === 0 ? "отделов нет" : counted(departments.length, DEPARTMENTS)}
           {vacant > 0 ? <span className="org-warn"> · {vacant} без руководителя</span> : null}
         </p>
         <div className="org-top-moves">
           {folding ? (
-            <Button size="sm" variant="ghost" onClick={() => setFolded(allShut ? new Set() : new Set(departments.map((d) => d.id)))} data-testid="org-fold-all">
+            <Button size="sm" variant="ghost" onClick={() => setFolded(allShut ? new Set() : new Set(shaped.map((d) => d.id)))} data-testid="org-fold-all">
               {allShut ? <ChevronsUpDown size={16} aria-hidden /> : <ChevronsDownUp size={16} aria-hidden />}
               {allShut ? "Развернуть все" : "Свернуть все"}
             </Button>
           ) : null}
           {canManage ? (
-            <Button size="sm" variant="secondary" onClick={() => setOpen({ kind: "ask", ask: { kind: "new", parentId: null } })} data-testid="org-new">
+            <Button size="sm" variant="secondary" onClick={newOne} data-testid="org-new">
               <Plus size={16} aria-hidden />
-              Новый отдел
+              {head ? "Новая группа" : "Новый отдел"}
             </Button>
           ) : null}
         </div>
@@ -512,6 +531,15 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
         <p className="org-note" data-testid="org-failed">
           Отделы не загрузились — люди показаны без них. Обновите страницу, когда связь вернётся.
         </p>
+      ) : head ? (
+        shaped.length === 0 ? (
+          <p className="org-note" data-testid="org-none">
+            Групп пока нет. Группа — часть вашего отдела со своим руководителем: он выдаёт задачи её людям, а вы видите их работу.{" "}
+            <button type="button" className="org-link" onClick={newOne}>
+              Создать первую группу
+            </button>
+          </p>
+        ) : null
       ) : departments.length === 0 ? (
         <p className="org-note" data-testid="org-none">
           Отделов пока нет. Отдел объединяет людей руководителя: он выдаёт им задачи и принимает их работу, а директора тревожат только его собственные задачи.
@@ -527,11 +555,11 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
       ) : null}
 
       <div ref={top} className="org-apex">
-        <section className="org-top" aria-label="Директор" data-testid="org-top">
-          {directors.length === 0 ? (
-            <span className="org-top-name">Директор</span>
+        <section className="org-top" aria-label={head ? "Руководитель" : "Директор"} data-testid="org-top">
+          {tops.length === 0 ? (
+            <span className="org-top-name">{head ? head.department.name : "Директор"}</span>
           ) : (
-            directors.map((person) => (
+            tops.map((person) => (
               <button
                 key={person.id}
                 type="button"
@@ -540,7 +568,7 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
                 data-chosen={chosenId === person.id ? "" : undefined}
                 data-open={openId === person.id ? "" : undefined}
                 aria-pressed={openId === person.id}
-                title={`${person.full_name} · директор`}
+                title={head ? `${person.full_name} · руководитель «${head.department.name}»` : `${person.full_name} · директор`}
                 onClick={() => onOpen(person.id)}
                 onDoubleClick={() => onCard(person.id)}
                 data-testid="org-director"
@@ -550,13 +578,13 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
                 </Morph>
                 <span className="flex min-w-0 flex-col items-start">
                   <span className="org-top-name">{person.full_name}</span>
-                  <span className="org-head-role">директор</span>
+                  <span className="org-head-role">{head ? `руководитель «${head.department.name}»` : "директор"}</span>
                 </span>
               </button>
             ))
           )}
         </section>
-        {directorOpen && card && openId ? (
+        {topOpen && card && openId ? (
           <CardSlot openId={openId} scope={top}>
             {card}
           </CardSlot>
@@ -565,9 +593,9 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
 
       <Pyramid items={columns} card={card} openId={openId} stem={24} testId="org-root" />
 
-      {open?.kind === "ask" ? <DepartmentDialog ask={open.ask} people={people} departments={departments} actions={actions} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "delete" ? <DeleteDepartmentDialog department={open.department} people={people} departments={departments} actions={actions} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "join" ? <JoinDialog department={open.department} people={people} departments={departments} actions={actions} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "ask" ? <DepartmentDialog ask={open.ask} people={people} departments={departments} actions={actions} onClose={() => setOpen(null)} head={head} /> : null}
+      {open?.kind === "delete" ? <DeleteDepartmentDialog department={open.department} people={people} departments={departments} actions={actions} onClose={() => setOpen(null)} head={head} /> : null}
+      {open?.kind === "join" ? <JoinDialog department={open.department} people={people} departments={departments} actions={actions} onClose={() => setOpen(null)} head={head} /> : null}
     </div>
   );
 }

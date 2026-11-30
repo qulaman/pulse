@@ -4,7 +4,6 @@ import { resolveMatchingConfig } from "./config";
 import {
   departmentNamed,
   departmentNames,
-  departmentsForSpeaker,
   matchDepartment,
   routeToDepartment,
   wordFit,
@@ -143,17 +142,7 @@ describe("departmentNamed — the name the model copied", () => {
   });
 });
 
-describe("departmentsForSpeaker — whom a speaker may address", () => {
-  it("the director: every department", () => {
-    expect(departmentsForSpeaker(DEPARTMENTS, { role: "director", userId: "boss" })).toHaveLength(DEPARTMENTS.length);
-  });
-
-  it("a head: the departments under their own, never their own", () => {
-    expect(departmentsForSpeaker(DEPARTMENTS, { role: "manager", userId: "u-dinara" }).map((d) => d.id)).toEqual(["d-opt"]);
-    expect(departmentsForSpeaker(DEPARTMENTS, { role: "manager", userId: "u-timur" })).toEqual([]);
-    expect(departmentsForSpeaker(DEPARTMENTS, { role: "manager", userId: "nobody" })).toEqual([]);
-  });
-
+describe("departmentNames — what the model is shown", () => {
   it("the names the model sees are sorted, whatever order the rows came in", () => {
     expect(departmentNames([...DEPARTMENTS].reverse())).toEqual(departmentNames(DEPARTMENTS));
     expect(departmentNames(DEPARTMENTS)[0]).toBe("Бухгалтерия");
@@ -224,12 +213,5 @@ describe("routeToDepartment — the head gets the department's task", () => {
     expect(route({ name: "Продажи", query: "продажам" }, [])).toBeNull();
     expect(route({ query: "юридическому отделу" })).toBeNull();
     expect(route({ query: "всему отделу" })).toBeNull();
-  });
-
-  it("a head speaking reaches the departments under them only", () => {
-    const mine = departmentsForSpeaker(DEPARTMENTS, { role: "manager", userId: "u-dinara" });
-    expect(route({ name: "Опт", query: "опту" }, mine)).toMatchObject({ status: "matched", user_id: "u-timur" });
-    // their own department is not a person to give the task to
-    expect(route({ query: "отделу продаж" }, mine)).toBeNull();
   });
 });

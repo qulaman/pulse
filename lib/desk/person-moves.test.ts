@@ -91,3 +91,23 @@ describe("personMoves — one set, one order on every desk card", () => {
     expect(allMoves(set).slice(0, 4).map((move) => (move === "separator" ? "|" : move.key))).toEqual(["give", "edit", "card", "|"]);
   });
 });
+
+describe("personMoves — a head over his own team (D-229)", () => {
+  const HEAD = { id: "m", role: "manager" as const };
+  const mine = new Set(["a", "left"]);
+  const asHead = (place: MovePlace = "card"): MoveContext => ({ place, viewer: HEAD, pointsOn: true, branch: mine });
+
+  it("his own person: «Изменить», «Карточка», vacation and sick — no task here, no game, no login, no «Удалить…»", () => {
+    expect(keys(personMoves(worker, asHead()))).toEqual({ main: ["edit", "card"], more: ["vacation", "sick"] });
+  });
+
+  it("a person outside his branch, his own card, who left: to look at only", () => {
+    expect(keys(personMoves({ ...worker, id: "x" }, asHead()))).toEqual({ main: ["card"], more: [] });
+    expect(keys(personMoves({ ...worker, id: "m", role: "manager" }, asHead()))).toEqual({ main: ["card"], more: [] });
+    expect(keys(personMoves({ ...worker, id: "left", is_active: false }, asHead()))).toEqual({ main: ["card"], more: [] });
+  });
+
+  it("without a branch a head edits nobody", () => {
+    expect(keys(personMoves(worker, { place: "card", viewer: HEAD, pointsOn: true }))).toEqual({ main: ["card"], more: [] });
+  });
+});

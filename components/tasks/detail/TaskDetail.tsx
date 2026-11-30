@@ -18,7 +18,7 @@ import { useRecurrenceRules } from "@/lib/recurrence/queries";
 import { delegatesByParent, NO_REACH, type Reach } from "@/lib/tasks/department";
 import { taskDetailModel, type DetailDelegate } from "@/lib/tasks/detail-model";
 import type { TaskActions } from "@/lib/tasks/mutations";
-import { usePassing } from "@/lib/tasks/passing";
+import { useDelegating } from "@/lib/tasks/delegating";
 import type { Me, TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
 import { usePhones } from "@/lib/people/card-queries";
 import { usePushHealth } from "@/lib/push/health-query";
@@ -41,7 +41,7 @@ const NO_SUBTASKS: TaskWithPeople[] = [];
  * and here.
  *
  * Whoever runs the task has the director's keys (D-222): the director on any task, a head on the
- * department's. A head holding a task has «Принял / Передать… / Не могу» (D-223); passed down, the
+ * department's. A head holding a task has «Принял / Делегировать / Не могу» (D-223, D-226); delegated, the
  * keys step aside for the row of the person doing it, and «Уточнить» and «Забрать себе» live a step
  * away, in «⋯».
  */
@@ -67,7 +67,7 @@ export function TaskDetail({
   onBack: () => void;
   /** The director's «На экран» (D-123): the page passes it, the sandbox does not. */
   wall?: ReactNode;
-  /** The people under the reader, when the reader heads a department (`useMyBranch`): whom «Передать…» offers. */
+  /** The people under the reader, when the reader heads a department (`useMyBranch`): whom «Делегировать» offers. */
   branch?: ReadonlySet<string>;
   /** What the reader reaches as a head (`useMyBranch`): the departments whose tasks they run (D-222). */
   reach?: Reach;
@@ -80,13 +80,15 @@ export function TaskDetail({
   const noPush = useMemo(() => noPushIds(health.data), [health.data]);
   const phones = usePhones();
   // the person doing the work of a task passed down: the live subtask, or the tap still in its window
-  const passing = usePassing(task.id);
+  const delegating = useDelegating(task.id);
   const delegate = useMemo<DetailDelegate | null>(() => {
     const live = delegatesByParent(subtasks).get(task.id);
     if (live) return { id: live.id, status: live.status, assignee: live.assignee };
-    return passing ? { id: null, status: "sent", assignee: { full_name: passing.name } } : null;
-  }, [subtasks, task.id, passing]);
-  const model = taskDetailModel(task, messages, me, now, seenAtOpen, { noPush, reach, delegate });
+    return delegating ? { id: null, status: "sent", assignee: { full_name: delegating.name } } : null;
+  }, [subtasks, task.id, delegating]);
+  // the newest subtask, whatever its state: its times are the delegation's steps (D-226)
+  const lastSubtask = subtasks[0] ?? null;
+  const model = taskDetailModel(task, messages, me, now, seenAtOpen, { noPush, reach, delegate, lastSubtask });
   const { runs, question, request, suggestion } = model;
 
   const director = useDirectorControls({
@@ -103,7 +105,7 @@ export function TaskDetail({
     viewer: me.role === "director" ? null : me,
     onlyIds: me.role === "director" ? null : branch,
   });
-  const employee = useEmployeeControls({ actions: base, companyId: me.companyId, tasks: [task], branch: branch.size > 0 ? branch : null });
+  const employee = useEmployeeControls({ actions: base, companyId: me.companyId, tasks: [task], branch: branch.size > 0 ? branch : null, me });
   const rules = useRecurrenceRules(Boolean(task.recurrence_rule_id));
   const rule = task.recurrence_rule_id ? (rules.data?.find((row) => row.id === task.recurrence_rule_id) ?? null) : null;
   const actions = runs ? director.actions : base;
@@ -125,12 +127,14 @@ export function TaskDetail({
   const reaction = reactions.data?.[task.id] ?? null;
   const canReact = model.isDirector && isReactable(task, me.userId) && showsReactionBar(task.status, Boolean(reaction));
 
-  // the head holding the task: «Уточнить» and «Забрать себе» a step away (D-223, principle 2)
+  // the head holding the task: «Передать», «Уточнить» and «Забрать себе» a step away (D-223, D-226, principle 2)
   const [holderMore, setHolderMore] = useState(false);
   const doing = model.doing;
   const holderAsks = model.mine && (task.status === "sent" || task.status === "accepted" || task.status === "rework");
   const takeBack = model.mine && doing?.id ? doing.id : null;
-  const holderMenu = (model.holderKeys === "head" || (model.mine && doing !== null)) && (holderAsks || takeBack !== null);
+  // «Передать» — the task leaves the head for good, to anybody of the team (D-226); not while delegated
+  const passable = !doing && employee.canPass(task);
+  const holderMenu = (model.holderKeys === "head" || passable || (model.mine && doing !== null)) && (holderAsks || takeBack !== null || passable);
 
   return (
     <main className="mx-auto w-full max-w-lg flex-1 px-4">
@@ -194,6 +198,18 @@ export function TaskDetail({
         <Sheet open={holderMore} onClose={() => setHolderMore(false)} title="Действия">
           <p className="-mt-1 line-clamp-2 text-[14px] leading-[19px] text-muted">{task.title}</p>
           <div className="mt-3 flex flex-col gap-1">
+            {passable ? (
+              <MenuRow
+                icon="swap"
+                label="Передать"
+                hint="другому сотруднику — задача уйдёт от вас совсем"
+                testId="holder-pass"
+                onClick={() => {
+                  setHolderMore(false);
+                  setTimeout(() => employee.press("pass", task), SHEET_CLOSE_MS);
+                }}
+              />
+            ) : null}
             {holderAsks ? (
               <MenuRow
                 icon="question"
@@ -225,7 +241,7 @@ export function TaskDetail({
   );
 }
 
-function MenuRow({ icon, label, hint, testId, onClick }: { icon: "question" | "undo"; label: string; hint?: string; testId: string; onClick: () => void }) {
+function MenuRow({ icon, label, hint, testId, onClick }: { icon: "question" | "undo" | "swap"; label: string; hint?: string; testId: string; onClick: () => void }) {
   return (
     <button
       type="button"
