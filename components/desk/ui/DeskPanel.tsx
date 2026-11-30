@@ -5,20 +5,28 @@ import { createContext, startTransition, useCallback, useContext, useId, useLayo
 import { createPortal } from "react-dom";
 
 import { Tooltip } from "@/components/desk/ui/Tooltip";
-import { clampPanel, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "@/lib/desk/frame";
+import { clampDock, clampPanel, DOCK_DEFAULT, DOCK_MAX, DOCK_MIN, dockDefault, dockHeightCss, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "@/lib/desk/frame";
 import { PANEL_PICK } from "@/lib/desk/motion";
 
+/**
+ * Where the panel stands: beside the screen (a column on the right, the desk's own) or under it —
+ * «Задачи», whose list is a grid of cards and keeps its width (D-233).
+ */
+export type PanelSide = "right" | "bottom";
+
 /** One thing asking for the panel: a node given to `open`, or an `InPanel` rendering into it (`id` — that `InPanel`'s own). */
-type Claim = { id: string; key: string; onClose?: () => void; node?: ReactNode };
+type Claim = { id: string; key: string; side: PanelSide; onClose?: () => void; node?: ReactNode };
 
 export type DeskPanelApi = {
   /** Shows `node` in the right-hand panel; `key` names what is open (a task's id, an errand's). */
-  open: (node: ReactNode, options?: { key?: string; onClose?: () => void }) => void;
+  open: (node: ReactNode, options?: { key?: string; onClose?: () => void; side?: PanelSide }) => void;
   /** Closes what the panel shows; its `onClose` runs (a screen clears its `?id` there). */
   close: () => void;
   isOpen: boolean;
   /** What is shown now — the row it belongs to stays selected. */
   openKey: string | null;
+  /** Where the thing shown stands; «right» while nothing is open. */
+  side: PanelSide;
 };
 
 type PanelInternals = {
@@ -26,7 +34,7 @@ type PanelInternals = {
   host: HTMLElement | null;
   /** The `InPanel` on top of the stack — the one drawn. */
   topId: string | null;
-  claim: (id: string, key: string, onClose: () => void) => void;
+  claim: (id: string, key: string, onClose: () => void, side: PanelSide) => void;
   rename: (id: string, key: string) => void;
   release: (id: string) => void;
 };
@@ -79,15 +87,15 @@ export function useDeskPanelState() {
   const open = useCallback<DeskPanelApi["open"]>(
     (node, options) => {
       const key = options?.key ?? IMPERATIVE;
-      stack.current = [...stack.current.filter((claim) => claim.node === undefined || claim.key !== key), { id: `${IMPERATIVE}:${key}`, key, node, onClose: options?.onClose }];
+      stack.current = [...stack.current.filter((claim) => claim.node === undefined || claim.key !== key), { id: `${IMPERATIVE}:${key}`, key, side: options?.side ?? "right", node, onClose: options?.onClose }];
       publish(true);
     },
     [publish],
   );
   // an InPanel coming: on top, and the column comes in moving
   const claim = useCallback(
-    (id: string, key: string, onClose: () => void) => {
-      stack.current = [...stack.current.filter((c) => c.id !== id), { id, key, onClose }];
+    (id: string, key: string, onClose: () => void, side: PanelSide) => {
+      stack.current = [...stack.current.filter((c) => c.id !== id), { id, key, side, onClose }];
       publish(true);
     },
     [publish],
@@ -119,6 +127,7 @@ export function useDeskPanelState() {
       close,
       isOpen: top !== null,
       openKey: top && top.key !== IMPERATIVE ? top.key : null,
+      side: top?.side ?? "right",
       host,
       topId: top && top.node === undefined ? top.id : null,
       claim,
@@ -154,23 +163,26 @@ export function useDeskPanel(): DeskPanelApi {
  * Another `panelKey` is the same place in the stack showing another thing: drawn in the same
  * commit, the old thing changing into the new one in place when the screen's write says
  * `desk-pick` (`PANEL_PICK` of lib/desk/motion.ts); the content under the boundary is keyed by
- * `panelKey`, so another thing starts with its own state.
+ * `panelKey`, so another thing starts with its own state. `side` — where it stands: «bottom» puts
+ * it under the screen, as wide as the screen (D-233); it is read once, when the thing comes.
  */
-export function InPanel({ panelKey, onClose, children }: { panelKey: string; onClose: () => void; children: ReactNode }) {
+export function InPanel({ panelKey, onClose, side = "right", children }: { panelKey: string; onClose: () => void; side?: PanelSide; children: ReactNode }) {
   const api = useContext(PanelContext);
   const id = useId();
   const closeRef = useRef(onClose);
   const keyRef = useRef(panelKey);
+  const sideRef = useRef(side);
   useLayoutEffect(() => {
     closeRef.current = onClose;
     keyRef.current = panelKey;
+    sideRef.current = side;
   });
   const claim = api?.claim;
   const rename = api?.rename;
   const release = api?.release;
   useLayoutEffect(() => {
     if (!claim || !release) return;
-    claim(id, keyRef.current, () => closeRef.current());
+    claim(id, keyRef.current, () => closeRef.current(), sideRef.current);
     return () => release(id);
   }, [claim, release, id]);
   useLayoutEffect(() => {
@@ -187,37 +199,52 @@ export function InPanel({ panelKey, onClose, children }: { panelKey: string; onC
   );
 }
 
-/** The left edge of the panel: drag (or ←/→ when focused) to widen it; a double click — back to the default. */
-function PanelEdge({ width, onResize }: { width: number; onResize: (width: number, phase: "move" | "end") => void }) {
-  const drag = useRef<{ x: number; width: number; last: number } | null>(null);
+/**
+ * The panel's edge towards the screen: drag it (or the arrows when focused) to resize; a double
+ * click — back to the default. The right-hand panel's is its left edge and changes the width; the
+ * panel under the screen has it on top and changes the height (D-233).
+ */
+function PanelEdge({ side, size, onResize }: { side: PanelSide; size: number; onResize: (size: number, phase: "move" | "end") => void }) {
+  const drag = useRef<{ at: number; size: number; last: number } | null>(null);
   const [active, setActive] = useState(false);
-  const step = (delta: number) => onResize(clampPanel(width + delta), "end");
+  const under = side === "bottom";
+  const clamp = (value: number) => (under ? clampDock(value, window.innerHeight) : clampPanel(value));
+  const [least, most] = under ? [DOCK_MIN, DOCK_MAX] : [PANEL_MIN, PANEL_MAX];
+  // the size it opens at before anybody drags it
+  const usual = () => (under ? dockDefault(window.innerHeight) : PANEL_DEFAULT);
+  const step = (delta: number) => onResize(clamp(size + delta), "end");
+  const place = (event: { clientX: number; clientY: number }) => (under ? event.clientY : event.clientX);
+  const release = () => {
+    drag.current = null;
+    setActive(false);
+    document.documentElement.removeAttribute("data-desk-resizing");
+  };
   return (
     <div
       role="separator"
-      aria-orientation="vertical"
-      aria-label="Ширина панели"
-      aria-valuemin={PANEL_MIN}
-      aria-valuemax={PANEL_MAX}
-      aria-valuenow={width}
+      aria-orientation={under ? "horizontal" : "vertical"}
+      aria-label={under ? "Высота панели" : "Ширина панели"}
+      aria-valuemin={least}
+      aria-valuemax={most}
+      aria-valuenow={size}
       tabIndex={0}
-      title="Потяните, чтобы изменить ширину"
+      title={under ? "Потяните, чтобы изменить высоту" : "Потяните, чтобы изменить ширину"}
       data-testid="desk-panel-edge"
       data-active={active ? "" : undefined}
-      className="desk-panel-edge absolute inset-y-0 -left-[3px] z-20 w-[7px] cursor-col-resize outline-none"
+      className={`desk-panel-edge absolute z-20 outline-none ${under ? "inset-x-0 -top-[3px] h-[7px] cursor-row-resize" : "inset-y-0 -left-[3px] w-[7px] cursor-col-resize"}`}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { x: event.clientX, width, last: width };
+        drag.current = { at: place(event), size, last: size };
         setActive(true);
-        document.documentElement.setAttribute("data-desk-resizing", "");
+        document.documentElement.setAttribute("data-desk-resizing", under ? "row" : "");
       }}
       onPointerMove={(event) => {
         const start = drag.current;
         if (!start) return;
-        // the panel is on the right: the edge moving left makes it wider
-        const next = clampPanel(start.width + (start.x - event.clientX));
+        // the panel is on the far side: its edge moving towards the screen makes it bigger
+        const next = clamp(start.size + (start.at - place(event)));
         if (next === start.last) return;
         start.last = next;
         onResize(next, "move");
@@ -225,29 +252,30 @@ function PanelEdge({ width, onResize }: { width: number; onResize: (width: numbe
       onPointerUp={(event) => {
         const start = drag.current;
         if (!start) return;
-        drag.current = null;
-        setActive(false);
-        document.documentElement.removeAttribute("data-desk-resizing");
+        release();
         event.currentTarget.releasePointerCapture(event.pointerId);
         onResize(start.last, "end");
       }}
       onPointerCancel={() => {
-        drag.current = null;
-        setActive(false);
-        document.documentElement.removeAttribute("data-desk-resizing");
+        // the drag was taken away: what the mouse had moved goes back to where it started
+        const start = drag.current;
+        release();
+        if (start && start.last !== start.size) onResize(start.size, "move");
       }}
-      onDoubleClick={() => onResize(PANEL_DEFAULT, "end")}
+      onDoubleClick={() => onResize(usual(), "end")}
       onKeyDown={(event) => {
-        if (event.key === "ArrowLeft") step(event.shiftKey ? 64 : 16);
-        else if (event.key === "ArrowRight") step(event.shiftKey ? -64 : -16);
-        else if (event.key === "Home") onResize(PANEL_MAX, "end");
-        else if (event.key === "End") onResize(PANEL_MIN, "end");
-        else if (event.key === "Enter") onResize(PANEL_DEFAULT, "end");
+        const more = under ? "ArrowUp" : "ArrowLeft";
+        const less = under ? "ArrowDown" : "ArrowRight";
+        if (event.key === more) step(event.shiftKey ? 64 : 16);
+        else if (event.key === less) step(event.shiftKey ? -64 : -16);
+        else if (event.key === "Home") onResize(clamp(most), "end");
+        else if (event.key === "End") onResize(least, "end");
+        else if (event.key === "Enter") onResize(usual(), "end");
         else return;
         event.preventDefault();
       }}
     >
-      <span aria-hidden className="desk-panel-edge-line pointer-events-none absolute inset-y-0 left-[3px] w-px" />
+      <span aria-hidden className={`desk-panel-edge-line pointer-events-none absolute ${under ? "inset-x-0 top-[3px] h-px" : "inset-y-0 left-[3px] w-px"}`} />
     </div>
   );
 }
@@ -265,31 +293,39 @@ export function PanelHeader({ children, className = "" }: { children: ReactNode;
 }
 
 /**
- * The right-hand panel (master–detail, D-153 §3): a column of the grid, not an overlay; its own
- * scroll, × and Esc close it. The content comes either from `open(node)` or through `InPanel`.
- * `onResize` — the shell lets its left edge be dragged (D-154 wave 3): «move» while the mouse
- * drags (the shell moves the column without a render), «end» once it lets go.
+ * The panel (master–detail, D-153 §3): a part of the frame, not an overlay; its own scroll, × and
+ * Esc close it. The content comes either from `open(node)` or through `InPanel`. On the right it is
+ * a column of the grid; `side="bottom"` — a strip under the screen, as wide as the screen, whose
+ * content lays itself out and scrolls by its own parts (D-233). `onResize` — the shell lets the
+ * edge towards the screen be dragged (D-154 wave 3): «move» while the mouse drags (the shell moves
+ * the frame without a render), «end» once it lets go.
  */
 export function DeskPanelColumn({
   node,
   onClose,
   attachHost,
-  width,
+  side = "right",
+  size,
   onResize,
 }: {
   node: ReactNode;
   onClose: () => void;
   attachHost: (el: HTMLElement | null) => void;
-  width?: number;
-  onResize?: (width: number, phase: "move" | "end") => void;
+  side?: PanelSide;
+  /** the width on the right, the height under the screen */
+  size?: number;
+  onResize?: (size: number, phase: "move" | "end") => void;
 }) {
+  const under = side === "bottom";
   return (
     <aside
       aria-label="Панель"
       data-testid="desk-panel"
-      className="relative z-10 flex min-h-0 flex-col border-l border-border bg-surface"
+      data-side={side}
+      className={`relative z-10 flex min-h-0 flex-col bg-surface ${under ? "shrink-0 border-t border-border" : "border-l border-border"}`}
+      style={under ? { height: dockHeightCss(size ?? DOCK_DEFAULT) } : undefined}
     >
-      {onResize ? <PanelEdge width={width ?? PANEL_DEFAULT} onResize={onResize} /> : null}
+      {onResize ? <PanelEdge side={side} size={size ?? (under ? DOCK_DEFAULT : PANEL_DEFAULT)} onResize={onResize} /> : null}
       {/* on the middle of the content's first line: 16 px from the top, as the content starts */}
       <div className="absolute right-3 top-4 z-10">
         <Tooltip label="Закрыть" keys={["Esc"]} side="left">
@@ -303,7 +339,7 @@ export function DeskPanelColumn({
           </button>
         </Tooltip>
       </div>
-      <div className="no-bar min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-4">
+      <div className={`no-bar min-h-0 flex-1 ${under ? "flex flex-col overflow-hidden" : "overflow-y-auto px-5 pb-6 pt-4"}`}>
         {node}
         <div ref={attachHost} className="contents" />
       </div>

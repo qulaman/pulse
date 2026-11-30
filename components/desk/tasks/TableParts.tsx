@@ -4,6 +4,7 @@ import { Bell, CalendarClock, Undo2 } from "lucide-react";
 
 import { Dialog } from "@/components/desk/ui/Dialog";
 import { EmptyState } from "@/components/desk/ui/EmptyState";
+import { DeskIcon, type DeskIconName } from "@/components/desk/ui/icons";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { SearchField, SegmentTabs, Select, Toolbar } from "@/components/desk/ui/Toolbar";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
@@ -148,12 +149,23 @@ export function TasksToolbar({
   );
 }
 
+const WHOSE_SIGN: Record<Whose, DeskIconName> = { mine: "mine", departments: "departments", all: "everyone" };
+
 /**
- * «Мои · Отделы · Все» — whose tasks the table shows (D-224). It stands on the line of the screen's
- * title, the switch of the whole table: with it in the tool bar the bar broke into two lines at 1440.
+ * «Мои · Отделы · Все» — whose tasks the screen shows (D-224). The switch of the whole screen: it
+ * stands right under the title, on a line of its own, taller than the tool bar's tabs and with a
+ * sign before each word (D-233).
  */
 export function WhoseSegment({ whose, onWhose }: { whose: Whose; onWhose: (whose: Whose) => void }) {
-  return <SegmentTabs<Whose> aria-label="Чьи задачи" value={whose} onChange={onWhose} items={WHOSE.map((value) => ({ value, label: WHOSE_LABEL[value] }))} />;
+  return (
+    <SegmentTabs<Whose>
+      aria-label="Чьи задачи"
+      size="lg"
+      value={whose}
+      onChange={onWhose}
+      items={WHOSE.map((value) => ({ value, label: WHOSE_LABEL[value], icon: <DeskIcon name={WHOSE_SIGN[value]} size={18} /> }))}
+    />
+  );
 }
 
 /**

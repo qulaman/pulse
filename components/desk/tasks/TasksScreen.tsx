@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, ViewTransition, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, ViewTransition, type KeyboardEvent, type MouseEvent } from "react";
 
 import { useDeskParams } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
-import { DataGrid, type Group } from "@/components/desk/ui/DataGrid";
+import { DataGrid } from "@/components/desk/ui/DataGrid";
 import { InPanel, useDeskPanel } from "@/components/desk/ui/DeskPanel";
 import { Face, useAvatars } from "@/components/desk/ui/Face";
 import { useContextMenu, type MenuItem } from "@/components/desk/ui/Menu";
@@ -16,6 +16,7 @@ import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { toast } from "@/components/ui/Toast";
 import { appendPage, inRange, parseRange, rowsLeft, type DayRange } from "@/lib/desk/archive";
 import { useDraftTasks } from "@/lib/desk/drafts";
+import { readLanes, subscribeFrame, writeLanes } from "@/lib/desk/frame";
 import { isPlainKey } from "@/lib/desk/keys";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { shortName, useNamesKey } from "@/lib/people/names";
@@ -73,6 +74,7 @@ import { taggedActions, useDirectorBoard, useWidthBucket, writeParams } from "./
 import { FailedScreen, LoadFailure, LoadNote } from "./LoadState";
 import { DESK_NEW_TASK, MomentBar, momentAct, type MomentCounter } from "./MomentBar";
 import { BulkBar, PurgeDialog, TasksEmpty, TasksToolbar, WhoseSegment } from "./TableParts";
+import { TaskCards, type CardGroup } from "./TaskCards";
 import { taskColumns } from "./taskColumns";
 import { pressTaskKey } from "./taskKeys";
 import { TaskPanel } from "./TaskPanel";
@@ -84,11 +86,23 @@ import { useDeskDepartments, useDeskOwnBoard, type DeskDepartments } from "./use
 /** The director's own rows when «Задачи» is grouped by the department (D-224). */
 const OWN_GROUP = "own";
 
-/** The screen's frame while the lists land: the head, the moment (the archive has none), the tool bar, the rows. */
-export function TasksSkeleton({ moment = true }: { moment?: boolean }) {
+/**
+ * The screen's frame while the lists land: the head, the moment (the archive has none), the tool
+ * bar, then the open tasks' cards — or the archive's rows (`cards={false}`).
+ */
+export function TasksSkeleton({ moment = true, cards = moment }: { moment?: boolean; cards?: boolean }) {
+  // a company with departments has «Мои · Отделы · Все» under the title: the line keeps its room (D-233)
+  const lanes = useSyncExternalStore(subscribeFrame, readLanes, () => false);
   return (
     <DeskPage width="full">
-      <PageTitle title="Задачи" />
+      <div className="flex flex-col gap-3">
+        <PageTitle title="Задачи" />
+        {lanes && cards ? (
+          <SkeletonGroup className="flex h-11 items-center">
+            <Bone h={38} w={284} />
+          </SkeletonGroup>
+        ) : null}
+      </div>
       <SkeletonGroup className="tasks-skel flex flex-col gap-3.5" grow>
         {/* the moment's own box, so nothing moves when it lands */}
         {moment ? (
@@ -102,13 +116,28 @@ export function TasksSkeleton({ moment = true }: { moment?: boolean }) {
         <div className="tasks-skel-bar flex h-8 items-center">
           <Bone h={14} w="56%" />
         </div>
-        <div className="tasks-skel-grid desk-list">
-          {Array.from({ length: 10 }, (_, index) => (
-            <div key={index} className="flex h-[34px] items-center">
-              <Bone h={14} w="72%" />
-            </div>
-          ))}
-        </div>
+        {cards ? (
+          <div className="tasks-skel-cards">
+            {Array.from({ length: 8 }, (_, index) => (
+              <div key={index} className="flex flex-col gap-3">
+                <Bone h={14} w="46%" />
+                <Bone h={18} w="88%" />
+                <Bone h={18} w="62%" />
+                <div className="mt-auto">
+                  <Bone h={14} w="70%" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="tasks-skel-grid desk-list">
+            {Array.from({ length: 10 }, (_, index) => (
+              <div key={index} className="flex h-[34px] items-center">
+                <Bone h={14} w="72%" />
+              </div>
+            ))}
+          </div>
+        )}
       </SkeletonGroup>
     </DeskPage>
   );
@@ -154,7 +183,8 @@ export function TasksScreen() {
   // a start with no network pauses the queries before this boundary hydrates: the first render stays the server's skeleton
   const hydrated = useHydrated();
   // a state of the query, not isLoading: one enabled in this very render has not started fetching yet
-  if (!hydrated || me.isPending || !rulesSettled || !me.data || load.kind === "loading") return <TasksSkeleton moment={!archiveTab} />;
+  // the lanes' switch stands on a line of its own (D-233): the screen comes once it is known whether there is one
+  if (!hydrated || me.isPending || !rulesSettled || !me.data || load.kind === "loading" || !departments.settled) return <TasksSkeleton moment={!archiveTab} />;
   if (taskLoad.kind === "failed") return <FailedScreen title="Задачи" what="задачи" offline={taskLoad.offline} busy={busy} onRetry={retry} />;
   return (
     <TasksView
@@ -267,6 +297,8 @@ function TasksView({
   // the panel shows another task in place (D-184)
   const openTask = useCallback((id: string) => writeParams({ id }, { type: "desk-pick" }), []);
   const closeTask = useCallback(() => writeParams({ id: null }), []);
+  // the skeleton of the next visit keeps the line of «Мои · Отделы · Все» (D-233)
+  useEffect(() => writeLanes(departments.has), [departments.has]);
 
   // the board holds the company; the table is this director's — only the author's answer closes a question
   // his own list and a vacant branch's hand-in: both wait for him (D-224)
@@ -421,7 +453,7 @@ function TasksView({
     if (openId) return;
     const active = document.activeElement;
     if (active && active !== document.body) return;
-    gridBox.current?.querySelector<HTMLElement>('[role="grid"]')?.focus({ preventScroll: true });
+    gridBox.current?.querySelector<HTMLElement>('[role="listbox"], [role="grid"]')?.focus({ preventScroll: true });
   }, [openId, tab]);
 
   /* ---- the director's moves: the desk's own (a popover from the cell, a small dialog), not the phone's sheets ---- */
@@ -504,7 +536,10 @@ function TasksView({
       return true;
     }
     const order = rowsOnScreen(gridBox.current);
-    const step = event.code === "ArrowDown" || event.code === "KeyJ" ? 1 : event.code === "ArrowUp" || event.code === "KeyK" ? -1 : 0;
+    // J / K and the arrows with Shift go by the reading order — on the cards ← and → too (D-233)
+    const forward = event.code === "ArrowDown" || event.code === "KeyJ" || (!archiveTab && event.code === "ArrowRight");
+    const backward = event.code === "ArrowUp" || event.code === "KeyK" || (!archiveTab && event.code === "ArrowLeft");
+    const step = forward ? 1 : backward ? -1 : 0;
     if (step !== 0 && (event.shiftKey || event.code === "KeyJ" || event.code === "KeyK")) {
       event.preventDefault();
       const here = row ? order.indexOf(row.id) : -1;
@@ -563,8 +598,8 @@ function TasksView({
   };
 
   useShortcuts("Задачи", [
-    { keys: ["↑", "↓"], label: "Выбрать строку (или J / K)" },
-    { keys: ["Enter"], label: "Открыть в панели" },
+    { keys: ["←", "→", "↑", "↓"], label: "Выбрать карточку (или J / K — по порядку)" },
+    { keys: ["Enter"], label: "Открыть в панели под карточками" },
     { keys: ["A"], label: "Принять сданную" },
     { keys: ["R"], label: "На доработку" },
     { keys: ["O"], label: "Ответить — курсор в поле переписки" },
@@ -741,12 +776,14 @@ function TasksView({
       </span>
     );
   };
-  const groups: Group<TaskWithPeople>[] = sections.map((section) =>
+  const groups: CardGroup[] = sections.map((section) =>
     isDepartmentGroup(section.key)
       ? {
           key: section.key,
           title: departmentTitle(section),
           tone: section.tone,
+          // its head is a sentence — «Продажи · Марат · 7 в работе»: a line of its own among the cards (D-233)
+          wide: true,
           rows: section.tasks,
           collapsed: departmentShut(section),
           onToggle: () => toggleDepartment(section),
@@ -790,18 +827,15 @@ function TasksView({
 
   return (
     <DeskPage width="full">
-      <PageTitle
-        title="Задачи"
-        actions={
-          load.kind === "stale" || departments.has ? (
-            <>
-              {load.kind === "stale" ? <LoadNote state={load} failed="" now={now} onRetry={onRetry} /> : null}
-              {/* whose tasks the whole table shows (D-224): the title's line, as every screen's own switch */}
-              {departments.has ? <WhoseSegment whose={whose} onWhose={setWhose} /> : null}
-            </>
-          ) : undefined
-        }
-      />
+      <div className="flex flex-col gap-3">
+        <PageTitle title="Задачи" actions={load.kind === "stale" ? <LoadNote state={load} failed="" now={now} onRetry={onRetry} /> : undefined} />
+        {/* whose tasks the whole screen shows (D-224): the first thing under the title, the screen's own switch (D-233) */}
+        {departments.has ? (
+          <div className="flex">
+            <WhoseSegment whose={whose} onWhose={setWhose} />
+          </div>
+        ) : null}
+      </div>
 
       {boardDown ? (
         <LoadFailure what="вопросы и просьбы о сроке" offline={boardLoad.offline} busy={busy} onRetry={onRetry} />
@@ -859,20 +893,57 @@ function TasksView({
 
       <ViewTransition update={SWITCH_SWAP} default="none">
         <div ref={gridBox} data-desk-tasks="" onMouseDownCapture={onGridMouseDown} onClickCapture={onGridClick} onContextMenu={onGridMenu}>
-          <DataGrid<TaskWithPeople>
-            aria-label="Задачи"
-            columns={columns}
-            groups={groups}
-            rowKey={(task) => task.id}
-            selectedKey={focusKey}
-            onSelect={(task) => choose(task.id)}
-            onActivate={(task) => openTask(task.id)}
-            // a click opens the row in the panel (master–detail)
-            onRowClick={(task) => openTask(task.id)}
-            rowHighlightKey={glow}
-            empty={empty}
-            onKey={onKey}
-          />
+          {archiveTab ? (
+            // the archive is read by its dates and verdicts: a table, as it was
+            <DataGrid<TaskWithPeople>
+              aria-label="Задачи"
+              columns={columns}
+              groups={groups}
+              rowKey={(task) => task.id}
+              selectedKey={focusKey}
+              onSelect={(task) => choose(task.id)}
+              onActivate={(task) => openTask(task.id)}
+              // a click opens the row in the panel (master–detail)
+              onRowClick={(task) => openTask(task.id)}
+              rowHighlightKey={glow}
+              empty={empty}
+              onKey={onKey}
+            />
+          ) : (
+            // the open tasks are square cards (D-233): a click opens the task in the panel under them
+            <TaskCards
+              aria-label="Задачи"
+              groups={groups}
+              selectedKey={focusKey}
+              onSelect={(task) => choose(task.id)}
+              onOpen={(task) => openTask(task.id)}
+              highlightKey={glow}
+              empty={empty}
+              onKey={onKey}
+              rows={rows}
+              reasons={reasons}
+              receipts={receipts.data}
+              now={now}
+              meId={me.userId}
+              archivedIds={archivedIds}
+              panelOpen={panel.isOpen}
+              picked={picked}
+              avatars={avatars}
+              goneIds={goneIds}
+              drafts={drafts}
+              issuer={whose === "mine" ? null : (task) => issuerWord(task, me.userId)}
+              onPick={(id) => {
+                pickOne(id);
+                setSelected(id);
+              }}
+              movesOf={movesOf}
+              onMove={pressMove}
+              menuOf={(task) => {
+                setSelected(task.id);
+                return rowMenu(task);
+              }}
+            />
+          )}
         </div>
       </ViewTransition>
 
@@ -929,9 +1000,11 @@ function TasksView({
       />
 
       {openId ? (
-        <InPanel panelKey={`task:${openId}`} onClose={closeTask}>
+        // under the cards, as wide as the screen (D-233): the task on the left, its thread on the right
+        <InPanel panelKey={`task:${openId}`} onClose={closeTask} side="bottom">
           <TaskPanel
             key={openId}
+            wide
             taskId={openId}
             me={me}
             row={boardById.get(openId)}

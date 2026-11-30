@@ -141,6 +141,23 @@ html[data-surface="desk"][data-desk-resizing] * {
   -webkit-user-select: none !important;
   user-select: none !important;
 }
+/* the panel under the screen (D-233): its handle is its top edge, and the toasts stand above it */
+html[data-surface="desk"] [data-testid="desk-panel"][data-side="bottom"] .desk-panel-edge:hover .desk-panel-edge-line,
+html[data-surface="desk"] [data-testid="desk-panel"][data-side="bottom"] .desk-panel-edge:focus-visible .desk-panel-edge-line,
+html[data-surface="desk"] [data-testid="desk-panel"][data-side="bottom"] .desk-panel-edge[data-active] .desk-panel-edge-line {
+  width: auto;
+  left: 16px;
+  right: 16px;
+  top: 2px;
+  height: 2px;
+}
+html[data-surface="desk"][data-desk-resizing="row"],
+html[data-surface="desk"][data-desk-resizing="row"] * {
+  cursor: row-resize !important;
+}
+html[data-surface="desk"][data-desk-dock] [data-testid="toasts-low"] {
+  bottom: calc(var(--desk-dock-h, 460px) + 20px) !important;
+}
 /* the keyboard's focus on the desk: one visible ring of the accent, never under the mouse */
 html[data-surface="desk"] .desk-focus:focus-visible {
   outline: none;

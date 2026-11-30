@@ -235,27 +235,32 @@ export function Select({ className = "", children, value, defaultValue, onChange
   );
 }
 
-export type Segment<V extends string> = { value: V; label: ReactNode; count?: number };
+export type Segment<V extends string> = { value: V; label: ReactNode; count?: number; icon?: ReactNode };
 
 /** The chosen tab's plate glides to the next one (D-171): a spring without overshoot. */
 const SEG_GLIDE = { type: "spring", stiffness: 560, damping: 44, mass: 0.8 } as const;
 
-/** Two to five views of one list — «Ждут вас / В работе / Закрытые». */
+/**
+ * Two to five views of one list — «Ждут вас / В работе / Закрытые». `size="lg"` — the switch of the
+ * whole screen, standing under its title: taller, with a sign before each word (D-233).
+ */
 export function SegmentTabs<V extends string>({
   value,
   onChange,
   items,
+  size = "md",
   "aria-label": label,
 }: {
   value: V;
   onChange: (value: V) => void;
   items: Segment<V>[];
+  size?: "md" | "lg";
   "aria-label"?: string;
 }) {
   // one plate per control: two tab rows on a screen never pull each other's plate
   const glide = `seg-${useId()}`;
   return (
-    <div role="tablist" aria-label={label} className="seg inline-flex h-9 items-center gap-0.5 rounded-[12px] p-0.5">
+    <div role="tablist" aria-label={label} data-size={size} className="seg inline-flex h-9 items-center gap-0.5 rounded-[12px] p-0.5">
       {items.map((item) => {
         const active = item.value === value;
         return (
@@ -273,6 +278,7 @@ export function SegmentTabs<V extends string>({
             {/* «Графит»: the plate under the chosen tab, one element gliding between them (graphite.css) */}
             {active ? <motion.span layoutId={glide} aria-hidden className="seg-glider" transition={SEG_GLIDE} /> : null}
             <span className="relative z-[1] inline-flex items-center gap-1.5">
+              {item.icon ? <span className="seg-icon inline-flex shrink-0">{item.icon}</span> : null}
               {item.label}
               {item.count !== undefined ? <span className={`nums text-[12px] ${active ? "text-accent" : "text-muted"}`}>{item.count}</span> : null}
             </span>

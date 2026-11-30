@@ -18,6 +18,8 @@ export type DeskDepartments = {
   /** the company's departments; empty — the company has none, or they did not load: the desk is as it was */
   list: readonly Department[];
   has: boolean;
+  /** the list has answered (or will not: an error, no network): a screen may be drawn whole, with or without its lanes */
+  settled: boolean;
   byId: ReadonlyMap<string, Department>;
   /** how each department stands (`departments_overview`), by its id */
   figures: ReadonlyMap<string, DepartmentOverview>;
@@ -40,6 +42,7 @@ export function useDeskDepartments(enabled = true): DeskDepartments {
   const people = usePeople(enabled && has);
   const settings = useCompanySettings();
   const days = overdueDaysOf(settings.data);
+  const settled = !enabled || departments.data !== undefined || departments.isError || departments.fetchStatus === "paused";
   return useMemo(() => {
     const byId = new Map(list.map((department) => [department.id, department]));
     const figures = new Map((overview.data ?? []).map((row) => [row.department_id, row]));
@@ -47,13 +50,14 @@ export function useDeskDepartments(enabled = true): DeskDepartments {
     return {
       list,
       has,
+      settled,
       byId,
       figures,
       overview: overview.data,
       headOf: (department) => (department?.head_id ? (personById.get(department.head_id) ?? null) : null),
       stale: has ? staleLine(overview.data, days) : null,
     };
-  }, [list, has, overview.data, people.data, days]);
+  }, [list, has, settled, overview.data, people.data, days]);
 }
 
 const NO_ROWS: BoardTask[] = [];

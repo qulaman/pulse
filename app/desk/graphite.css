@@ -728,6 +728,40 @@
       background: var(--raise);
       box-shadow: 0 0 0 1px var(--rule), 0 1px 2px rgb(0 0 0 / 0.2);
     }
+
+    /* the switch of the whole screen, under its title (D-233): taller, a sign before each word —
+       its dot lights in the accent on the chosen one, as the navigation's does */
+    &[data-size="lg"] {
+      height: 44px;
+      padding: 3px;
+      border-radius: var(--r-card);
+
+      button {
+        height: 38px;
+        padding: 0 16px 0 12px;
+        border-radius: var(--r-ctl);
+        font-size: 14px;
+        font-weight: 600;
+
+        > span {
+          gap: 8px;
+        }
+      }
+      .seg-glider {
+        border-radius: var(--r-ctl);
+      }
+      .seg-icon {
+        color: var(--ink-3);
+        transition: color 140ms linear;
+      }
+      button:hover .seg-icon,
+      button[aria-selected="true"] .seg-icon {
+        color: var(--ink);
+      }
+      button[aria-selected="true"] .desk-ico-dot {
+        fill: var(--pen);
+      }
+    }
   }
   &[data-desk-theme="light"] .seg .seg-glider {
     background: #fff;
@@ -918,6 +952,20 @@
     /* another task opened in the same panel: its content arrives, not the panel */
     .no-bar > .contents > * {
       animation: graphite-panel-content 260ms var(--ease-snap) both;
+    }
+
+    /* under the screen (D-233): the same sheet, as wide as the screen above it, risen from the foot;
+       what it shows fills it and scrolls by its own parts */
+    &[data-side="bottom"] {
+      margin: 0 8px 8px 0;
+      animation-name: graphite-dock-in;
+
+      [data-panel-item] {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
+      }
     }
   }
   /* the head of what the panel shows sticks over the sheet's own colour — no band of another grey */
@@ -1186,6 +1234,12 @@ html[data-surface="desk"] {
   from {
     opacity: 0;
     transform: translateX(28px) scale(0.985);
+  }
+}
+@keyframes graphite-dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.985);
   }
 }
 @keyframes graphite-panel-content {

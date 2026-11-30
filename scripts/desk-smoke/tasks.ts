@@ -285,6 +285,9 @@ async function checkNarrow(ctx: Ctx) {
   if (size) await page.setViewportSize(size);
 }
 
+/** What holds the keys on «Задачи»: the cards of the open tabs, the table of the archive (D-233). */
+const TASK_LIST = '[data-desk-tasks] :is([role="listbox"], [role="grid"])';
+
 export async function checkTasks(ctx: Ctx) {
   const { page } = ctx;
   await page.addInitScript(VT_PROBE);
@@ -296,8 +299,9 @@ export async function checkTasks(ctx: Ctx) {
   const empty = page.getByTestId("desk-empty");
   await rows.first().or(empty.first()).waitFor({ timeout: 20_000 }).catch(() => undefined);
   const count = await rows.count();
-  const groups = await page.locator('[role="grid"] [role="rowgroup"] > [role="row"]:not([data-testid="desk-row"])').count();
-  record("задачи: таблица с группами или пустое состояние", (count > 0 && groups > 0) || (await empty.count()) > 0, `строк ${count}, групп ${groups}`);
+  // the open tasks are cards under their groups' heads (D-233); the archive keeps the table's group rows
+  const groups = await page.locator('[data-testid="desk-card-group"], [role="grid"] [role="rowgroup"] > [role="row"]:not([data-testid="desk-row"])').count();
+  record("задачи: карточки с группами или пустое состояние", (count > 0 && groups > 0) || (await empty.count()) > 0, `строк ${count}, групп ${groups}`);
   const tiles = await page.getByTestId("stat-tile").count();
   const hero = await page.getByTestId("desk-moment").count();
   record("задачи: «Момент» вместо плиток — один итог", hero === 1 && tiles === 0, `героев ${hero}, плиток ${tiles}`);
@@ -352,7 +356,7 @@ export async function checkTasks(ctx: Ctx) {
 
   if (count > 0) {
     // ↓ moves the selection while the table holds the keys
-    await page.locator('[role="grid"]').focus();
+    await page.locator(TASK_LIST).focus();
     await page.keyboard.press("ArrowDown");
     const chosen = await page.locator('[data-testid="desk-row"][aria-selected="true"]').count();
     record("задачи: ↓ выбирает строку", chosen === 1, `выбрано ${chosen}`);
@@ -380,7 +384,7 @@ export async function checkTasks(ctx: Ctx) {
 
     // O — the same row (still chosen) in the panel with the caret in its reply field (nothing is typed); Esc lets
     // go of the field, Esc again closes the panel
-    await page.locator('[role="grid"]').focus();
+    await page.locator(TASK_LIST).focus();
     await page.keyboard.press("KeyO");
     await page.getByTestId("desk-task-panel").waitFor({ timeout: 15_000 }).catch(() => undefined);
     await page.waitForTimeout(1200);
@@ -412,7 +416,7 @@ export async function checkTasks(ctx: Ctx) {
     record("задачи: правый клик по строке — меню, Esc закрывает", atCursor && shutMenu);
 
     // X marks the chosen row: the bar of many rows comes, Esc takes the marks off (nothing pressed)
-    await page.locator('[role="grid"]').focus();
+    await page.locator(TASK_LIST).focus();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("KeyX");
     const bar = page.getByTestId("desk-bulk-bar");

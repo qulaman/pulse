@@ -15,10 +15,22 @@ export const PANEL_DEFAULT = 440;
 /** What a panel always leaves to the list beside it. */
 export const LIST_MIN = 480;
 
+/**
+ * The panel that stands under the list instead of beside it («Задачи», D-233): its height, kept
+ * apart from the right-hand panel's width. `DOCK_ROOM` — what the window keeps above it: the top
+ * bar and a row of the list.
+ */
+export const DOCK_MIN = 280;
+export const DOCK_MAX = 1200;
+export const DOCK_DEFAULT = 460;
+export const DOCK_ROOM = 260;
+
 /** The cookie the layout reads: «icons» — folded. */
 export const NAV_COOKIE = "desk_nav";
 const NAV_KEY = "pulse.desk.nav";
 const PANEL_KEY = "pulse.desk.panel";
+const DOCK_KEY = "pulse.desk.dock";
+const LANES_KEY = "pulse.desk.lanes";
 const YEAR_S = 365 * 24 * 60 * 60;
 
 /** Who draws from the remembered frame: the shell reads it through `useSyncExternalStore`. */
@@ -38,11 +50,32 @@ function changed(): void {
 /** The page's own memory: without storage the frame still answers until the window goes. */
 let navMemory: boolean | null = null;
 let panelMemory: number | null = null;
+let dockMemory: number | null = null;
 
 /** The panel stays between a readable column and half a laptop screen. */
 export function clampPanel(width: number): number {
   if (!Number.isFinite(width)) return PANEL_DEFAULT;
   return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(width)));
+}
+
+/**
+ * The panel under the list keeps a readable height; `room` — the window's height, when it is
+ * known: the list above keeps `DOCK_ROOM`, and a small window gives the panel its minimum.
+ */
+export function clampDock(height: number, room = Infinity): number {
+  if (!Number.isFinite(height)) return DOCK_DEFAULT;
+  const most = Math.max(DOCK_MIN, Math.min(DOCK_MAX, room - DOCK_ROOM));
+  return Math.min(most, Math.max(DOCK_MIN, Math.round(height)));
+}
+
+/** How tall the panel under the list opens until its edge is dragged: a little under half of a window of `room` px. */
+export function dockDefault(room: number): number {
+  return clampDock(room * 0.46, room);
+}
+
+/** The same bound for the style: the window may shrink after the height was kept. */
+export function dockHeightCss(height: number): string {
+  return `min(${clampDock(height)}px, max(${DOCK_MIN}px, calc(100dvh - ${DOCK_ROOM}px)))`;
 }
 
 /** The layout's reading of the cookie. */
@@ -93,6 +126,52 @@ export function writePanelWidth(width: number): void {
     window.localStorage.setItem(PANEL_KEY, String(clampPanel(width)));
   } catch {
     // forgotten with the window: the panel opens at its default next time
+  }
+  changed();
+}
+
+/** Browser only: the remembered height of the panel under the list, clamped; null — none. */
+export function readDockHeight(): number | null {
+  try {
+    const value = window.localStorage.getItem(DOCK_KEY);
+    return value === null ? dockMemory : clampDock(Number(value));
+  } catch {
+    return dockMemory;
+  }
+}
+
+export function writeDockHeight(height: number): void {
+  dockMemory = clampDock(height);
+  try {
+    window.localStorage.setItem(DOCK_KEY, String(dockMemory));
+  } catch {
+    // forgotten with the window
+  }
+  changed();
+}
+
+let lanesMemory: boolean | null = null;
+
+/**
+ * Browser only: «Задачи» showed «Мои · Отделы · Все» the last time — the company has departments
+ * (D-233). The screen's skeleton keeps that line's room, so nothing moves down when the screen lands.
+ */
+export function readLanes(): boolean {
+  try {
+    const value = window.localStorage.getItem(LANES_KEY);
+    return value === null ? (lanesMemory ?? false) : value === "1";
+  } catch {
+    return lanesMemory ?? false;
+  }
+}
+
+export function writeLanes(has: boolean): void {
+  if (readLanes() === has) return;
+  lanesMemory = has;
+  try {
+    window.localStorage.setItem(LANES_KEY, has ? "1" : "0");
+  } catch {
+    // forgotten with the window: the skeleton draws no line for the switch
   }
   changed();
 }

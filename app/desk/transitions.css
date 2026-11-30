@@ -222,6 +222,13 @@ html:active-view-transition-type(desk-switch, desk-step-next, desk-step-prev, de
 ::view-transition-old(.desk-panel-out) {
   animation: 160ms ease-in both vt-panel-out;
 }
+/* the panel under the screen (D-233) rises from the foot of the window and goes back there */
+::view-transition-new(.desk-dock-in) {
+  animation: 200ms var(--vt-ease) both vt-dock-in;
+}
+::view-transition-old(.desk-dock-out) {
+  animation: 160ms ease-in both vt-dock-out;
+}
 /* what it shows changes in place — another task, another request: one face into the other
    («desk-pick-swap» above) */
 
@@ -326,6 +333,18 @@ html:active-view-transition-type(desk-switch, desk-step-next, desk-step-prev, de
   to {
     opacity: 0;
     transform: translateX(32px);
+  }
+}
+@keyframes vt-dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}
+@keyframes vt-dock-out {
+  to {
+    opacity: 0;
+    transform: translateY(32px);
   }
 }
 @keyframes vt-card-in {

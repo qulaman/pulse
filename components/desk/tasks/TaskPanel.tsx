@@ -80,6 +80,7 @@ export function TaskPanel({
   onEditing,
   bodyKeys = true,
   limits,
+  wide = false,
 }: {
   taskId: string;
   me: Me;
@@ -100,6 +101,8 @@ export function TaskPanel({
   bodyKeys?: boolean;
   /** a head's hand (D-229): what is not his, whom he passes to, the tasks he only sees */
   limits?: DeskLimits;
+  /** the panel under the screen (D-233): the task on the left, its thread on the right, each scrolling by itself */
+  wide?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const desk = useDeskTask({ taskId, me, row, base, now, onOpenTask, onReply: () => focusReply(root.current), afterRemove: onClose, limits });
@@ -145,19 +148,21 @@ export function TaskPanel({
   };
 
   if (!desk.task) {
+    // under the screen the sheet has no margins of its own: the words bring them
+    const edge = wide ? "px-5 pt-4" : "";
     return desk.loading ? (
-      <SkeletonGroup className="flex flex-col gap-3 pr-9">
+      <SkeletonGroup className={`flex flex-col gap-3 pr-9 ${edge} ${wide ? "max-w-[640px]" : ""}`}>
         <Bone h={28} w="60%" />
         <Bone h={24} />
         <Bone h={16} w="40%" />
         <Bone h={48} />
       </SkeletonGroup>
     ) : desk.failure ? (
-      <div className="pr-9" data-testid="desk-task-panel">
+      <div className={`pr-9 ${edge}`} data-testid="desk-task-panel">
         <LoadFailure what="задачу" offline={desk.failure.offline} busy={desk.retrying} onRetry={desk.retry} />
       </div>
     ) : (
-      <p className="pr-9 text-[14px] leading-5 text-muted" data-testid="desk-task-panel">
+      <p className={`pr-9 text-[14px] leading-5 text-muted ${edge}`} data-testid="desk-task-panel">
         Задача не найдена — возможно, её удалили
       </p>
     );
@@ -167,75 +172,99 @@ export function TaskPanel({
   // the thread's own words, not the lines of its history
   const said = (desk.messages ?? []).filter((message) => message.type === "text" || message.type === "voice" || message.type === "photo").length;
 
+  const nextLine = next ? (
+    <div className={`tasks-next mb-3 flex items-baseline gap-2 border-b border-border pb-2 text-[13px] leading-5 ${wide ? "" : "mr-9"}`} data-testid="desk-panel-next">
+      <CircleCheck aria-hidden size={16} className="tasks-ico tasks-next-icon shrink-0 self-center" />
+      <span className="font-semibold">Готово</span>
+      {next.id ? (
+        <button type="button" onClick={next.onGo} className="ml-auto inline-flex items-center gap-1 font-medium text-accent hover:underline" data-testid="desk-panel-next-go">
+          следующая
+          <ArrowRight aria-hidden size={14} className="tasks-ico" />
+        </button>
+      ) : (
+        <span className="ml-auto text-muted">в списке пусто</span>
+      )}
+    </div>
+  ) : null;
+
+  // the task itself: the head, what waits on the director, his buttons, what it is about — or its form (D-203)
+  const about = desk.editing ? (
+    <>
+      <TaskHead desk={desk} now={now} scope={scope} fly form />
+      <TaskEditForm desk={desk} onDone={leaveForm} />
+    </>
+  ) : (
+    <>
+      <TaskHead
+        desk={desk}
+        now={now}
+        scope={scope}
+        fly
+        // a department's task, a task passed down, a subtask (D-222, D-223)
+        lineage={<TaskLineage task={task} now={now} onOpen={onOpenTask} />}
+        crumb={<ParentCrumb task={task} onOpen={onOpenTask} />}
+        // who the work went to and when (D-226): «Делегировал Стасу · 11:49 · Стас принял · 11:52»
+        branch={<HandoffBranch task={task} messages={desk.messages} now={now} />}
+      />
+      <TaskWaits desk={desk} now={now} onWords={() => focusReply(root.current)} />
+
+      <div className="tasks-keys">
+        <TaskKeys desk={desk} me={me} now={now} pointsEnabled={pointsEnabled} scope={scope} />
+      </div>
+
+      <TaskAbout desk={desk} />
+    </>
+  );
+
+  // the thread and the answer field
+  const thread = (
+    <>
+      <h3 className="tasks-thread-head desk-label flex items-center gap-2 uppercase">
+        <MessagesSquare aria-hidden size={14} className="tasks-ico" />
+        Переписка
+        {said > 0 ? <span className="tasks-count nums">{said}</span> : null}
+      </h3>
+      <div className="tasks-thread-box mt-1 pt-1" style={{ "--thread-bg": "var(--sheet)" } as CSSProperties}>
+        <DeskThread taskId={task.id} me={me} messages={desk.messages} loading={desk.messagesLoading} load={desk.threadLoad} onRetry={desk.retry} actions={desk.acts.actions} />
+      </div>
+
+      {/* the answer field follows the thread and stays in sight once the thread scrolls under it. The
+          scroller keeps a 24 px foot (DeskPanelColumn's pb-6, the thread's half of the wide panel) and a
+          sticky box stops above that padding: the dock reaches over it to the edge, so no word of the
+          thread shows below the field (D-194) */}
+      <div className="tasks-dock sticky -bottom-6 z-[1] -mx-5 -mb-6 bg-surface px-5 pb-7 pt-2">
+        {desk.readOnly ? null : task.status === "revoked" ? (
+          <p className="pb-2 text-[13px] leading-5 text-muted" data-testid="thread-closed">
+            Задача отозвана — переписка закрыта
+          </p>
+        ) : (
+          <DeskComposer taskId={task.id} me={me} actions={desk.acts.actions} placeholder={desk.signals.question ? "Ответить на вопрос…" : "Написать…"} />
+        )}
+      </div>
+    </>
+  );
+
+  if (wide) {
+    return (
+      // under the screen (D-233): two halves, each with its own scroll — the task and the director's
+      // buttons stay in sight while the thread is read, and the thread stays while the task is edited
+      <div ref={root} tabIndex={-1} className="tasks-wide outline-none" data-testid="desk-task-panel" data-task-id={taskId} data-desk-task={taskId} data-editing={desk.editing ? "" : undefined}>
+        <div className="tasks-wide-main">
+          {nextLine}
+          {about}
+          {desk.acts.node}
+        </div>
+        <div className="tasks-wide-thread">{thread}</div>
+      </div>
+    );
+  }
+
   return (
     // as tall as what it holds: the answer field follows the thread, not the window's foot (D-203)
     <div ref={root} tabIndex={-1} className="flex flex-col outline-none" data-testid="desk-task-panel" data-task-id={taskId} data-desk-task={taskId} data-editing={desk.editing ? "" : undefined}>
-      {next ? (
-        <div className="tasks-next mb-3 mr-9 flex items-baseline gap-2 border-b border-border pb-2 text-[13px] leading-5" data-testid="desk-panel-next">
-          <CircleCheck aria-hidden size={16} className="tasks-ico tasks-next-icon shrink-0 self-center" />
-          <span className="font-semibold">Готово</span>
-          {next.id ? (
-            <button type="button" onClick={next.onGo} className="ml-auto inline-flex items-center gap-1 font-medium text-accent hover:underline" data-testid="desk-panel-next-go">
-              следующая
-              <ArrowRight aria-hidden size={14} className="tasks-ico" />
-            </button>
-          ) : (
-            <span className="ml-auto text-muted">в списке пусто</span>
-          )}
-        </div>
-      ) : null}
-
-      {desk.editing ? (
-        <>
-          <TaskHead desk={desk} now={now} scope={scope} fly form />
-          <TaskEditForm desk={desk} onDone={leaveForm} />
-        </>
-      ) : (
-        <>
-          <TaskHead
-            desk={desk}
-            now={now}
-            scope={scope}
-            fly
-            // a department's task, a task passed down, a subtask (D-222, D-223)
-            lineage={<TaskLineage task={task} now={now} onOpen={onOpenTask} />}
-            crumb={<ParentCrumb task={task} onOpen={onOpenTask} />}
-            // who the work went to and when (D-226): «Делегировал Стасу · 11:49 · Стас принял · 11:52»
-            branch={<HandoffBranch task={task} messages={desk.messages} now={now} />}
-          />
-          <TaskWaits desk={desk} now={now} onWords={() => focusReply(root.current)} />
-
-          <div className="tasks-keys">
-            <TaskKeys desk={desk} me={me} now={now} pointsEnabled={pointsEnabled} scope={scope} />
-          </div>
-
-          <TaskAbout desk={desk} />
-
-          <h3 className="tasks-thread-head desk-label flex items-center gap-2 uppercase">
-            <MessagesSquare aria-hidden size={14} className="tasks-ico" />
-            Переписка
-            {said > 0 ? <span className="tasks-count nums">{said}</span> : null}
-          </h3>
-          <div className="tasks-thread-box mt-1 pt-1" style={{ "--thread-bg": "var(--sheet)" } as CSSProperties}>
-            <DeskThread taskId={task.id} me={me} messages={desk.messages} loading={desk.messagesLoading} load={desk.threadLoad} onRetry={desk.retry} actions={desk.acts.actions} />
-          </div>
-
-          {/* the answer field follows the thread and stays in sight once the thread scrolls under it. The
-              panel's scroller keeps a 24 px foot (DeskPanelColumn's pb-6) and a sticky box stops above that
-              padding: the dock reaches over it to the panel's edge, so no word of the thread shows below the
-              field (D-194) */}
-          <div className="tasks-dock sticky -bottom-6 z-[1] -mx-5 -mb-6 bg-surface px-5 pb-7 pt-2">
-            {desk.readOnly ? null : task.status === "revoked" ? (
-              <p className="pb-2 text-[13px] leading-5 text-muted" data-testid="thread-closed">
-                Задача отозвана — переписка закрыта
-              </p>
-            ) : (
-              <DeskComposer taskId={task.id} me={me} actions={desk.acts.actions} placeholder={desk.signals.question ? "Ответить на вопрос…" : "Написать…"} />
-            )}
-          </div>
-        </>
-      )}
-
+      {nextLine}
+      {about}
+      {desk.editing ? null : thread}
       {desk.acts.node}
     </div>
   );

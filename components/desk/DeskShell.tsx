@@ -24,7 +24,24 @@ import { useReminderFlag, useReminderRinger } from "@/lib/notes/reminders";
 import { useNow } from "@/lib/pulse/queries";
 import { useVisits } from "@/lib/visits/queries";
 import { useDeskLook, useDeskTheme } from "@/lib/desk/theme";
-import { LIST_MIN, NAV_ICONS, NAV_WIDE, PANEL_DEFAULT, PANEL_MIN, readNavFolded, readPanelWidth, subscribeFrame, writeNavCookie, writeNavFolded, writePanelWidth } from "@/lib/desk/frame";
+import {
+  DOCK_DEFAULT,
+  dockDefault,
+  dockHeightCss,
+  LIST_MIN,
+  NAV_ICONS,
+  NAV_WIDE,
+  PANEL_DEFAULT,
+  PANEL_MIN,
+  readDockHeight,
+  readNavFolded,
+  readPanelWidth,
+  subscribeFrame,
+  writeDockHeight,
+  writeNavCookie,
+  writeNavFolded,
+  writePanelWidth,
+} from "@/lib/desk/frame";
 import { isCommandKey, focusCommandLine, isPlainKey, isTypingTarget } from "@/lib/desk/keys";
 import { screenMove, type ScreenMove } from "@/lib/desk/motion";
 import { chordHref, DESK_NAV, DESK_PROFILE_KEY, deskAllows, deskHomeFor, type DeskRole } from "@/lib/desk/routes";
@@ -509,8 +526,10 @@ export function DeskShell({
   const narrow = useMediaQuery("(max-width: 959px)");
   const folded = useSyncExternalStore(subscribeFrame, () => readNavFolded() ?? navFolded, () => navFolded);
   const panelWidth = useSyncExternalStore(subscribeFrame, () => readPanelWidth() ?? PANEL_DEFAULT, () => PANEL_DEFAULT);
+  const dockHeight = useSyncExternalStore(subscribeFrame, () => readDockHeight() ?? dockDefault(window.innerHeight), () => DOCK_DEFAULT);
   const [chord, setChord] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
   const [move, played] = useScreenMove(pathname, role);
   useScreenEdge(main);
@@ -534,22 +553,41 @@ export function DeskShell({
   useEffect(() => {
     if (folded !== navFolded) writeNavCookie(folded);
   }, [folded, navFolded]);
+  // the panel stands beside the screen, or under it (D-233: «Задачи», whose cards keep the width)
+  const panelBeside = panel.api.isOpen && panel.api.side === "right";
+  const panelUnder = panel.api.isOpen && panel.api.side === "bottom";
   // the toasts at the foot stand over the screen's column, clear of an open panel too
-  const panelOpen = panel.api.isOpen;
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (!panelOpen) return;
+    if (!panelBeside) return;
     root.setAttribute("data-desk-panel", "");
     root.style.setProperty("--desk-panel-w", `${panelWidth}px`);
     return () => {
       root.removeAttribute("data-desk-panel");
       root.style.removeProperty("--desk-panel-w");
     };
-  }, [panelOpen, panelWidth]);
+  }, [panelBeside, panelWidth]);
+  // and above the panel under the screen: never over its answer field
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (!panelUnder) return;
+    root.setAttribute("data-desk-dock", "");
+    root.style.setProperty("--desk-dock-h", dockHeightCss(dockHeight));
+    return () => {
+      root.removeAttribute("data-desk-dock");
+      root.style.removeProperty("--desk-dock-h");
+    };
+  }, [panelUnder, dockHeight]);
 
   // the list keeps its room: in a small window a panel dragged wide gives way, down to its minimum
   const columns = (width: number) =>
-    panel.api.isOpen ? `${navWidth}px minmax(0,1fr) min(${width}px, max(${PANEL_MIN}px, calc(100vw - ${navWidth + LIST_MIN}px)))` : `${navWidth}px minmax(0,1fr)`;
+    panelBeside ? `${navWidth}px minmax(0,1fr) min(${width}px, max(${PANEL_MIN}px, calc(100vw - ${navWidth + LIST_MIN}px)))` : `${navWidth}px minmax(0,1fr)`;
+  const resizeDock = (height: number, phase: "move" | "end") => {
+    // while the mouse drags, the strip moves without a render; the height is kept once it lets go
+    const strip = dock.current?.querySelector<HTMLElement>('[data-testid="desk-panel"]');
+    if (strip) strip.style.height = dockHeightCss(height);
+    if (phase === "end") writeDockHeight(height);
+  };
   const resizePanel = (width: number, phase: "move" | "end") => {
     // while the mouse drags, the column moves without a render; the width is kept once it lets go
     if (phase === "move") {
@@ -584,13 +622,25 @@ export function DeskShell({
                   </main>
                 </ViewTransition>
               </div>
+              {/* the panel under the screen (D-233): it rises from the foot of the window and goes back
+                  there; the screen above keeps its width and its own scroll. The wrapper stays, as the
+                  right-hand panel's does, so React sees the strip come */}
+              <div ref={dock} className="contents">
+                <DeskLinks className="contents">
+                  {panelUnder ? (
+                    <ViewTransition enter="desk-dock-in" exit="desk-dock-out" default="none">
+                      <DeskPanelColumn side="bottom" node={panel.node} onClose={panel.close} attachHost={panel.attachHost} size={dockHeight} onResize={resizeDock} />
+                    </ViewTransition>
+                  ) : null}
+                </DeskLinks>
+              </div>
             </div>
             {/* the right-hand panel comes in from the right edge and leaves there (D-184): the boundary
                 sits on the column itself, inside a wrapper that stays, so React sees the column come */}
             <DeskLinks className="contents">
-              {panel.api.isOpen ? (
+              {panelBeside ? (
                 <ViewTransition enter="desk-panel-in" exit="desk-panel-out" default="none">
-                  <DeskPanelColumn node={panel.node} onClose={panel.close} attachHost={panel.attachHost} width={panelWidth} onResize={resizePanel} />
+                  <DeskPanelColumn node={panel.node} onClose={panel.close} attachHost={panel.attachHost} size={panelWidth} onResize={resizePanel} />
                 </ViewTransition>
               ) : null}
             </DeskLinks>

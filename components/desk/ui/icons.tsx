@@ -31,7 +31,10 @@ export type DeskIconName =
   | "data"
   | "shop"
   | "messages"
-  | "rating";
+  | "rating"
+  | "mine"
+  | "departments"
+  | "everyone";
 
 /** The dot — never stroked, always the last thing drawn, so it lies over the lines. */
 function Dot({ cx, cy, r }: { cx: number; cy: number; r: number }) {
@@ -205,6 +208,31 @@ const SIGN: Record<DeskIconName, ReactNode> = {
     <>
       <path d="M4.5 16.75v-4.5M10 16.75V9.5M15.5 16.75v-6.25" />
       <Dot cx={10} cy={5} r={1.9} />
+    </>
+  ),
+  // whose tasks (D-233). Mine: one person — the dot is the head
+  mine: (
+    <>
+      <path d="M4.5 16.5c.45-3.2 2.6-5 5.5-5s5.05 1.8 5.5 5" />
+      <Dot cx={10} cy={6.4} r={2.4} />
+    </>
+  ),
+  // the departments: the dot at the top, three branches under it
+  departments: (
+    <>
+      <path d="M10 7v2.75M4.75 12.25v-1a1.5 1.5 0 0 1 1.5-1.5h7.5a1.5 1.5 0 0 1 1.5 1.5v1M10 9.75v2.5" />
+      <rect x="2.75" y="12.25" width="4" height="4" rx="1.1" />
+      <rect x="8" y="12.25" width="4" height="4" rx="1.1" />
+      <rect x="13.25" y="12.25" width="4" height="4" rx="1.1" />
+      <Dot cx={10} cy={4.6} r={2} />
+    </>
+  ),
+  // everything: the sheets of every lane laid one on another, the dot on the top one
+  everyone: (
+    <>
+      <path d="M10 3.25 17 7l-7 3.75L3 7z" />
+      <path d="m3 10.25 7 3.75 7-3.75M3 13.5l7 3.75 7-3.75" />
+      <Dot cx={10} cy={7} r={1.4} />
     </>
   ),
 };
