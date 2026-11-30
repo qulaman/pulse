@@ -1,32 +1,288 @@
-/* «Сегодня» → «Лента дня» (D-196, components/desk/today/day/DayFeed.tsx): what the day's feed needs beyond app/desk/today.css. */
+/* «Сегодня» → «Лента дня» (D-235, components/desk/today/day/DayFeed.tsx): the day's line of bricks,
+   the day's total as chips, a task as one row with the track of its steps. Over app/desk/today.css. */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
-  /* the pinned announcement is the way to it in «Эфир»: its pen a step deeper under the hand */
-  a.day-pinned {
-    color: inherit;
-    transition:
-      background-color 140ms linear,
-      box-shadow 140ms linear;
+  /* the card knows its own width: under 520 px a row keeps the track and drops the stage's word */
+  .day-card[data-testid="today-feed"] {
+    container: day-feed / inline-size;
+  }
 
-    &:hover {
-      background: color-mix(in srgb, var(--pen) 10%, transparent);
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pen) 30%, transparent);
+  /* ---- the day's line: 08–19, a column a quarter of an hour, a brick an event --------------- */
+  .day-pulse {
+    position: relative;
+    height: 58px;
+    margin: 4px 0 8px;
+  }
+  .day-pulse-field {
+    position: absolute;
+    inset: 0 0 20px;
+  }
+  .day-pulse-col {
+    position: absolute;
+    bottom: 4px;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 2px;
+  }
+  .day-brick {
+    display: block;
+    width: clamp(5px, calc(100% - 3px), 14px);
+    height: 5px;
+    border-radius: 2px;
+    background: var(--tone);
+    transform-origin: center bottom;
+    /* the day builds itself left to right as the card comes; a brick of a new event just rises */
+    animation: day-brick-in 360ms var(--day-pop) both;
+    animation-delay: calc(80ms + var(--col-i) * 16ms);
+    transition:
+      opacity 140ms linear,
+      scale 200ms var(--day-snap);
+  }
+  /* something is under the hand or sifted: its bricks stand out, the rest step back */
+  .day-pulse[data-sift] .day-brick {
+    opacity: 0.22;
+  }
+  .day-pulse[data-sift] .day-brick[data-on] {
+    opacity: 1;
+    scale: 1.2 1.3;
+  }
+  .day-pulse-axis,
+  .day-pulse-past {
+    position: absolute;
+    top: 38px;
+    left: 0;
+    height: 1px;
+  }
+  .day-pulse-axis {
+    right: 0;
+    background: var(--rule);
+  }
+  .day-pulse-past {
+    background: color-mix(in srgb, var(--pen) 55%, transparent);
+    transform-origin: left center;
+    animation: day-fill 700ms var(--day-snap) both;
+  }
+  /* now: a stroke of the pen that fades upwards, a dot where it meets the day */
+  .day-pulse-now {
+    position: absolute;
+    top: 0;
+    bottom: -1px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 2px;
+    background: linear-gradient(to top, var(--pen), transparent);
+    pointer-events: none;
+
+    &::after {
+      content: "";
+      position: absolute;
+      bottom: -3px;
+      left: -2px;
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--pen);
+      box-shadow: 0 0 0 2px var(--raise);
     }
-    /* a new announcement in its place: the marker of «только что», settling back on its own pen */
-    &[data-fresh] {
-      animation: day-pinned-in 1.8s var(--ease-out) 0.15s backwards;
+  }
+  .day-pulse-tick {
+    position: absolute;
+    top: 44px;
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    transform: translateX(-50%);
+
+    &:first-of-type {
+      transform: none;
+    }
+    &:last-of-type {
+      transform: translateX(-100%);
     }
   }
 
-  /* the pin and a row each sit in a box that clips while it unfolds: the focus ring goes inside */
-  a.day-pinned:focus-visible,
-  :is(a, button).day-feed-row:focus-visible {
+  /* ---- the day's total: small figures in a row, each sifts the rows ------------------------- */
+  .day-tally {
+    display: grid;
+    max-width: 560px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    margin: 2px -6px 6px;
+  }
+  .day-chip {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1px;
+    padding: 6px 8px 7px;
+    border-radius: 8px;
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 14px;
+    text-align: left;
+    white-space: nowrap;
+    transition:
+      background-color 140ms linear,
+      box-shadow 140ms linear,
+      color 140ms linear,
+      scale 320ms var(--day-pop);
+
+    > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    svg {
+      flex-shrink: 0;
+      color: var(--tone);
+    }
+    b {
+      color: var(--ink);
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 20px;
+      letter-spacing: -0.01em;
+    }
+    &:hover {
+      background: var(--hover);
+      color: var(--ink-2);
+    }
+    &:active {
+      scale: 0.94;
+      transition-duration: 80ms;
+    }
+    &[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--tone) 14%, transparent);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 36%, transparent);
+      color: var(--ink-2);
+    }
+  }
+
+  /* ---- a move of the day ------------------------------------------------------------------- */
+  .day-move {
+    position: relative;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+
+    /* its bricks are under the hand on the line */
+    &[data-hot] {
+      background: var(--hover);
+    }
+  }
+  /* a row sits in a box that clips while it unfolds: the focus ring goes inside */
+  :is(a, button).day-move:focus-visible {
     outline-offset: -2px;
+  }
+  /* «только что»: the journal's marker over the row, once for every step that comes */
+  .day-move-flash {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    animation: day-marker 1.8s var(--ease-out) 0.15s both;
+  }
+
+  /* how far the task got: four places, the passed ones filled, the stage's icon where it stands */
+  .day-track {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    color: var(--tone);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .day-track-way {
+    display: inline-flex;
+    align-items: center;
+  }
+  .day-track-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--ink) 16%, transparent);
+    transition: background-color 320ms linear;
+
+    &[data-on] {
+      background: color-mix(in srgb, var(--tone) 70%, transparent);
+    }
+  }
+  .day-track-link {
+    position: relative;
+    width: 8px;
+    height: 2px;
+    margin: 0 2px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: color-mix(in srgb, var(--tone) 60%, transparent);
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 320ms var(--day-snap);
+    }
+    &[data-on]::after {
+      transform: none;
+    }
+  }
+  .day-track-now {
+    display: inline-flex;
+  }
+  /* the step that has just come: its icon pops into its place */
+  .day-move[data-moved] .day-track-now {
+    animation: day-pop 360ms var(--day-pop) 0.1s both;
+  }
+  /* one width for every word: the tracks of all rows stand on one line */
+  .day-track-word {
+    width: 84px;
+  }
+  @container day-feed (max-width: 520px) {
+    .day-track-word {
+      display: none;
+    }
+  }
+
+  /* «Весь день · ещё N», and the card's other quiet ways on */
+  .day-more {
+    display: inline-flex;
+    height: 28px;
+    align-items: center;
+    align-self: flex-start;
+    gap: 6px;
+    margin: 4px 0 0 -6px;
+    padding: 0 8px 0 6px;
+    border-radius: 6px;
+    color: var(--ink-2);
+    font-size: 12px;
+    white-space: nowrap;
+    transition:
+      background-color 140ms linear,
+      color 140ms linear;
+
+    svg {
+      flex-shrink: 0;
+      transition: rotate 200ms var(--day-snap);
+    }
+    &:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+    &[aria-expanded="true"] svg {
+      rotate: 180deg;
+    }
   }
 }
 
-@keyframes day-pinned-in {
+@keyframes day-brick-in {
   from {
-    background-color: color-mix(in srgb, var(--pen) 18%, transparent);
+    opacity: 0;
+    transform: scaleY(0.1) translateY(6px);
   }
 }

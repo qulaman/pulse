@@ -30,6 +30,8 @@ export type TvEvent = {
   created_at: string;
   payload: TvPayload;
   payload_guest: TvPayload;
+  /** The task the event is about; only the desk's day reads it (lib/desk/day-feed.ts). */
+  task_id?: string | null;
 };
 
 export type TvTone = "accent" | "ok" | "gold" | "muted";

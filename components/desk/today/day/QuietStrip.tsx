@@ -15,13 +15,15 @@ export type QuietItem = {
   text: string;
   more?: string;
   href?: string;
+  /** the capsule does something instead of leading somewhere («Объявить») */
+  onPress?: () => void;
   /** the block's own hint, kept for the tooltip */
   hint?: string;
 };
 
 /**
  * The quiet strip (D-196): the blocks of the right side with nothing to say stand as one line of
- * capsules — «Всё прочитано», «Встреч сегодня нет · завтра 13:00» — instead of a card each; the room
+ * capsules — «Всё прочитано», «Встреч сегодня нет · завтра 13:00», «Объявлений сегодня нет · объявить» — instead of a card each; the room
  * goes to what has something. A block that comes to life leaves the strip for its card; a block
  * that did not load is never a capsule (it keeps its card with the failure, D-194).
  */
@@ -54,6 +56,10 @@ export function QuietStrip({ items }: { items: readonly QuietItem[] }) {
                 <Link href={item.href} prefetch className="day-cap desk-focus" style={style} title={item.hint}>
                   {body}
                 </Link>
+              ) : item.onPress ? (
+                <button type="button" className="day-cap desk-focus" style={style} title={item.hint} onClick={item.onPress}>
+                  {body}
+                </button>
               ) : (
                 <span className="day-cap" style={style} title={item.hint}>
                   {body}

@@ -36,6 +36,7 @@ export function DayColumn({
   people,
   yours,
   figures,
+  ether,
   feed,
 }: {
   /** the moment (or the launch, or the queue's failure): the column's first card */
@@ -49,6 +50,8 @@ export function DayColumn({
   /** the day's own words and hours: messages, meetings and deadlines */
   yours: ReactNode;
   figures: ReactNode;
+  /** the director's word to everyone; a day without one — a capsule of the quiet strip (D-235) */
+  ether: ReactNode;
   feed: ReactNode;
 }) {
   const arrive = useFirstArrival();
@@ -66,8 +69,8 @@ export function DayColumn({
           ))}
         </AnimatePresence>
       </div>
-      {/* one column in the screen's order; on a wide monitor the day's words, figures and feed stand
-          beside the work as a second column, so a row never runs the width of the monitor (D-214) */}
+      {/* one column in the screen's order; on a wide monitor the day's words, figures, air and feed
+          stand beside the work as a second column, so a row never runs the width of the monitor (D-214) */}
       <div className="day-cols">
         <div className="day-main">
           <div className="day-slot" data-slot="work">
@@ -86,6 +89,16 @@ export function DayColumn({
           </div>
           <div className="day-slot" data-slot="figures">
             {figures}
+          </div>
+          <div className="day-slot" data-slot="ether">
+            {/* the card comes with the day's first announcement and goes with the last: it unfolds, like «Сейчас» */}
+            <AnimatePresence initial={false}>
+              {ether ? (
+                <motion.div key="ether" {...BAND} className="day-now-item">
+                  {ether}
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </div>
           <div className="day-slot" data-slot="feed">
             {feed}

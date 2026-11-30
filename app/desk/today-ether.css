@@ -1,0 +1,211 @@
+/* «Сегодня» → «Эфир» (D-235, components/desk/today/day/DayEther.tsx): the announcement of the moment
+   with its reach as a ring, the faces of who has not read yet. Over app/desk/today.css. */
+
+:root[data-surface="desk"][data-journal][data-graphite] {
+  /* the announcement is the way to it in «Эфир»: a plate of the pen, a step deeper under the hand */
+  .day-air {
+    --air: var(--pen);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 14px;
+    margin-top: 4px;
+    padding: 12px 10px 12px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--air) 6%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--air) 16%, transparent);
+    color: inherit;
+    transition:
+      background-color 140ms linear,
+      box-shadow 140ms linear;
+
+    &:hover {
+      background: color-mix(in srgb, var(--air) 10%, transparent);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--air) 30%, transparent);
+    }
+    /* everyone has read it: the plate goes the colour of «готово» */
+    &[data-all] {
+      --air: var(--ok-ink);
+    }
+    /* a new announcement in its place: the marker of «только что», settling back on its own ink */
+    &[data-fresh] {
+      animation: day-air-in 1.8s var(--ease-out) 0.15s backwards;
+    }
+    /* it sits in a box that clips while it unfolds: the focus ring goes inside */
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+  .day-air-body {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .day-air-words {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  .day-air-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 16px;
+
+    > * + *::before {
+      content: "·";
+      margin-right: 6px;
+      color: var(--ink-3);
+    }
+  }
+  .day-air-held {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--pen-deep);
+    font-weight: 500;
+  }
+  .day-air-all {
+    color: var(--ok-ink);
+    font-weight: 500;
+  }
+
+  /* who has not read yet: their circles greyed; under the hand they come back to their colours */
+  .day-air-wait {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .day-air-wait-word {
+    flex-shrink: 0;
+  }
+  /* each face whole: who they are is the point */
+  .day-air-faces {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 4px;
+  }
+  .day-air-face {
+    display: inline-flex;
+    border-radius: 9999px;
+    filter: grayscale(1);
+    opacity: 0.6;
+    transition:
+      filter 200ms linear,
+      opacity 200ms linear;
+
+  }
+  .day-air:hover .day-air-face {
+    filter: none;
+    opacity: 1;
+  }
+  .day-air-rest {
+    margin-left: 2px;
+    color: var(--ink-3);
+    font-size: 11px;
+  }
+  .day-air-go {
+    flex-shrink: 0;
+    color: var(--ink-3);
+    opacity: 0;
+    transform: translateX(-3px);
+    transition:
+      opacity 140ms linear,
+      transform 200ms var(--day-snap);
+  }
+  .day-air:hover .day-air-go,
+  .day-air:focus-visible .day-air-go {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* ---- the reach as a ring ----------------------------------------------------------------- */
+  .day-dial {
+    position: relative;
+    display: inline-flex;
+    width: 52px;
+    height: 52px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+
+    /* the ring itself; the icon inside stays in the flow */
+    > svg {
+      position: absolute;
+      inset: 0;
+    }
+  }
+  .day-dial-track {
+    fill: none;
+    stroke: color-mix(in srgb, var(--air) 18%, transparent);
+    stroke-width: 4;
+    transition: stroke 320ms linear;
+  }
+  /* still waiting for the window: nothing to count — a dashed ring and a clock */
+  .day-dial[data-held] .day-dial-track {
+    stroke: color-mix(in srgb, var(--air) 50%, transparent);
+    stroke-width: 2;
+    stroke-dasharray: 2 5;
+    stroke-linecap: round;
+  }
+  .day-dial-fill {
+    fill: none;
+    stroke: var(--air);
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-dasharray: var(--len);
+    stroke-dashoffset: calc(var(--len) * (1 - var(--fill)));
+    /* it draws itself as the card comes, and glides on with every «Ознакомился» */
+    animation: day-dial-draw 900ms var(--day-snap) 0.12s backwards;
+    transition:
+      stroke-dashoffset 700ms var(--day-snap),
+      stroke 320ms linear;
+  }
+  .day-dial-in {
+    position: relative;
+    display: inline-flex;
+    align-items: baseline;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 18px;
+    letter-spacing: -0.01em;
+  }
+  .day-dial-of {
+    color: var(--ink-3);
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .day-dial:is([data-held], [data-all]) .day-dial-in {
+    align-items: center;
+    color: var(--air);
+  }
+  .day-dial-tick {
+    animation: day-pop 360ms var(--day-pop) both;
+  }
+}
+
+@keyframes day-air-in {
+  from {
+    background-color: color-mix(in srgb, var(--air) 20%, transparent);
+  }
+}
+@keyframes day-dial-draw {
+  from {
+    stroke-dashoffset: var(--len);
+  }
+}

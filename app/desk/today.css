@@ -3,7 +3,7 @@
    in both themes — components/desk/today/day/*.
    - «Сейчас» near the top (the door, a meeting on or within half an hour), lit from its corner by
      its ink; the blocks with nothing to say as one strip of capsules; the day's figures as tiles with
-     one big number; the secretary's keypad, the people, «Лента дня» — all of one width.
+     one big number; the secretary's keypad, the people, «Эфир», «Лента дня» — all of one width.
    - Colour means «something is in the block»: a card's plate wears its ink, a capsule stays quiet.
    - Motion by transform and opacity; a row's height only once, as it comes and as it goes. Nothing
      loops where nothing happens: a state is a still dot, news rings three times, only what waits for
@@ -23,8 +23,8 @@
     gap: 16px;
   }
   /* the cards under «Сейчас»: one column in the screen's order — the work, the day's words, the
-     figures, the keypad, the people, the feed; from 1500 px of room the words, figures and feed
-     stand beside the work as a column of their own (D-214) */
+     figures, the keypad, the people, the air, the feed; from 1500 px of room the words, figures,
+     air and feed stand beside the work as a column of their own (D-214) */
   .day-cols {
     display: flex;
     min-width: 0;
@@ -59,8 +59,11 @@
     &[data-slot="people"] {
       order: 5;
     }
-    &[data-slot="feed"] {
+    &[data-slot="ether"] {
       order: 6;
+    }
+    &[data-slot="feed"] {
+      order: 7;
     }
   }
   @container (min-width: 1500px) {
@@ -579,13 +582,13 @@
       color 140ms linear,
       scale 320ms var(--day-pop);
 
-    /* only a capsule that leads somewhere answers the hand */
-    &:is(a):hover {
+    /* only a capsule that leads somewhere or does something answers the hand */
+    &:is(a, button):hover {
       color: var(--ink);
       background: color-mix(in srgb, var(--ink) 6%, var(--raise));
       box-shadow: 0 0 0 1px var(--line), var(--lift);
     }
-    &:is(a):active {
+    &:is(a, button):active {
       scale: 0.95;
       transition-duration: 80ms;
     }
@@ -1126,103 +1129,6 @@
     border-radius: 9999px;
     opacity: 0;
     animation: day-face-ring 1.2s var(--ease-out) 2;
-  }
-
-  /* ---- «Лента дня»: the day's pulse line and the rows on an axis --------------------------- */
-  .day-pulse {
-    position: relative;
-    height: 30px;
-    margin: 2px 0 6px;
-  }
-  .day-pulse-axis {
-    position: absolute;
-    top: 11px;
-    right: 0;
-    left: 0;
-    height: 1px;
-    background: var(--rule);
-  }
-  .day-pulse-past {
-    position: absolute;
-    top: 11px;
-    left: 0;
-    height: 1px;
-    background: color-mix(in srgb, var(--pen) 55%, transparent);
-    transform-origin: left center;
-    animation: day-fill 700ms var(--day-snap) both;
-  }
-  .day-pulse-dot {
-    position: absolute;
-    top: 8px;
-    width: 7px;
-    height: 7px;
-    margin-left: -3.5px;
-    border-radius: 9999px;
-    background: var(--tone);
-    box-shadow: 0 0 0 2px var(--raise);
-    animation: day-pop 300ms var(--day-pop) both;
-  }
-  .day-pulse-now {
-    position: absolute;
-    top: 4px;
-    width: 2px;
-    height: 15px;
-    margin-left: -1px;
-    border-radius: 2px;
-    background: var(--pen);
-  }
-  .day-pulse-tick {
-    position: absolute;
-    top: 18px;
-    color: var(--ink-3);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    transform: translateX(-50%);
-  }
-  .day-feed-scroll {
-    position: relative;
-    min-height: 0;
-    flex: 1;
-    overflow: hidden;
-  }
-  .day-feed-row {
-    grid-template-columns: 44px 14px minmax(0, 1fr) auto;
-  }
-  .day-axis {
-    position: relative;
-    display: flex;
-    height: 100%;
-    min-height: 20px;
-    align-items: center;
-    justify-content: center;
-
-    &::before {
-      content: "";
-      position: absolute;
-      top: -8px;
-      bottom: -8px;
-      left: 50%;
-      width: 1px;
-      background: var(--rule);
-    }
-    > i {
-      position: relative;
-      width: 8px;
-      height: 8px;
-      border-radius: 9999px;
-      background: var(--tone);
-      box-shadow: 0 0 0 2px var(--raise);
-    }
-  }
-  .day-pinned {
-    display: grid;
-    grid-template-columns: 26px minmax(0, 1fr);
-    column-gap: 10px;
-    margin-bottom: 6px;
-    padding: 9px 10px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--pen) 6%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pen) 18%, transparent);
   }
 
   /* ---- the first showing in a tab: one wave down the column, card by card; nothing spins ----- */

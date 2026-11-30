@@ -1,83 +1,133 @@
 "use client";
 
-import { Activity, CalendarDays, Check, CheckCheck, CircleCheck, Clock, Gift, Inbox, Megaphone, Play, Send, Sparkles, type LucideIcon } from "lucide-react";
+import { Activity, CalendarDays, ChevronDown, CircleCheck, Gift, Inbox, Megaphone, Play, Send, Sparkles, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 
-import { useDeskScope } from "@/components/desk/DeskScope";
-import { AQTOBE_OFFSET_MS, aqtobeDay, humanAqtobe } from "@/lib/ai/time";
-import { reachOf, splitEther } from "@/lib/desk/ether";
+import { RollingNumber } from "@/components/ui/RollingNumber";
+import {
+  dayLines,
+  dayMoves,
+  dayTally,
+  minuteOf,
+  moveHas,
+  pulseColumns,
+  shareOf,
+  SLOT_MINUTES,
+  SLOTS,
+  STAGES,
+  DAY_FROM,
+  type DayLine,
+  type DayMove,
+  type StageKind,
+  type TallyKind,
+} from "@/lib/desk/day-feed";
 import { shortWhen } from "@/lib/desk/home";
-import { loadStateOf } from "@/lib/desk/tasks";
-import { useEther, useHeldAnnouncements, type Announcement } from "@/lib/ether/queries";
 import { shortName } from "@/lib/people/names";
-import { isTeamMember, usePeople, type Person as TeamPerson } from "@/lib/people/queries";
-import { lineOf, type TvEvent, type TvKind, type TvLine } from "@/lib/tv/feed";
+import { pluralRu } from "@/lib/tasks/status-text";
+import type { TvEvent, TvKind } from "@/lib/tv/feed";
 
-import { BlockNote, RowsBone } from "../home/parts";
-import { Bar, Card, DayList, Ghost, Head, Mark, Person, Pill, toneOf, Unfold, useArrivals, type Ink } from "./kit";
+import { RowsBone } from "../home/parts";
+import { Card, Head, Mark, Person, Pill, toneOf, useArrivals, type Ink } from "./kit";
 
 /*
- * «Лента дня» (D-196): «Эфир» and «Лента» of the desk's «Сегодня» as one block — the working day as
- * a line with a dot for each move of the company, the announcement that matters pinned over the
- * day's moves with its reach, the moves themselves on an axis below.
+ * «Лента дня» (D-235): what the company did today, and nothing else — the announcements have a card
+ * of their own («Эфир», DayEther). The working day as a line of small columns, a brick an event at
+ * its quarter of an hour; the day's total as chips that sift the rows; the rows themselves — a task
+ * is one row that says how far it got today, its steps folded into a track.
  */
 
-/** What a move of the day is about, at a glance: its icon and its ink — the colours of the stages. */
-const FEED_KIND: Record<TvKind, { icon: LucideIcon; ink: Ink }> = {
-  task_sent: { icon: Send, ink: "sky" },
-  task_accepted: { icon: Play, ink: "ok" },
-  task_review: { icon: Inbox, ink: "pen" },
-  task_done: { icon: CircleCheck, ink: "ok" },
-  points: { icon: Sparkles, ink: "gold" },
-  announcement: { icon: Megaphone, ink: "pen" },
-  merch: { icon: Gift, ink: "gold" },
-  event: { icon: CalendarDays, ink: "sky" },
+/** What an event of the day is about, at a glance: its icon, its ink, its word. */
+const KIND: Record<TvKind, { icon: LucideIcon; ink: Ink; word: string }> = {
+  task_sent: { icon: Send, ink: "sky", word: "Новая задача" },
+  task_accepted: { icon: Play, ink: "violet", word: "В работе" },
+  task_review: { icon: Inbox, ink: "pen", word: "На проверке" },
+  task_done: { icon: CircleCheck, ink: "ok", word: "Готово" },
+  points: { icon: Sparkles, ink: "gold", word: "Очки" },
+  announcement: { icon: Megaphone, ink: "pen", word: "Объявление" },
+  merch: { icon: Gift, ink: "gold", word: "Награда" },
+  event: { icon: CalendarDays, ink: "sky", word: "Скоро" },
 };
 
-const TASK_KINDS: ReadonlySet<TvKind> = new Set(["task_sent", "task_accepted", "task_review", "task_done"]);
+/** The total's words: what happened, not where the tasks stand now — a task done today was also taken today. */
+const TALLY_WORD: Record<Exclude<TallyKind, "points">, string> = {
+  task_sent: "выдано",
+  task_accepted: "взяли",
+  task_review: "сдали",
+  task_done: "готово",
+};
+const TALLY_HINT: Record<TallyKind, string> = {
+  task_sent: "Выдано задач",
+  task_accepted: "Взяли в работу",
+  task_review: "Сдали на проверку",
+  task_done: "Принято как готовое",
+  points: "Начислено очков",
+};
 
-/** How many moves of the day stand in the card before «ещё N — вся лента». */
-const SHOWN = 8;
+/** How many moves of the day stand in the card before «Весь день». */
+const SHOWN = 7;
 /** The company moved this recently: the plate's corner beats. */
 const RECENT_MS = 5 * 60_000;
-
-/* -------------------------------------------------------------------------------------------- */
-/* The day's pulse line                                                                           */
-/* -------------------------------------------------------------------------------------------- */
-
-const DAY_FROM = 8 * 60;
-const DAY_TO = 19 * 60;
+/** Bricks in one column of the line; a busier quarter of an hour says its count in the hint. */
+const BRICKS = 5;
 const TICKS = [8, 11, 14, 17, 19] as const;
 
-/** Minutes since midnight on the Aqtobe wall clock (a fixed +05:00). */
-function minuteOf(at: Date): number {
-  return Math.floor((at.getTime() + AQTOBE_OFFSET_MS) / 60_000) % 1440;
-}
-/** Where a minute of the day stands on the 08–19 line, clamped to its ends. */
-function spot(minute: number): string {
-  return `${(Math.max(0, Math.min(1, (minute - DAY_FROM) / (DAY_TO - DAY_FROM))) * 100).toFixed(2)}%`;
+const pad = (n: number) => String(n).padStart(2, "0");
+const clock = (minute: number) => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
+const share = (value: number) => `${(value * 100).toFixed(2)}%`;
+
+/** A line in words, nominal — a name gives no gender: «Стас · готово «Отчёт»». */
+function wordsOf(line: DayLine): string {
+  const what = line.kind === "points" && line.amount ? `+${line.amount}` : KIND[line.kind].word.toLowerCase();
+  return `${shortName(line.name)} · ${what}${line.detail ? ` «${line.detail}»` : ""}`;
 }
 
-/** The working day as a line: each move of the company a dot at its time in its ink, a stroke at now. Nothing loops. */
-function PulseLine({ lines, now }: { lines: readonly TvLine[]; now: Date }) {
-  const nowAt = spot(minuteOf(now));
+/* -------------------------------------------------------------------------------------------- */
+/* The day's line                                                                                 */
+/* -------------------------------------------------------------------------------------------- */
+
+/**
+ * The working day, 08–19: a column a quarter of an hour, a brick an event in its ink, a stroke at
+ * now. The bricks rise once as the card comes; nothing loops. `hot` — the events under the hand
+ * (a row's, or a brick's own): the rest step back; `only` — the kind the total sifts by.
+ */
+function PulseLine({ lines, now, hot, only, onHot }: { lines: readonly DayLine[]; now: Date; hot: ReadonlySet<string> | null; only: TvKind | null; onHot: (ids: string[] | null) => void }) {
+  const columns = useMemo(() => pulseColumns(lines), [lines]);
+  const nowAt = share(shareOf(minuteOf(now)));
   return (
-    <div className="day-pulse" role="img" aria-label={`События дня по времени: ${lines.length}`} data-testid="today-feed-pulse">
+    <div className="day-pulse" role="img" aria-label={`События дня по времени: ${lines.length}`} data-sift={hot || only ? "" : undefined} data-testid="today-feed-pulse">
+      <div className="day-pulse-field">
+        {columns.map((column, index) => {
+          const from = DAY_FROM + column.slot * SLOT_MINUTES;
+          const bricks = column.lines.slice(-BRICKS);
+          return (
+            <span
+              key={column.slot}
+              className="day-pulse-col"
+              style={{ left: share(column.slot / SLOTS), width: share(1 / SLOTS), "--col-i": index } as CSSProperties}
+              title={column.lines.length > BRICKS ? `${clock(from)}–${clock(from + SLOT_MINUTES)} · событий: ${column.lines.length}` : undefined}
+            >
+              {bricks.map((line) => (
+                <i
+                  key={line.id}
+                  className="day-brick"
+                  style={toneOf(KIND[line.kind].ink)}
+                  data-on={(hot ? hot.has(line.id) : only ? line.kind === only : false) ? "" : undefined}
+                  title={`${shortWhen(line.at, now)} · ${wordsOf(line)}`}
+                  onMouseEnter={() => onHot([line.id])}
+                  onMouseLeave={() => onHot(null)}
+                />
+              ))}
+            </span>
+          );
+        })}
+        <span className="day-pulse-now" style={{ left: nowAt }} />
+      </div>
       <span className="day-pulse-axis" />
       <span className="day-pulse-past" style={{ width: nowAt }} />
-      {lines.map((line) => (
-        <span
-          key={line.id}
-          className="day-pulse-dot"
-          style={{ ...toneOf(FEED_KIND[line.kind].ink), left: spot(minuteOf(line.at)) }}
-          title={`${shortWhen(line.at, now)} · ${wordsOf(line)}`}
-        />
-      ))}
-      <span className="day-pulse-now" style={{ left: nowAt }} />
       {TICKS.map((hour) => (
-        <span key={hour} className="day-pulse-tick" style={{ left: spot(hour * 60) }}>
+        <span key={hour} className="day-pulse-tick" style={{ left: share(shareOf(hour * 60)) }}>
           {hour}
         </span>
       ))}
@@ -86,31 +136,83 @@ function PulseLine({ lines, now }: { lines: readonly TvLine[]; now: Date }) {
 }
 
 /* -------------------------------------------------------------------------------------------- */
-/* The block                                                                                      */
+/* The day's total                                                                                */
 /* -------------------------------------------------------------------------------------------- */
 
-/** The announcement on top: the one waiting for the delivery window (with the moment it goes), else today's last. */
-type Pin = { item: Announcement; until: string | null };
+/** The day in small figures; one pressed leaves only its kind in the rows and on the line, pressed again — all of them. */
+function Tally({ lines, only, onOnly }: { lines: readonly DayLine[]; only: TvKind | null; onOnly: (kind: TvKind | null) => void }) {
+  const tally = useMemo(() => dayTally(lines), [lines]);
+  if (tally.length === 0) return null;
+  return (
+    <div className="day-tally" role="group" aria-label="Итог дня" data-testid="today-feed-tally">
+      {tally.map((entry) => {
+        const kind = KIND[entry.kind];
+        const on = only === entry.kind;
+        const points = entry.kind === "points";
+        return (
+          <button
+            key={entry.kind}
+            type="button"
+            className="day-chip desk-focus"
+            style={toneOf(kind.ink)}
+            aria-pressed={on}
+            title={`${TALLY_HINT[entry.kind]}: ${points ? entry.amount : entry.count} — ${on ? "показать всё" : "показать только это"}`}
+            onClick={() => onOnly(on ? null : entry.kind)}
+            data-testid="today-feed-chip"
+            data-kind={entry.kind}
+          >
+            <span>
+              <kind.icon size={14} strokeWidth={2.25} aria-hidden />
+              <b className="nums">
+                {points ? "+" : null}
+                <RollingNumber value={points ? entry.amount : entry.count} />
+              </b>
+            </span>
+            {points ? pluralRu(entry.amount, ["очко", "очка", "очков"]) : TALLY_WORD[entry.kind as Exclude<TallyKind, "points">]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
-const squash = (text: string | null | undefined) => (text ?? "").trim().replace(/\s+/g, " ");
+/* -------------------------------------------------------------------------------------------- */
+/* The rows                                                                                       */
+/* -------------------------------------------------------------------------------------------- */
 
 /**
- * The wall's line of an announcement is born with it, in one transaction (tv_events_announcement):
- * the same moment, its words squashed and cut to 120 with «…» (lib/tv/feed). Both must agree — two
- * announcements of one second are told apart by their words.
+ * How far a task got today: four places of a task's way, the passed ones filled, the stage's own
+ * icon where it stands now, its word beside. The hint tells each step of today with its time.
  */
-function isLineOf(line: TvLine, item: Announcement): boolean {
-  if (line.kind !== "announcement") return false;
-  if (Math.abs(line.at.getTime() - new Date(item.created_at).getTime()) > 5_000) return false;
-  const words = squash(item.transcript);
-  const detail = line.detail ?? "";
-  return detail.endsWith("…") ? words.startsWith(detail.slice(0, -1)) : words === detail;
+function StageTrack({ move, now }: { move: Extract<DayMove, { type: "task" }>; now: Date }) {
+  const at = STAGES.indexOf(move.stage);
+  const kind = KIND[move.stage];
+  const steps = move.steps.map((step) => `${shortWhen(step.at, now)} — ${KIND[step.kind].word.toLowerCase()}`).join("\n");
+  return (
+    <span className="day-track" style={toneOf(kind.ink)} title={steps} data-stage={move.stage}>
+      <span className="day-track-way" aria-hidden>
+        {STAGES.map((stage: StageKind, index) => (
+          <Fragment key={stage}>
+            {index > 0 ? <i className="day-track-link" data-on={index <= at ? "" : undefined} /> : null}
+            {index === at ? (
+              // a new step is a new icon: it pops into its place (only on a row that has just moved)
+              <span key={move.id} className="day-track-now">
+                <kind.icon size={14} strokeWidth={2.25} />
+              </span>
+            ) : (
+              <i className="day-track-dot" data-on={index < at ? "" : undefined} />
+            )}
+          </Fragment>
+        ))}
+      </span>
+      <span className="day-track-word">{kind.word}</span>
+    </span>
+  );
 }
 
-/** A line's words, nominal — a name gives no gender: «новая задача», «готово», «очки». */
-function wordsOf(line: TvLine): string {
-  return line.kind === "points" && line.amount ? "очки" : line.label.charAt(0).toLowerCase() + line.label.slice(1);
-}
+const UNFOLD = { height: { duration: 0.23, ease: [0.2, 0.8, 0.2, 1] }, opacity: { duration: 0.19, delay: 0.04 } } as const;
+const FOLD = { height: { duration: 0.16, ease: [0.4, 0, 1, 1] }, opacity: { duration: 0.12 } } as const;
+const SLIDE = { type: "spring", stiffness: 520, damping: 42, mass: 0.9 } as const;
 
 export function DayFeed({
   events,
@@ -118,294 +220,222 @@ export function DayFeed({
   failed,
   note,
   now,
+  idOf,
   taskOf,
   onOpenTask,
-  onAnnounce,
+  etherHrefOf,
   index,
 }: {
+  /** the day's events of the wall (`useTvDay`); another day's are left out here */
   events: readonly TvEvent[];
   loading: boolean;
   failed: boolean;
   note: ReactNode;
   now: Date;
+  /** a person's id by the name the wall knows them by (their photo); a name two people share finds none */
+  idOf: (name: string) => string | null;
+  /** an event that carries no task finds it by its title among the director's own */
   taskOf: (title: string | null) => string | null;
   onOpenTask: (id: string) => void;
-  onAnnounce: () => void;
+  /** where an announcement of the feed opens in «Эфир» */
+  etherHrefOf: (line: DayLine) => string;
   index: number;
 }) {
-  const { role } = useDeskScope();
-  const director = role === "director";
-  const ether = useEther();
-  // only the director reads the outbox (RLS): what still waits for the window
-  const held = useHeldAnnouncements(director);
-  const people = usePeople();
-  const etherLoad = loadStateOf(ether);
+  const lines = useMemo(() => dayLines(events, now), [events, now]);
+  const moves = useMemo(() => dayMoves(lines), [lines]);
 
-  const team = useMemo(() => (people.data ? people.data.filter(isTeamMember) : null), [people.data]);
-  // the wall knows a name, not an id: a unique name still finds its photo
-  const idByName = useMemo(() => {
-    const ids = new Map<string, string | null>();
-    for (const person of people.data ?? []) ids.set(person.full_name, ids.has(person.full_name) ? null : person.id);
-    return ids;
-  }, [people.data]);
+  // the total sifts: one kind, or all of them
+  const [only, setOnly] = useState<TvKind | null>(null);
+  // a kind whose last event left the day (a task deleted) is no sieve any more
+  const sieve = only && lines.some((line) => line.kind === only) ? only : null;
+  // the events under the hand: a row lights its bricks, a brick its row
+  const [hotIds, setHotIds] = useState<string[] | null>(null);
+  const hot = useMemo(() => (hotIds ? new Set(hotIds) : null), [hotIds]);
 
-  // the wall keeps its last few whatever their day; the desk's day is today's only (D-154)
-  const today = useMemo(() => {
-    const day = aqtobeDay(now);
-    return events.map((event) => lineOf(event, false)).filter((line) => aqtobeDay(line.at) === day);
-  }, [events, now]);
+  const sifted = useMemo(() => (sieve ? moves.filter((move) => moveHas(move, sieve)) : moves), [moves, sieve]);
 
-  const pin = useMemo<Pin | null>(() => {
-    const parts = splitEther(ether.data ?? [], held.data, now);
-    const waiting = parts.held[0];
-    if (waiting) return { item: waiting.item, until: waiting.until };
-    const last = parts.sent[0];
-    return last && aqtobeDay(new Date(last.created_at)) === aqtobeDay(now) ? { item: last, until: null } : null;
-  }, [ether.data, held.data, now]);
-
-  // the pinned announcement is not told twice: its own line of the wall leaves the list
-  const rows = useMemo(() => (pin ? today.filter((line) => !isLineOf(line, pin.item)) : today), [today, pin]);
-
-  const recent = today.some((line) => now.getTime() - line.at.getTime() < RECENT_MS);
-
-  // «Объявить»: each press plays two arcs out of the megaphone, once
-  const [arcs, setArcs] = useState(0);
-
+  const recent = lines.some((line) => now.getTime() - line.at.getTime() < RECENT_MS);
   const ready = !loading && !failed;
-  const quiet = ready && rows.length === 0 && !pin && etherLoad.kind !== "loading" && etherLoad.kind !== "failed";
 
   return (
     <Card ink="sky" index={index} testId="today-feed">
-      {/* the corner beats as the first move of five minutes comes; the head is never re-mounted for
-          the next one — that would take the keyboard's focus off «Объявить» under the director's hand */}
-      <Head icon={Activity} sign="ether" title="Лента дня" href="/desk/ether" corner={recent ? "news" : null}>
-        {director ? (
-          <Ghost
-            icon={Megaphone}
-            pen
-            arcs={arcs}
-            onPress={() => {
-              setArcs((n) => n + 1);
-              onAnnounce();
-            }}
-            title="Строка поручения начнётся со слова «всем»"
-            testId="home-ether-announce"
-          >
-            Объявить
-          </Ghost>
-        ) : null}
-      </Head>
-      {failed ? null : <PulseLine lines={today} now={now} />}
+      <Head icon={Activity} title="Лента дня" corner={recent ? "news" : null} />
+      {failed ? null : <PulseLine lines={lines} now={now} hot={hot} only={sieve} onHot={setHotIds} />}
       {note}
-      <BlockNote state={etherLoad} failed="Эфир не загрузился" now={now} onRetry={() => void ether.refetch()} />
-      {etherLoad.kind === "loading" ? null : <Pinned pin={pin} team={team} now={now} />}
-      {loading ? (
-        <RowsBone rows={4} height={34} />
-      ) : ready ? (
-        <FeedRows rows={rows} now={now} ether={ether.data} idByName={idByName} taskOf={taskOf} onOpenTask={onOpenTask} />
-      ) : null}
-      {quiet ? (
+      {loading ? <RowsBone rows={4} height={34} /> : null}
+      {ready ? <Tally lines={lines} only={sieve} onOnly={setOnly} /> : null}
+      {ready && moves.length > 0 ? <FeedRows moves={sifted} lines={lines} now={now} hot={hot} idOf={idOf} taskOf={taskOf} onOpenTask={onOpenTask} etherHrefOf={etherHrefOf} onHot={setHotIds} /> : null}
+      {ready && moves.length === 0 ? (
         <p className="py-2 text-[13px] leading-5" data-testid="today-feed-empty">
           <span className="font-medium">Пока тихо</span>
-          {director ? <span className="day-muted block text-[12px] leading-4">Начните поручение со слова «всем» — его получит вся команда</span> : null}
+          <span className="day-muted block text-[12px] leading-4">Здесь встанет день компании: кто взял задачу, кто сдал, кому начислены очки</span>
         </p>
       ) : null}
     </Card>
   );
 }
 
-/* -------------------------------------------------------------------------------------------- */
-/* The pinned announcement                                                                        */
-/* -------------------------------------------------------------------------------------------- */
-
-const UNFOLD = { height: { duration: 0.23, ease: [0.2, 0.8, 0.2, 1] }, opacity: { duration: 0.19, delay: 0.04 } } as const;
-const FOLD = { height: { duration: 0.16, ease: [0.4, 0, 1, 1] }, opacity: { duration: 0.12 } } as const;
-
 /**
- * Mounted once the announcements are in: what stands then is the first paint and stays still; a
- * pin that comes later unfolds, a new announcement in its place lights once.
- */
-function Pinned({ pin, team, now }: { pin: Pin | null; team: readonly TeamPerson[] | null; now: Date }) {
-  const fresh = useArrivals(pin ? [pin.item.id] : []);
-  return (
-    <AnimatePresence initial={false}>
-      {pin ? (
-        <motion.div
-          key="pin"
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1, transition: UNFOLD }}
-          exit={{ height: 0, opacity: 0, transition: FOLD }}
-          style={{ overflow: "hidden" }}
-        >
-          <Link
-            key={pin.item.id}
-            href={`/desk/ether?id=${encodeURIComponent(pin.item.id)}`}
-            prefetch={false}
-            className="day-pinned"
-            title={pin.item.transcript}
-            data-testid="home-ether-row"
-            data-held={pin.until ? "" : undefined}
-            data-fresh={fresh.has(pin.item.id) ? "" : undefined}
-          >
-            <span className="pt-0.5">
-              <Mark icon={Megaphone} ink="pen" size={16} />
-            </span>
-            <span className="flex min-w-0 flex-col gap-1.5">
-              <span className="line-clamp-2 text-[13px] leading-5 [overflow-wrap:anywhere]">{pin.item.transcript}</span>
-              <span className="day-muted flex min-w-0 items-center gap-2 text-[12px]">
-                <span className="nums">{shortWhen(new Date(pin.item.created_at), now)}</span>
-                {pin.until ? <Held until={pin.until} now={now} /> : <Reach item={pin.item} team={team} />}
-              </span>
-            </span>
-          </Link>
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
-  );
-}
-
-/** Waits for the delivery window (D-38): when it goes, in the pen — the director may send it now in «Эфир». */
-function Held({ until, now }: { until: string; now: Date }) {
-  const words = humanAqtobe(new Date(until), now);
-  return (
-    <span title={`Ждёт окна доставки: уйдёт ${words} — отправить сейчас можно в «Эфире»`}>
-      <Pill ink="pen" icon={Clock}>
-        уйдёт {words.split(" ").at(-1)}
-      </Pill>
-    </span>
-  );
-}
-
-/**
- * Reach among the people working now — «3 из 9», never «10 из 9» (an ack of somebody since gone
- * counts for nobody); all of them — a double tick. The team not loaded yet — the count alone.
- */
-function Reach({ item, team }: { item: Announcement; team: readonly TeamPerson[] | null }) {
-  const reach = team ? reachOf(item.acks, team) : null;
-  if (!reach || reach.of === 0) {
-    return (
-      <span className="nums inline-flex items-center gap-1" data-testid="home-ether-reach">
-        <Check size={14} aria-hidden />
-        ознакомились: {item.acks.length}
-      </span>
-    );
-  }
-  if (reach.seen >= reach.of) {
-    return (
-      <span className="inline-flex items-center gap-1" style={{ color: "var(--ok-ink)" }} title="Ознакомились все" data-testid="home-ether-reach">
-        <CheckCheck size={14} aria-hidden /> ознакомились все
-      </span>
-    );
-  }
-  return (
-    <span
-      className="inline-flex min-w-0 items-center gap-2"
-      title={`Не ознакомились: ${reach.missing.map((person) => shortName(person.full_name)).join(", ")}`}
-      data-testid="home-ether-reach"
-    >
-      <Bar value={reach.seen} of={reach.of} ink="ok" className="w-16 shrink-0" />
-      <span className="nums truncate">
-        {reach.seen} из {reach.of} ознакомились
-      </span>
-    </span>
-  );
-}
-
-/* -------------------------------------------------------------------------------------------- */
-/* The day's moves                                                                                */
-/* -------------------------------------------------------------------------------------------- */
-
-/**
- * Mounted once the wall's feed is in, so the rows standing then are the first paint and stand still;
- * a move that comes later unfolds the card and lights «только что». A line about a task the
- * director gave opens it (the wall's event carries no id: the task is found by its title among his
- * own); an announcement opens in «Эфир».
+ * Mounted once the day is in, so the rows standing then are the first paint and stand still; a move
+ * that comes later unfolds the card, a task that takes a step slides up to the top, and both wear
+ * the marker of «только что». Seven moves stand in the card; «Весь день» unfolds the rest in place.
  */
 function FeedRows({
-  rows,
+  moves,
+  lines,
   now,
-  ether,
-  idByName,
+  hot,
+  idOf,
   taskOf,
   onOpenTask,
+  etherHrefOf,
+  onHot,
 }: {
-  rows: readonly TvLine[];
+  moves: readonly DayMove[];
+  lines: readonly DayLine[];
   now: Date;
-  ether: readonly Announcement[] | undefined;
-  idByName: ReadonlyMap<string, string | null>;
+  hot: ReadonlySet<string> | null;
+  idOf: (name: string) => string | null;
   taskOf: (title: string | null) => string | null;
   onOpenTask: (id: string) => void;
+  etherHrefOf: (line: DayLine) => string;
+  onHot: (ids: string[] | null) => void;
 }) {
-  const ids = useMemo(() => rows.map((line) => line.id), [rows]);
+  const ids = useMemo(() => lines.map((line) => line.id), [lines]);
   const fresh = useArrivals(ids);
-  const more = rows.length - SHOWN;
+  const [open, setOpen] = useState(false);
+  const rows = open ? moves : moves.slice(0, SHOWN);
+  const more = moves.length - SHOWN;
   return (
-    <div className="day-feed-scroll">
-      <DayList testId="today-feed-list">
-        {rows.slice(0, SHOWN).map((line) => {
-          const kind = FEED_KIND[line.kind];
-          const points = line.kind === "points" && line.amount ? `+${line.amount}` : null;
-          const words = wordsOf(line);
-          const detail = line.detail ? ` «${line.detail}»` : "";
-          const name = shortName(line.name);
-          const body = (
-            <>
-              <span className="day-when">{now.getTime() - line.at.getTime() < 60_000 ? "сейчас" : shortWhen(line.at, now)}</span>
-              <span className="day-axis" style={toneOf(kind.ink)}>
-                <i />
-              </span>
-              <span className="flex min-w-0 items-center gap-2">
-                <Person id={idByName.get(line.name) ?? null} name={line.name} size={20} />
-                <span className="min-w-0 truncate" title={`${name} · ${words}${detail}`}>
-                  {name}
-                  <span className="day-muted">
-                    {" "}
-                    · {words}
-                    {detail}
-                  </span>
-                </span>
-              </span>
-              {points ? (
-                <Pill ink="gold" icon={Sparkles}>
-                  {points}
-                </Pill>
-              ) : (
-                <Mark icon={kind.icon} ink={kind.ink} title={line.label} />
-              )}
-            </>
-          );
-          const shared = {
-            className: "day-row day-feed-row",
-            "data-testid": "today-feed-row",
-            "data-kind": line.kind,
-            "data-fresh": fresh.has(line.id) ? "" : undefined,
-          };
-          const taskId = TASK_KINDS.has(line.kind) ? taskOf(line.detail) : null;
-          const said = line.kind === "announcement" ? ether?.find((item) => isLineOf(line, item)) : undefined;
-          return (
-            <Unfold key={line.id}>
-              {taskId ? (
-                <button type="button" {...shared} data-task="" onClick={() => onOpenTask(taskId)}>
-                  {body}
-                </button>
-              ) : line.kind === "announcement" ? (
-                <Link href={said ? `/desk/ether?id=${encodeURIComponent(said.id)}` : "/desk/ether"} prefetch={false} {...shared}>
-                  {body}
-                </Link>
-              ) : (
-                <div {...shared}>{body}</div>
-              )}
-            </Unfold>
-          );
-        })}
-        {more > 0 ? (
-          <Unfold key="more">
-            <Link href="/desk/ether" prefetch={false} className="day-row day-muted" style={{ gridTemplateColumns: "1fr" }} data-testid="today-feed-more">
-              ещё {more} — вся лента
-            </Link>
-          </Unfold>
-        ) : null}
-      </DayList>
-    </div>
+    <>
+      {/* a row that goes from under the hand takes no leave of its own: the list's does */}
+      <ul className="day-list" data-testid="today-feed-list" onMouseLeave={() => onHot(null)}>
+        <AnimatePresence initial={false}>
+          {rows.map((move) => (
+            <motion.li
+              key={move.key}
+              layout="position"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1, transition: UNFOLD }}
+              exit={{ height: 0, opacity: 0, transition: FOLD }}
+              transition={{ layout: SLIDE }}
+              style={{ overflow: "hidden" }}
+            >
+              <MoveRow
+                move={move}
+                now={now}
+                fresh={fresh.has(move.id)}
+                hot={hot ? move.ids.some((id) => hot.has(id)) : false}
+                idOf={idOf}
+                taskOf={taskOf}
+                onOpenTask={onOpenTask}
+                etherHrefOf={etherHrefOf}
+                onHot={onHot}
+              />
+            </motion.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+      {more > 0 ? (
+        <button type="button" className="day-more desk-focus" aria-expanded={open} onClick={() => setOpen((was) => !was)} data-testid="today-feed-more">
+          <ChevronDown size={14} aria-hidden />
+          {open ? "Свернуть" : `Весь день · ещё ${more}`}
+        </button>
+      ) : null}
+    </>
   );
+}
+
+/**
+ * One move of the day. A task opens in the panel, an announcement in «Эфир»; anything else is told
+ * and leads nowhere. A row that has just moved wears the journal's marker once.
+ */
+function MoveRow({
+  move,
+  now,
+  fresh,
+  hot,
+  idOf,
+  taskOf,
+  onOpenTask,
+  etherHrefOf,
+  onHot,
+}: {
+  move: DayMove;
+  now: Date;
+  fresh: boolean;
+  hot: boolean;
+  idOf: (name: string) => string | null;
+  taskOf: (title: string | null) => string | null;
+  onOpenTask: (id: string) => void;
+  etherHrefOf: (line: DayLine) => string;
+  onHot: (ids: string[] | null) => void;
+}) {
+  const kind = move.type === "task" ? move.stage : move.line.kind;
+  const name = move.type === "task" ? move.name : move.line.name;
+  const about = move.type === "task" ? move.title : move.line.detail;
+  const Glyph = KIND[kind].icon;
+  // a meeting is nobody's: its sign stands where a face would
+  const nobody = kind === "event";
+  const body = (
+    <>
+      {/* a new step is a new marker: it plays over the row and goes */}
+      {fresh ? <span key={move.id} aria-hidden className="day-move-flash" /> : null}
+      <span className="day-when">{now.getTime() - move.at.getTime() < 60_000 ? "сейчас" : shortWhen(move.at, now)}</span>
+      <span className="flex min-w-0 items-center gap-2">
+        {nobody ? <Mark icon={Glyph} ink={KIND[kind].ink} size={16} /> : <Person id={idOf(name)} name={name} size={22} />}
+        <span className="min-w-0 truncate" title={`${shortName(name)}${about ? ` · ${about}` : ""}`}>
+          {nobody ? null : <span className="font-medium">{shortName(name)}</span>}
+          {about ? (
+            <span className="day-muted">
+              {nobody ? "" : " · "}
+              {about}
+            </span>
+          ) : null}
+        </span>
+      </span>
+      {move.type === "task" ? (
+        <StageTrack move={move} now={now} />
+      ) : kind === "points" && move.line.amount ? (
+        <Pill ink="gold" icon={Sparkles}>
+          +{move.line.amount}
+        </Pill>
+      ) : (
+        <span className="day-track" style={toneOf(KIND[kind].ink)}>
+          {/* a meeting already wears its sign where a face would stand */}
+          {nobody ? null : (
+            <span className="day-track-now" aria-hidden>
+              <Glyph size={14} strokeWidth={2.25} />
+            </span>
+          )}
+          <span className="day-track-word">{KIND[kind].word}</span>
+        </span>
+      )}
+    </>
+  );
+  const shared = {
+    className: "day-row day-move",
+    "data-testid": "today-feed-row",
+    "data-kind": kind,
+    "data-moved": fresh ? "" : undefined,
+    "data-hot": hot ? "" : undefined,
+    onMouseEnter: () => onHot(move.ids),
+    onMouseLeave: () => onHot(null),
+  };
+  const taskId = move.type === "task" ? (move.taskId ?? taskOf(move.title)) : null;
+  if (taskId) {
+    return (
+      <button type="button" {...shared} data-task="" onClick={() => onOpenTask(taskId)}>
+        {body}
+      </button>
+    );
+  }
+  if (move.type === "line" && kind === "announcement") {
+    return (
+      <Link href={etherHrefOf(move.line)} prefetch={false} {...shared}>
+        {body}
+      </Link>
+    );
+  }
+  return <div {...shared}>{body}</div>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCheck, ConciergeBell, Trophy, Coffee } from "lucide-react";
+import { CheckCheck, ConciergeBell, Megaphone, Trophy, Coffee } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 
@@ -23,9 +23,10 @@ import { formatNum } from "@/lib/desk/format";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
 import { useCalendar } from "@/lib/calendar/queries";
-import { humanAqtobe } from "@/lib/ai/time";
+import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
 import { useTeamDailyReportDay } from "@/lib/daily-report/queries";
 import { todayYmd } from "@/lib/datetime/calendar";
+import { announcementOfLine } from "@/lib/desk/ether";
 import { messagesOf, topOf } from "@/lib/desk/home";
 import { useSecretaries } from "@/lib/errands/queries";
 import { useRating } from "@/lib/points/queries";
@@ -56,7 +57,7 @@ import { directorScreen, directorTabOf } from "@/lib/tasks/overview";
 import { useMe, useSentTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useRemindersToday } from "@/lib/notes/reminders";
 import { isOverdue } from "@/lib/tasks/status-text";
-import { useTvFeed } from "@/lib/tv/queries";
+import { useTvDay } from "@/lib/tv/queries";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNow } from "@/lib/useNow";
 import { useAnswerVisit } from "@/lib/visits/mutations";
@@ -66,6 +67,7 @@ import { awaitingDirector, unreadMessages } from "@/lib/visits/text";
 import { addressOf } from "@/components/desk/team/shared";
 
 import { DayAgenda, agendaOf } from "./day/DayAgenda";
+import { DayEther, useDayEther } from "./day/DayEther";
 import { DayFeed } from "./day/DayFeed";
 import { ReportsFailedTile, ReportsTile, WeekTile } from "./day/DayFigures";
 import { DayMessages } from "./day/DayMessages";
@@ -237,7 +239,9 @@ function TodayView({
   const reports = useTeamDailyReportDay(today, me.companyId);
   const calendar = useCalendar();
   const visits = useVisits();
-  const feed = useTvFeed();
+  // the whole day of the company, not the wall's last few (D-235)
+  const feed = useTvDay(aqtobeDay(now));
+  const air = useDayEther(now);
   const answerVisit = useAnswerVisit();
   const disputes = useOpenDisputes(pointsEnabled);
   const resolve = useResolveDispute();
@@ -367,6 +371,7 @@ function TodayView({
   const loadsMissing = loadStateOf(teamWork).kind === "failed";
   const calendarLoad = blockLoad(calendar);
   const feedLoad = blockLoad(feed);
+  const airLoad = blockLoad(air.query);
   const reportsLoad = blockLoad(reports);
   const receptionLoad = blockLoad(visits);
 
@@ -529,6 +534,13 @@ function TodayView({
     return map;
   }, [all]);
   const taskOfTitle = (title: string | null) => (title ? (byTitle.get(title.trim().toLowerCase()) ?? null) : null);
+  // the wall knows a name, not an id: a unique name still finds its photo
+  const idByName = useMemo(() => {
+    const ids = new Map<string, string | null>();
+    for (const person of people.data ?? []) ids.set(person.full_name, ids.has(person.full_name) ? null : person.id);
+    return ids;
+  }, [people.data]);
+  const announce = useCallback(() => useComposeStore.getState().request("Всем: "), []);
   const dueList = useMemo(() => [...dueToday].sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? "")), [dueToday]);
   // «Напомню сегодня · N» (D-177): the director's own reminders, the same small read as the desk's ring
   const reminders = useRemindersToday(me.userId, now);
@@ -673,6 +685,15 @@ function TodayView({
       more: later ? `ближайшая ${humanAqtobe(new Date(later.starts_at), now)} — «${later.title}»` : undefined,
       href: "/desk/calendar",
     });
+  }
+  // «Эфир» with no announcement today is a capsule; the director's capsule starts one (D-235)
+  const airKnown = airLoad.kind !== "loading" && airLoad.kind !== "failed";
+  if (airKnown && !air.pin) {
+    quiet.push(
+      air.director
+        ? { key: "ether", icon: Megaphone, ink: "pen", text: "Объявлений сегодня нет", more: "объявить", onPress: announce, hint: "Строка поручения начнётся со слова «всем» — объявление получит вся команда" }
+        : { key: "ether", icon: Megaphone, ink: "pen", text: "Объявлений сегодня нет", href: "/desk/ether" },
+    );
   }
   const noSecretary = secretaries.data !== undefined && secretaries.data.length === 0;
   if (noSecretary) quiet.push({ key: "secretary", icon: ConciergeBell, ink: "muted", text: "Секретаря нет", more: "добавить в «Команде»", href: "/desk/team" });
@@ -837,6 +858,21 @@ function TodayView({
               }
             />
             }
+            ether={
+              airKnown && !air.pin ? null : (
+                <DayEther
+                  pin={air.pin}
+                  more={air.more}
+                  team={air.team}
+                  director={air.director}
+                  loading={airLoad.kind === "loading"}
+                  note={noteOf(airLoad, "Эфир не загрузился", () => void air.query.refetch())}
+                  now={now}
+                  onAnnounce={announce}
+                  index={0}
+                />
+              )
+            }
             feed={
             <DayFeed
               events={feed.data ?? []}
@@ -844,9 +880,13 @@ function TodayView({
               failed={feedLoad.kind === "failed"}
               note={noteOf(feedLoad, "Лента не загрузилась", () => void feed.refetch())}
               now={now}
+              idOf={(name) => idByName.get(name) ?? null}
               taskOf={taskOfTitle}
               onOpenTask={openTask}
-              onAnnounce={() => useComposeStore.getState().request("Всем: ")}
+              etherHrefOf={(line) => {
+                const said = announcementOfLine(line, air.query.data ?? []);
+                return said ? `/desk/ether?id=${encodeURIComponent(said.id)}` : "/desk/ether";
+              }}
               index={0}
             />
             }

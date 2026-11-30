@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
+import { AQTOBE_OFFSET_MS } from "@/lib/ai/time";
 import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database, Json } from "@/lib/supabase/types";
@@ -18,6 +19,7 @@ import { isTvKind, type TvEvent, type TvPayload } from "./feed";
 
 export const tvKeys = {
   feed: ["tv", "feed"] as const,
+  day: (day: number) => ["tv", "day", day] as const,
   summary: (guest: boolean) => ["tv", "summary", guest] as const,
   state: ["tv", "state"] as const,
   focus: ["tv", "focus"] as const,
@@ -67,6 +69,40 @@ export function useTvFeed() {
   return useRealtimeQuery<TvEvent[]>({
     queryKey: tvKeys.feed,
     queryFn: fetchFeed,
+    channel: { table: "tv_events" },
+  });
+}
+
+/** The desk's «Лента дня» reads the whole day, not the wall's last few: a busy day is still under the cap. */
+const DAY_LIMIT = 300;
+
+async function fetchDay(day: number): Promise<TvEvent[]> {
+  const supabase = createBrowserSupabase();
+  const { data, error } = await supabase
+    .from("tv_events")
+    .select("id, kind, created_at, payload, payload_guest, task_id")
+    // the first moment of the Aqtobe day, in UTC
+    .gte("created_at", new Date(day * 86_400_000 - AQTOBE_OFFSET_MS).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(DAY_LIMIT);
+  if (error) throw new Error(error.message);
+  return (data ?? [])
+    .filter((row) => isTvKind(row.kind))
+    .map((row) => ({
+      id: row.id,
+      kind: row.kind as TvEvent["kind"],
+      created_at: row.created_at,
+      payload: payloadOf(row.payload),
+      payload_guest: payloadOf(row.payload_guest),
+      task_id: row.task_id,
+    }));
+}
+
+/** Every event of an Aqtobe day (`aqtobeDay`), the newest first — the director's «Лента дня» (D-235). */
+export function useTvDay(day: number) {
+  return useRealtimeQuery<TvEvent[]>({
+    queryKey: tvKeys.day(day),
+    queryFn: () => fetchDay(day),
     channel: { table: "tv_events" },
   });
 }

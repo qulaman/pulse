@@ -46,15 +46,34 @@ async function checkToday(ctx: Ctx) {
     [["home-messages", "today-quiet-messages"], "«Сообщения»"],
     [["today-agenda", "today-quiet-agenda", "today-meeting"], "«Встречи и сроки»"],
     [["home-secretary", "today-quiet-secretary"], "«Заявки»"],
+    // «Эфир» is a card of its own (D-235): today's announcement, or a capsule on a day with none
+    [["home-ether", "today-quiet-ether"], "«Эфир»"],
   ] as const) {
     const counts = await Promise.all(forms.map((id) => page.getByTestId(id).count()));
     const shown = forms.filter((_, at) => (counts[at] ?? 0) > 0);
     record(`сегодня: блок ${name} — карточкой или капсулой`, shown.length >= 1, shown.join(", ") || "нет");
   }
-  // a card wears its icon on a plate of its ink; «Эфир» lives inside «Лента дня»
+  // a card wears its icon in its ink
   const tiles = await page.locator("#desk-main .day-tile").count();
   record("сегодня: у карточек правой стороны — значки", tiles >= 2, `значков ${tiles}`);
-  record("сегодня: «Эфир» — внутри «Ленты дня», не отдельным блоком", (await page.getByTestId("home-ether").count()) === 0);
+  // «Лента дня» is the day's events only (D-235): no «Объявить» in it, its name leads nowhere, and
+  // the day's line stands in it
+  const feed = page.getByTestId("today-feed");
+  record(
+    "сегодня: «Лента дня» — только события: без «Объявить» и без ссылки в «Эфир»",
+    (await feed.getByTestId("home-ether-announce").count()) === 0 && (await feed.locator('a[href^="/desk/ether"]:not([data-kind="announcement"])').count()) === 0 && (await feed.getByTestId("today-feed-pulse").count()) === 1,
+  );
+  // «Весь день» unfolds the rest of the day in place and folds it back — nothing leaves the screen
+  const whole = feed.getByTestId("today-feed-more");
+  if ((await whole.count()) === 1) {
+    const before = await feed.getByTestId("today-feed-row").count();
+    await whole.click();
+    await page.waitForTimeout(500);
+    const after = await feed.getByTestId("today-feed-row").count();
+    record("сегодня: «Весь день» раскрывает ленту на месте", after > before && page.url().includes("/desk/today"), `строк ${before} → ${after}`);
+    await whole.click();
+    await page.waitForTimeout(400);
+  } else skip("сегодня: «Весь день» раскрывает ленту на месте", "событий дня меньше восьми");
   // one column (D-196): the cards stand one under another, of one width, their edges on one line
   const boxes = (await Promise.all(["today-team", "today-feed", "home-secretary"].map((id) => page.getByTestId(id).first().boundingBox().catch(() => null)))).filter((box) => box !== null);
   const aligned = boxes.length >= 2 && boxes.every((box) => Math.abs(box.x - boxes[0]!.x) <= 1 && Math.abs(box.width - boxes[0]!.width) <= 1);
