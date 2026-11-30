@@ -69,6 +69,8 @@ const TALLY_HINT: Record<TallyKind, string> = {
 const SHOWN = 7;
 /** The company moved this recently: the plate's corner beats. */
 const RECENT_MS = 5 * 60_000;
+/** A row is «только что» for as long as its time says «сейчас»: past that, coming back into the list is no news. */
+const JUST_NOW_MS = 60_000;
 /** Bricks in one column of the line; a busier quarter of an hour says its count in the hint. */
 const BRICKS = 5;
 const TICKS = [8, 11, 14, 17, 19] as const;
@@ -302,7 +304,10 @@ function FeedRows({
   onHot: (ids: string[] | null) => void;
 }) {
   const ids = useMemo(() => lines.map((line) => line.id), [lines]);
-  const fresh = useArrivals(ids);
+  const arrived = useArrivals(ids);
+  // a row that came after the first paint is news only while it is new: the sieve and «Весь день»
+  // take rows out and put them back, and an hour-old row must not play its marker again
+  const isFresh = (move: DayMove) => arrived.has(move.id) && now.getTime() - move.at.getTime() < JUST_NOW_MS;
   const [open, setOpen] = useState(false);
   const rows = open ? moves : moves.slice(0, SHOWN);
   const more = moves.length - SHOWN;
@@ -324,7 +329,7 @@ function FeedRows({
               <MoveRow
                 move={move}
                 now={now}
-                fresh={fresh.has(move.id)}
+                fresh={isFresh(move)}
                 hot={hot ? move.ids.some((id) => hot.has(id)) : false}
                 idOf={idOf}
                 taskOf={taskOf}
@@ -381,7 +386,7 @@ function MoveRow({
     <>
       {/* a new step is a new marker: it plays over the row and goes */}
       {fresh ? <span key={move.id} aria-hidden className="day-move-flash" /> : null}
-      <span className="day-when">{now.getTime() - move.at.getTime() < 60_000 ? "сейчас" : shortWhen(move.at, now)}</span>
+      <span className="day-when">{now.getTime() - move.at.getTime() < JUST_NOW_MS ? "сейчас" : shortWhen(move.at, now)}</span>
       <span className="flex min-w-0 items-center gap-2">
         {nobody ? <Mark icon={Glyph} ink={KIND[kind].ink} size={16} /> : <Person id={idOf(name)} name={name} size={22} />}
         <span className="min-w-0 truncate" title={`${shortName(name)}${about ? ` · ${about}` : ""}`}>
