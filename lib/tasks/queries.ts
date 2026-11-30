@@ -168,26 +168,30 @@ export const useSentPages = create<{ limit: Record<string, number>; total: Recor
 const newestFirst = (a: TaskRow, b: TaskRow) => (a.created_at > b.created_at ? -1 : a.created_at < b.created_at ? 1 : 0);
 
 /**
- * Every open task of this director — an order from three weeks ago still in work must never
- * fall off the list (the old single «last 200» cut it off in about a week of a live pilot) —
- * and the closed ones, most recently closed first, a page at a time.
+ * Whose orders the list holds. The director's — his lane (D-224): every task with no department,
+ * whoever gave it — his own, another director's, one of a director who has left, a head's order from
+ * before the departments (by the author alone, such an order — say, to the secretary — was on
+ * nobody's list). It is the lane Пульс already hears (`ownsNoise`) and the director runs
+ * (`can_run_task`): the mascot never speaks of a task «Задачи» does not hold. Anybody else (a head
+ * asking the mascot on Пульс): the orders they gave. RLS keeps another author's `scheduled` hidden.
  */
-async function fetchSentTasks(userId: string): Promise<TaskWithPeople[]> {
+const isLaneReader = (role: string | undefined) => role === "director";
+
+/**
+ * Every open task of the list — an order from three weeks ago still in work must never fall off
+ * it (the old single «last 200» cut it off in about a week of a live pilot) — and the closed ones,
+ * most recently closed first, a page at a time.
+ */
+async function fetchSentTasks(userId: string, lane: boolean): Promise<TaskWithPeople[]> {
   const supabase = createBrowserSupabase();
   const limit = useSentPages.getState().limit[userId] ?? CLOSED_PAGE;
+  const openRows = supabase.from("tasks").select(TASK_SELECT).not("status", "in", `(${CLOSED_STATUSES.join(",")})`);
+  const closedRows = supabase.from("tasks").select(TASK_SELECT, { count: "exact" }).in("status", [...CLOSED_STATUSES]);
   const [open, closed] = await Promise.all([
-    supabase
-      .from("tasks")
-      .select(TASK_SELECT)
-      .eq("author_id", userId)
-      .not("status", "in", `(${CLOSED_STATUSES.join(",")})`)
+    (lane ? openRows.is("department_id", null) : openRows.eq("author_id", userId))
       .order("created_at", { ascending: false })
       .limit(OPEN_CAP),
-    supabase
-      .from("tasks")
-      .select(TASK_SELECT, { count: "exact" })
-      .eq("author_id", userId)
-      .in("status", [...CLOSED_STATUSES])
+    (lane ? closedRows.is("department_id", null) : closedRows.eq("author_id", userId))
       .order("closed_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
       .limit(limit),
@@ -204,9 +208,9 @@ async function fetchSentTasks(userId: string): Promise<TaskWithPeople[]> {
  * `useSentTasks` / `useMyTasks`, so the screen paints at once instead of its skeleton. Data
  * already fresh in the cache is left alone.
  */
-export function warmSentTasks(client: QueryClient, userId: string): Promise<void> {
+export function warmSentTasks(client: QueryClient, userId: string, role: string | undefined): Promise<void> {
   return Promise.all([
-    client.prefetchQuery({ queryKey: taskKeys.sent(userId), queryFn: () => fetchSentTasks(userId) }),
+    client.prefetchQuery({ queryKey: taskKeys.sent(userId), queryFn: () => fetchSentTasks(userId, isLaneReader(role)) }),
     // «Повторы» stand above the tabs of the same screen (D-148): the screen waits for them too
     warmRecurrenceRules(client),
   ]).then(() => undefined);
@@ -217,16 +221,32 @@ export function warmMyTasks(client: QueryClient, userId: string): Promise<void> 
 }
 
 /**
- * Everything the director sent, newest first — «Отправленные». Scheduled ones included (author
- * sees them). Deletes come on their own unfiltered channel (`useTaskDeletes`).
+ * «Задачи» of the director — his lane, newest first (`isLaneReader`); for anybody else what they
+ * sent. Scheduled ones included (the author sees them). Deletes come on their own unfiltered
+ * channel (`useTaskDeletes`). The lane has no column to filter a socket by, so the director listens
+ * to the company's tasks (the board's own socket) and refetches on a change of a task with no
+ * department, or of one the list holds; a department's work does not move the list.
  */
 export function useSentTasks(userId: string | undefined) {
   useTaskDeletes(Boolean(userId));
+  const me = useMe();
+  const role = me.data?.role;
+  const lane = isLaneReader(role);
+  const key = taskKeys.sent(userId ?? "");
   return useRealtimeQuery<TaskWithPeople[], TaskRow>({
-    queryKey: taskKeys.sent(userId ?? ""),
-    queryFn: () => fetchSentTasks(userId as string),
-    channel: { table: "tasks", filter: userId ? `author_id=eq.${userId}` : undefined },
-    enabled: Boolean(userId),
+    queryKey: key,
+    queryFn: () => fetchSentTasks(userId as string, lane),
+    channel: { table: "tasks", filter: userId && !lane ? `author_id=eq.${userId}` : undefined },
+    onEvent: lane
+      ? (payload, client) => {
+          if (payload.eventType === "DELETE") return;
+          const row = payload.new as Partial<TaskRow>;
+          const held = client.getQueryData<TaskWithPeople[]>(key)?.some((task) => task.id === row.id);
+          if (row.department_id == null || held) void client.invalidateQueries({ queryKey: key });
+        }
+      : undefined,
+    // the scope follows the role: the list waits for it, as every screen of the list does
+    enabled: Boolean(userId) && role !== undefined,
   });
 }
 

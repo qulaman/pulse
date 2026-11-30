@@ -100,6 +100,16 @@ describe("directorBylineParts — a narrow row cuts the giver first (D-224)", ()
     // the vacancy is a department's: the director's own task is never said so
     expect(directorByline(task(null, "Ерлан Сапаров"), null, "Склад")).toBeNull();
   });
+
+  it("a task of the director's lane somebody else gave names its giver; the reader's own order does not", () => {
+    const lane = { ...task(null, "Ербол Шудабай", "Юля"), author_id: "erbol" };
+    expect(directorBylineParts(lane, null, null, null, "director")).toEqual({ before: "Ербол →", holder: "Юля", after: null });
+    expect(directorBylineParts({ ...lane, author_id: "director" }, null, null, null, "director")).toBeNull();
+    // no reader named — the card as it always was
+    expect(directorBylineParts(lane)).toBeNull();
+    // a department's task keeps its own rule: its head stays silent under the head's row
+    expect(directorBylineParts({ ...task("sales"), author_id: "marat" }, null, null, "Марат", "director")).toBeNull();
+  });
 });
 
 describe("delegateStage — the ladder of D-194", () => {

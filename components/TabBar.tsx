@@ -491,7 +491,7 @@ function useWarmTabData(role: TabRole) {
       timer = setTimeout(() => {
         dataWarmedFor = userId;
         if (role === "director") {
-          void warmSentTasks(queryClient, userId);
+          void warmSentTasks(queryClient, userId, role);
           void warmNotes(queryClient, userId);
         } else {
           void warmMyTasks(queryClient, userId);

@@ -387,7 +387,7 @@ export function DirectorTaskCard({
   const lastName = last ? (last.sender_id === meId ? "Вы" : (task.assignee?.full_name ?? "Сотрудник")) : "";
   // who gave it and who does it (D-222, D-223, D-224): «Асхат → Ерлан», «Марат · делает Мади», «Ерлан · Склад ·
   // без руководителя» — in parts, so a narrow row cuts the giver before the holder; null — the holder as always
-  const byline = quiet ? `${shortName(task.assignee?.full_name) || "без исполнителя"} · ${quiet}` : directorBylineParts(task, delegate, vacant, groupHead);
+  const byline = quiet ? `${shortName(task.assignee?.full_name) || "без исполнителя"} · ${quiet}` : directorBylineParts(task, delegate, vacant, groupHead, meId);
   // the queue's own word leads the row: «на проверке», «отказ», «просрочена» say what to do;
   // a question keeps the stage and adds its own flag; a task passed down says where its subtask is
   const stage = delegateStage(delegate);

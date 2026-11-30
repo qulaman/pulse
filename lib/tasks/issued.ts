@@ -88,6 +88,7 @@ type Named = { full_name: string } | null | undefined;
 /** What a card needs of a task to name its people. */
 export type BylineTask = {
   department_id: string | null;
+  author_id?: string;
   assignee?: Named;
   author?: Named;
 };
@@ -108,13 +109,16 @@ export type BylineParts = { before: string | null; holder: string; after: string
  * «Ерлан · Склад · без руководителя» — a department's task that waits for the director because
  * nobody heads its branch (`vacant` — the department's name, D-224). `groupHead` — the card stands
  * under its department, whose head the group already names: his own order says only the holder.
- * Null — nothing to add: the card names the holder as it always did.
+ * `readerId` — who reads the card: a task of the director's lane somebody else gave (another
+ * director, a head's order from before the departments) names its giver too, «Ербол → Юля», so it
+ * does not read as the reader's own order. Null — nothing to add: the card names the holder.
  */
 export function directorBylineParts(
   task: BylineTask,
   delegate?: Delegate | null,
   vacant?: string | null,
   groupHead?: string | null,
+  readerId?: string | null,
 ): BylineParts | null {
   const holder = shortName(task.assignee?.full_name) || "без исполнителя";
   if (vacant && isDepartmentTask(task)) return { before: null, holder, after: `· ${vacant} · без руководителя` };
@@ -124,7 +128,8 @@ export function directorBylineParts(
     if (!head || (groupHead && head === groupHead)) return null;
     return { before: `${head} →`, holder, after: null };
   }
-  return null;
+  const giver = readerId && task.author_id && task.author_id !== readerId ? shortName(task.author?.full_name) : "";
+  return giver ? { before: `${giver} →`, holder, after: null } : null;
 }
 
 /** The same in one line, where nothing cuts it apart (a tile, a chip). */
