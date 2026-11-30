@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 
 import { stepTime } from "@/components/tasks/list/TaskList";
-import { handoffTime, type HandoffStep } from "@/lib/tasks/handoffs";
+import { handoffTime, type HandoffAnchor, type HandoffStep } from "@/lib/tasks/handoffs";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { timeLeft, type Step } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
@@ -49,11 +49,19 @@ const RING_R = (RING - RING_STROKE) / 2;
  * line of its own under the buttons; the date itself is the capsule's, or the card head's. A station that changes its
  * state while the screen is open plays its entrance again. Transform and opacity only, but the
  * ring's arc (one small path).
+ *
+ * A task passed down has a fifth station, «Делегировал» (`delegatedPath`): five names do not fit
+ * five equal columns of a phone, so each station then takes room by the length of its name.
  */
 export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: readonly Step[]; now: Date; clock: PathClock | null; branch?: readonly HandoffStep[] }) {
+  const five = steps.length > 4;
+  const weights = weightsOf(steps);
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  // the middle of each station, as a share of the path's width: the branches hang from there
+  const middles = new Map(steps.map((step, index) => [step.key, (weights.slice(0, index).reduce((sum, weight) => sum + weight, 0) + weights[index]! / 2) / total] as const));
   return (
     <>
-    <ol className="grid grid-cols-4" data-testid="task-steps">
+    <ol className="@container grid" style={{ gridTemplateColumns: weights.map((weight) => `minmax(0, ${weight}fr)`).join(" ") }} data-testid="task-steps" data-stations={steps.length}>
       {steps.map((step, index) => {
         const next = steps[index + 1];
         const color = COLOR[step.state];
@@ -63,9 +71,14 @@ export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: rea
         const joined = Boolean(next) && step.state === "done" && next!.state !== "todo";
         const delay = index * STAGGER;
         return (
-          <li key={step.key} className="relative flex min-w-0 flex-col items-center text-center">
+          <li key={step.key} className="relative flex min-w-0 flex-col items-center text-center" data-step={step.key} data-state={step.state}>
             {next ? (
-              <span aria-hidden className="absolute left-1/2 top-[12px] h-[2px] w-full overflow-hidden rounded-full bg-[var(--border)] opacity-80">
+              // from this station's middle to the next one's: half of each column
+              <span
+                aria-hidden
+                className="absolute left-1/2 top-[12px] h-[2px] overflow-hidden rounded-full bg-[var(--border)] opacity-80"
+                style={{ width: `${((weights[index]! + weights[index + 1]!) / (2 * weights[index]!)) * 100}%` }}
+              >
                 {joined ? (
                   <motion.span
                     key={`${step.key}:${next.state}`}
@@ -115,7 +128,7 @@ export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: rea
             </span>
 
             <span
-              className={`mt-1 max-w-full truncate px-0.5 text-[12px] leading-4 ${waiting ? "font-semibold" : ""}`}
+              className={`mt-1 max-w-full truncate leading-4 ${five ? FIVE_LABEL : FOUR_LABEL} ${waiting ? "font-semibold" : ""}`}
               style={{ color: waiting ? color : reached ? "var(--text)" : "var(--text-muted)" }}
             >
               {step.label}
@@ -125,25 +138,50 @@ export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: rea
         );
       })}
     </ol>
-    {branch.length > 0 ? <Branch steps={branch} now={now} /> : null}
+    {branchesOf(branch).map((group) => (
+      <Branch key={group[0]!.anchor} steps={group} now={now} left={middles.get(ANCHOR_STATION[group[0]!.anchor]) ?? middles.get("work") ?? 0.375} />
+    ))}
     </>
   );
 }
 
 const NO_BRANCH: readonly HandoffStep[] = [];
 
-/** Where a branch starts: under the middle of the station it hangs from — the last two share the second's place (room for the words). */
-const ANCHOR_LEFT: Record<HandoffStep["anchor"], string> = { handed: "12.5%", work: "37.5%", closed: "37.5%" };
+/** Four stations share the width equally, as ever; five take it by the length of their names. */
+function weightsOf(steps: readonly Step[]): number[] {
+  return steps.length > 4 ? steps.map((step) => Math.max(step.label.length, 6) + 1) : steps.map(() => 1);
+}
+
+/**
+ * Five names in a row: a size smaller than the four, and one more on the narrowest phones (the
+ * path itself is the container) — whole words, never «Делегиро…».
+ */
+/** Four names: on the narrowest phones «На проверке» stays whole rather than «На провер…». */
+const FOUR_LABEL = "px-0.5 text-[12px] @max-[310px]:px-0 @max-[310px]:text-[11px] @max-[310px]:tracking-[-0.01em]";
+const FIVE_LABEL = "text-[11px] @max-[325px]:text-[10px] @max-[325px]:tracking-[-0.01em]";
+
+/** The station a branch hangs from — the closing one shares the second's place (room for the words). */
+const ANCHOR_STATION: Record<HandoffAnchor, string> = { handed: "handed", work: "work", delegated: "delegated", closed: "work" };
+
+/** The handoffs by the station they hang from, in the order they came. */
+function branchesOf(steps: readonly HandoffStep[]): HandoffStep[][] {
+  const groups = new Map<HandoffAnchor, HandoffStep[]>();
+  for (const step of steps) groups.set(step.anchor, [...(groups.get(step.anchor) ?? []), step]);
+  return [...groups.values()];
+}
 
 /**
  * Who the work went to and when (D-226), hanging from its station: a thin line down from the
  * station and the handoffs on it, each a dot in its state's colour and «Делегировал Стасу · 11:49».
  * Part of the path, drawn with it — not a table of its own.
  */
-function Branch({ steps, now }: { steps: readonly HandoffStep[]; now: Date }) {
-  const left = ANCHOR_LEFT[steps[0]!.anchor];
-  return (
-    <ol className="relative mt-1 flex flex-col gap-1 pb-0.5" style={{ paddingLeft: `calc(${left} - 1px)` }} data-testid="task-handoffs">
+function Branch({ steps, now, left }: { steps: readonly HandoffStep[]; now: Date; left: number }) {
+  // Under «Делегировал» the list stands centred on the station: it is near the middle of the path,
+  // and a list hung to its right had half the width — «вчера 15:12» was cut off on a phone.
+  const centred = steps[0]!.anchor === "delegated";
+  const half = Math.min(left, 1 - left);
+  const list = (
+    <ol className={`relative flex flex-col gap-1 ${centred ? "mx-auto w-fit max-w-full" : ""}`} data-testid="task-handoffs" data-anchor={steps[0]!.anchor}>
       {steps.map((step, index) => {
         const color = COLOR[step.state];
         return (
@@ -156,14 +194,23 @@ function Branch({ steps, now }: { steps: readonly HandoffStep[]; now: Date }) {
             transition={{ duration: 0.24, ease: EASE, delay: 0.4 + index * STAGGER }}
           >
             <span aria-hidden className="absolute -left-[5px] h-2 w-2 rounded-full" style={{ background: color }} />
-            <span className="min-w-0 truncate" style={{ color: step.state === "bad" ? color : "var(--text)" }}>
+            <span className="min-w-0 truncate" style={{ color: step.state === "bad" || step.state === "warn" ? color : "var(--text)" }} data-handoff={step.key}>
               {step.text}
-              <span className="nums text-muted"> · {handoffTime(step.at, now)}</span>
+              {/* a step that says where the work stands now has no time */}
+              {step.at ? <span className="nums text-muted"> · {handoffTime(step.at, now)}</span> : null}
             </span>
           </motion.li>
         );
       })}
     </ol>
+  );
+  return (
+    <div
+      className="mt-1 pb-0.5"
+      style={centred ? { marginLeft: `${((left - half) * 100).toFixed(2)}%`, width: `${(half * 200).toFixed(2)}%` } : { paddingLeft: `calc(${(left * 100).toFixed(2)}% - 1px)` }}
+    >
+      {list}
+    </div>
   );
 }
 

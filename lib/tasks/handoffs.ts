@@ -3,7 +3,7 @@ import { shortName } from "@/lib/people/names";
 
 import { dativeName } from "./issued";
 import { metaOf } from "./lifecycle";
-import type { StepState } from "./overview";
+import type { Step, StepState } from "./overview";
 import type { TaskStatus } from "./status-text";
 
 /**
@@ -13,15 +13,20 @@ import type { TaskStatus } from "./status-text";
  * task delegated: «Делегировал Стасу · 11:49», «Стас принял · 11:52», «Стас сдал · 14:10» (or «Стас
  * не может»); a task passed on: «Передал Айгуль · 11:49» on the old one, «передал Марат · 11:49» on
  * the new one. Pure — the phone's path and the computer's panel (`TaskLineage`) read the same steps.
+ *
+ * On the path «Делегировал» is a station of its own (`delegatedPath`, the owner 2026-11-30: «в
+ * статусе делегировал нужно добавить как кружок в линии»), and what the person did hangs under it —
+ * down to who looks at the work now: the head accepts it first, only then the task goes up for review.
  */
 
 /** Which station of the path a branch hangs from. */
-export type HandoffAnchor = "handed" | "work" | "closed";
+export type HandoffAnchor = "handed" | "work" | "delegated" | "closed";
 
 export type HandoffStep = {
   key: string;
   /** the words without the time: «Делегировал Стасу» */
   text: string;
+  /** when it happened; empty for a step that says where the work stands now («Стас ещё не принял») */
   at: string;
   state: StepState;
   anchor: HandoffAnchor;
@@ -98,9 +103,12 @@ export function handoffSteps({
   delegatedAt = null,
   passed = null,
   passedFrom = null,
+  holder = null,
 }: {
   delegate?: SubtaskTimes | null;
   delegatedAt?: string | null;
+  /** the head who holds the task and delegated it: «Проверяет Аян» while the person's work waits for him */
+  holder?: string | null;
   passed?: { to: string; at: string } | null;
   passedFrom?: { name: string; at: string } | null;
 }): HandoffStep[] {
@@ -110,15 +118,58 @@ export function handoffSteps({
     const name = delegate.assignee?.full_name ?? "";
     const who = shortName(name) || "Сотрудник";
     const at = delegatedAt ?? delegate.created_at ?? null;
-    if (at) steps.push({ key: "delegated", text: `Делегировал ${dativeName(name) || "сотруднику"}`, at, state: "done", anchor: "work" });
+    if (at) {
+      steps.push({ key: "delegated", text: `Делегировал ${dativeName(name) || "сотруднику"}`, at, state: "done", anchor: "work" });
+      // where the work stands now is said without a time: nothing has happened yet
+      if (delegate.status === "sent") steps.push({ key: "untaken", text: `${who} ещё не принял`, at: "", state: "current", anchor: "work" });
+    }
     if (delegate.accepted_at) steps.push({ key: "taken", text: `${who} принял`, at: delegate.accepted_at, state: "done", anchor: "work" });
     if (delegate.completed_at && (delegate.status === "pending_review" || delegate.status === "done")) {
       steps.push({ key: "handed-in", text: `${who} сдал`, at: delegate.completed_at, state: "done", anchor: "work" });
     }
+    // the head accepts the person's work first — only then the task goes up for review
+    if (at && delegate.status === "pending_review") {
+      steps.push({ key: "awaits", text: holder ? `Проверяет ${shortName(holder)}` : "Ждёт приёмки", at: "", state: "warn", anchor: "work" });
+    }
+    if (delegate.status === "done" && delegate.closed_at) steps.push({ key: "accepted", text: "Принята", at: delegate.closed_at, state: "done", anchor: "work" });
     if (delegate.status === "declined") steps.push({ key: "refused", text: `${who} не может`, at: delegate.closed_at ?? at ?? "", state: "bad", anchor: "work" });
   }
   if (passed) steps.push({ key: "passed", text: `Передал ${dativeName(passed.to) || passed.to}`, at: passed.at, state: "done", anchor: "closed" });
-  return steps.filter((step) => step.at);
+  return steps.filter((step) => step.at || TIMELESS.has(step.key));
+}
+
+/** The steps that say where the work stands now, not what happened: drawn without a time. */
+const TIMELESS: ReadonlySet<string> = new Set(["untaken", "awaits"]);
+
+/** The second station of `stepsOf` while the task is simply being done. */
+const IN_WORK = "В работе";
+
+const isWaitingState = (state: StepState) => state === "current" || state === "warn" || state === "bad";
+
+/**
+ * The path of a task passed down: the four stations of `stepsOf` and «Делегировал» between «В
+ * работе» and «На проверке» — a station as the others, with the time of the delegation. While the
+ * person works or the head has not accepted the work yet, the task waits there (the breath, the
+ * deadline ring, amber and red move to it from «В работе»); once the work is accepted it is passed,
+ * and «На проверке» is the director's. What the person did hangs under the new station. A task not
+ * delegated, one refused, or one sent back for rework, keeps its four stations.
+ */
+export function delegatedPath(steps: readonly Step[], handoffs: readonly HandoffStep[]): { steps: Step[]; branch: HandoffStep[] } {
+  const delegated = handoffs.find((step) => step.key === "delegated");
+  const index = steps.findIndex((step) => step.key === "work");
+  const work = steps[index];
+  const same = { steps: [...steps], branch: [...handoffs] };
+  // only the ordinary «В работе»: the same place holds «Отказ» and «Доработка» (`stepsOf`), and
+  // neither is a station the task has passed — those keep their four stations and the branch
+  if (!delegated || !work || work.label !== IN_WORK) return same;
+  const accepted = handoffs.some((step) => step.key === "accepted");
+  const waits = isWaitingState(work.state);
+  if (work.state !== "done" && !(waits && !accepted)) return same;
+  const station: Step = { key: "delegated", label: "Делегировал", at: delegated.at, state: waits ? work.state : "done" };
+  return {
+    steps: [...steps.slice(0, index), waits ? { ...work, state: "done" } : work, station, ...steps.slice(index + 1)],
+    branch: handoffs.filter((step) => step !== delegated).map((step) => (step.anchor === "work" ? { ...step, anchor: "delegated" } : step)),
+  };
 }
 
 /** «11:49» today, «вчера 11:49», «пт 11:49», «27.11 11:49» before — the time a handoff is said with. */
@@ -129,5 +180,5 @@ export function handoffTime(iso: string, now: Date): string {
 
 /** «Делегировал Стасу · 11:49» — one step in words. */
 export function handoffLine(step: HandoffStep, now: Date): string {
-  return `${step.text} · ${handoffTime(step.at, now)}`;
+  return step.at ? `${step.text} · ${handoffTime(step.at, now)}` : step.text;
 }

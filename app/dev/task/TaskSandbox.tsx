@@ -10,12 +10,38 @@ import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 
 import { CAST } from "../fixtures/people";
 import { build, DIRECTOR, messagesFor } from "../tasks/fixtures";
+import type { Sub } from "./subs";
 
 /**
  * The task's own screen (D-87) on a fixture task: the actions change it in memory, so the
  * status screen, the steps and the buttons can be watched moving — nothing reaches the network.
  */
-export function TaskSandbox({ role, id }: { role: "director" | "employee"; id: string }) {
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** The subtask Мади got of this task, in the asked state — and the task itself as that leaves it. */
+function delegated(task: TaskWithPeople, sub: Sub): { task: TaskWithPeople; subtask: TaskWithPeople } {
+  const taken = sub !== "sent";
+  const handedIn = sub === "review" || sub === "done";
+  const subtask: TaskWithPeople = {
+    ...task,
+    id: `${task.id}-sub`,
+    delegated_from: task.id,
+    author_id: task.assignee_id,
+    author: task.assignee,
+    assignee_id: CAST.madi.id,
+    assignee: { full_name: CAST.madi.full_name },
+    status: sub === "review" ? "pending_review" : sub,
+    created_at: ago(95),
+    accepted_at: taken && sub !== "declined" ? ago(90) : null,
+    completed_at: handedIn ? ago(20) : null,
+    closed_at: sub === "done" ? ago(8) : sub === "declined" ? ago(60) : null,
+  };
+  // the head accepted the work: his own task went up for review by itself
+  const parent: TaskWithPeople = sub === "done" ? { ...task, status: "pending_review", accepted_at: task.accepted_at ?? ago(100), completed_at: ago(8) } : { ...task, status: "accepted", accepted_at: task.accepted_at ?? ago(100) };
+  return { task: parent, subtask };
+}
+
+export function TaskSandbox({ role, id, sub = null }: { role: "director" | "employee"; id: string; sub?: Sub | null }) {
   // the fixtures are now-relative: drawn in the browser only, or the server's «now» and the
   // browser's disagree and React reports a mismatch on every visit
   const client = useSyncExternalStore(
@@ -23,12 +49,17 @@ export function TaskSandbox({ role, id }: { role: "director" | "employee"; id: s
     () => true,
     () => false,
   );
-  return client ? <Sandbox role={role} id={id} /> : null;
+  return client ? <Sandbox role={role} id={id} sub={sub} /> : null;
 }
 
-function Sandbox({ role, id }: { role: "director" | "employee"; id: string }) {
+function Sandbox({ role, id, sub }: { role: "director" | "employee"; id: string; sub: Sub | null }) {
   const fixtures = useMemo(() => build(), []);
-  const [task, setTask] = useState<TaskWithPeople | null>(() => fixtures.tasks.find((t) => t.id === id) ?? null);
+  const found = useMemo(() => {
+    const base = fixtures.tasks.find((t) => t.id === id) ?? null;
+    return base && sub ? delegated(base, sub) : { task: base, subtask: null };
+  }, [fixtures, id, sub]);
+  const subtasks = useMemo(() => (found.subtask ? [found.subtask] : undefined), [found.subtask]);
+  const [task, setTask] = useState<TaskWithPeople | null>(() => found.task);
   const [board, setBoard] = useState<BoardTask | undefined>(() => fixtures.board.find((row) => row.id === id));
   const messages = useMemo(() => (task ? messagesFor(task, board) : []), [task, board]);
   const now = useMemo(() => new Date(), []);
@@ -87,7 +118,7 @@ function Sandbox({ role, id }: { role: "director" | "employee"; id: string }) {
         </div>
       </header>
       {task ? (
-        <TaskDetail task={task} messages={messages} messagesLoading={false} me={me} base={actions} now={now} onBack={() => history.back()} />
+        <TaskDetail task={task} messages={messages} messagesLoading={false} me={me} base={actions} now={now} onBack={() => history.back()} subtasks={subtasks} />
       ) : (
         <p className="p-6 text-muted">Удалена</p>
       )}

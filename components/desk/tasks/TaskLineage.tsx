@@ -6,15 +6,14 @@ import { useAvatars } from "@/components/desk/ui/Face";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { DESK_STATUS_LABEL } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
-import { useDepartments } from "@/lib/people/org-queries";
-import { delegatesByParent, isDepartmentTask } from "@/lib/tasks/department";
-import { useSubtasks } from "@/lib/tasks/department-queries";
+import { isDepartmentTask } from "@/lib/tasks/department";
 import { delegatedAtOf, handoffLine, handoffSteps, passedByHolderOf, passedFromOf } from "@/lib/tasks/handoffs";
 import { useTask, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue } from "@/lib/tasks/status-text";
 
 import { FaceName } from "./Face";
 import { Field } from "./TaskParts";
+import { useDelegation } from "./useDelegation";
 
 const LINK =
   "tasks-field-button -ml-1.5 inline-flex min-w-0 items-center gap-1.5 rounded-[2px] px-1.5 transition-colors duration-[140ms] hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40";
@@ -22,19 +21,6 @@ const LINK =
 /** The subtask's stage in the reader's word, a late one said so. */
 function stageWord(task: TaskWithPeople, now: Date): string {
   return isOverdue(task, now) ? "просрочена" : DESK_STATUS_LABEL[task.status].toLowerCase();
-}
-
-/** The subtasks of a task, read only where a task can have them: a company with departments. */
-function useDelegation(task: TaskWithPeople) {
-  const departments = useDepartments();
-  const list = departments.data ?? [];
-  const has = list.length > 0;
-  const subtasks = useSubtasks(has ? task.id : null);
-  const rows = subtasks.data ?? [];
-  const live = delegatesByParent(rows).get(task.id) ?? null;
-  // accepted and gone up: the newest one still leads to its history
-  const last = live ?? rows.find((one) => one.status === "done") ?? null;
-  return { has, list, live, last };
 }
 
 /**
@@ -86,6 +72,8 @@ export function HandoffBranch({ task, messages, now }: { task: TaskWithPeople; m
   const steps = handoffSteps({
     delegate: last,
     delegatedAt: last ? delegatedAtOf(messages, last.id) : null,
+    // «Проверяет Аян»: the head accepts the person's work first, then the task goes up
+    holder: task.assignee?.full_name ?? null,
     passed: task.status === "revoked" && task.passed_to ? passedByHolderOf(messages, task) : null,
     passedFrom: passedFromOf(messages),
   });
@@ -93,7 +81,7 @@ export function HandoffBranch({ task, messages, now }: { task: TaskWithPeople; m
   return (
     <ol className="tasks-handoffs mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-4 text-muted" data-testid="desk-task-handoffs">
       {steps.map((step, index) => (
-        <li key={step.key} className={`inline-flex items-center gap-1.5 ${step.state === "bad" ? "text-danger" : ""}`} data-step={step.key}>
+        <li key={step.key} className={`inline-flex items-center gap-1.5 ${step.state === "bad" ? "text-danger" : step.state === "warn" ? "text-warn" : ""}`} data-step={step.key}>
           {index > 0 ? <span aria-hidden>·</span> : null}
           <span className="nums">{handoffLine(step, now)}</span>
         </li>

@@ -17,6 +17,7 @@ import { shortName } from "@/lib/people/names";
 import type { ReactionCode } from "@/lib/points/reactions";
 import type { Doing, TaskDetailModel } from "@/lib/tasks/detail-model";
 import { bossLead, bossText } from "@/lib/tasks/issued";
+import { delegatedPath } from "@/lib/tasks/handoffs";
 import { closedAtOf, stepsOf } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import type { DeskAction, FirstMove } from "@/lib/tasks/reasons";
@@ -131,7 +132,7 @@ export function TaskStatusCard({
       <div className="mt-4">
         {/* the date is the capsule's; the path says how much of the time is gone (D-187). The holder
             reads a new one as «Ждёт вас», not «В работе» (D-173) */}
-        <TaskPath steps={stepsOf(task, now, { declinedAt: model.declinedAt, forAssignee: mine })} now={now} clock={pathClockOf(task, now)} branch={model.handoffs} />
+        <TaskPath {...delegatedPath(stepsOf(task, now, { declinedAt: model.declinedAt, forAssignee: mine }), model.handoffs)} now={now} clock={pathClockOf(task, now)} />
       </div>
 
       {/* what waits on this task: the employee's question, a refusal, a return, a recall */}

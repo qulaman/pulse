@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { delegatedAtOf, handoffLine, handoffSteps, handoffTime, passedByHolderOf, passedFromOf } from "./handoffs";
+import { delegatedAtOf, delegatedPath, handoffLine, handoffSteps, handoffTime, passedByHolderOf, passedFromOf } from "./handoffs";
+import type { Step } from "./overview";
 import { dativeFirst, dativeName } from "./issued";
 
 // 2026-11-30 12:00 Aqtobe
@@ -27,13 +28,20 @@ describe("handoffSteps — a delegated task (D-226)", () => {
 
   it("delegated, taken and handed in — each with its time", () => {
     const steps = handoffSteps({ delegate: subtask, delegatedAt: at("11:48") });
-    expect(steps.map((step) => handoffLine(step, NOW))).toEqual(["Делегировал Стасу · 11:48", "Стас принял · 11:52", "Стас сдал · 14:10"]);
+    // …and the work waits for the head: he accepts it first, only then the task goes up
+    expect(steps.map((step) => handoffLine(step, NOW))).toEqual(["Делегировал Стасу · 11:48", "Стас принял · 11:52", "Стас сдал · 14:10", "Ждёт приёмки"]);
     expect(steps.every((step) => step.anchor === "work")).toBe(true);
+    expect(handoffSteps({ delegate: subtask, holder: "Аян Садиржанович" }).at(-1)).toMatchObject({ key: "awaits", text: "Проверяет Аян", state: "warn", at: "" });
+  });
+
+  it("the head accepted the work: «Принята» with its time, nobody checks any more", () => {
+    const steps = handoffSteps({ delegate: { ...subtask, status: "done", closed_at: at("14:30") }, holder: "Аян Садиржанович" });
+    expect(steps.map((step) => handoffLine(step, NOW))).toEqual(["Делегировал Стасу · 11:49", "Стас принял · 11:52", "Стас сдал · 14:10", "Принята · 14:30"]);
   });
 
   it("not taken yet: only the delegation; the subtask's birth when the system line is not read", () => {
     const steps = handoffSteps({ delegate: { ...subtask, status: "sent", accepted_at: null, completed_at: null } });
-    expect(steps.map((step) => handoffLine(step, NOW))).toEqual(["Делегировал Стасу · 11:49"]);
+    expect(steps.map((step) => handoffLine(step, NOW))).toEqual(["Делегировал Стасу · 11:49", "Стас ещё не принял"]);
   });
 
   it("refused: «Стас не может» in red", () => {
@@ -43,6 +51,62 @@ describe("handoffSteps — a delegated task (D-226)", () => {
 
   it("a subtask taken back says nothing", () => {
     expect(handoffSteps({ delegate: { ...subtask, status: "revoked" } })).toEqual([]);
+  });
+});
+
+describe("delegatedPath — «Делегировал» is a station of the line (the owner, 2026-11-30)", () => {
+  const subtask = { id: "sub", status: "accepted" as const, created_at: at("11:49"), accepted_at: at("11:52"), completed_at: null, closed_at: null, assignee: { full_name: "Стас Ибраев" } };
+  const station = (key: string, label: string, state: Step["state"], time: string | null = null): Step => ({ key, label, at: time, state });
+  const inWork = [station("handed", "Поручено", "done", at("11:40")), station("work", "В работе", "current", at("11:45")), station("review", "На проверке", "todo"), station("closed", "Готово", "todo")];
+  const shape = (steps: readonly Step[]) => steps.map((step) => `${step.label}:${step.state}`);
+
+  it("a task not delegated keeps its four stations and its branch", () => {
+    const passed = handoffSteps({ passedFrom: { name: "Марат Оспанов", at: at("11:49") } });
+    expect(delegatedPath(inWork, passed)).toEqual({ steps: inWork, branch: passed });
+    expect(delegatedPath(inWork, [])).toEqual({ steps: inWork, branch: [] });
+  });
+
+  it("the person works: the task waits at «Делегировал», «В работе» is passed", () => {
+    const { steps, branch } = delegatedPath(inWork, handoffSteps({ delegate: subtask }));
+    expect(shape(steps)).toEqual(["Поручено:done", "В работе:done", "Делегировал:current", "На проверке:todo", "Готово:todo"]);
+    expect(steps[2]).toMatchObject({ key: "delegated", at: at("11:49") });
+    // what the person did hangs under the new station; the delegation itself is the station
+    expect(branch.map((step) => [step.text, step.anchor])).toEqual([["Стас принял", "delegated"]]);
+  });
+
+  it("a late task is red at «Делегировал», not at «В работе»", () => {
+    const late = inWork.map((step) => (step.key === "work" ? { ...step, state: "bad" as const } : step));
+    expect(shape(delegatedPath(late, handoffSteps({ delegate: subtask })).steps).slice(1, 3)).toEqual(["В работе:done", "Делегировал:bad"]);
+  });
+
+  it("the person handed the work in: it waits for the head — the director's «На проверке» is not lit yet", () => {
+    const handedIn = { ...subtask, status: "pending_review" as const, completed_at: at("14:10") };
+    const { steps, branch } = delegatedPath(inWork, handoffSteps({ delegate: handedIn, holder: "Аян Садиржанович" }));
+    expect(shape(steps)).toEqual(["Поручено:done", "В работе:done", "Делегировал:current", "На проверке:todo", "Готово:todo"]);
+    expect(branch.map((step) => step.text)).toEqual(["Стас принял", "Стас сдал", "Проверяет Аян"]);
+  });
+
+  it("the head accepted it and the task went up: «Делегировал» is passed, «На проверке» is the director's", () => {
+    const accepted = { ...subtask, status: "done" as const, completed_at: at("14:10"), closed_at: at("14:30") };
+    const review = [inWork[0]!, station("work", "В работе", "done", at("11:45")), station("review", "На проверке", "current", at("14:30")), inWork[3]!];
+    const { steps, branch } = delegatedPath(review, handoffSteps({ delegate: accepted }));
+    expect(shape(steps)).toEqual(["Поручено:done", "В работе:done", "Делегировал:done", "На проверке:current", "Готово:todo"]);
+    expect(branch.map((step) => step.text)).toEqual(["Стас принял", "Стас сдал", "Принята"]);
+  });
+
+  it("a refused or reworked task with a live subtask keeps four stations: «Отказ» and «Доработка» are never ticked as passed", () => {
+    const refused = [inWork[0]!, station("work", "Отказ", "bad", at("12:00")), inWork[2]!, inWork[3]!];
+    const rework = [inWork[0]!, station("work", "Доработка", "warn"), inWork[2]!, inWork[3]!];
+    const handoffs = handoffSteps({ delegate: subtask });
+    expect(delegatedPath(refused, handoffs)).toEqual({ steps: refused, branch: handoffs });
+    expect(delegatedPath(rework, handoffs)).toEqual({ steps: rework, branch: handoffs });
+  });
+
+  it("sent back for rework after the work was accepted: four stations, the history stays a branch of «Доработка»", () => {
+    const accepted = { ...subtask, status: "done" as const, completed_at: at("14:10"), closed_at: at("14:30") };
+    const rework = [inWork[0]!, station("work", "Доработка", "warn"), inWork[2]!, inWork[3]!];
+    const handoffs = handoffSteps({ delegate: accepted });
+    expect(delegatedPath(rework, handoffs)).toEqual({ steps: rework, branch: handoffs });
   });
 });
 

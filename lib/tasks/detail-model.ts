@@ -199,6 +199,7 @@ export function taskDetailModel(
     handoffs: handoffSteps({
       delegate: lastSubtask,
       delegatedAt: lastSubtask ? delegatedAtOf(messages, lastSubtask.id) : null,
+      holder: task.assignee?.full_name ?? null,
       passed: task.status === "revoked" && task.passed_to ? passedByHolderOf(messages, task) : null,
       passedFrom: passedFromOf(messages),
     }),

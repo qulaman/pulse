@@ -25,6 +25,7 @@ import { canEdit } from "@/lib/tasks/edit";
 import { BLIND_NUDGE_HINT, firstMoveOf, keysBesideCall } from "@/lib/tasks/reasons";
 import { heldLine } from "@/lib/tasks/held";
 import { isWorking, passedWord, untilWords } from "@/lib/tasks/lifecycle";
+import { delegatedAtOf, delegatedPath, handoffSteps, type HandoffStep } from "@/lib/tasks/handoffs";
 import { closedAtOf, stepsOf, timeLeft, type Step } from "@/lib/tasks/overview";
 import type { DeliveryRow } from "@/lib/tasks/receipts";
 import type { Me, TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
@@ -34,6 +35,7 @@ import { deliveryLine, handInVerdict, keyOfAction, stageOf, type Line } from "@/
 import { focusComposer } from "./DeskThread";
 import { FaceName } from "./Face";
 import { CallButton, MiniButton, useCallFirst } from "./RowMoves";
+import { useDelegation } from "./useDelegation";
 import type { DeskTask } from "./useDeskTask";
 
 /** A line of words — «не открывал с 9:14». A receipt is nobody's move: only a failure takes a colour (D-158). */
@@ -160,6 +162,14 @@ function stepInk(step: Step): string {
   return step.state === "current" && step.key === "review" ? "var(--warn)" : "var(--text)";
 }
 
+const NO_HANDOFFS: HandoffStep[] = [];
+
+/** Four steps share the width equally; five take it by the length of their names — «Делегировал» stays whole in a narrow panel. */
+function stepColumns(steps: readonly Step[]): string {
+  if (steps.length <= 4) return `repeat(${steps.length}, minmax(0, 1fr))`;
+  return steps.map((step) => `minmax(0, ${Math.max(step.label.length, 6) + 1}fr)`).join(" ");
+}
+
 /**
  * The four steps of a task (Поручено → В работе → На проверке → Готово), each with its time, as a
  * stepper — a node a step, done ones ticked, the one the task stands on ringed in its ink, the line
@@ -167,9 +177,13 @@ function stepInk(step: Step): string {
  */
 function Path({ desk, now }: { desk: DeskTask; now: Date }) {
   const task = desk.task as TaskWithPeople;
-  const steps = stepsOf(task, now, { declinedAt: desk.signals.declinedAt });
+  // a task passed down has a fifth step, «Делегировал», between «В работе» and «На проверке»: the
+  // head accepts the person's work first, then the task goes up (`delegatedPath`)
+  const { last } = useDelegation(task);
+  const handoffs = last ? handoffSteps({ delegate: last, delegatedAt: delegatedAtOf(desk.messages, last.id), holder: task.assignee?.full_name ?? null }) : NO_HANDOFFS;
+  const { steps } = delegatedPath(stepsOf(task, now, { declinedAt: desk.signals.declinedAt }), handoffs);
   return (
-    <ol className="tasks-steps grid grid-cols-4 gap-1" data-testid="task-steps">
+    <ol className="tasks-steps grid gap-1" style={{ gridTemplateColumns: stepColumns(steps) }} data-testid="task-steps" data-stations={steps.length}>
       {steps.map((step, index) => {
         const pending = step.state === "current" || step.state === "warn" || step.state === "bad";
         const due = pending && !step.at && task.deadline && step.key !== "closed" ? task.deadline : null;
