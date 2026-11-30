@@ -383,6 +383,118 @@
     white-space: nowrap;
   }
 
+  /* ---- «Встречи и сроки»: the day as tiles, each with its hour in large figures ------------- */
+  .day-times {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+    gap: 8px;
+    margin-top: 4px;
+  }
+  /* no tile — no row: the list itself stays, so the last tile's leave still plays */
+  .day-times:empty {
+    display: none;
+  }
+  .day-times + .day-list:not(:empty) {
+    margin-top: 6px;
+  }
+  .day-time {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 136px;
+    flex-direction: column;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tone) 9%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 20%, transparent);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color 140ms linear,
+      scale 140ms var(--day-snap);
+
+    &:hover {
+      background: color-mix(in srgb, var(--tone) 15%, transparent);
+    }
+    &:active {
+      scale: 0.98;
+      transition-duration: 80ms;
+    }
+  }
+  .day-time-top {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-2);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .day-time-title {
+    display: -webkit-box;
+    overflow: hidden;
+    margin-top: 6px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 19px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .day-time-foot {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 10px;
+  }
+  .day-time-figure {
+    color: var(--tone);
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 36px;
+    letter-spacing: -0.04em;
+  }
+  .day-time-word {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink-2);
+    font-size: 12px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* a meeting behind: quiet, its name struck through */
+  .day-time[data-over] {
+    background: transparent;
+    color: var(--ink-3);
+
+    .day-time-title {
+      text-decoration: line-through;
+      text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+    }
+  }
+  /* a deadline gone: a block of red with the sheet's own colour for ink */
+  .day-time[data-overdue] {
+    background: var(--pencil);
+    box-shadow: none;
+    color: var(--sheet);
+
+    &:hover {
+      background: color-mix(in srgb, var(--pencil) 90%, var(--ink));
+    }
+    .day-time-top,
+    .day-time-word,
+    .day-time-figure {
+      color: inherit;
+    }
+    .day-time-top,
+    .day-time-word {
+      opacity: 0.8;
+    }
+  }
+
   /* a share as a bar that fills */
   .day-bar {
     position: relative;
