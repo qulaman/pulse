@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 import type { MascotState } from "@/components/brand/Mascot";
 import { EventSheet } from "@/components/calendar/EventSheet";
@@ -19,12 +19,10 @@ export const FACE = 128;
 export const FACE_SMALL = 88;
 /** Distance from the face's centre to the balls' centres. */
 export const RING_RADIUS = 124;
-/** Over the ring a thought floats above the orbit: its trail clear of the top ball (D-178). */
-export const OVER_RING = RING_RADIUS + 60;
 /** From the face's box down to the row of balls under it. */
 export const ROW_GAP = 4;
-/** How long a thought hangs above the head before the face dozes off again. */
-export const THOUGHT_MS = 9_000;
+/** How long a line of news stays over the head before the face says where things stand again, or dozes off. */
+export const NEWS_MS = 9_000;
 /** The face jumps for joy this long — a batch landed (D-82), a medal (D-110). */
 export const CHEER_MS = 1_800;
 /**
@@ -81,21 +79,31 @@ export function ballsShowOf(mode: Mode, cardOpen: boolean, hidden = false): Ball
 }
 
 /**
- * A change on the board as a thought above the head (D-65): it pops up, hangs for `THOUGHT_MS` and
- * is gone — or sooner, on `dismiss`. An opening line is speech, never a thought; `held` keeps the
- * thought back while something else says the same news.
+ * A change on the board as a line of news (D-231): the face says it over its head, where it says
+ * everything else, for `NEWS_MS` — or until `dismiss`. An opening line is the summary, never news;
+ * `held` keeps the news back while something else says the same thing. `onGone` — the news has had
+ * its time or was sent away: the screen says where things stand again.
  */
-export function useThought<L extends { id: string; opening: boolean }>(line: L | null, held = false): { thought: L | null; dismiss: () => void } {
+export function useNews<L extends { id: string; opening: boolean }>(line: L | null, held = false, onGone?: () => void): { news: L | null; dismiss: () => void } {
   const [expired, setExpired] = useState<string | null>(null);
-  const thought = line && !line.opening && line.id !== expired && !held ? line : null;
-  const thoughtId = thought?.id ?? null;
+  const news = line && !line.opening && line.id !== expired && !held ? line : null;
+  const newsId = news?.id ?? null;
+  const gone = useRef(onGone);
   useEffect(() => {
-    if (!thoughtId) return;
-    const timer = setTimeout(() => setExpired(thoughtId), THOUGHT_MS);
+    gone.current = onGone;
+  }, [onGone]);
+  useEffect(() => {
+    if (!newsId) return;
+    const timer = setTimeout(() => {
+      setExpired(newsId);
+      gone.current?.();
+    }, NEWS_MS);
     return () => clearTimeout(timer);
-  }, [thoughtId]);
+  }, [newsId]);
   const dismiss = useCallback(() => {
-    if (thoughtId) setExpired(thoughtId);
-  }, [thoughtId]);
-  return { thought, dismiss };
+    if (!newsId) return;
+    setExpired(newsId);
+    gone.current?.();
+  }, [newsId]);
+  return { news, dismiss };
 }

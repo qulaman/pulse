@@ -47,6 +47,11 @@
   text-wrap: balance;
   color: var(--text-muted);
   font-weight: 400;
+  /* captions lie over whatever is behind them — at rest on Пульс the team's circles and the orbits
+     (D-231): a soft halo of the ground's own colour keeps the letters whole, and shows on nothing else */
+  text-shadow:
+    0 0 3px color-mix(in srgb, var(--bg) 80%, transparent),
+    0 0 12px color-mix(in srgb, var(--bg) 80%, transparent);
 }
 
 /* the first line is the headline, always the same size: nothing jumps between replies */
@@ -70,6 +75,39 @@
   font-size: 14px;
   line-height: 18px;
   letter-spacing: 0.01em;
+}
+
+/* ---- a line of news that leads somewhere (D-231): the whole line is the button — no frame, a
+   target 44 px high at least, a quiet «›» after the last word ---- */
+
+.tap {
+  position: relative;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 120ms var(--ease-out);
+}
+
+.tap::after {
+  content: "";
+  position: absolute;
+  inset: -9px 0;
+}
+
+.tap:active {
+  opacity: 0.6;
+}
+
+.tap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+  border-radius: 8px;
+}
+
+.more {
+  display: inline-block;
+  margin-left: 0.3em;
+  animation: said-in 260ms var(--ease-out) backwards;
+  animation-delay: calc(var(--shift, 0s) + 0.7s);
 }
 
 /* ---- looks: white, the weight of a fact, the tone of a verdict ---- */

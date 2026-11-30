@@ -28,7 +28,7 @@ import {
   ROW_GAP,
   SWAP_IN,
   SWAP_OUT,
-  useThought,
+  useNews,
   type Mode,
 } from "@/components/pulse/home/stage";
 import { IdleScene } from "@/components/pulse/IdleScene";
@@ -159,7 +159,7 @@ const FLIGHT = { getTarget: faceTarget, onLand: landed };
  * screen. A tap wakes it: it says what is new for the person and three balls orbit it —
  * «Дела» (orders to accept or redo), «Сообщения» (the director's unread words),
  * «Эфир» (announcements not yet acknowledged). A ball opens its panel; a change from
- * the director's side is a thought above the head. No microphone here: the person
+ * the director's side is said over the head, in the summary's place (D-231). No microphone here: the person
  * speaks inside a task, not to the face.
  *
  * The face carries the work (D-110): it holds the orders in work as a stack of cards and sleeps
@@ -196,7 +196,7 @@ export default function FeedPage() {
   const decisionsRead = isHead && Boolean(headRows.data);
   const [seenDecisions, setSeenDecisions] = useState<BoardTask[] | null>(null);
   const [decisionKey, setDecisionKey] = useState(0);
-  // …and said as a thought, «На приёмку · Ерлан: …» — the newest of this and the board's own news
+  // …and said as news, «На приёмку · Ерлан: …» — the newest of this and the board's own news
   const [headLine, setHeadLine] = useState<SpokenLine | null>(null);
   if (decisionsRead && seenDecisions !== decisions) {
     if (seenDecisions && arrivedDecisions(seenDecisions, decisions).length > 0) {
@@ -237,13 +237,13 @@ export default function FeedPage() {
       describeEther: (prev, next) => describeEtherForEmployee(prev, next, meId),
       // an invitation, a move and «скоро начнётся» are news for the person too
       describeCalendar: (prev, next, at) => describeCalendar(prev, next, at, meId),
-      // «Директор просит: кофе» — the errand arrives as a thought above the head
+      // «Директор просит: кофе» — the errand arrives as news over the head
       describeErrands: (prev, next) => describeErrandsForSecretary(prev, next, meId),
     }),
     [meId],
   );
   const speech = useSpeechWith(rows, lanes, now, name, voice, ether.data, calendar.data, isSecretary ? secretary.errandsData : undefined);
-  // the thought says the newest news: the board's own line, or a head's decision come after it
+  // the newest news is said: the board's own line, or a head's decision come after it
   const [speechSeen, setSpeechSeen] = useState(speech.line?.id ?? null);
   const [headSeen, setHeadSeen] = useState(headLine?.id ?? null);
   const [headLast, setHeadLast] = useState(false);
@@ -375,16 +375,19 @@ export default function FeedPage() {
   // while a request is calling, the face itself is the biggest «Принял» on the screen (D-97)
   const acceptByFace = isSecretary && mode === "idle" && desk.phase === "asked" && desk.errand !== null;
 
-  // a change from the director's side is a thought above the head; the face wakes up to it —
-  // unless the secretary's face already shows a new request, and the line under it names it
+  // a change from the director's side is news (D-231): the face wakes up to it and says it over its
+  // head, in the summary's place — unless the secretary's face already shows a new request, and the
+  // line under it names it
   const shownByDesk = isSecretary && mode === "idle" && speech.line?.source === "errand";
-  const { thought, dismiss: dismissThought } = useThought(newsLine, shownByDesk);
+  const { news, dismiss: dismissNews } = useNews(newsLine, shownByDesk);
 
   const lines = useMemo<AssistantLine[]>(() => {
+    // news takes the summary's place for its time (D-231); gone, the greeting below counts the orders anew
+    if (news) return [{ id: news.id, text: news.text, tone: news.tone, news: true }];
     // At rest the face speaks too (D-173) — once the orders are in and the page has hydrated (the
     // server knows neither the orders nor the hour); the secretary's face has its own line under it.
     if (mode === "idle" && (isSecretary || !hydrated || loading || raising)) return [];
-    // The greeting counts the orders as they are now — a tap on «Принял» or a thought that came
+    // The greeting counts the orders as they are now — a tap on «Принял» or news that came
     // and went does not leave yesterday's count or an empty band (D-167); then, a line each: what
     // waits for the person — the director's word, an announcement, an invitation — and in the
     // evening the report not yet in; the nearest meeting closes it. At rest and over an open card the
@@ -418,7 +421,7 @@ export default function FeedPage() {
     if (soonest && said.length < 3) said.push({ id: "calendar", text: soonest });
     return said;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey re-reads the words of the department tree inside
-  }, [mode, panel, hydrated, loading, raising, lanes, now, name, attending, isSecretary, unread, unacked.length, invites, report, decisions.length, bossKey]);
+  }, [news, mode, panel, hydrated, loading, raising, lanes, now, name, attending, isSecretary, unread, unacked.length, invites, report, decisions.length, bossKey]);
 
   // The feelings live here, on the side that carries the work (D-70): an unopened order
   // calls (D-69), a deadline within the hour is panic, an unread word from the director
@@ -441,13 +444,13 @@ export default function FeedPage() {
   const panelFace: MascotState | null = mode === "panel" && panel ? PANEL_FACE_HEARD[panel] : null;
   // back after a long time away: the face reads the news a moment while the board fetches (2026-11-26)
   const comeback = useComeback(board.isFetching);
-  // A thought is news from the director: the face is awake for it and plays what happened (D-110)
+  // News from the director: the face is awake for it and plays what happened (D-110)
   // instead of the director's «reads the data» (D-65) — but not over an open card: the face keeps the
-  // card's job in its hands and the thought says the news (D-178). The medal's jump is over all.
+  // card's job in its hands and the words over it say the news (D-178). The medal's jump is over all.
   const mascot: MascotState = employeeMascot({
     cheering,
     job: panelFace,
-    thought: thought !== null,
+    news: news !== null,
     idle: mode === "idle",
     rest: restFace,
     awake: employeeFace(load.rest, true),
@@ -474,18 +477,18 @@ export default function FeedPage() {
       : (worry ?? waitsElsewhere);
 
   // the small things a face does on its own (D-82): asleep, busy with the stack, waiting for
-  // the director, glad on the ring — never over a thought, a panel or the celebration
-  const acts = useMascotActs(mascot, !isSecretary && !loading && !thought && !cheering && mode !== "panel" && !comeback);
+  // the director, glad on the ring — never while news is up, over a panel or the celebration
+  const acts = useMascotActs(mascot, !isSecretary && !loading && !news && !cheering && mode !== "panel" && !comeback);
   const play = acts.play;
-  // a thought gone and the face back to sleep: it dozes off with a yawn, as it does when tapped to rest
-  const hadThought = useRef(false);
+  // the news gone and the face back to sleep: it dozes off with a yawn, as it does when tapped to rest
+  const hadNews = useRef(false);
   useEffect(() => {
-    const had = hadThought.current;
-    hadThought.current = thought !== null;
-    if (had && thought === null && !isSecretary && mascot === "sleeping") play("yawn");
-  }, [thought, mascot, isSecretary, play]);
+    const had = hadNews.current;
+    hadNews.current = news !== null;
+    if (had && news === null && !isSecretary && mascot === "sleeping") play("yawn");
+  }, [news, mascot, isSecretary, play]);
   // News wakes whatever has gone still on the screen (lib/useDeepRest.ts), as a touch does: a word
-  // from the director, a request to the secretary — said as a thought or shown by the desk
+  // from the director, a request to the secretary — said as news or shown by the desk
   const newsId = speech.line && !speech.line.opening ? speech.line.id : null;
   useEffect(() => {
     if (newsId) wakeDeepRest();
@@ -519,7 +522,7 @@ export default function FeedPage() {
   // «N подряд в срок» — the closed orders come from «Мои дела», already subscribed by the tab bar
   const mine = useMyTasks(pointsEnabled && !isSecretary ? meId : undefined);
   const onTime = useMemo(() => onTimeStreak(mine.data ?? []), [mine.data]);
-  // each event, each award and each thought plays once: an effect that re-runs for another
+  // each event, each award and each piece of news plays once: an effect that re-runs for another
   // reason (the motion setting read, the points switch loaded) must not replay the last one
   const playedEvent = useRef(0);
   const refreshMyDay = useRefreshMyDay();
@@ -576,13 +579,13 @@ export default function FeedPage() {
     return () => clearTimeout(timer);
   }, [pillKey]);
   // a word about the calendar — an invitation, «скоро начнётся» — is a look at the watch
-  const calendarThought = !isSecretary && thought?.source === "calendar" ? thought.id : null;
-  const playedThought = useRef<string | null>(null);
+  const calendarNews = !isSecretary && news?.source === "calendar" ? news.id : null;
+  const playedNews = useRef<string | null>(null);
   useEffect(() => {
-    if (!calendarThought || playedThought.current === calendarThought) return;
-    playedThought.current = calendarThought;
+    if (!calendarNews || playedNews.current === calendarNews) return;
+    playedNews.current = calendarNews;
     playInTurn("watch");
-  }, [calendarThought, playInTurn]);
+  }, [calendarNews, playInTurn]);
 
   const onFaceTap = useStableCallback(() => {
     if (acceptByFace && desk.errand) {
@@ -609,8 +612,8 @@ export default function FeedPage() {
       if (!isSecretary && restFace === "sleeping") play("yawn");
     }
   });
-  // the thought is about something: a tap opens the ball it is about (D-110)
-  const thoughtPanel: OrbitId = thought?.source === "ether" ? "ether" : thought?.source === "calendar" ? "calendar" : thought?.source === "errand" ? "secretary" : thought?.message ? "messages" : "tasks";
+  // the news is about something: a tap on its line opens the ball it is about (D-110, D-231)
+  const newsPanel: OrbitId = news?.source === "ether" ? "ether" : news?.source === "calendar" ? "calendar" : news?.source === "errand" ? "secretary" : news?.message ? "messages" : "tasks";
   // a ball is open: its panel is a card up from the bottom edge, as on Пульс (D-167)
   const cardOpen = mode === "panel";
   const faceSize = mode === "panel" ? FACE_SMALL : FACE;
@@ -632,7 +635,7 @@ export default function FeedPage() {
   const deepRest = useDeepRest();
   // the small things at the desk play only at rest, on the waiting screen (D-97)
   const secretaryAct = useSecretaryActs({
-    idle: isSecretary && mode === "idle" && desk.phase === "rest" && !thought && !loading && !deepRest,
+    idle: isSecretary && mode === "idle" && desk.phase === "rest" && !news && !loading && !deepRest,
     daypart: secretary.daypart,
     acceptKey: desk.acceptKey,
     thanksKey: desk.thanksKey,
@@ -683,11 +686,14 @@ export default function FeedPage() {
     ),
     [orbit, overCard, pillNode],
   );
-  // a tap on the thought: it goes, and the ball it is about opens
-  const openThought = useCallback(() => {
-    dismissThought();
-    show("panel", thoughtPanel);
-  }, [dismissThought, thoughtPanel, show]);
+  // a tap on the line of news: it goes, and the ball it is about opens — unless that ball's card is
+  // already up (then the line is not a button)
+  const openNews = useCallback(() => {
+    dismissNews();
+    show("panel", newsPanel);
+  }, [dismissNews, newsPanel, show]);
+  const newsLeads = news !== null && !(mode === "panel" && panel === newsPanel);
+  const newsLabel = `открыть «${balls.find((ball) => ball.id === newsPanel)?.label ?? "Дела"}»`;
   const openThread = useCallback((task: BoardTask) => setThread({ id: task.id, title: task.title }), []);
   const closeThread = useCallback(() => setThread(null), []);
 
@@ -856,14 +862,23 @@ export default function FeedPage() {
     <HomeStage
       mode={mode}
       box={box}
-      faceSize={faceSize}
       top={isSecretary ? <SecretaryTop home={secretary} meId={meId} now={now} showTally={showTally} /> : null}
       flight={FLIGHT}
-      // above the head: what the assistant says — it glides with the band's edge on a mode change,
-      // not cut off by the band's new edge on the way (`useBandGlide`); a thought floats up over it,
-      // and it steps aside while the thought is up (D-178). At rest the words keep clear of what the
-      // face holds up over its head — the new order's card hops above the face's box (D-173)
-      words={<SaidBand show={assistantLines.length > 0} lines={assistantLines} aside={thought !== null} roomy={mode === "idle" && lines.length > 0} topInset={topInset} />}
+      // above the head: what the assistant says — the summary and every piece of news in the same
+      // place (D-231); it glides with the band's edge on a mode change, not cut off by the band's new
+      // edge on the way (`useBandGlide`). A tap on a line of news opens the ball it is about (D-110).
+      // At rest the words keep clear of what the face holds up over its head — the new order's card
+      // hops above the face's box (D-173)
+      words={
+        <SaidBand
+          show={assistantLines.length > 0}
+          lines={assistantLines}
+          onOpen={newsLeads ? openNews : undefined}
+          openLabel={newsLabel}
+          roomy={mode === "idle" && lines.length > 0}
+          topInset={topInset}
+        />
+      }
       // the same waiting screen the director has (D-89): dust and a dream behind the head while the
       // board is at rest, gone at the first touch
       face={
@@ -871,7 +886,7 @@ export default function FeedPage() {
               // the secretary sits at work, and its face is the job; the same field stands behind it
               // while nothing is asked (D-206) — a request ringing stops the waves
               <>
-              <IdleScene active={mode === "idle"} quiet={desk.phase === "rest" && !thought} beat={secretary.daypart === "night" ? "sleep" : "awake"} />
+              <IdleScene active={mode === "idle"} quiet={desk.phase === "rest" && !news} beat={secretary.daypart === "night" ? "sleep" : "awake"} />
               <SecretaryFace
                 scene={desk.scene}
                 phase={desk.phase}
@@ -894,7 +909,7 @@ export default function FeedPage() {
               <>
                 {/* the dust stays with the resting screen; the dream only with empty hands — a face
                     holding its work, waiting on the director or worried is not dreaming (D-110) */}
-                <IdleScene active={mode === "idle"} quiet={!thought && restFace === "sleeping"} beat={restFace === "sleeping" ? "sleep" : "awake"} />
+                <IdleScene active={mode === "idle"} quiet={!news && restFace === "sleeping"} beat={restFace === "sleeping" ? "sleep" : "awake"} />
                 <MascotLever
                   state={mascot}
                   act={acts.act}
@@ -910,19 +925,6 @@ export default function FeedPage() {
                 />
               </>
             )
-      }
-      // the thought opens what it is about: the order, the word, Эфир, the meeting (D-110)
-      thought={
-        thought
-          ? {
-              id: thought.id,
-              text: thought.text,
-              tone: thought.tone,
-              onDismiss: dismissThought,
-              onOpen: openThought,
-              openLabel: `открыть «${balls.find((ball) => ball.id === thoughtPanel)?.label ?? "Дела"}»`,
-            }
-          : null
       }
       underFace={
         <>

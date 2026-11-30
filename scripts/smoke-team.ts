@@ -99,9 +99,9 @@ async function main() {
     record("строка ведёт на экран задачи", (await row.getAttribute("href")) === `/tasks/${taskId}`);
     record("в карточке — вопрос", await page.locator('[data-testid="crew-card"]', { hasText: "Куда везти?" }).isVisible());
     record("маскот смотрит на него", (await page.locator('[data-gaze="on"]').count()) === 1);
-    // the thought over the head steps aside for the card: let that finish before the picture
+    // the card says the news itself: the line of news over the head is not said beside it (D-118, D-231)
     await page.waitForTimeout(400);
-    record("мысль над головой уступила карточке", (await page.locator('[data-testid="thought"]').count()) === 0);
+    record("новость над головой уступила карточке", (await page.locator('[data-testid="assistant-line"][data-news]').count()) === 0);
     await page.screenshot({ path: join(SHOTS, "t4-card.png") });
     await page.mouse.click(12, 200);
     record("касание мимо убирает карточку", await until(page, async () => (await page.locator('[data-testid="crew-card"]').count()) === 0, 2_000));

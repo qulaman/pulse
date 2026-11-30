@@ -26,7 +26,7 @@ import {
   ROW_GAP,
   SWAP_IN,
   SWAP_OUT,
-  useThought,
+  useNews,
   type Mode,
 } from "@/components/pulse/home/stage";
 import { useDeskState } from "@/components/pulse/home/useDeskState";
@@ -42,7 +42,7 @@ import { SaidBand } from "@/components/pulse/SaidBand";
 import { SecretaryCard } from "@/components/pulse/SecretaryCard";
 import { DESK_FACE, DESK_H, DESK_W, SecretaryDesk } from "@/components/pulse/SecretaryDesk";
 import { useStableActions, useStableCallback } from "@/components/pulse/stable";
-import { thoughtAct } from "@/components/pulse/thoughtActs";
+import { newsActOf } from "@/components/pulse/newsActs";
 import { useMascotActs } from "@/components/pulse/useMascotActs";
 import { useNoPush } from "@/components/pulse/useNoPush";
 import { useSpeech } from "@/components/pulse/useSpeech";
@@ -69,6 +69,7 @@ import { usePeople } from "@/lib/people/queries";
 import { useOpenDisputes } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { countsOf, emptyLanes, hasMessage, hasUnread, HELD_STATUS, isOnBoard, lanesOf, type BoardTask, type Lanes } from "@/lib/pulse/board";
+import { quoteTitle } from "@/lib/pulse/briefing";
 import { markHeard, useHeard } from "@/lib/pulse/heard";
 import { alarmOf, unreachableOrders } from "@/lib/pulse/mood";
 import { useLastVisit } from "@/lib/pulse/queries";
@@ -327,8 +328,6 @@ export default function PulsePage() {
   }, [hint, balls, hasSecretary]);
   // the deck behind each ball: tasks without the message lane, or every task with a message (whatever its lane)
   const taskLanes = useMemo<Lanes>(() => ({ ...lanes, question: [] }), [lanes]);
-  // the thought talks about the newest word on the board — a tap on it opens that thread
-  const thoughtTask = messageTasks[0];
   const questionLanes = useMemo<Lanes>(() => ({ ...emptyLanes(), question: messageTasks }), [messageTasks]);
 
   const pick = useStableCallback((ball: OrbitBall) => {
@@ -356,15 +355,23 @@ export default function PulsePage() {
     peopleLoading: people.isLoading,
   });
 
-  // A change on the board is a thought: it pops above the head, the face wakes up and reads it
-  // (`processing`, D-65), and after a while the thought is gone and the face dozes off again. The opening
-  // line (the summary on a tap) is speech, under the face. Both answer to the same line.
-  const { thought, dismiss: dismissThought } = useThought(speech.line);
+  // A change on the board is news (D-231): the face wakes up, reads it (`processing`, D-65) and says
+  // it over its head — the same captions in the same place as the summary. When the news has had its
+  // time, a face with the balls out says where things stand again; a resting one dozes off.
+  const sayStatusAgain = useStableCallback(() => {
+    if (mode !== "idle") speech.replay();
+  });
+  const { news } = useNews(speech.line, false, sayStatusAgain);
+  // news of a word or a question leads to its thread: the task the line names
+  const newsTask = useMemo(() => {
+    if (!news || (news.kind !== "message" && news.kind !== "question")) return null;
+    return messageTasks.find((task) => news.text.includes(quoteTitle(task.title))) ?? null;
+  }, [news, messageTasks]);
 
   const lines = useMemo<AssistantLine[]>(() => {
     if (exchange) return exchange.lines.map((text, i) => ({ id: `${exchange.key}:${i}`, text }));
     if (!speech.line) return [];
-    // on the phone a change is a thought (above), never a line (below); the summary shows once awake
+    // news is said in the summary's place for its time (`assistantLines`); gone at rest, nothing is left to say
     if (!speech.line.opening) return [];
     if (mode === "idle") return [];
     // the greeting is followed by the nearest meeting of the day, when there is one
@@ -402,7 +409,7 @@ export default function PulsePage() {
           ? "offering"
           : "thinking"
         : null;
-  // a thought wakes the face whatever it was doing; without one the idle face sleeps
+  // news wakes the face whatever it was doing; without it the idle face sleeps
   // a change on the board is data the assistant has just read: it reports the new status (D-65)
   // The face sleeps only when the board is quiet: a mood outranks sleep, so the barometer
   // is readable without a tap (the owner, 2026-09-17 — «маскот должен меняться и в покое»).
@@ -427,12 +434,12 @@ export default function PulsePage() {
   // A change on the board with an act of its own (tasks/020) is played by an awake face — a stamp
   // for «Принять», a crumpled card for «Отозвать», a card taken for «сдана» — over the ball's job
   // when a panel is open; a change without one is still «reads the data» (D-65), but not over an
-  // open card: the face keeps the card's job in its hands and the thought says the news (D-178)
-  const newsAct = thought ? thoughtAct(thought.kind) : null;
+  // open card: the face keeps the card's job in its hands and the words over it say the news (D-178)
+  const newsAct = news ? newsActOf(news.kind) : null;
   // back after a long time away: the face reads the news a moment while the board fetches (2026-11-26)
   const comeback = useComeback(board.isFetching);
   // The order of the faces is `directorMascot`: the phrase in hand and its celebration; a request the
-  // secretary has just finished (the face looks at it; the thought says the news); a phrase that did not
+  // secretary has just finished (the face looks at it; the words say the news); a phrase that did not
   // make it (tasks/020, phase B) — the face stays awake while the error is up and while its act
   // plays; «не разобрал», puzzled until the words are fixed, made a task or closed; the card's job;
   // the news; the waiting screen — asking the secretary or looking at somebody the face is calm and
@@ -443,7 +450,7 @@ export default function PulsePage() {
     oops: stage === "error" || oops !== null,
     unparsed,
     job: panelFace,
-    thought: thought !== null,
+    news: news !== null,
     newsAct: newsAct !== null,
     mood,
     idle: mode === "idle",
@@ -463,19 +470,19 @@ export default function PulsePage() {
           ? lookAt(DESK_AT.x + DESK_FACE.x, DESK_AT.y + DESK_FACE.y)
           : null;
   // the small things a face at rest does on its own — asleep, waiting on the ring, or
-  // watchful (D-82); never while anything is in flight or said, nor under a thought
+  // watchful (D-82); never while anything is in flight or said, nor while news is up
   const acts = useMascotActs(
     mascot,
-    stage === "idle" && !phraseInHand && !cheering && !exchange && mode !== "panel" && !attending && !reading && !asking && !handoff && !thought && !comeback,
+    stage === "idle" && !phraseInHand && !cheering && !exchange && mode !== "panel" && !attending && !reading && !asking && !handoff && !news && !comeback,
   );
-  // each thought plays its act once: a re-render for another reason must not replay it
+  // each piece of news plays its act once: a re-render for another reason must not replay it
   const playAct = acts.play;
-  const playedThought = useRef<string | null>(null);
+  const playedNews = useRef<string | null>(null);
   useEffect(() => {
-    if (!thought || !newsAct || playedThought.current === thought.id) return;
-    playedThought.current = thought.id;
+    if (!news || !newsAct || playedNews.current === news.id) return;
+    playedNews.current = news.id;
     playAct(newsAct);
-  }, [thought, newsAct, playAct]);
+  }, [news, newsAct, playAct]);
   // each failure plays its act once — the error object is new with every failure
   const playedError = useRef<IngestError | null>(null);
   useEffect(() => {
@@ -531,13 +538,13 @@ export default function PulsePage() {
     },
     [],
   );
-  // a thought gone and the face back to sleep: it dozes off with a yawn, as it does when tapped to rest
-  const hadThought = useRef(false);
+  // the news gone and the face back to sleep: it dozes off with a yawn, as it does when tapped to rest
+  const hadNews = useRef(false);
   useEffect(() => {
-    const had = hadThought.current;
-    hadThought.current = thought !== null;
-    if (had && thought === null && mascot === "sleeping") playAct("yawn");
-  }, [thought, mascot, playAct]);
+    const had = hadNews.current;
+    hadNews.current = news !== null;
+    if (had && news === null && mascot === "sleeping") playAct("yawn");
+  }, [news, mascot, playAct]);
   // News on the board wakes whatever has gone still on the screen (lib/useDeepRest.ts), as a touch does
   const newsId = speech.line && !speech.line.opening ? speech.line.id : null;
   useEffect(() => {
@@ -707,20 +714,23 @@ export default function PulsePage() {
   // server's own words for it when it gave some, the overlay's otherwise
   const failedHeard = failed && heard.trim() ? heard : null;
   const assistantSaid = exchange?.said ?? (unparsed ? heard : failedHeard);
+  // News is said where the summary is, in its place (D-231) — unless the words are taken: a phrase in
+  // hand («Понял так: …», D-146), an answer, «Не разобрал…» and a failure keep their lines and their
+  // buttons; a card over the face — a person's (it says the same news itself, D-118), the picked
+  // one's, the secretary's — stands where the words are
+  const newsUp = news !== null && !reading && !attending && !asking && !phraseInHand && !exchange && !unparsed && !failed;
   const assistantLines: AssistantLine[] = phraseInHand
     ? confirmLines
     : unparsed
       ? [{ id: `unparsed:${requestId ?? ""}`, text: "Не разобрал: не нашёл здесь ни задачи, ни объявления.", tone: "warn" }]
       : failed
         ? [{ id: `failed:${requestId ?? ""}:${failed.code}`, text: failed.message ?? ERROR_VIEW[failed.code].line, tone: "warn" }]
-        : loading && mode !== "idle" && lines.length === 0
-          ? [{ id: "loading", text: "Смотрю, что нового…" }]
-          : lines;
+        : newsUp
+          ? [{ id: news.id, text: news.text, tone: news.tone, news: true }]
+          : loading && mode !== "idle" && lines.length === 0
+            ? [{ id: "loading", text: "Смотрю, что нового…" }]
+            : lines;
   const saying = Boolean(assistantSaid) || assistantLines.length > 0 || exchange !== null || unparsed || failed !== null;
-  // a thought over the face: a person's card says the same news and stands where the thought would,
-  // so the thought waits (D-118); a phrase in hand owns the face — a thought over it hid «Понял так: …» (D-146).
-  // So do an answer, «Не разобрал…» and a failure: their buttons are in the words, which step aside under a thought (D-178)
-  const thoughtUp = thought !== null && !reading && !phraseInHand && !exchange && !unparsed && !failed;
 
   const noTeam = Boolean(peopleRows) && team.length === 0;
   const serviceLines = useMemo(() => <ServiceLines draftCount={draftCount} noTeam={noTeam} />, [draftCount, noTeam]);
@@ -835,9 +845,9 @@ export default function PulsePage() {
   const gazeY = gaze?.y;
   const faceGaze = useMemo(() => (gazeX === undefined || gazeY === undefined ? null : { x: gazeX, y: gazeY }), [gazeX, gazeY]);
   const pin = useMemo(() => (picked && !phraseInHand ? { id: picked.id, name: picked.name, address: picked.address } : null), [picked, phraseInHand]);
-  const openThoughtThread = useCallback(() => {
-    if (thoughtTask) openThread(thoughtTask);
-  }, [thoughtTask, openThread]);
+  const openNewsThread = useCallback(() => {
+    if (newsTask) openThread(newsTask);
+  }, [newsTask, openThread]);
   const fixUnparsed = useStableCallback(() => useComposeStore.getState().request(heard));
   const retryFailed = useStableCallback(() => void retryIngest());
   const failedCode = failed?.code ?? null;
@@ -861,12 +871,21 @@ export default function PulsePage() {
     <HomeStage
       mode={mode}
       box={box}
-      faceSize={faceSize}
-      // above the head: what the assistant says. A mode change moves the band's edge by up to 110 px:
-      // the words glide there on the face's spring instead of jumping in one frame — and are not cut
-      // off by the band's new edge on the way (`useBandGlide`). A thought floats up over them: they
-      // step aside while it is up (D-178)
-      words={<SaidBand show={saying} said={assistantSaid} lines={assistantLines} buttons={buttons} aside={thoughtUp} receded={listening} />}
+      // above the head: what the assistant says — the summary, an answer, and every piece of news in
+      // the same place (D-231). A mode change moves the band's edge by up to 110 px: the words glide
+      // there on the face's spring instead of jumping in one frame — and are not cut off by the band's
+      // new edge on the way (`useBandGlide`). News of a word or a question opens its thread on a tap
+      words={
+        <SaidBand
+          show={saying}
+          said={assistantSaid}
+          lines={assistantLines}
+          buttons={buttons}
+          onOpen={newsUp && newsTask ? openNewsThread : undefined}
+          openLabel="открыть переписку"
+          receded={listening}
+        />
+      }
       // the face, and the balls orbiting it (ring) or in a row under it (panel)
       face={
           <>
@@ -881,7 +900,7 @@ export default function PulsePage() {
             <IdleScene
               active={mode === "idle" && (stage === "idle" || stage === "recording")}
               // a face that is looking at somebody is not dreaming
-              quiet={!thought && stage === "idle" && !attending && !reading && !asking}
+              quiet={!news && stage === "idle" && !attending && !reading && !asking}
               // the field's waves leave with the mark's own: a sleeper's breath or a waking beat
               beat={mascot === "sleeping" ? "sleep" : "awake"}
               team={teamScene}
@@ -1024,12 +1043,6 @@ export default function PulsePage() {
               ) : null}
             </LocalPresence>
           </>
-      }
-      // a thought about Эфир or the calendar opens no thread — there is none behind it
-      thought={
-        thought && thoughtUp
-          ? { id: thought.id, text: thought.text, tone: thought.tone, onDismiss: dismissThought, onOpen: !thought.source && thoughtTask ? openThoughtThread : undefined }
-          : null
       }
       band={
         <>

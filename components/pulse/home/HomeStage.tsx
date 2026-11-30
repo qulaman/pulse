@@ -7,20 +7,8 @@ import { FlightTargetProvider, type FlightTarget } from "@/components/feed/Fligh
 import { LocalPresence } from "@/components/pulse/LocalPresence";
 import { BALL_H } from "@/components/pulse/OrbitBalls";
 import { PANEL_GROW, PanelCard } from "@/components/pulse/PanelCard";
-import { ThoughtBubble } from "@/components/pulse/ThoughtBubble";
-import type { SpeechTone } from "@/lib/pulse/board";
 
-import { BAND_SPRING, OVER_RING, ROW_GAP, type Mode } from "./stage";
-
-export type StageThought = {
-  id: string;
-  text: string;
-  tone?: SpeechTone;
-  onDismiss: () => void;
-  /** a tap on the thought opens what it is about; none — it only goes away */
-  onOpen?: () => void;
-  openLabel?: string;
-};
+import { BAND_SPRING, ROW_GAP, type Mode } from "./stage";
 
 export type StageCard = {
   open: boolean;
@@ -38,13 +26,10 @@ type Props = {
   mode: Mode;
   /** the face's box (`faceBox`): its middle never moves */
   box: number;
-  faceSize: number;
-  /** above the head: what the face says (SaidBand) */
+  /** above the head: what the face says — where things stand, and every piece of news (SaidBand, D-231) */
   words: ReactNode;
   /** inside the face's box: the waiting screen, the face, and what stands round it */
   face: ReactNode;
-  /** over the head, one at a time */
-  thought: StageThought | null;
   /** under the face, above the band's own lines (Лента: the face's button, «+N», the secretary's line) */
   underFace?: ReactNode;
   /** the band's own lines while no card is open */
@@ -73,7 +58,7 @@ type Props = {
  * D-167) — the shell is one screen high, so nothing below it can scroll. `relative`: a leaving card
  * is popped out in place against the board, not against a band that moves.
  */
-export function HomeStage({ mode, box, faceSize, words, face, thought, underFace, band, card, grow = 1, gliding = false, crowded, top, flight, children }: Props) {
+export function HomeStage({ mode, box, words, face, underFace, band, card, grow = 1, gliding = false, crowded, top, flight, children }: Props) {
   const stage = (
     <LayoutGroup>
       {words}
@@ -82,33 +67,17 @@ export function HomeStage({ mode, box, faceSize, words, face, thought, underFace
         {/* The box changes size with the mode, but its middle never moves (the bands around it are
             equal; under a crowded phrase they glide by CSS, not by framer), so it is not animated:
             a layout animation of it was a pure scale, and it squashed everything inside without a
-            `layout` of its own — the team came in twice too big when the face fell asleep, a
-            thought's text zoomed. The face animates its own size. */}
+            `layout` of its own — the team came in twice too big when the face fell asleep. The face
+            animates its own size. */}
         <div className="relative flex items-center justify-center" style={{ width: box, height: box }}>
           {face}
-          {/* one thought at a time: a new one comes once the old has left; over the ring it
-              floats above the orbit, clear of the balls and their taps (D-178) */}
-          <LocalPresence mode="wait">
-            {thought ? (
-              <ThoughtBubble
-                key={thought.id}
-                text={thought.text}
-                tone={thought.tone}
-                faceSize={faceSize}
-                rise={mode === "ring" ? OVER_RING : undefined}
-                onDismiss={thought.onDismiss}
-                onOpen={thought.onOpen}
-                openLabel={thought.openLabel}
-              />
-            ) : null}
-          </LocalPresence>
         </div>
       </div>
 
       {/* under the head: the cards — or, with a ball open, the ball's card up from the bottom edge
           (D-166, D-167) under the row of balls. The row is drawn round the face and travels with it
           (D-178); here it has only its room, outside the card and the scroller.
-          A ball's card takes its room at once: the face, the words, the balls and a thought glide
+          A ball's card takes its room at once: the face, the words and the balls glide
           from where they stood by transform (their framer `layout`), while the card comes up on
           the compositor. Glided by CSS, the band resized the frosted card every frame of that.
           A phrase in hand glides it by CSS (D-146) — in, and out while the face throws it; a

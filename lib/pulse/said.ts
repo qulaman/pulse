@@ -6,8 +6,11 @@ import type { SpeechTone } from "./board";
  * band (`components/pulse/Assistant.tsx`) only draws what this decides.
  */
 
-/** A line the assistant says: a new `id` is a new line. */
-export type SaidLine = { id: string; text: string; tone?: SpeechTone };
+/**
+ * A line the assistant says: a new `id` is a new line. `news` — a change that has just happened
+ * (D-231): the word of what happened is the line's main unit.
+ */
+export type SaidLine = { id: string; text: string; tone?: SpeechTone; news?: boolean };
 
 /* -------------------------------------------------------------------------- */
 /* Reading a line: what in it is the verdict, a fact, who and what              */
@@ -23,7 +26,7 @@ export type Hue = "danger" | "warn" | "ok";
 export type Look = "quiet" | "plain" | "fact" | "verdict";
 /** `glue` — the piece's words never part across two rows (a count, a time, «Ерлан Б.»); `quote` — a grey quote that stays grey */
 export type Piece = { text: string; look: Look; glue?: boolean; quote?: boolean };
-type Kind = "verdict" | "count" | "time" | "number" | "name" | "title";
+type Kind = "event" | "verdict" | "count" | "time" | "number" | "name" | "title";
 type Hit = { at: number; end: number; kind: Kind; rank: number };
 
 export function hueOf(tone: SpeechTone | undefined): Hue | undefined {
@@ -93,6 +96,22 @@ const RULES: { kind: Kind; re: RegExp }[] = [
   { kind: "title", re: /«[^»]*»/gu },
 ];
 
+/**
+ * What has just happened, in the words of the builders of the news (`describeChange`,
+ * `describeForEmployee`, `describeDecisions`, `describeEther`, `describeCalendar`, the errands'): the
+ * main unit of a line of news (D-231). Looked for outside «…» — a title or a quoted word is not the event.
+ */
+const EVENT = new RegExp(
+  `${AT}(?:нов(?:ая задача|ое объявление)|принята в работу|сдана|не (?:может|сможет|выйдет)|принят[о]?|принял|на (?:доработк[еу]|приёмку)|отозван[а]?|отозвал|отправлена снова|просит(?: срок)?|спрашивает|закрыт|пишет|перенесён|перенос|без срока|передана|отменено|настаивает|ушло всем|в курсе|ознакомились|приглашение|началось|через \\d+ минут[уы]?|будет|готов|уже взяли)${END}`,
+  "iu",
+);
+
+/** The event of a line of news: the first of its words outside the quotes. */
+function eventOf(text: string): Hit | null {
+  const m = EVENT.exec(text.replace(/«[^»]*»/gu, (quote) => " ".repeat(quote.length)));
+  return m ? { at: m.index, end: m.index + m[0].length, kind: "event", rank: -1 } : null;
+}
+
 /** The words that open a list as a name would («Принято:», «Отменено:») — a name ending in «о» stays one. */
 const NOT_A_NAME =
   /^(?:Принято|Отменено|Сдано|Просрочено|Отправлено|Закрыто|Выполнено|Отклонено|Перенесено|Назначено|Поручено|Создано|Готово|Было|Итого|Всего)$/u;
@@ -107,13 +126,21 @@ function clauseOf(text: string, at: number, end: number): string {
   return text.slice(from, to);
 }
 
-function hitsOf(text: string): Hit[] {
-  const all: Hit[] = [];
+/** Who did it, right before the event of a line of news: «Директор принял», «Марат будет». */
+const DOER = /(?<![\p{L}\d])\p{Lu}\p{Ll}+(?: \p{Lu}\.)?(?=\s+$)/u;
+
+function hitsOf(text: string, news: boolean): Hit[] {
+  const event = news ? eventOf(text) : null;
+  const all: Hit[] = event ? [event] : [];
+  const doer = event ? DOER.exec(text.slice(0, event.at)) : null;
+  if (doer) all.push({ at: doer.index, end: doer.index + doer[0].length, kind: "name", rank: 0 });
   RULES.forEach(({ kind, re }, rank) => {
     for (const m of text.matchAll(re)) {
       const at = m.index ?? 0;
       // «Принято:», «Отменено:» are not people
       if (kind === "name" && NOT_A_NAME.test(m[0])) continue;
+      // the event keeps its words: nothing else is read across them
+      if (event && at < event.end && at + m[0].length > event.at) continue;
       all.push({ at, end: at + m[0].length, kind, rank });
     }
   });
@@ -149,9 +176,10 @@ function firstSentenceWhite(pieces: Piece[], body: string): Piece[] {
  * its tone's — and it stands on the verdict: a verdict word («Пока тихо», «Ждут вас», «Отчёт за день
  * ещё не сдан»), else the first count whose words say the tone («2 просрочены» in a red line), else
  * the first count. A calm line colours only its verdict words; a «no» or a zero keeps the counts
- * colourless; a muted line or one with no tone has no colour at all.
+ * colourless; a muted line or one with no tone has no colour at all. In a line of `news` (D-231) the
+ * verdict is the word of what happened («сдана», «не может», «пишет»); with no colour it stands up white.
  */
-export function piecesOf(body: string, tone: SpeechTone | undefined): Piece[] {
+export function piecesOf(body: string, tone: SpeechTone | undefined, news = false): Piece[] {
   const hue = hueOf(tone);
   if (SERVICE.test(body)) {
     // the assistant about itself: its first sentence white; a warning's second sentence is the verdict
@@ -173,7 +201,8 @@ export function piecesOf(body: string, tone: SpeechTone | undefined): Piece[] {
     const items = waiting[3]!.split(/(,\s+|\s+и\s+)/u).map((text, i): Piece => (i % 2 === 0 ? { text, look: "plain", glue: true } : { text, look: "quiet" }));
     return [{ text: waiting[1]!, look: hue ? "verdict" : "fact", glue: true }, { text: waiting[2]!, look: "quiet" }, ...items, { text: waiting[4]!, look: "quiet" }];
   }
-  const hits = hitsOf(body);
+  const hits = hitsOf(body, news);
+  const event = hits.find((h) => h.kind === "event");
   const words = hits.filter((h) => h.kind === "verdict");
   const blanked = words.reduce((text, h) => text.slice(0, h.at) + " ".repeat(h.end - h.at) + text.slice(h.end), body);
   // a «no» or a zero takes the colour off the counts of its own clause only: «1 просрочка, ответа нет»
@@ -183,7 +212,7 @@ export function piecesOf(body: string, tone: SpeechTone | undefined): Piece[] {
   const fits = hue ? FITS[hue] : undefined;
   // red stands only on what is red (an overdue, a refusal); a warning may fall back to its first count
   const verdict = hue
-    ? (words[0] ?? counts.find((h) => fits?.test(body.slice(h.at, h.end))) ?? (hue === "danger" ? undefined : counts[0]))
+    ? (event ?? words[0] ?? counts.find((h) => fits?.test(body.slice(h.at, h.end))) ?? (hue === "danger" ? undefined : counts[0]))
     : undefined;
   const pieces: Piece[] = [];
   let from = 0;
@@ -221,7 +250,7 @@ export type Word = { word: string; frags: Frag[]; anim: Anim; hue?: Hue; syllabl
 export type Space = { space: string; glue: "" | "unit" | "dash" | "short"; afterShort: boolean };
 export type Token = Word | Space;
 /** A line as it is said: the greeting as a quiet row of its own (`kicker`), the space after it, the rest. */
-export type Said = { id: string; head: boolean; kicker: Token[] | null; between: string; body: Token[] };
+export type Said = { id: string; head: boolean; news: boolean; kicker: Token[] | null; between: string; body: Token[] };
 
 const PUNCT_TAIL = /^[,.:;!?…)»]+$/u;
 const PUNCT_OPEN = /^[(«„"]+$/u;
@@ -358,12 +387,12 @@ export function sayAll(lines: readonly SaidLine[], kept?: ReadonlySet<string>): 
     const greeting = GREETING.exec(line.text);
     const rest = greeting ? line.text.slice(greeting[0].length) : line.text;
     const hue = hueOf(line.tone);
-    const pieces = piecesOf(rest, line.tone);
+    const pieces = piecesOf(rest, line.tone, line.news);
     // a headline of many counts is a wall in 600: then only its verdict stands up
     const bold = head && pieces.filter((p) => p.look === "fact").length <= 2;
     // the greeting is a quiet row of its own, said twice as fast: it is known before it is said
     const kicker = greeting ? tokensOf([{ text: greeting[1]!, look: "quiet" }], undefined, false, 0.5, true) : null;
-    return { id: line.id, head, kicker, between: greeting ? greeting[2]! : "", body: tokensOf(pieces, hue, bold) };
+    return { id: line.id, head, news: Boolean(line.news), kicker, between: greeting ? greeting[2]! : "", body: tokensOf(pieces, hue, bold) };
   });
   const words: Word[] = [];
   for (const [i, line] of said.entries()) {

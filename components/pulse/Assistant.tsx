@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import { lineKeyOf, runsOf, sayAll, GHOST_SHIFT_S, type Anim, type Ink, type Said, type SaidLine, type Tint, type Token, type Word } from "@/lib/pulse/said";
 
@@ -15,6 +15,10 @@ type Props = {
   lines: AssistantLine[];
   /** The ways out of an answer («Сделать задачей», «Закрыть»), under the words. */
   children?: ReactNode;
+  /** A line of news leads to what it is about (D-231): a tap on it opens that. */
+  onOpen?: () => void;
+  /** What `onOpen` opens, for the screen reader. */
+  openLabel?: string;
 };
 
 const TINT_CLASS: Record<Tint, string> = { text: styles.text!, danger: styles.danger!, warn: styles.warn!, ok: styles.ok! };
@@ -75,25 +79,51 @@ function Words({ tokens }: { tokens: Token[] }): ReactNode {
 /** A line on screen: its words and clock as they were when it came (`said`), and its own wait. */
 type Live = { k: string; said: Said; shift: number };
 
-function Lines({ lines, live }: { lines: Live[]; live: boolean }) {
-  return lines.map(({ k, said: line, shift }) => (
-    <p
-      // keyed by id and words: a line that stays is not said again, a line whose words changed is new
-      key={k}
-      className={`${styles.line} ${line.head ? styles.head : styles.detail}`}
-      style={{ "--shift": `${shift}s` } as CSSProperties}
-      data-testid={live ? "assistant-line" : undefined}
-      data-k={k}
-    >
-      {line.kicker ? (
-        <span className={styles.kicker}>
-          <Words tokens={line.kicker} />
-        </span>
-      ) : null}
-      {line.between}
-      <Words tokens={line.body} />
-    </p>
-  ));
+function Lines({ lines, live, onOpen, openLabel }: { lines: Live[]; live: boolean; onOpen?: () => void; openLabel?: string }) {
+  return lines.map(({ k, said: line, shift }) => {
+    // a line of news with somewhere to lead is a button: the whole line, no frame round it (D-231)
+    const open = live && line.news ? onOpen : undefined;
+    return (
+      <p
+        // keyed by id and words: a line that stays is not said again, a line whose words changed is new
+        key={k}
+        className={`${styles.line} ${line.head ? styles.head : styles.detail}${open ? ` ${styles.tap}` : ""}`}
+        style={{ "--shift": `${shift}s` } as CSSProperties}
+        data-testid={live ? "assistant-line" : undefined}
+        data-k={k}
+        data-news={line.news ? "" : undefined}
+        {...(open
+          ? {
+              role: "button",
+              tabIndex: 0,
+              onClick: open,
+              onKeyDown: (event: KeyboardEvent<HTMLParagraphElement>) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                open();
+              },
+            }
+          : null)}
+      >
+        {line.kicker ? (
+          <span className={styles.kicker}>
+            <Words tokens={line.kicker} />
+          </span>
+        ) : null}
+        {line.between}
+        <Words tokens={line.body} />
+        {open ? (
+          <>
+            {/* the way in, said last */}
+            <span aria-hidden className={styles.more}>
+              ›
+            </span>
+            {openLabel ? <span className="sr-only"> — нажмите: {openLabel}</span> : null}
+          </>
+        ) : null}
+      </p>
+    );
+  });
 }
 
 function Mic() {
@@ -123,7 +153,8 @@ function nextLives(lines: AssistantLine[], before: Live[]): { lives: Live[]; gon
 }
 
 /**
- * What the assistant says, under its face (D-181): live captions — no dot, no frame, no bubble. The
+ * What the assistant says, over its face (D-181): live captions — no dot, no frame, no bubble; the
+ * summary, an answer and every piece of news alike (D-231). The
  * words come in the rhythm of a voice, one clock through the whole reply (`lib/pulse/said.ts`): a
  * syllable's time each, a breath after a comma, a full stop and a line; the greeting goes first as a
  * quiet row of its own, twice as fast. The frame of the phrase rises grey; who and what are white;
@@ -131,10 +162,11 @@ function nextLives(lines: AssistantLine[], before: Live[]): { lives: Live[]; gon
  * would be a wall); the line's verdict — one unit, in its tone's colour — flares in that colour as it
  * is said. A line that stays is not said again; a new one is said from its own start, and the lines
  * that left lift away as a ghost from where they stood, with only the words that had been said. The
- * director's own question sits above, quiet, after a microphone. All one-shot CSS: nothing runs once
+ * director's own question sits above, quiet, after a microphone. A line of news that leads somewhere
+ * (`onOpen`) is a button as it is: the whole line, a quiet «›» after its last word. All one-shot CSS: nothing runs once
  * the last word has cooled, as the mouth stops; sizes never jump.
  */
-export function Assistant({ said, lines, children }: Props) {
+export function Assistant({ said, lines, children, onOpen, openLabel }: Props) {
   const key = lines.map(lineKeyOf).join("\u0002");
   // the reply on screen, and the lines that have just left it while they lift away
   const [shown, setShown] = useState(() => ({ key, lives: nextLives(lines, []).lives }));
@@ -201,7 +233,7 @@ export function Assistant({ said, lines, children }: Props) {
           <Mic />«{said}»
         </p>
       ) : null}
-      <Lines lines={shown.lives} live />
+      <Lines lines={shown.lives} live onOpen={onOpen} openLabel={openLabel} />
       {/* the ways out are there at once: a button is never hidden while it can be tapped */}
       {children ? <div className={styles.after}>{children}</div> : null}
       {ghost ? (

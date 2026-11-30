@@ -1,12 +1,11 @@
 "use client";
 
-import { AnimatePresence } from "motion/react";
 import { useMemo, useRef, useState } from "react";
 
 import { Mascot } from "@/components/brand/Mascot";
+import { Assistant } from "@/components/pulse/Assistant";
 import { CardDeck } from "@/components/pulse/CardDeck";
 import { useDirectorControls } from "@/components/tasks/list/useDirectorControls";
-import { ThoughtBubble } from "@/components/pulse/ThoughtBubble";
 import { lanesOf, type BoardTask } from "@/lib/pulse/board";
 import type { TaskActions } from "@/lib/tasks/mutations";
 
@@ -16,9 +15,9 @@ const FACE = 128;
 const FACE_SMALL = 88;
 
 /**
- * The «Задачи» deck of Пульс and the thought over the face on fixtures (dev only): the real
- * `CardDeck` and `ThoughtBubble`, with a remote for what the board does on its own — a card
- * leaves (somebody else settled it), a new one lands, a thought comes and the face shrinks under
+ * The «Задачи» deck of Пульс and a line of news over the face on fixtures (dev only): the real
+ * `CardDeck` and `Assistant`, with a remote for what the board does on its own — a card
+ * leaves (somebody else settled it), a new one lands, news is said and the face shrinks under
  * it. Nothing reaches the network; swipes act on the fixtures in memory.
  */
 export function DeckSandbox() {
@@ -31,7 +30,7 @@ export function DeckSandbox() {
     return { ...all, question: [] };
   }, [board, now]);
   const [current, setCurrent] = useState<string | null>(null);
-  const [thought, setThought] = useState<{ id: string; text: string } | null>(null);
+  const [news, setNews] = useState<{ id: string; text: string } | null>(null);
   const [small, setSmall] = useState(false);
   const serial = useRef(0);
   const since = useMemo(() => new Date(now.getTime() - 3_600_000).toISOString(), [now]);
@@ -82,22 +81,23 @@ export function DeckSandbox() {
         <div className="no-bar mt-1.5 flex gap-1.5 overflow-x-auto">
           <Chip onClick={leave} testid="sb-leave">Уходит верхняя</Chip>
           <Chip onClick={land} testid="sb-land">Новая сдача</Chip>
-          <Chip onClick={() => setThought({ id: String(Date.now()), text: "Марат: задача «Подготовить отчёт по продажам» сдана, ждёт приёмки" })} testid="sb-thought">
-            Мысль
+          <Chip onClick={() => setNews({ id: String(Date.now()), text: "Марат: задача «Подготовить отчёт по продажам» сдана, на проверке" })} testid="sb-news">
+            Новость
           </Chip>
-          <Chip onClick={() => setThought(null)} testid="sb-unthought">Без мысли</Chip>
+          <Chip onClick={() => setNews(null)} testid="sb-no-news">Без новости</Chip>
           <Chip onClick={() => setSmall((v) => !v)} testid="sb-small">Лицо {small ? "88" : "128"}</Chip>
         </div>
       </header>
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-4" data-board="">
-        <div className="relative flex shrink-0 justify-center pt-24">
+        <div className="relative flex shrink-0 flex-col items-center">
+          {/* the words over the face, as on Пульс: news is said where the summary is (D-231) */}
+          <div className="flex h-24 w-full flex-col justify-end pb-3">
+            <Assistant lines={news ? [{ id: news.id, text: news.text, tone: "ok", news: true }] : []} />
+          </div>
           <div className="relative flex items-center justify-center" style={{ width: FACE + 24, height: FACE + 24 }}>
             <div style={{ transform: `scale(${(small ? FACE_SMALL : FACE) / FACE})`, transition: "transform 300ms var(--ease-out)" }}>
               <Mascot state="checking" size={FACE} />
             </div>
-            <AnimatePresence>
-              {thought ? <ThoughtBubble key={thought.id} text={thought.text} tone="ok" faceSize={small ? FACE_SMALL : FACE} onDismiss={() => setThought(null)} /> : null}
-            </AnimatePresence>
           </div>
         </div>
         <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto pb-4 pt-2">

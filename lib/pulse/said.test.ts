@@ -7,8 +7,9 @@ import { nextEventLine } from "@/lib/calendar/say";
 import { isSendable, whyNothingToSend } from "@/lib/confirm/entities";
 
 import { answer, type AnswerInput } from "./answers";
-import { openingLine, type BoardTask, type Lanes, type SpeechTone } from "./board";
-import { employeeOpening, employeeWaiting, reportPhrase } from "./employee";
+import { describeChange, openingLine, type BoardTask, type Lanes, type SpeechTone } from "./board";
+import { describeForEmployee, employeeOpening, employeeWaiting, reportPhrase } from "./employee";
+import { describeDecisions } from "./head";
 import {
   GHOST_SHIFT_S,
   GREETING,
@@ -395,6 +396,8 @@ describe("piecesOf — how the lines lie", () => {
     expect(piecesOf("«Пропуска на склад» — на доработке, до пт 18:00", undefined).at(-1)).toEqual({ text: "до пт 18:00", look: "fact", glue: true });
     // «Принято:», «Отменено:» are not people; a name ending in «о» is one
     expect(piecesOf("Принято: «Отчёт»", "ok")[0]).toEqual({ text: "Принято: ", look: "plain" });
+    // said as news, «Принято» is what happened (D-231)
+    expect(piecesOf("Принято: «Отчёт»", "ok", true)[0]).toEqual({ text: "Принято", look: "verdict", glue: true });
     expect(piecesOf("Марко, «Отчёт» — до пт 18:00", undefined)[0]).toEqual({ text: "Марко", look: "plain", glue: true });
   });
 
@@ -411,6 +414,157 @@ describe("piecesOf — how the lines lie", () => {
     ]) {
       expect(texts.has(text), text).toBe(true);
     }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* A line of news (D-231): what has just happened, in the summary's place       */
+/* -------------------------------------------------------------------------- */
+
+describe("piecesOf — a line of news", () => {
+  const seed = (status: string, extra: Record<string, unknown> = {}): BoardTask =>
+    ({
+      id: "n1",
+      title: "Отчёт по складу",
+      status,
+      deadline: null,
+      assignee_id: "u-m",
+      assignee: { full_name: "Марат Сейтов" },
+      question: null,
+      question_id: null,
+      time_request: null,
+      decline_reason: null,
+      suggestion: null,
+      last_message: null,
+      seen_seq: 0,
+      department_id: null,
+      ...extra,
+    }) as unknown as BoardTask;
+  const said = (word: string, seq: number, from: string) => ({ id: `m${seq}`, type: "text", content: word, sender_id: from, seq });
+  const director = (prev: BoardTask | undefined, next: BoardTask) => describeChange(prev, next, NOW, "me")!;
+  const employee = (prev: BoardTask | undefined, next: BoardTask) => describeForEmployee(prev, next, "u-m")!;
+
+  // the director's board, the employee's side, a head's decisions — from the builders; the calendar,
+  // Эфир and the errands — in the words their builders say (lib/calendar/say.ts, lib/pulse/ether.ts,
+  // lib/errands/say.ts)
+  const NEWS: { line: Line; event: string | null }[] = [
+    { line: director(undefined, seed("sent")), event: "новая задача" },
+    { line: director(seed("sent"), seed("accepted")), event: "принята в работу" },
+    { line: director(seed("accepted"), seed("pending_review")), event: "сдана" },
+    { line: director(seed("sent"), seed("declined", { decline_reason: "Занят срочным" })), event: "не может" },
+    { line: director(seed("pending_review"), seed("done")), event: "Принято" },
+    { line: director(seed("pending_review"), seed("rework")), event: "на доработке" },
+    { line: director(seed("accepted"), seed("revoked")), event: "отозвана" },
+    { line: director(seed("declined"), seed("sent")), event: "отправлена снова" },
+    { line: director(seed("accepted"), seed("accepted", { question: "Какой склад — первый или второй?", question_id: "q1" })), event: "спрашивает" },
+    { line: director(seed("accepted", { question: "Какой?", question_id: "q1" }), seed("accepted")), event: "закрыт" },
+    { line: director(seed("accepted"), seed("accepted", { last_message: said("Будет готов к пяти", 2, "u-m"), seen_seq: 1 })), event: "пишет" },
+    { line: director(seed("accepted"), seed("accepted", { deadline: at(0, 18) })), event: null },
+    { line: director(seed("accepted", { deadline: at(0, 18) }), seed("accepted")), event: "без срока" },
+    { line: director(seed("accepted"), seed("accepted", { assignee_id: "u-d", assignee: { full_name: "Динара Ким" } })), event: "передана" },
+    { line: employee(undefined, seed("sent")), event: "Новая задача" },
+    { line: employee(seed("declined"), seed("sent")), event: "настаивает" },
+    { line: employee(seed("pending_review"), seed("rework")), event: "на доработку" },
+    { line: employee(seed("pending_review"), seed("done")), event: "принял" },
+    { line: employee(seed("accepted"), seed("revoked")), event: "отозвал" },
+    { line: employee(seed("accepted"), seed("accepted", { deadline: at(1, 18) })), event: "перенесён" },
+    { line: employee(seed("accepted"), seed("accepted", { last_message: said("Жду к вечеру", 2, "boss"), seen_seq: 1 })), event: "пишет" },
+    ...describeDecisions([], [{ id: "d1", status: "pending_review", title: "Смета", assignee: { full_name: "Ерлан Бекпаев" } }]).map((line) => ({ line, event: "На приёмку" })),
+    ...describeDecisions([], [{ id: "d2", status: "declined", title: "Смета", assignee: { full_name: "Ерлан Бекпаев" } }]).map((line) => ({ line, event: "Не может" })),
+    { line: { text: "Отменено: «Смета»", tone: "muted" }, event: "Отменено" },
+    { line: { text: "Приглашение: «Планёрка», завтра 10:00", tone: "warn" }, event: "Приглашение" },
+    { line: { text: "Началось: «Планёрка»", tone: "warn" }, event: "Началось" },
+    { line: { text: "Через 5 минут — «Планёрка», 6 человек", tone: "warn" }, event: "Через 5 минут" },
+    { line: { text: "Перенос: «Планёрка» теперь завтра 11:00", tone: "muted" }, event: "Перенос" },
+    { line: { text: "Марат будет на «Планёрка»", tone: "ok" }, event: "будет" },
+    { line: { text: "Марат не сможет на «Планёрка»: в отъезде", tone: "muted" }, event: "не сможет" },
+    { line: { text: "Объявление ушло всем: «Завтра короткий день»", tone: "ok" }, event: "ушло всем" },
+    { line: { text: "Новое объявление: «Завтра короткий день»", tone: "warn" }, event: "Новое объявление" },
+    { line: { text: "Марат в курсе объявления «Завтра короткий день»", tone: "muted" }, event: "в курсе" },
+    { line: { text: "Объявление «Завтра короткий день»: ознакомились ещё 3", tone: "muted" }, event: "ознакомились" },
+    { line: { text: "Тимур С.: «Завтра короткий день»", tone: "muted" }, event: null },
+    { line: { text: "Айгуль · кофе принят", tone: "ok" }, event: "принят" },
+    { line: { text: "Айгуль · кофе готов", tone: "ok" }, event: "готов" },
+    { line: { text: "кофе не выйдет: кончились зёрна", tone: "warn" }, event: "не выйдет" },
+    { line: { text: "Директор просит: кофе", tone: "warn" }, event: "просит" },
+    { line: { text: "кофе уже взяли · Айгуль", tone: "muted" }, event: "уже взяли" },
+  ];
+
+  it("has every line the builders gave", () => {
+    for (const { line } of NEWS) expect(line?.text, JSON.stringify(line)).toBeTruthy();
+    expect(new Set(NEWS.map(({ line }) => line.tone))).toEqual(new Set(["warn", "ok", "muted"]));
+  });
+
+  it("the word of what happened is the line's one main unit: in the tone's colour, white in a line with none", () => {
+    for (const { line, event } of NEWS) {
+      const pieces = piecesOf(line.text, line.tone, true);
+      expect(pieces.map((p) => p.text).join(""), line.text).toBe(line.text);
+      const hue = hueOf(line.tone);
+      if (event === null) {
+        expect(verdictOf(pieces), line.text).toEqual([]);
+        continue;
+      }
+      if (hue) expect(verdictOf(pieces), line.text).toEqual([event]);
+      else {
+        expect(verdictOf(pieces), line.text).toEqual([]);
+        expect(pieces.find((p) => p.text === event), line.text).toEqual({ text: event, look: "fact", glue: true });
+      }
+    }
+  });
+
+  it("is said in the headline: the event in 600, in its colour or white", () => {
+    for (const { line, event } of NEWS) {
+      if (event === null) continue;
+      const { said: lines } = sayAll([{ id: "n", ...line, news: true }]);
+      const words = wordsOf(lines[0]!.body);
+      expect(lines[0]!.news).toBe(true);
+      expect(textOf(lines[0]!.body), line.text).toBe(line.text);
+      const hue = hueOf(line.tone);
+      const strong = words.filter((w) => w.frags.some((f) => f.ink.endsWith(" bold")));
+      // every word of the event stands up, and in one ink
+      for (const word of event.split(" ")) expect(strong.some((w) => w.word.startsWith(word)), `${line.text} · ${word}`).toBe(true);
+      expect(huesIn(lines[0]!.body).every((h) => h === hue), line.text).toBe(true);
+      if (hue) expect(huesIn(lines[0]!.body).length, line.text).toBeGreaterThan(0);
+    }
+  });
+
+  it("the names and the titles of the news are white; a time is a fact", () => {
+    expect(piecesOf("Марат С.: задача «Отчёт по складу» сдана, на проверке", "ok", true)).toEqual([
+      { text: "Марат С.", look: "plain", glue: true },
+      { text: ": задача ", look: "quiet" },
+      { text: "«Отчёт по складу»", look: "plain" },
+      { text: " ", look: "quiet" },
+      { text: "сдана", look: "verdict", glue: true },
+      { text: ", на проверке", look: "quiet" },
+    ]);
+    expect(piecesOf("Марат просит срок по «Отчёт»: до завтра 18:00", "warn", true).slice(-3)).toEqual([
+      { text: "«Отчёт»", look: "plain" },
+      { text: ": ", look: "quiet" },
+      { text: "до завтра 18:00", look: "fact", glue: true },
+    ]);
+    expect(verdictOf(piecesOf("Марат просит срок по «Отчёт»: до завтра 18:00", "warn", true))).toEqual(["просит срок"]);
+  });
+
+  it("who did it stands white before the event", () => {
+    expect(piecesOf("Директор принял «Акт сверки»", "ok", true).slice(0, 3)).toEqual([
+      { text: "Директор", look: "plain", glue: true },
+      { text: " ", look: "quiet" },
+      { text: "принял", look: "verdict", glue: true },
+    ]);
+    expect(piecesOf("Марат будет на «Планёрка»", "ok", true)[0]).toEqual({ text: "Марат", look: "plain", glue: true });
+    // «кофе» is not a person; «Задача» is the line's own first word, not who did it
+    expect(piecesOf("Айгуль · кофе принят", "ok", true).some((p) => p.text === "кофе" && p.look === "plain")).toBe(false);
+  });
+
+  it("a word inside a title or a quote is not the event", () => {
+    expect(verdictOf(piecesOf("Марат: задача «Договор принят и сдана смета» на доработке", "warn", true))).toEqual(["на доработке"]);
+    expect(verdictOf(piecesOf("Марат пишет по «Отчёт готов»: «будет завтра»", "warn", true))).toEqual(["пишет"]);
+  });
+
+  it("only a line of news reads the event: the same words in an answer stay as they were", () => {
+    const answerLine = "«Пропуска на склад» — на доработке, до пт 18:00";
+    expect(piecesOf(answerLine, undefined).some((p) => p.text === "на доработке")).toBe(false);
+    expect(piecesOf(answerLine, undefined, true).find((p) => p.text === "на доработке")?.look).toBe("fact");
   });
 });
 

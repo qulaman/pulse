@@ -7,7 +7,7 @@ import type { BoardEventKind } from "@/lib/pulse/board";
  * is not here keeps the plain «reads the data» of D-65 (`processing`): a new task has already been
  * thrown in `sending`, and «передана» is in practice a revoke plus a new row.
  */
-export const THOUGHT_ACT: Partial<Record<BoardEventKind, MascotAct>> = {
+export const NEWS_ACT: Partial<Record<BoardEventKind, MascotAct>> = {
   accepted: "tick",
   handed: "receive",
   declined: "hmm",
@@ -21,7 +21,7 @@ export const THOUGHT_ACT: Partial<Record<BoardEventKind, MascotAct>> = {
   answered: "reply",
 };
 
-/** The act for a thought, if its kind has one. */
-export function thoughtAct(kind: BoardEventKind | undefined): MascotAct | null {
-  return kind ? (THOUGHT_ACT[kind] ?? null) : null;
+/** The act for a line of news, if its kind has one. */
+export function newsActOf(kind: BoardEventKind | undefined): MascotAct | null {
+  return kind ? (NEWS_ACT[kind] ?? null) : null;
 }

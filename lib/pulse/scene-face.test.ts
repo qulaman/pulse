@@ -8,7 +8,7 @@ const director = {
   oops: false,
   unparsed: false,
   job: null,
-  thought: false,
+  news: false,
   newsAct: false,
   mood: null,
   idle: false,
@@ -17,22 +17,22 @@ const director = {
 } as const;
 
 describe("directorMascot", () => {
-  it("keeps the card's job over a thought without an act (no «processing» over the clipboard)", () => {
-    expect(directorMascot({ ...director, job: "checking", thought: true })).toBe("checking");
+  it("keeps the card's job over news without an act (no «processing» over the clipboard)", () => {
+    expect(directorMascot({ ...director, job: "checking", news: true })).toBe("checking");
   });
 
   it("keeps the card's job over news with an act of its own", () => {
-    expect(directorMascot({ ...director, job: "chatting", thought: true, newsAct: true, mood: "alert" })).toBe("chatting");
+    expect(directorMascot({ ...director, job: "chatting", news: true, newsAct: true, mood: "alert" })).toBe("chatting");
   });
 
   it("reads the news without a card", () => {
-    expect(directorMascot({ ...director, thought: true })).toBe("processing");
-    expect(directorMascot({ ...director, thought: true, newsAct: true, mood: "alert" })).toBe("alert");
-    expect(directorMascot({ ...director, thought: true, newsAct: true })).toBe("calm");
+    expect(directorMascot({ ...director, news: true })).toBe("processing");
+    expect(directorMascot({ ...director, news: true, newsAct: true, mood: "alert" })).toBe("alert");
+    expect(directorMascot({ ...director, news: true, newsAct: true })).toBe("calm");
   });
 
   it("puts the celebration and the phrase in hand over everything", () => {
-    expect(directorMascot({ ...director, confirm: "celebrating", job: "checking", thought: true })).toBe("celebrating");
+    expect(directorMascot({ ...director, confirm: "celebrating", job: "checking", news: true })).toBe("celebrating");
     expect(directorMascot({ ...director, confirm: "sending", handoff: true })).toBe("sending");
   });
 
@@ -52,14 +52,14 @@ describe("directorMascot", () => {
     expect(directorMascot({ ...director, idle: true, comeback: true })).toBe("processing");
     expect(directorMascot({ ...director, comeback: true, job: "checking" })).toBe("checking");
     expect(directorMascot({ ...director, comeback: true, oops: true, mood: "alert" })).toBe("alert");
-    expect(directorMascot({ ...director, comeback: true, thought: true, newsAct: true })).toBe("calm");
+    expect(directorMascot({ ...director, comeback: true, news: true, newsAct: true })).toBe("calm");
   });
 });
 
 const employee = {
   cheering: false,
   job: null,
-  thought: false,
+  news: false,
   idle: false,
   rest: "sleeping",
   awake: "happy",
@@ -68,16 +68,16 @@ const employee = {
 } as const;
 
 describe("employeeMascot", () => {
-  it("keeps the card's job over a thought", () => {
-    expect(employeeMascot({ ...employee, job: "checking", thought: true, awake: "calling" })).toBe("checking");
+  it("keeps the card's job over news", () => {
+    expect(employeeMascot({ ...employee, job: "checking", news: true, awake: "calling" })).toBe("checking");
   });
 
   it("jumps for the medal over the job", () => {
-    expect(employeeMascot({ ...employee, cheering: true, job: "checking", thought: true })).toBe("celebrating");
+    expect(employeeMascot({ ...employee, cheering: true, job: "checking", news: true })).toBe("celebrating");
   });
 
   it("wakes for news without a card, even at rest", () => {
-    expect(employeeMascot({ ...employee, thought: true, idle: true, awake: "nervous" })).toBe("nervous");
+    expect(employeeMascot({ ...employee, news: true, idle: true, awake: "nervous" })).toBe("nervous");
   });
 
   it("shows the rest face at rest and the awake one on the ring", () => {
@@ -89,7 +89,7 @@ describe("employeeMascot", () => {
 
   it("back from a long time away reads the news a moment, then the news or rest", () => {
     expect(employeeMascot({ ...employee, idle: true, comeback: true })).toBe("processing");
-    expect(employeeMascot({ ...employee, comeback: true, thought: true, awake: "calling" })).toBe("calling");
+    expect(employeeMascot({ ...employee, comeback: true, news: true, awake: "calling" })).toBe("calling");
     expect(employeeMascot({ ...employee, comeback: true, job: "checking" })).toBe("checking");
   });
 });
