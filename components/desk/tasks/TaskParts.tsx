@@ -631,7 +631,8 @@ export function TaskKeys({ desk, me, now, pointsEnabled, scope }: { desk: DeskTa
   const reach = useCallFirst();
   const first = firstMoveOf(task, desk.keys, { noPush: reach.noPush, phone: reach.phoneOf(task.assignee_id) });
   const keys = first?.kind === "call" ? keysBesideCall(desk.keys) : desk.keys;
-  const wide = keys[0] && first?.kind !== "call" ? wideLabelOf(keys[0], desk.signals.request, desk.signals.suggestion, now) : null;
+  // «Передать · Айгуль» only when this hand may give it to Айгуль (B-17): a head's press asks whom otherwise
+  const wide = keys[0] && first?.kind !== "call" ? wideLabelOf(keys[0], desk.signals.request, desk.acts.suggestionOf(task.id).inside, now) : null;
   // seen, not run: no keys and no «Ещё» — the head reads it, its holder's head or the director runs it
   if (desk.readOnly) {
     return (

@@ -11,7 +11,7 @@ import { shortName } from "@/lib/people/names";
 import { reassignNeedsDeadline } from "@/lib/tasks/lifecycle";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
-import { BUTTON, TEXT } from "@/lib/tasks/status-text";
+import { BUTTON, removeWords, TEXT } from "@/lib/tasks/status-text";
 
 import { ReworkSheet } from "../TaskSheets";
 
@@ -35,6 +35,8 @@ export function DirectorSheets({
   passTo,
   onNeedsDeadline,
   onlyIds = null,
+  doer = null,
+  why = null,
 }: {
   task: TaskWithPeople;
   open: DirectorSheetName | null;
@@ -53,6 +55,10 @@ export function DirectorSheets({
   onNeedsDeadline?: (pass: PassTo, then: "passDeadline" | "reissueDeadline") => void;
   /** Whom the task may go to: a head passes and gives again only inside the branch (D-222); absent — anybody. */
   onlyIds?: ReadonlySet<string> | null;
+  /** «Удалить» of a task passed down: who does its work — it goes too (`delete_task`, D-223). */
+  doer?: string | null;
+  /** Why «Кому передать?» opened in place of the one press on the suggested colleague (outside the head's branch). */
+  why?: string | null;
 }) {
   const [note, setNote] = useState("");
   const now = new Date();
@@ -82,7 +88,7 @@ export function DirectorSheets({
         title="Кому передать?"
         onlyIds={onlyIds}
         subject={task.title}
-        hint="Задача уйдёт этому человеку как новая; прежний увидит «передана»"
+        hint={why ?? "Задача уйдёт этому человеку как новая; прежний увидит «передана»"}
         currentId={task.assignee_id}
         suggestedIds={suggestedId ? [suggestedId] : undefined}
         footer={
@@ -178,7 +184,7 @@ export function DirectorSheets({
       </Sheet>
 
       <Sheet open={open === "delete"} onClose={onClose} title={BUTTON.remove}>
-        <p className="text-[16px] leading-[22px] text-muted">{TEXT.removeConfirm}</p>
+        <p className="text-[16px] leading-[22px] text-muted">{removeWords(doer)}</p>
         <div className="mt-4 flex gap-2">
           <Button
             variant="danger"

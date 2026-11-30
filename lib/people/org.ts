@@ -1,4 +1,5 @@
 import type { Database } from "@/lib/supabase/types";
+import { pluralRu } from "@/lib/tasks/status-text";
 
 /**
  * The company's structure (D-221): departments form a tree, a person belongs to one department,
@@ -292,12 +293,98 @@ export function applyJoin<P extends OrgPerson>(people: readonly P[], ids: readon
 }
 
 /**
- * A manager who heads no department and belongs to none — his department was deleted, or he came
- * so from the old `manager_id`: the card says «Руководитель · без отдела», quietly, so the director
- * sees the role holds nothing.
+ * A manager who heads no department — his department was deleted, the role was once set by hand
+ * (R13 closes that), he came so from the old `manager_id`: wherever he sits, the role holds nothing,
+ * and the card says «Руководитель · не ведёт отдел», quietly, so the director sees it (A-4).
  */
 export function looseManager(person: Pick<OrgPerson, "id" | "role" | "is_active" | "department_id">, departments: readonly Department[]): boolean {
-  return person.is_active && person.role === "manager" && !departmentOf(person, departments) && !headedBy(person.id, departments);
+  return person.is_active && person.role === "manager" && !headedBy(person.id, departments);
+}
+
+/** Open work of a department a person holds: who it is on, which department gave it. */
+export type HeldTask = { assignee_id: string; department_id: string | null };
+
+/** A department's open work a person keeps on moving out (A-12): so many tasks, and who still runs them. */
+export type LeftBehind<P extends OrgPerson = OrgPerson> = { department: Department; count: number; runner: P | null };
+
+/**
+ * What stays behind when people move to `to` (A-12, D-222): a task belongs to the department that
+ * gave it, not to where its person sits — so the open tasks of every other department stay run by
+ * that department's head (`runner`, the nearest head up the tree, the person aside; null — the
+ * director). Said before the move, a line per department; the director's own tasks go nowhere.
+ */
+export function workLeftBehind<P extends OrgPerson>(
+  movingIds: readonly string[],
+  tasks: readonly HeldTask[],
+  to: string | null,
+  people: readonly P[],
+  departments: readonly Department[],
+): LeftBehind<P>[] {
+  const all = index(departments);
+  const moving = new Set(movingIds);
+  const byDepartment = new Map<string, { count: number; holders: Set<string> }>();
+  for (const task of tasks) {
+    if (!moving.has(task.assignee_id) || !task.department_id || task.department_id === to || !all.has(task.department_id)) continue;
+    const entry = byDepartment.get(task.department_id) ?? { count: 0, holders: new Set<string>() };
+    entry.count += 1;
+    entry.holders.add(task.assignee_id);
+    byDepartment.set(task.department_id, entry);
+  }
+  return [...byDepartment.entries()]
+    .map(([id, { count, holders }]) => {
+      const department = all.get(id) as Department;
+      // the nearest head over the work, never one of the people it is on (nobody runs their own task)
+      const holder = holders.size === 1 ? [...holders][0] : "";
+      return { department, count, runner: bossOf({ id: holder, department_id: id }, people, departments) };
+    })
+    .sort((a, b) => b.count - a.count || byTitle(a.department, b.department));
+}
+
+/**
+ * What keeps a department from going (`delete_department`: any of its tasks not done or recalled):
+ * how many, how many of them are the director's own orders done down there by its people (a
+ * subtask whose chain starts in his lane — his «Мои» holds them, the department's list does not),
+ * and how many wait for the morning (`scheduled` — only the one who gave them sees them).
+ */
+export type DepartmentOpen = { total: number; mine: number; morning: number };
+
+/**
+ * `delete_department`'s refusal while the department's work is open (`has_open_tasks`, E-4), in the
+ * words of who asked: the director and a head close or pass it themselves — a head's department
+ * under his own is a «группа» (D-229); the secretary neither sees nor runs it (principle 3), so she
+ * is told who can. The director is told which of them are his own orders, in «Мои», and what waits
+ * for the morning, out of his sight — so the list he is led to is not a riddle. A count that did not
+ * come leaves the numbers out.
+ */
+export function openTasksRefusal(role: string, open: DepartmentOpen | null): string {
+  const what = role === "manager" ? "В группе" : "В отделе";
+  const n = open?.total ?? 0;
+  const head = n > 0 ? `${what} ${n} ${pluralRu(n, ["незакрытая задача", "незакрытые задачи", "незакрытых задач"])}` : `${what} есть незакрытые задачи`;
+  if (role === "secretary") return `${head}. Закрыть их может руководитель отдела или директор`;
+  const notes: string[] = [];
+  if (open && role === "director" && open.mine > 0) {
+    const m = open.mine;
+    const who = m === n ? (m === 1 ? "Это" : "Все они —") : `${m} из них —`;
+    notes.push(`${who} ${pluralRu(m, ["ваше поручение", "ваши поручения", "ваших поручений"])}, ${pluralRu(m, ["его", "их", "их"])} делают люди отдела: ${pluralRu(m, ["оно", "они", "они"])} в «Мои»`);
+  }
+  if (open && open.morning > 0) {
+    const m = open.morning;
+    notes.push(`${m} ${pluralRu(m, ["ждёт", "ждут", "ждут"])} утра — ${pluralRu(m, ["её", "их", "их"])} видит только тот, кто ${pluralRu(m, ["её", "их", "их"])} выдал`);
+  }
+  return [`${head} — сначала закройте или передайте их`, ...notes].join(". ");
+}
+
+/**
+ * Where the refusal leads (E-4): to the list that holds what keeps the department — the director to
+ * the department's tasks, or to his «Мои» when all he can act on are his own orders; a head to his
+ * «Отдел»; nowhere when only the morning's tasks are left (their author's) or for the secretary.
+ */
+export function openTasksLink(viewer: "director" | "secretary" | "manager", open: DepartmentOpen | null, departmentName: string): { href: string; label: string } | null {
+  if (viewer === "secretary") return null;
+  const listed = open ? open.total - open.mine - open.morning : 1;
+  if (viewer === "manager") return listed > 0 || (open?.mine ?? 0) > 0 ? { href: "/desk/tasks?view=department", label: "Открыть «Отдел»" } : null;
+  if (listed > 0) return { href: `/desk/tasks?whose=departments&q=${encodeURIComponent(departmentName)}`, label: "Открыть задачи отдела" };
+  return open && open.mine > 0 ? { href: "/desk/tasks", label: "Открыть «Мои»" } : null;
 }
 
 /** People of a node: the head and the members. */

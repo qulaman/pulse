@@ -133,7 +133,15 @@ export function EmployeeTasksView({
   const byId = (id: string) => all.find((task) => task.id === id) ?? null;
 
   const headMe = useMemo(() => ({ userId: meId, role: "manager" as const }), [meId]);
-  const { press, sheets } = useEmployeeControls({ actions, companyId, tasks: all, branch: head?.branch ?? null, me: passer ? headMe : null });
+  const { press, sheets } = useEmployeeControls({
+    actions,
+    companyId,
+    tasks: all,
+    branch: head?.branch ?? null,
+    me: passer ? headMe : null,
+    // the director's words with a return for rework go down with «Делегировать» (D-223)
+    reworkOf: (id) => rows.get(id)?.rework_comment,
+  });
 
   // D-173: a second tap right after a move is the same tap again, not a move on the card that has
   // just opened under the finger — the buttons ignore it for a moment (no visual change)

@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { PeopleGridBone, SkeletonGroup } from "@/components/ui/Skeleton";
-import { LOAD_COLOR, loadColor, useTeamLoads } from "@/lib/people/loads";
+import { alarmLoad, LOAD_COLOR, loadColor, useTeamLoads } from "@/lib/people/loads";
 import { usePeople } from "@/lib/people/queries";
 import { absenceOf, isTeamMember } from "@/lib/people/team";
 import { initialsOf } from "@/lib/people/names";
@@ -38,8 +38,8 @@ export function PeopleGrid({ title = "Люди" }: { title?: string }) {
       <ul className="mt-3 grid grid-cols-4 gap-2">
         {team.map((person) => {
           const load = loads.data?.[person.id];
-          // away (vacation, sick, «не на месте до …») is grey whatever the load
-          const color = loadColor(load, absenceOf(person) === null);
+          // away (vacation, sick, «не на месте до …») is grey whatever the load; red is the viewer's own (R17)
+          const color = loadColor(alarmLoad(load), absenceOf(person) === null);
           const first = person.full_name.split(/\s+/)[0] ?? person.full_name;
           return (
             <li key={person.id} className="card-in">

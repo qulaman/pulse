@@ -10,12 +10,15 @@ import type { Phrase } from "./board";
  * task. The director's orders to the head's people never get here (`decisionsOf` keeps them out),
  * and the head's own work is the employee's side of Лента, as for anybody.
  */
-type Decision = { id: string; status: string; title: string; assignee?: { full_name: string } | null };
+type Decision = { id: string; status: string; title: string; assignee?: { full_name: string } | null; question?: string | null; time_request?: unknown };
 
 function said(task: Decision): Phrase | null {
   const who = shortName(task.assignee?.full_name) || "Сотрудник";
   if (task.status === "pending_review") return { text: `На приёмку · ${who}: ${quoteTitle(task.title)}`, tone: "warn" };
   if (task.status === "declined") return { text: `Не может · ${who}: ${quoteTitle(task.title)}`, tone: "warn" };
+  // a question and a request for time wait for the head too, and are counted with the rest (D-224)
+  if (task.time_request) return { text: `Просит срок · ${who}: ${quoteTitle(task.title)}`, tone: "warn" };
+  if (task.question) return { text: `Вопрос · ${who}: ${quoteTitle(task.title)}`, tone: "warn" };
   return null;
 }
 

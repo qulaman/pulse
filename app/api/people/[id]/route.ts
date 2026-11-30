@@ -4,10 +4,12 @@ import { withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { canChangeAccess } from "@/lib/people/access";
 import { AVATAR_BUCKET, avatarPathOf, loadOtherCardPhotos, removableAvatarPath } from "@/lib/people/avatar";
-import { OPEN, openWork, type OpenTask } from "@/lib/people/handover";
+import { LIVE_SUBTASK, OPEN, openWork, type OpenTask } from "@/lib/people/handover";
 import { AUTO_ROWS, HISTORY_SOURCES, STILL_REFERENCED, deleteRefusal, historyLines, sourceKey, type HistorySource } from "@/lib/people/history";
+import { departmentBranch, headedBy, type Department } from "@/lib/people/org";
 import type { Role } from "@/lib/routes";
 import { createServiceSupabase } from "@/lib/supabase/service";
+import { headOverTask } from "@/lib/tasks/department";
 
 type Service = ReturnType<typeof createServiceSupabase>;
 
@@ -57,13 +59,74 @@ async function hasHistory(service: Service, personId: string): Promise<boolean> 
   return false;
 }
 
+type OpenRead = {
+  id: string;
+  title: string;
+  status: OpenTask["status"];
+  deadline: string | null;
+  department_id: string | null;
+  delegated_from: string | null;
+  author: { full_name: string } | null;
+};
+
+/** Who does each of these tasks in a live subtask (D-223): the newest subtask per task, by name. */
+async function doersOf(service: Service, companyId: string, taskIds: readonly string[]): Promise<Map<string, string>> {
+  const doers = new Map<string, string>();
+  if (taskIds.length === 0) return doers;
+  const { data, error } = await service
+    .from("tasks")
+    .select("delegated_from, created_at, assignee:profiles!tasks_assignee_id_fkey(full_name)")
+    .eq("company_id", companyId)
+    .in("delegated_from", [...taskIds])
+    .in("status", [...LIVE_SUBTASK])
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(`subtasks read failed: ${error.message}`);
+  for (const row of (data ?? []) as unknown as { delegated_from: string | null; assignee: { full_name: string } | null }[]) {
+    if (row.delegated_from) doers.set(row.delegated_from, row.assignee?.full_name ?? "—");
+  }
+  return doers;
+}
+
+/**
+ * The department's work handed in or refused that waits for this person as its nearest head (A-6,
+ * the twin of `task_owner()`): what leaves with the head and waits for whoever comes after.
+ */
+async function decisionsOf(service: Service, companyId: string, personId: string, departments: readonly Department[]): Promise<number> {
+  const led = headedBy(personId, departments);
+  if (!led) return 0;
+  const tree = [...departmentBranch(led.id, departments)];
+  const { data, error } = await service
+    .from("tasks")
+    .select("department_id, assignee_id, status")
+    .eq("company_id", companyId)
+    .in("department_id", tree)
+    .in("status", ["pending_review", "declined"]);
+  if (error) throw new Error(`decisions read failed: ${error.message}`);
+  return (data ?? []).filter((task) => headOverTask(task, departments) === personId).length;
+}
+
+/** The tasks the person gave for later (R7): leaving the team takes them away before they reach anybody. */
+async function morningOf(service: Service, companyId: string, personId: string): Promise<number> {
+  const { count, error } = await service
+    .from("tasks")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId)
+    .eq("author_id", personId)
+    .eq("status", "scheduled");
+  if (error) throw new Error(`scheduled read failed: ${error.message}`);
+  return count ?? 0;
+}
+
 /**
  * What stands behind a card (the owner, 2026-11-04): may it be deleted, and the person's open
  * work. Tasks are read here because neither viewer sees them all under RLS: a secretary sees none
  * (she gets the numbers, D-104), a director does not see scheduled tasks of other authors. Task
- * titles go to the director only. `?history=1` — the «Удалить» dialog (D-160): the history itself
- * by kind, «задачи — 12, очки — 3», so the dialog says why a card is not erased; without it the
- * quick yes-or-no, which stops after the first tables that answer.
+ * titles go to the director only — each with whose it is (a department's: the department and who
+ * gave it) and, when a subtask does it, by whom (A-1). Beside them (A-6): how much of the
+ * department's work waits for this person's decision, and how many tasks they gave for the
+ * morning. `?history=1` — the «Удалить» dialog (D-160): the history itself by kind, «задачи — 12,
+ * очки — 3», so the dialog says why a card is not erased; without it the quick yes-or-no, which
+ * stops after the first tables that answer. Every read is by the caller's company.
  */
 export const GET = withAuth(["director", "secretary"], async ({ req, profile, params }) => {
   const service = createServiceSupabase();
@@ -73,23 +136,46 @@ export const GET = withAuth(["director", "secretary"], async ({ req, profile, pa
   if (!canChangeAccess(editor, target)) return apiError(403, "forbidden", "Эту карточку менять нельзя");
   const full = new URL(req.url).searchParams.get("history") === "1";
 
-  const [lines, open] = await Promise.all([
+  const [lines, open, structure, morning] = await Promise.all([
     full ? countHistory(service, target.id).then(historyLines) : hasHistory(service, target.id).then((worked) => (worked ? null : [])),
     service
       .from("tasks")
-      .select("id, title, status, deadline")
+      .select("id, title, status, deadline, department_id, delegated_from, author:profiles!tasks_author_id_fkey(full_name)")
       .eq("company_id", profile.companyId)
       .eq("assignee_id", target.id)
       .in("status", [...OPEN])
       .order("deadline", { ascending: true, nullsFirst: false }),
+    service.from("departments").select("*").eq("company_id", profile.companyId),
+    morningOf(service, profile.companyId, target.id),
   ]);
   if (open.error) throw new Error(`open tasks read failed: ${open.error.message}`);
+  if (structure.error) throw new Error(`departments read failed: ${structure.error.message}`);
+  const rows = (open.data ?? []) as unknown as OpenRead[];
+  const departments = structure.data ?? [];
+  const [doers, decisions] = await Promise.all([
+    doersOf(
+      service,
+      profile.companyId,
+      rows.map((task) => task.id),
+    ),
+    decisionsOf(service, profile.companyId, target.id, departments),
+  ]);
+  const tasks: OpenTask[] = rows.map((task) => ({
+    id: task.id,
+    title: task.title,
+    status: task.status,
+    deadline: task.deadline,
+    department_id: task.department_id,
+    delegated_from: task.delegated_from,
+    author_name: task.author?.full_name ?? null,
+    doer: doers.get(task.id) ?? null,
+  }));
 
   return apiOk({
     deletable: lines !== null && lines.length === 0 && deleteRefusal(editor, target, []) === null,
     // null — not counted (the quick question); [] — nothing stands behind the card
     history: full ? lines : null,
-    open: openWork((open.data ?? []) as OpenTask[], profile.role === "director"),
+    open: openWork(tasks, profile.role === "director", { decisions, morning }),
   });
 });
 

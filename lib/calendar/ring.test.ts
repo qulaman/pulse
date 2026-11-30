@@ -57,6 +57,11 @@ describe("the toast", () => {
   });
 
   it("opens the meeting on the desk's calendar", () => {
-    expect(ringHref({ id: "abc" })).toBe("/desk/calendar?e=abc");
+    expect(ringHref({ id: "abc" }, "director")).toBe("/desk/calendar?e=abc");
+    expect(ringHref({ id: "abc" }, "secretary")).toBe("/desk/calendar?e=abc");
+  });
+
+  it("opens it on the phone's calendar for a head, whose desk has none (E-3)", () => {
+    expect(ringHref({ id: "abc" }, "manager")).toBe("/calendar?e=abc");
   });
 });

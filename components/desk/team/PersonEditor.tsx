@@ -11,7 +11,8 @@ import { hasDepartment } from "@/components/people/PersonForm";
 import { Button } from "@/components/ui/Button";
 import { initialAlias } from "@/lib/people/aliases";
 import type { PhotoDraft } from "@/lib/people/card-queries";
-import { bossOf, departmentOptions, departmentPath, headedBy } from "@/lib/people/org";
+import { useTeamWork } from "@/lib/people/loads";
+import { bossOf, departmentOptions, departmentPath, headedBy, workLeftBehind } from "@/lib/people/org";
 import { useDepartments } from "@/lib/people/org-queries";
 import { generatePassword } from "@/lib/people/password";
 import { AVAILABILITY_LABEL, ROLE_ABOUT, ROLE_LABEL, type Availability, type Person, type Role } from "@/lib/people/queries";
@@ -20,6 +21,7 @@ import type { PersonField } from "@/lib/people/validate";
 import type { DeskDraft } from "./draft";
 import { AliasChips, FormRow, INPUT, PasswordInput, splitAliases } from "./fields";
 import { PhotoField } from "./PhotoField";
+import { leftBehindWords } from "./shared";
 import { usePersonForm } from "./usePersonForm";
 
 const AVAILABILITIES: Availability[] = ["active", "vacation", "sick"];
@@ -49,6 +51,7 @@ function DepartmentRows({
   id,
   personId,
   value,
+  was,
   role,
   roster,
   onChange,
@@ -57,6 +60,8 @@ function DepartmentRows({
   id: string;
   personId?: string;
   value: string | null;
+  /** The department the card has now: a move away from it says what stays behind (A-12). */
+  was: string | null;
   role: Role;
   roster: Person[];
   onChange: (departmentId: string | null) => void;
@@ -65,6 +70,10 @@ function DepartmentRows({
 }) {
   const departments = useDepartments();
   const list = departments.data;
+  // the person's open work of other departments stays with them (A-12): the tasks the viewer reads
+  const work = useTeamWork(Boolean(personId)).data?.rows;
+  const moved = Boolean(personId) && value !== was;
+  const behind = moved && personId && work && list ? workLeftBehind([personId], work, value, roster, list) : [];
   if (!list) {
     return (
       <FormRow label="Отдел" align="text">
@@ -102,7 +111,17 @@ function DepartmentRows({
   const boss = bossOf({ id: personId ?? "", department_id: value }, roster, list);
   return (
     <>
-      <FormRow label="Отдел" htmlFor={id} hint={list.length === 0 ? "Отделов пока нет — их заводят в «Структуре»" : undefined}>
+      <FormRow
+        label="Отдел"
+        htmlFor={id}
+        hint={
+          list.length === 0 ? (
+            "Отделов пока нет — их заводят в «Структуре»"
+          ) : behind.length > 0 ? (
+            <span data-testid="person-department-behind">{behind.map(leftBehindWords).join(". ")}</span>
+          ) : undefined
+        }
+      >
         <Select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} className="w-full max-w-[280px]" data-testid="person-department">
           {tree ? null : <option value="">Без отдела</option>}
           {departmentOptions(list, tree ? new Set(list.filter((d) => !tree.has(d.id)).map((d) => d.id)) : undefined).map((option) => (
@@ -304,7 +323,7 @@ export function PersonEditor({
         {read(ROLE_LABEL[draft.role])}
       </FormRow>
       {hasDepartment(draft.role) ? (
-        <DepartmentRows id={ids.department} personId={personId} value={draft.department_id} role={draft.role} roster={roster} onChange={(department_id) => set({ department_id })} tree={head.tree} />
+        <DepartmentRows id={ids.department} personId={personId} value={draft.department_id} was={initial.department_id} role={draft.role} roster={roster} onChange={(department_id) => set({ department_id })} tree={head.tree} />
       ) : null}
     </>
   ) : lockedRole ? (
@@ -313,14 +332,31 @@ export function PersonEditor({
     </FormRow>
   ) : (
     <>
-      <FormRow label="Роль" htmlFor={ids.role} hint={ROLE_ABOUT[draft.role]}>
+      <FormRow
+        label="Роль"
+        htmlFor={ids.role}
+        hint={
+          draft.role === "manager" ? (
+            <>
+              {ROLE_ABOUT.manager}. {/* R13 (D-229): the head's role follows heading a department — it is given there */}
+              Руководителя назначают в{" "}
+              <Link href="/desk/team?view=structure" className="underline underline-offset-2 hover:text-text" data-testid="person-role-structure">
+                «Структуре»
+              </Link>
+            </>
+          ) : (
+            ROLE_ABOUT[draft.role]
+          )
+        }
+      >
         <Select
           id={ids.role}
           value={draft.role}
           disabled={roles.length < 2}
           onChange={(e) => {
             const role = e.target.value as Role;
-            // a director and the wall belong to no department (a head made director is refused: `head_stays`)
+            // a director and the wall belong to no department: the SQL takes the department off a
+            // head made director by itself (`profiles_head_off`), the form says so beforehand
             set({ role, department_id: hasDepartment(role) ? draft.department_id : null });
           }}
           className="w-full max-w-[280px]"
@@ -331,10 +367,15 @@ export function PersonEditor({
               {ROLE_LABEL[role]}
             </option>
           ))}
+          {roles.length > 1 && !roles.includes("manager") ? (
+            <option value="manager" disabled>
+              {ROLE_LABEL.manager} — в «Структуре»
+            </option>
+          ) : null}
         </Select>
       </FormRow>
       {hasDepartment(draft.role) ? (
-        <DepartmentRows id={ids.department} personId={personId} value={draft.department_id} role={draft.role} roster={roster} onChange={(department_id) => set({ department_id })} />
+        <DepartmentRows id={ids.department} personId={personId} value={draft.department_id} was={initial.department_id} role={draft.role} roster={roster} onChange={(department_id) => set({ department_id })} />
       ) : null}
     </>
   );

@@ -310,7 +310,8 @@ function DeskSignals({ role, meId }: { role: DeskRole; meId: string }) {
   const catalogue = useSecretaryActions(settled && secretary);
   // the director's answer leaves the secretary's tab a minute after it came
   const now = useNow(secretary ? 10_000 : 60_000);
-  const sound = useDeskSound(secretary ? "secretary" : "director");
+  // the role's own default, the same the profile's switch shows (E-7)
+  const sound = useDeskSound(role);
   const unlocked = useAudioUnlocked();
   // a reminder of his own that has just rung on this desk (D-177) says itself in the tab
   const reminder = useReminderFlag();
@@ -650,7 +651,7 @@ export function DeskShell({
           {/* every button of the desk clicks — one listener, no button codes it (D-204) */}
           <DeskTapSound />
           {/* a meeting of this person rings a quarter of an hour before it (D-180) */}
-          <MeetingRing meId={me.userId} />
+          <MeetingRing meId={me.userId} role={role} />
           {role === "director" ? (
             <>
               {/* a thought kept on this computer without network lands once it is back, from any section (D-95, D-177) */}

@@ -288,7 +288,7 @@ export function TasksEmpty({
   if (whose !== "mine" && theirsLoad?.kind === "loading") return <EmptyState busy title="Загружаю задачи отделов…" />;
   if (whose !== "mine" && theirsLoad?.kind === "failed") return <LoadFailure what="задачи отделов" offline={theirsLoad.offline} busy={theirsBusy} onRetry={() => onTheirsRetry?.()} />;
   if (archiveLoad?.kind === "failed") return <LoadFailure what="закрытые задачи" offline={archiveLoad.offline} busy={archiveBusy} onRetry={onArchiveRetry} />;
-  if (nothingSent && departments) return <EmptyState title="В отделах пока нет задач" hint="Руководители выдают их своим людям сами — голосом или строкой" />;
+  if (nothingSent && departments) return <EmptyState title="В отделах пока нет задач" hint="Руководители выдают их своим людям сами — формой «Новая задача»" />;
   if (nothingSent) return <EmptyState title="Пока ничего не отправлено" hint="Новая задача — строкой поручения сверху (Ctrl K) или голосом с телефона" />;
   if (filtered) {
     return (
@@ -342,14 +342,37 @@ export function TasksEmpty({
   return <EmptyState title="Закрытых пока нет" hint="Принятые и отозванные лягут сюда по дням" />;
 }
 
-/** «Очистить закрытые»: all of history, with its threads; the points stay. */
-export function PurgeDialog({ open, count, busy, onClose, onConfirm }: { open: boolean; count: number; busy: boolean; onClose: () => void; onConfirm: () => void }) {
+/**
+ * «Очистить закрытые»: the director's own history, with its threads; the points stay. Only his lane
+ * goes (`purge_closed_tasks`, R5): in a company with departments the dialog says their history stays.
+ */
+export function PurgeDialog({
+  open,
+  count,
+  busy,
+  departments = false,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  count: number;
+  busy: boolean;
+  /** the company has departments: their tasks are not touched, and the dialog says so */
+  departments?: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
   return (
     <Dialog open={open} onClose={onClose} title="Очистить закрытые" width="sm">
       <p className="text-[14px] leading-5 text-muted">
         Удалить {count} {pluralRu(count, ["закрытую задачу", "закрытые задачи", "закрытых задач"])} насовсем, вместе с перепиской? Отказы тоже уйдут.
         Начисленные очки останутся.
       </p>
+      {departments ? (
+        <p className="mt-2 text-[14px] leading-5 text-muted" data-testid="desk-purge-departments">
+          Задачи отделов не тронет — они остаются у руководителей.
+        </p>
+      ) : null}
       <div className="mt-4 flex justify-end gap-2">
         <Button size="sm" variant="secondary" onClick={onClose}>
           Не сейчас

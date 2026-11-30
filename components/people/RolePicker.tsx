@@ -14,7 +14,10 @@ const ICON: Record<Role, ReactNode> = {
   tv: <TvIcon />,
 };
 
-function Option({ role, checked, onPick }: { role: Role; checked: boolean; onPick?: () => void }) {
+/** R13 (D-229): «Руководитель» follows heading a department — said in the list, never picked here. */
+const MANAGER_BY_STRUCTURE = "Назначается в «Структуре» на компьютере";
+
+function Option({ role, checked, onPick, about, muted = false }: { role: Role; checked: boolean; onPick?: () => void; about?: string; muted?: boolean }) {
   const body = (
     <>
       <span
@@ -28,9 +31,9 @@ function Option({ role, checked, onPick }: { role: Role; checked: boolean; onPic
       >
         {ICON[role]}
       </span>
-      <span className="min-w-0 flex-1">
+      <span className={`min-w-0 flex-1 ${muted ? "text-muted" : ""}`}>
         <span className="block font-display text-[16px] font-semibold leading-5 tracking-[-0.01em]">{ROLE_LABEL[role]}</span>
-        <span className="mt-0.5 block text-[13px] leading-4 text-muted">{ROLE_ABOUT[role]}</span>
+        <span className="mt-0.5 block text-[13px] leading-4 text-muted">{about ?? ROLE_ABOUT[role]}</span>
       </span>
       {onPick ? (
         <span
@@ -68,7 +71,9 @@ function Option({ role, checked, onPick }: { role: Role; checked: boolean; onPic
  * The role as a choice of what the person will do, not a dropdown of words (D-104): each
  * role says in one line what it means, one tap picks it. `options` come from
  * `assignableRoles` — the secretary never sees «Директор». With `locked` the current
- * role is shown alone with the reason it cannot change here.
+ * role is shown alone with the reason it cannot change here. «Руководитель» is not a pick
+ * (R13): a person becomes one by heading a department, so the list says where, unpressable —
+ * a person who is one has it among the options, checked, and may be given another role.
  */
 export function RolePicker({
   value,
@@ -95,6 +100,11 @@ export function RolePicker({
       {options.map((role) => (
         <Option key={role} role={role} checked={role === value} onPick={() => onChange(role)} />
       ))}
+      {options.includes("manager") ? null : (
+        <div aria-disabled data-testid="role-manager-structure">
+          <Option role="manager" checked={false} about={MANAGER_BY_STRUCTURE} muted />
+        </div>
+      )}
     </div>
   );
 }

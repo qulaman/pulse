@@ -43,6 +43,7 @@ import {
   deskTabOf,
   fitsWhose,
   issuerWord,
+  matchesDepartmentName,
   parseWhose,
   whoseRows,
   type Whose,
@@ -341,9 +342,11 @@ function TasksView({
   // the board holds the company: the director's move is his own lane's (CONTRACT §4)
   const queue = useMemo(() => queueOf(own, now).length, [own, now]);
 
+  // a department's task answers to its department's name too (E-4): `?whose=departments&q=Склад`
+  const fits = useCallback((task: TaskWithPeople) => matchesQuery(task, query) || matchesDepartmentName(task, query, departments.list), [query, departments.list]);
   const found = useMemo(
-    () => scoped.filter((task) => matchesQuery(task, query) && matchesStatus(task, status) && matchesDue(task, due, now)),
-    [scoped, query, status, due, now],
+    () => scoped.filter((task) => fits(task) && matchesStatus(task, status) && matchesDue(task, due, now)),
+    [scoped, fits, status, due, now],
   );
   const piles = useMemo(() => {
     const byTab: Record<DirectorTab, TaskWithPeople[]> = { yours: [], working: [], closed: [] };
@@ -379,9 +382,9 @@ function TasksView({
   // that fits a description or a person's name (the server reads titles)
   const closedRows = useMemo(() => {
     if (!archiveTab) return NO_TASKS;
-    const known = scoped.filter((task) => tabOf(task) === "closed" && matchesQuery(task, query) && matchesStatus(task, archiveStatus) && inRange(closedAtOf(task), range));
+    const known = scoped.filter((task) => tabOf(task) === "closed" && fits(task) && matchesStatus(task, archiveStatus) && inRange(closedAtOf(task), range));
     return appendPage(archiveRows, known);
-  }, [archiveTab, archiveRows, scoped, tabOf, query, archiveStatus, range]);
+  }, [archiveTab, archiveRows, scoped, tabOf, fits, archiveStatus, range]);
 
   // «В архиве» on the two working tabs: what the search found and neither of them holds
   const archived = useMemo(() => {
@@ -995,6 +998,8 @@ function TasksView({
         open={purgeAsk}
         count={closedCount}
         busy={purge.isPending}
+        // the purge takes the director's lane only (R5): the departments' history is said to stay
+        departments={departments.has}
         onClose={() => setPurgeAsk(false)}
         onConfirm={() => purge.mutate(undefined, { onSettled: () => setPurgeAsk(false) })}
       />

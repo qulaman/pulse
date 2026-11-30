@@ -1,5 +1,5 @@
 import { apiOk } from "@/lib/api/respond";
-import { UpdatePersonBodySchema, type UpdatePersonAnswer } from "@/lib/ops/contract";
+import { roleByStructure, UpdatePersonBodySchema, type UpdatePersonAnswer } from "@/lib/ops/contract";
 import { opsRpc } from "@/lib/ops/db";
 import { changedFields } from "@/lib/ops/guard";
 import { withOps } from "@/lib/ops/handler";
@@ -16,6 +16,8 @@ export const PATCH = withOps(
     company: ({ body }) => body.company_id,
     target: ({ body, params }) => ({ user_id: params.id, fields: changedFields(patchOf(body)) }),
     replay: () => ({ ok: true }),
+    // R13: never made a head by hand; a head's name, position, «работает» change without `role`
+    refusal: ({ body }) => roleByStructure(body.role),
   },
   async ({ service, ticket, body, params }) => {
     await opsRpc(service, "ops_update_person", {

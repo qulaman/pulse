@@ -41,6 +41,19 @@ export function fitsWhose(task: Pick<Laned, "department_id">, whose: Whose): boo
 const NONE: ReadonlySet<string> = new Set();
 
 /**
+ * The search of «Задачи» on a department's task answers to its department's name too (E-4): the
+ * link «/desk/tasks?whose=departments&q=Склад» — the refusal of «Удалить отдел» — opens that
+ * department's tasks. The department's own name, not its path: «Продажи» does not bring the tasks of
+ * its group «Опт». The title, the details and the person are `matchesQuery`'s.
+ */
+export function matchesDepartmentName(task: Pick<Laned, "department_id">, query: string, departments: readonly Pick<Department, "id" | "name">[]): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle || !isDepartmentTask(task)) return false;
+  const name = departments.find((department) => department.id === task.department_id)?.name;
+  return Boolean(name && name.toLowerCase().includes(needle));
+}
+
+/**
  * The lane's rows: the director's list and the departments' list, each kept to its own, once each.
  * `waiting` — the departments' tasks that wait for the director himself (`awaitsDirector`: handed in
  * in a branch with no head all the way up): they stand among his own in «Мои».

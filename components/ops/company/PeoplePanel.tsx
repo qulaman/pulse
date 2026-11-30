@@ -33,6 +33,12 @@ const MENU_BUTTON = "ops-menu-button";
 
 /** The base refuses these: a director changes through «Директор» (their name only here), a screen stays a screen. */
 const roleLocked = (person: CardPerson) => person.role === "director" || person.role === "tv";
+
+/**
+ * The roles an operator may pick (R13, D-229): «Руководитель» follows heading a department, set in
+ * the company's «Структура» — never by hand; a person who is one keeps it in the list to be seen.
+ */
+const pickableRoles = (current: string | null): OpsRole[] => OPS_PERSON_ROLES.filter((value) => value !== "manager" || current === "manager");
 const activeLocked = (person: CardPerson) => person.role === "director";
 
 function byTime(a: string | null, b: string | null): number {
@@ -91,12 +97,21 @@ function EditDialog({ companyId, person, onClose, onDone }: { companyId: string;
       <Field label="Должность">
         <input className={INPUT} value={position} autoComplete="off" maxLength={120} onChange={(event) => setPosition(event.target.value)} />
       </Field>
-      <Field label="Роль" hint={person.role === "director" ? "Директор меняется в разделе «Директор»: туда же переходят его дела." : person.role === "tv" ? "Роль экрана не меняется." : undefined}>
+      <Field
+        label="Роль"
+        hint={
+          person.role === "director"
+            ? "Директор меняется в разделе «Директор»: туда же переходят его дела."
+            : person.role === "tv"
+              ? "Роль экрана не меняется."
+              : "Руководителем человек становится, когда его назначают во главе отдела в «Структуре» компании."
+        }
+      >
         {locked ? (
           <input className={INPUT} value={roleText(person.role)} readOnly tabIndex={-1} />
         ) : (
           <Select className="w-full" value={role} onChange={(event) => setRole(event.target.value)}>
-            {OPS_PERSON_ROLES.map((value) => (
+            {pickableRoles(person.role).map((value) => (
               <option key={value} value={value}>
                 {roleText(value)}
               </option>
@@ -209,9 +224,9 @@ function AddDialog({ companyId, onClose, onAdded }: { companyId: string; onClose
         <input className={INPUT} value={name} data-autofocus autoComplete="off" maxLength={120} onChange={(event) => setName(event.target.value)} data-testid="ops-add-name" />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Роль">
+        <Field label="Роль" hint="Руководителя назначают в «Структуре» компании">
           <Select className="w-full" value={role} onChange={(event) => setRole(event.target.value as OpsRole)}>
-            {OPS_PERSON_ROLES.map((value) => (
+            {pickableRoles(null).map((value) => (
               <option key={value} value={value}>
                 {roleText(value)}
               </option>

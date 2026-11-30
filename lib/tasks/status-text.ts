@@ -137,6 +137,37 @@ export function pluralRu(count: number, forms: [string, string, string]): string
   return forms[2];
 }
 
+/**
+ * «Очистить закрытые» in words (D-224): `count` — the director's lane closed and refused, the very
+ * rows `purge_closed_tasks` takes; the departments' tasks it leaves alone, and a company with
+ * departments is told so.
+ */
+export function purgeWords(count: number, departments: boolean): string {
+  const what = `Удалить ${count} ${pluralRu(count, ["закрытую задачу", "закрытые задачи", "закрытых задач"])} насовсем, вместе с перепиской? Отказы тоже уйдут.`;
+  return `${what}${departments ? " Задачи отделов останутся." : ""} Начисленные очки останутся.`;
+}
+
+/**
+ * «Не могу» on a task whose work is passed down is refused (`subtask_open`, D-223): the refusal would
+ * leave the person below working on a task nobody holds. Said by the name of who does it.
+ */
+export function subtaskOpenWords(doer: string | null | undefined): string {
+  const name = doer?.trim();
+  return name ? `Работу делает ${name}. Сначала отзовите её` : "Работу делает ваш человек. Сначала отзовите её";
+}
+
+/**
+ * «Удалить» in words: the task goes without a trace; with work passed down the subtask goes with it
+ * all the way down (`delete_task`) — said by the name of who does it (D-223).
+ */
+export function removeWords(doer: string | null | undefined): string {
+  const name = doer?.trim();
+  if (!name) return TEXT.removeConfirm;
+  // said right after «без следа»: what else goes is the news, the softer way stays last
+  const cut = TEXT.removeConfirm.indexOf("без следа.") + "без следа.".length;
+  return `${TEXT.removeConfirm.slice(0, cut)} Удалится и работа, которую делает ${name}.${TEXT.removeConfirm.slice(cut)}`;
+}
+
 export type VerdictTone = "ok" | "warn" | "danger";
 
 /** `messages` — new words that ask nothing (D-139); a question is counted in `questions`. */

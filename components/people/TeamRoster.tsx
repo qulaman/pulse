@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 
-import { RosterViewSwitch, StructureList, type RosterView } from "@/components/people/StructureList";
+import { PlaceLine } from "@/components/people/PlaceLine";
+import { RosterViewSwitch, StructureList, type DepartmentsRead, type RosterView } from "@/components/people/StructureList";
 import { Chip } from "@/components/ui/Chip";
 import { canEditPerson, type Who } from "@/lib/people/access";
-import { useDepartments } from "@/lib/people/org-queries";
+import { placesOf, type Place } from "@/lib/people/place";
 import type { Health } from "@/lib/push/health";
 import { AVAILABILITY_LABEL, ROLE_LABEL, type Person, type Role } from "@/lib/people/queries";
 import { textHas } from "@/lib/people/search";
@@ -30,42 +31,46 @@ function matches(p: Person, q: string): boolean {
   return textHas([p.full_name, p.position, ...p.aliases, ROLE_LABEL[p.role]], q);
 }
 
-function Line({ person, editable, me, push }: { person: Person; editable: boolean; me: boolean; push?: Health }) {
+function Line({ person, place, editable, me, push }: { person: Person; place?: Place; editable: boolean; me: boolean; push?: Health }) {
   const body = (
     <>
-      <span
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[14px] font-semibold text-bg"
-        style={{ background: "linear-gradient(135deg, var(--accent), #1FA88F)" }}
-      >
-        {initialsOf(person.full_name)}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[16px] leading-[22px]">
-          {person.full_name}
-          {me ? <span className="text-muted"> · вы</span> : null}
+      <span className="flex items-center gap-3">
+        <span
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[14px] font-semibold text-bg"
+          style={{ background: "linear-gradient(135deg, var(--accent), #1FA88F)" }}
+        >
+          {initialsOf(person.full_name)}
         </span>
-        <span className="block truncate text-[13px] leading-4 text-muted">
-          {person.position ?? ROLE_LABEL[person.role]}
-          {person.aliases.length ? ` · ${person.aliases.join(", ")}` : ""}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[16px] leading-[22px]">
+            {person.full_name}
+            {me ? <span className="text-muted"> · вы</span> : null}
+          </span>
+          <span className="block truncate text-[13px] leading-4 text-muted">
+            {person.position ?? ROLE_LABEL[person.role]}
+            {person.aliases.length ? ` · ${person.aliases.join(", ")}` : ""}
+          </span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <Chip tone="neutral" interactive={false}>
+            {ROLE_LABEL[person.role]}
+          </Chip>
+          {!person.is_active ? (
+            <span className="text-[12px] leading-4 text-muted">не работает</span>
+          ) : person.role !== "tv" && person.availability !== "active" ? (
+            <span className="text-[12px] leading-4 text-warn">{AVAILABILITY_LABEL[person.availability]}</span>
+          ) : null}
+          {/* a dead push channel (D-114): this person hears about work only by opening Pulse */}
+          {person.is_active && push && (push.state === "off" || push.state === "broken") ? (
+            <span className="text-[12px] leading-4 text-danger">без уведомлений</span>
+          ) : null}
         </span>
       </span>
-      <span className="flex shrink-0 flex-col items-end gap-1">
-        <Chip tone="neutral" interactive={false}>
-          {ROLE_LABEL[person.role]}
-        </Chip>
-        {!person.is_active ? (
-          <span className="text-[12px] leading-4 text-muted">не работает</span>
-        ) : person.role !== "tv" && person.availability !== "active" ? (
-          <span className="text-[12px] leading-4 text-warn">{AVAILABILITY_LABEL[person.availability]}</span>
-        ) : null}
-        {/* a dead push channel (D-114): this person hears about work only by opening Pulse */}
-        {person.is_active && push && (push.state === "off" || push.state === "broken") ? (
-          <span className="text-[12px] leading-4 text-danger">без уведомлений</span>
-        ) : null}
-      </span>
+      {/* where the person stands (A-10), the width of the card — only in a company with departments */}
+      {place ? <PlaceLine place={place} fit className="mt-1.5 pl-14 text-[12px] leading-4 text-muted" /> : null}
     </>
   );
-  const base = "flex items-center gap-3 card px-3 py-3";
+  const base = "block card px-3 py-3";
   return (
     <li style={{ opacity: person.is_active ? 1 : 0.55 }}>
       {editable ? (
@@ -86,10 +91,10 @@ function Line({ person, editable, me, push }: { person: Person; editable: boolea
  * glance, search by name, position or spoken alias, a chip per role; a tap opens the
  * person's editor directly — role, card, password. The load board stays on «Команда».
  */
-export function TeamRoster({ people, me, push }: { people: Person[]; me: Who | null; push?: Map<string, Health> }) {
-  // «Список» or «Структура» (D-221): the departments are read only when the structure is asked for
+export function TeamRoster({ people, me, push, departments }: { people: Person[]; me: Who | null; push?: Map<string, Health>; departments: DepartmentsRead }) {
+  // «Список» or «Структура» (D-221); the departments come from the screen — each row says where its person stands
   const [view, setView] = useState<RosterView>("list");
-  const departments = useDepartments(view === "structure");
+  const places = useMemo(() => placesOf(people, departments.data), [people, departments.data]);
   const [query, setQuery] = useState("");
   const searchField = useRef<HTMLInputElement>(null);
   const holdSearch = useSearchHold(searchField, query);
@@ -178,7 +183,7 @@ export function TeamRoster({ people, me, push }: { people: Person[]; me: Who | n
       ) : (
         <ul className="mt-3 space-y-2">
           {visible.map((p) => (
-            <Line key={p.id} person={p} editable={editable(p)} me={p.id === me?.id} push={push?.get(p.id)} />
+            <Line key={p.id} person={p} place={places.get(p.id)} editable={editable(p)} me={p.id === me?.id} push={push?.get(p.id)} />
           ))}
         </ul>
       )}

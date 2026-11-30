@@ -12,10 +12,12 @@ import { haptic } from "@/lib/haptics";
 import { shortName } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { useRoster } from "@/lib/people/roster";
+import type { BoardTask } from "@/lib/pulse/board";
+import { delegateNoteOf, lastReworkWords } from "@/lib/tasks/head-view";
 import { bossText } from "@/lib/tasks/issued";
 import { NOT_MINE, requestToast } from "@/lib/tasks/lifecycle";
 import { showHandedIn, type TaskActions } from "@/lib/tasks/mutations";
-import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
+import { taskKeys, type Me, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
 import { TEXT } from "@/lib/tasks/status-text";
 import { flyAway, flyInto } from "@/lib/ui/flyAway";
 
@@ -51,10 +53,13 @@ export function useEmployeeControls({
   tasks,
   branch = null,
   me = null,
+  reworkOf,
 }: {
   actions: TaskActions;
   companyId: string;
   tasks: readonly TaskWithPeople[];
+  /** The director's words with a return for rework, as the screen holds them (the board row, the thread); absent — the phone's caches. */
+  reworkOf?: (taskId: string) => string | null | undefined;
   /** The people under the reader, when the reader heads a department: whom «Делегировать» offers (D-223). */
   branch?: ReadonlySet<string> | null;
   /** The reader: a manager holding a task may «Передать» it to anybody of the team (D-226). */
@@ -81,6 +86,13 @@ export function useEmployeeControls({
     task.assignee_id === me.userId &&
     HANDABLE.has(task.status) &&
     !(task.department_id && reach.departments.has(task.department_id));
+  // the director's words with a return for rework (D-173): on the board row Лента and «Дела» read, or
+  // in the thread the task's own screen holds
+  const reworkWordsOf = (task: TaskWithPeople) =>
+    reworkOf?.(task.id) ??
+    (task as Partial<BoardTask>).rework_comment ??
+    queryClient.getQueryData<BoardTask[]>(taskKeys.board())?.find((row) => row.id === task.id)?.rework_comment ??
+    lastReworkWords(queryClient.getQueryData<TaskMessage[]>(taskKeys.thread(task.id)));
   // the card «Выполнено» was pressed on: its copy goes up from there once the report is handed in
   const reportCard = useRef<{ taskId: string; node: HTMLElement } | null>(null);
   // the task the sheets were last opened for: they stay mounted while they slide away
@@ -122,7 +134,8 @@ export function useEmployeeControls({
       return;
     }
     if (action === "delegate" || action === "pass") {
-      setHandNote("");
+      // a task back from the director for rework: his words go down with it, the head may clear them (D-223)
+      setHandNote(action === "delegate" ? delegateNoteOf(task, reworkWordsOf(task)) : "");
       open({ name: action, taskId: task.id });
       return;
     }

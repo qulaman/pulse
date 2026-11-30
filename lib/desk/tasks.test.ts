@@ -293,6 +293,13 @@ describe("a row's moves and letters", () => {
     expect(rowMoves({ ...taken, status: "declined" }, "declined", { suggestion: { name: "Ерлан Сапаров" } }, NOW)[0].label).toBe("Передать · Ерлан");
   });
 
+  it("a head's refusal suggesting somebody outside his branch asks whom instead of one press (B-17)", () => {
+    const [first] = rowMoves({ ...taken, status: "declined" }, "declined", { suggestion: { name: "Айгуль Сапарова", outside: true } }, NOW);
+    expect(first).toMatchObject({ action: "handoff", label: "Передать…", main: true });
+    expect(first.title).toBe("Айгуль Сапарова — не из вашего отдела: выбрать из своих людей");
+    expect(stackMoves({ ...taken, status: "declined" }, "declined", { suggestion: { name: "Айгуль Сапарова", outside: true } }, NOW)[0].label).toBe("Передать…");
+  });
+
   it("a reminder within half an hour says when instead of asking again", () => {
     const [nudge] = rowMoves(taken, "overdue", { nudgedAt: at("2026-11-03T06:50:00Z") }, NOW);
     expect(nudge).toMatchObject({ label: "Напомнили 11:50", held: true, main: false });
@@ -396,6 +403,8 @@ describe("«Команда сейчас»", () => {
       line: "2 в работе · срок пт 18:00",
       rank: 3,
     });
+    // three tasks of a department, two handed in to its head: one is in hand, none waits on the viewer (R17)
+    expect(personNow(person, { active: 3, overdue: 0, review: 0, handedIn: 2, nearest: null }, "green", [], new Map(), NOW).line).toBe("1 в работе");
     expect(personNow(person, undefined, "gray", [], new Map(), NOW)).toEqual({ ring: null, line: "дел нет", rank: 4 });
     expect(personNow({ availability: "vacation" }, load, "gray", [], new Map(), NOW).line).toBe("в отпуске");
   });

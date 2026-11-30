@@ -100,15 +100,17 @@ select throws_ok(
   'employee cannot promote himself'
 );
 
-select lives_ok(
+select throws_ok(
   $$ update profiles set "position" = 'Старший менеджер' where id = '0020a000-0000-0000-0000-000000000005' $$,
-  'employee can edit his own position'
+  'P0001',
+  'forbidden_field_update',
+  'employee does not edit his own position: the director, the secretary and his head keep his card (D-229)'
 );
 
 select is(
   (select "position" from profiles where id = '0020a000-0000-0000-0000-000000000005'),
-  'Старший менеджер',
-  'the new position is stored'
+  'Менеджер',
+  'the position stays'
 );
 
 set local role postgres;

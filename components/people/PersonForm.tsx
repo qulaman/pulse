@@ -344,7 +344,8 @@ export function PersonForm({
           value={draft.role}
           options={roles}
           locked={lockedRole}
-          // a director and the wall belong to no department (a head made director is refused: `head_stays`)
+          // a director and the wall belong to no department; a head given another role stops heading his
+          // (`profiles_head_off` frees the department — the field says so before the save)
           onChange={(role) => set({ role, department_id: hasDepartment(role) ? draft.department_id : null })}
         />
         {hasDepartment(draft.role) && !lockedRole ? (

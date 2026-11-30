@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { roleByStructure } from "./contract";
 import { OpsRpcError } from "./guard";
 
 vi.mock("server-only", () => ({}));
@@ -113,6 +114,25 @@ describe("withOps: operator and ticket", () => {
     const response = await action(post());
     expect(await response.json()).toEqual({ balance: 7, duplicate: true });
     expect(reached).not.toHaveBeenCalled();
+  });
+
+  it("says a route's own refusal before a ticket: nothing reaches the journal (R13)", async () => {
+    const RoleBody = Body.extend({ role: z.string().optional() });
+    const route = withOps(
+      { schema: RoleBody, action: "update_person", company: () => ID, target: () => ({}), refusal: ({ body }) => roleByStructure(body.role) },
+      reached,
+    );
+    const refused = await route(post({ ...WRITE, role: "manager" }));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: { code: "role_by_structure", message_ru: "Руководителя назначают в «Структуре»" } });
+    expect(refused.headers.get("cache-control")).toBe("no-store");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(reached).not.toHaveBeenCalled();
+    // a head's other fields, and any other role, go on as before
+    rpcAnswers.next.set("ops_ticket", { ticket: "t-1" });
+    expect((await route(post({ ...WRITE, role: "employee" }))).status).toBe(200);
+    expect((await route(post(WRITE))).status).toBe(200);
+    expect(reached).toHaveBeenCalledTimes(2);
   });
 
   it("shapes a repeat by the route's replay", async () => {

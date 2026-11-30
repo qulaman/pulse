@@ -9,22 +9,27 @@ import { Face } from "@/components/desk/ui/Face";
 import { Select } from "@/components/desk/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
+import { useTeamWork } from "@/lib/people/loads";
 import { shortName } from "@/lib/people/names";
 import {
   deleteOutcome,
   departmentPath,
   headOptions,
   joinOptions,
+  openTasksLink,
   parentOptions,
+  workLeftBehind,
   type Department,
+  type DepartmentOpen,
   type DepartmentDraft,
 } from "@/lib/people/org";
 import { DepartmentRefusal, useDeleteDepartment, useJoinDepartment, useSaveDepartment, type SaveDepartment } from "@/lib/people/org-mutations";
 import { textHas } from "@/lib/people/search";
 import type { Person } from "@/lib/people/queries";
+import { useMe } from "@/lib/tasks/queries";
 
 import type { HeadScope } from "./head";
-import { counted } from "./shared";
+import { counted, leftBehindWords } from "./shared";
 
 const NAME_MAX = 60;
 const PEOPLE: [string, string, string] = ["человек", "человека", "человек"];
@@ -181,6 +186,8 @@ export function DepartmentDialog({
         : movesIn
           ? into.replace(/^./, (first) => first.toUpperCase())
           : usual;
+  // the head who stops being one (A-2, E-4): the SQL makes him an employee (`departments_head_left`)
+  const former = was?.head_id && was.head_id !== (headId || null) ? (people.find((p) => p.id === was.head_id && p.is_active) ?? null) : null;
   const titles = group ? GROUP_TITLE : TITLE;
 
   return (
@@ -237,6 +244,11 @@ export function DepartmentDialog({
           ) : (
             <span className="text-[12px] leading-4 text-muted">{headHint}</span>
           )}
+          {former ? (
+            <span className="text-[12px] leading-4" style={{ color: "var(--warn)" }} data-testid="department-former-head">
+              {shortName(former.full_name)} перестанет быть руководителем и станет сотрудником
+            </span>
+          ) : null}
         </label>
 
         <label className="flex flex-col gap-1.5">
@@ -295,9 +307,23 @@ function namesLine(people: readonly Person[], shown = 4): string {
 }
 
 /**
+ * Where the closed tasks of a deleted department go (R6, A-5): to the department above, which keeps
+ * them as its history; a department at the top has none above — its closed tasks go to the
+ * director's «Закрытые», without a department (as it is now; the owner's question, A-5).
+ */
+function historyWords(parent: string | null, viewer: "director" | "secretary" | "manager", group: boolean): string {
+  const tasks = group ? "Закрытые задачи группы" : "Закрытые задачи отдела";
+  if (parent) return `${tasks} перейдут в ${parent} и останутся его историей. Очки и отчёты людей — как были.`;
+  return `${tasks} перейдут в ${viewer === "director" ? "ваши «Закрытые»" : "«Закрытые» директора"} — без отдела. Очки и отчёты людей — как были.`;
+}
+
+/**
  * «Удалить отдел…» (D-221): the dialog says before the button what happens — its people stay
- * without a department and answer to the director, the departments under it go up a step. A
- * department with open work of its own is refused (`has_open_tasks`): the words say what to do.
+ * without a department and answer to the director, the departments under it go up a step, its head
+ * stops being one (A-5, E-4), its closed tasks go to the department above (R6). A department with
+ * open work of its own is refused (`has_open_tasks`): the words — how many and what to do — are the
+ * server's by the viewer's role; the director is led to the department's tasks, a head to his
+ * «Отдел», the secretary nowhere — she neither sees nor runs them (principle 3).
  */
 export function DeleteDepartmentDialog({
   department,
@@ -316,11 +342,18 @@ export function DeleteDepartmentDialog({
   head?: HeadScope;
 }) {
   const group = Boolean(scope);
+  const role = useMe().data?.role;
+  // whose words: a head (his group), the secretary, else the director's — also while `me` is on its way
+  const viewer = scope || role === "manager" ? "manager" : role === "secretary" ? "secretary" : "director";
   const outcome = useMemo(() => deleteOutcome(department.id, people, departments), [department.id, people, departments]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DepartmentRefusal | null>(null);
   const [requestId] = useState(() => crypto.randomUUID());
   const parent = outcome.parent ? `«${departmentPath(outcome.parent, departments)}»` : null;
+  // the head stops being one: the SQL makes him an employee (`departments_head_left`, D-229)
+  const head = department.head_id ? (people.find((p) => p.id === department.head_id && p.is_active) ?? null) : null;
+  // where the refusal leads: the list that holds what keeps the department (E-4), by the counts it carries
+  const openTasks = error?.code === "has_open_tasks" ? openTasksLink(viewer, (error.extra.open as DepartmentOpen | undefined) ?? null, department.name) : null;
   const children = group
     ? outcome.children.length === 1
       ? `Вложенная группа «${outcome.children[0].name}» перейдёт в ${parent ?? "ваш отдел"}.`
@@ -369,15 +402,22 @@ export function DeleteDepartmentDialog({
             {children}
           </p>
         ) : null}
-        <p className="text-[13px] leading-[18px] text-muted">Задачи, очки и отчёты людей остаются как были.</p>
+        {head ? (
+          <p className="text-[14px] leading-5 text-muted" data-testid="department-delete-head">
+            {shortName(head.full_name)} перестанет быть руководителем и станет сотрудником.
+          </p>
+        ) : null}
+        <p className="text-[13px] leading-[18px] text-muted" data-testid="department-delete-history">
+          {historyWords(parent, viewer, group)}
+        </p>
         {error ? (
           <p role="alert" className="text-[13px] font-medium leading-[18px] text-danger" data-testid="department-error">
             {error.message}
-            {error.code === "has_open_tasks" ? (
+            {openTasks ? (
               <>
                 {" "}
-                <Link href="/desk/tasks" className="underline underline-offset-2" onClick={onClose}>
-                  Открыть «Задачи»
+                <Link href={openTasks.href} className="underline underline-offset-2" onClick={onClose} data-testid="department-open-tasks">
+                  {openTasks.label}
                 </Link>
               </>
             ) : null}
@@ -426,6 +466,10 @@ export function JoinDialog({
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // the open work of other departments the picked people keep (A-12): said before «Добавить»; the
+  // secretary reads no tasks — for her there is nothing to say
+  const work = useTeamWork().data?.rows;
+  const behind = useMemo(() => (work ? workLeftBehind([...picked], work, department.id, people, departments) : []), [work, picked, department.id, people, departments]);
   const shown = options.filter((option) => textHas([option.person.full_name, option.person.position, ...option.person.aliases], query.trim()));
   // the rows under the department they come from — «Без отдела» first
   const groups: { key: string; title: string; rows: typeof shown }[] = [];
@@ -518,6 +562,15 @@ export function JoinDialog({
             </div>
           </>
         )}
+        {behind.length > 0 ? (
+          <div className="flex flex-col gap-0.5" data-testid="department-join-behind">
+            {behind.map((item) => (
+              <p key={item.department.id} className="text-[13px] leading-[18px] text-muted">
+                {leftBehindWords(item)}
+              </p>
+            ))}
+          </div>
+        ) : null}
         {error ? (
           <p role="alert" className="text-[13px] font-medium leading-[18px] text-danger" data-testid="department-error">
             {error}

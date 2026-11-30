@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Ellipsis, MessagesSquare, UserRoundPen } from "lucide-react";
+import { CalendarClock, ChevronRight, Ellipsis, GitBranch, MessagesSquare, UserRoundPen } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 
 import { Menu, type MenuItem } from "@/components/desk/ui/Menu";
@@ -8,10 +8,15 @@ import { When } from "@/components/desk/ui/When";
 import { AudioOriginal } from "@/components/tasks/AudioOriginal";
 import { EmployeeKeys, DELEGATE_KEY, type EmployeeAction } from "@/components/tasks/list/EmployeeKeys";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
+import { ownMoves, type OwnMove } from "@/lib/desk/head";
 import { loadStateOf } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
-import { canDelegate, isDepartmentTask } from "@/lib/tasks/department";
-import { isWorking } from "@/lib/tasks/lifecycle";
+import { useDepartments } from "@/lib/people/org-queries";
+import { useDelegating } from "@/lib/tasks/delegating";
+import { canDelegate, delegatesByParent, isDepartmentTask } from "@/lib/tasks/department";
+import { useSubtasks } from "@/lib/tasks/department-queries";
+import type { Doing } from "@/lib/tasks/detail-model";
+import { STAGE_WORD } from "@/lib/tasks/issued";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { statusWord } from "@/lib/tasks/overview";
 import { useTaskThread, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
@@ -24,36 +29,111 @@ import { HandoffBranch, ParentCrumb, TaskLineage } from "./TaskLineage";
 
 type Controls = { press: (action: EmployeeAction, task: TaskWithPeople, card?: HTMLElement | null) => void; canPass: (task: TaskWithPeople) => boolean };
 
+/** The work of a task passed down, as the head's own row knows it: the subtask, or the tap in its window. */
+export type OwnDoing = { id: string | null } | null;
+
 /**
  * Everything the head may do to his own order, as a menu — the row's «⋯» and the panel's «Ещё» say
  * the same (D-229): the holder's moves of his phone (`useEmployeeControls`), «Делегировать…» to his
- * people, «Передать…» to anybody of the team (D-226), «Уточнить…».
+ * people, «Передать…» to anybody of the team (D-226), «Уточнить…». While somebody of his branch does
+ * the work (`doing`) — only «Уточнить…» and «Забрать себе», as on the phone (`ownMoves`, B-10).
  */
 export function ownMenu(
   task: TaskWithPeople,
   {
     me,
     branch,
-    delegated,
+    doing,
     press,
     canPass,
     onOpen,
-  }: { me: Me; branch: ReadonlySet<string>; delegated: boolean; press: Controls["press"]; canPass: boolean; onOpen?: () => void },
+    onTakeBack,
+  }: {
+    me: Me;
+    branch: ReadonlySet<string>;
+    doing: OwnDoing;
+    press: Controls["press"];
+    canPass: boolean;
+    onOpen?: () => void;
+    /** «Забрать себе»: the subtask is recalled like any task (D-223), the holder's keys come back */
+    onTakeBack: (subtaskId: string) => void;
+  },
 ): MenuItem[] {
   const items: MenuItem[] = [];
   if (onOpen) items.push({ key: "open", label: "Открыть", hint: "Enter", onSelect: onOpen });
-  const moves: MenuItem[] = [];
-  if (task.status === "sent") moves.push({ key: "accept", label: BUTTON.accept, onSelect: () => press("accept", task) });
-  if (task.status === "rework" || isWorking(task.status)) moves.push({ key: "complete", label: `${BUTTON.complete}…`, onSelect: () => press("complete", task) });
-  if (canDelegate(task, me, branch.size > 0, delegated)) moves.push({ key: "delegate", label: `${DELEGATE_KEY}…`, onSelect: () => press("delegate", task) });
-  if (canPass) moves.push({ key: "pass", label: "Передать…", onSelect: () => press("pass", task) });
-  if (task.status === "sent" || task.status === "rework" || isWorking(task.status)) {
-    moves.push({ key: "ask", label: `${BUTTON.ask}…`, onSelect: () => press("ask", task) });
-    moves.push({ key: "cant", label: `${BUTTON.cant}…`, onSelect: () => press("decline", task) });
-  }
+  const delegable = canDelegate(task, me, branch.size > 0, doing !== null);
+  const item = (move: OwnMove): MenuItem => {
+    switch (move) {
+      case "accept":
+        return { key: move, label: BUTTON.accept, onSelect: () => press("accept", task) };
+      case "complete":
+        return { key: move, label: `${BUTTON.complete}…`, onSelect: () => press("complete", task) };
+      case "delegate":
+        return { key: move, label: `${DELEGATE_KEY}…`, onSelect: () => press("delegate", task) };
+      case "pass":
+        return { key: move, label: "Передать…", onSelect: () => press("pass", task) };
+      case "ask":
+        return { key: move, label: `${BUTTON.ask}…`, onSelect: () => press("ask", task) };
+      case "cant":
+        return { key: move, label: `${BUTTON.cant}…`, onSelect: () => press("decline", task) };
+      case "takeBack":
+        return { key: move, label: "Забрать себе", onSelect: () => doing?.id && onTakeBack(doing.id) };
+    }
+  };
+  const moves = ownMoves(task, { delegable, passable: canPass, doing }).map(item);
   if (items.length > 0 && moves.length > 0) items.push("separator");
   items.push(...moves);
   return items;
+}
+
+/**
+ * Who does the work of the head's own order (D-223): the live subtask as the task's own subtasks say
+ * it (the department's list — `lane` — until they are read), else the tap of «Делегировать» still in
+ * its «Отменить» window. Null — nobody: the holder's keys are his.
+ */
+function useDoing(taskId: string, lane: TaskWithPeople | null): Doing | null {
+  const departments = useDepartments();
+  const subtasks = useSubtasks((departments.data?.length ?? 0) > 0 ? taskId : null);
+  const delegating = useDelegating(taskId);
+  const live = subtasks.data ? (delegatesByParent(subtasks.data).get(taskId) ?? null) : lane;
+  if (live) return { id: live.id, name: live.assignee?.full_name ?? "", stage: STAGE_WORD[live.status], status: live.status };
+  return delegating ? { id: null, name: delegating.name, stage: STAGE_WORD.sent, status: "sent" } : null;
+}
+
+/**
+ * The person doing the work, in the place of the holder's keys (B-10, the phone's `DoingRow`):
+ * «делает Ерлан · в работе», a click opens the subtask; a refusal in red, a hand-in in amber.
+ */
+function DoingLine({ doing, onOpen }: { doing: Doing; onOpen: (id: string) => void }) {
+  const refused = doing.status === "declined";
+  const color = refused ? "var(--danger)" : doing.status === "pending_review" ? "var(--warn)" : undefined;
+  const words = (
+    <>
+      <GitBranch aria-hidden size={16} className="tasks-ico shrink-0" />
+      <span className="min-w-0 truncate">
+        делает {shortName(doing.name) || "сотрудник"} · <span style={color ? { color } : undefined}>{refused ? "не может" : doing.stage}</span>
+      </span>
+    </>
+  );
+  const box = "inline-flex h-9 min-w-0 items-center gap-2 rounded-[8px] px-3 text-[14px] leading-5 text-muted";
+  return doing.id ? (
+    <button
+      type="button"
+      onClick={() => doing.id && onOpen(doing.id)}
+      // the words stand on the sheet's vertical, the plate under the mouse reaches out past it
+      className={`${box} -ml-3 transition-colors duration-[140ms] hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40`}
+      title="Открыть подзадачу"
+      data-testid="desk-own-doing"
+      data-stage={doing.status}
+    >
+      {words}
+      <ChevronRight aria-hidden size={14} className="tasks-ico shrink-0" />
+    </button>
+  ) : (
+    <p className={`${box} -ml-3`} data-testid="desk-own-doing" data-stage="pending">
+      {words}
+    </p>
+  );
 }
 
 /**
@@ -62,14 +142,15 @@ export function ownMenu(
  * moved («Делегировал Стасу · 11:49 · Стас принял · 11:52»), the phone's three keys of a holder
  * (`EmployeeKeys` — «Делегировать» in the place of «Уточнить» while he may delegate it) and «Ещё»
  * with the rest, what the task is about, the thread and the answer field. The sheets the keys open
- * are the phone's, drawn as dialogs on the desk.
+ * are the phone's, drawn as dialogs on the desk. Delegated, the keys step aside for the person doing
+ * the work — «Не могу» over a live subtask is refused by the server anyway (`subtask_open`, B-10).
  */
 export function HeadOwnPanel({
   taskId,
   me,
   actions,
   now,
-  delegated,
+  delegate,
   branch,
   controls,
   onOpenTask,
@@ -78,13 +159,15 @@ export function HeadOwnPanel({
   me: Me;
   actions: TaskActions;
   now: Date;
-  delegated: boolean;
+  /** the live subtask of this task as the department's list has it (`delegatesByParent`) */
+  delegate: TaskWithPeople | null;
   branch: ReadonlySet<string>;
   controls: Controls;
   onOpenTask: (id: string) => void;
 }) {
   const { task, messages } = useTaskThread(taskId);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
+  const doing = useDoing(taskId, delegate);
   const data = task.data;
   if (!data) {
     const load = loadStateOf(task);
@@ -100,9 +183,9 @@ export function HeadOwnPanel({
       </SkeletonGroup>
     );
   }
-  const delegable = canDelegate(data, me, branch.size > 0, delegated);
+  const delegable = canDelegate(data, me, branch.size > 0, doing !== null);
   const due = deadlineLabel(data, now);
-  const menu = ownMenu(data, { me, branch, delegated, press: controls.press, canPass: controls.canPass(data) });
+  const menu = ownMenu(data, { me, branch, doing, press: controls.press, canPass: controls.canPass(data), onTakeBack: (id) => actions.revoke(id) });
   const said = (messages.data ?? []).filter((message) => message.type === "text" || message.type === "voice" || message.type === "photo").length;
 
   return (
@@ -130,7 +213,14 @@ export function HeadOwnPanel({
       </header>
 
       <div className="tasks-keys flex items-start gap-2">
-        <EmployeeKeys status={data.status} onPress={(action) => controls.press(action, data)} delegable={delegable} className="!mt-0 min-w-0 flex-1" />
+        {doing ? (
+          // the work is passed down: the person doing it stands where the holder's keys were (D-223, B-10)
+          <div className="flex min-w-0 flex-1">
+            <DoingLine doing={doing} onOpen={onOpenTask} />
+          </div>
+        ) : (
+          <EmployeeKeys status={data.status} onPress={(action) => controls.press(action, data)} delegable={delegable} className="!mt-0 min-w-0 flex-1" />
+        )}
         {menu.length > 0 ? (
           <>
             <button

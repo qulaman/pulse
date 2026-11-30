@@ -110,12 +110,12 @@ select is(
   'and it is stored'
 );
 select lives_ok(
-  $$ update profiles set role = 'manager' where id = '0260a000-0000-0000-0000-000000000007' $$,
-  'she gives Марат the manager role'
+  $$ update profiles set role = 'shopkeeper' where id = '0260a000-0000-0000-0000-000000000007' $$,
+  'she gives Марат another role («Руководитель» comes from «Структура» only, D-229)'
 );
 select is(
   (select role::text from profiles where id = '0260a000-0000-0000-0000-000000000007'),
-  'manager',
+  'shopkeeper',
   'and the role is stored'
 );
 select lives_ok(

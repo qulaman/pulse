@@ -327,7 +327,8 @@ select throws_ok(
   $$ update profiles set department_id = pg_temp.d('Склад') where id = pg_temp.u(4) $$,
   'P0001', 'forbidden_field_update', 'an employee does not move himself'
 );
-select lives_ok($$ update profiles set position = 'pgtap-069 продавец' where id = pg_temp.u(4) $$, 'and still edits his own card');
+select throws_ok($$ update profiles set position = 'pgtap-069 продавец' where id = pg_temp.u(4) $$,
+                 'P0001', 'forbidden_field_update', 'nor writes his own card: the director, the secretary and his head keep it (D-229)');
 select pg_temp.login(3);
 select throws_ok(
   $$ update profiles set department_id = pg_temp.d('Склад') where id = pg_temp.u(3) $$,

@@ -6,6 +6,8 @@ import { useEffect, useRef } from "react";
 import { useSettled } from "@/components/desk/ui/SideNav";
 import { toast } from "@/components/ui/Toast";
 import { playChime, reminderSoundOn, unlockAudio } from "@/lib/desk/chime";
+import { deskAllows } from "@/lib/desk/routes";
+import type { Role } from "@/lib/routes";
 
 import { useCalendar, type CalendarEvent } from "./queries";
 
@@ -69,9 +71,14 @@ export function ringWords(event: Pick<CalendarEvent, "starts_at" | "title" | "lo
   return `Через ${minutes} мин: ${title}${place ? ` · ${place}` : ""}`;
 }
 
-/** Where «Открыть» leads: the meeting on the desk's calendar. */
-export function ringHref(event: Pick<CalendarEvent, "id">): string {
-  return `/desk/calendar?e=${event.id}`;
+/**
+ * Where «Открыть» leads: the meeting on the desk's calendar — for a role whose desk has no calendar
+ * (a head, D-229) the phone's calendar with the meeting open, which the proxy leaves as it is (E-3):
+ * the desk's address would only bounce him back to his «Задачи».
+ */
+export function ringHref(event: Pick<CalendarEvent, "id">, role: Role | undefined): string {
+  const id = encodeURIComponent(event.id);
+  return deskAllows("/desk/calendar", role) ? `/desk/calendar?e=${id}` : `/calendar?e=${id}`;
 }
 
 /* --------------------------------------------------------------------------- the memory */
@@ -110,16 +117,17 @@ function remember(events: readonly Ringable[]): void {
 /* ------------------------------------------------------------------------------- the ring */
 
 /**
- * Mounted once on the desk (DeskShell), for the director and the secretary alike: looks at the
- * clock every few seconds and rings this person's meeting a quarter of an hour before it.
+ * Mounted once on the desk (DeskShell), for every desk role: looks at the clock every few seconds
+ * and rings this person's meeting a quarter of an hour before it; «Открыть» leads where the role's
+ * calendar is (`ringHref`).
  */
-export function MeetingRing({ meId }: { meId: string }): null {
+export function MeetingRing({ meId, role }: { meId: string; role: Role }): null {
   const router = useRouter();
   const settled = useSettled();
   const calendar = useCalendar(settled);
-  const latest = useRef({ events: calendar.data, router });
+  const latest = useRef({ events: calendar.data, router, role });
   useEffect(() => {
-    latest.current = { events: calendar.data, router };
+    latest.current = { events: calendar.data, router, role };
   });
   const checkNow = useRef<(() => void) | null>(null);
 
@@ -143,7 +151,7 @@ export function MeetingRing({ meId }: { meId: string }): null {
       for (const event of due) {
         toast(ringWords(event, now), {
           lifetimeMs: TOAST_MS,
-          action: { label: "Открыть", onClick: () => latest.current.router.push(ringHref(event)) },
+          action: { label: "Открыть", onClick: () => latest.current.router.push(ringHref(event, latest.current.role)) },
         });
       }
     };

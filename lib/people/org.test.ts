@@ -18,9 +18,12 @@ import {
   joinOptions,
   looseManager,
   nodeSize,
+  openTasksLink,
+  openTasksRefusal,
   orgTree,
   parentOptions,
   successorOptions,
+  workLeftBehind,
   type Department,
   type OrgPerson,
 } from "./org";
@@ -258,13 +261,76 @@ describe("pickers of the structure", () => {
     expect(applyJoin(people, ["erlan"], null).find((p) => p.id === "erlan")?.department_id).toBeNull();
   });
 
-  it("a manager with no department and none to head is said as such; a head, a member or an employee is not", () => {
+  it("a manager who heads no department is said as such, wherever he sits; a head or an employee is not (A-4)", () => {
     expect(looseManager(person("bek", null, { role: "manager" }), departments)).toBe(true);
     expect(looseManager(person("bek", "gone-department", { role: "manager" }), departments)).toBe(true);
+    // the role set by hand on a member of «Склад»: he heads nothing
+    expect(looseManager(person("zhanna", "store", { role: "manager" }), departments)).toBe(true);
     expect(looseManager(person("marat", "sales", { role: "manager" }), departments)).toBe(false);
     expect(looseManager(person("dina", null, { role: "manager" }), departments)).toBe(false);
     expect(looseManager(person("free", null), departments)).toBe(false);
     expect(looseManager(person("old", null, { role: "manager", is_active: false }), departments)).toBe(false);
+  });
+
+  it("says the refusal of a department with open work in the words of who asked (E-4)", () => {
+    const plain = (total: number) => ({ total, mine: 0, morning: 0 });
+    expect(openTasksRefusal("director", plain(3))).toBe("В отделе 3 незакрытые задачи — сначала закройте или передайте их");
+    expect(openTasksRefusal("director", plain(1))).toBe("В отделе 1 незакрытая задача — сначала закройте или передайте их");
+    expect(openTasksRefusal("director", plain(11))).toBe("В отделе 11 незакрытых задач — сначала закройте или передайте их");
+    expect(openTasksRefusal("director", null)).toBe("В отделе есть незакрытые задачи — сначала закройте или передайте их");
+    expect(openTasksRefusal("manager", plain(2))).toBe("В группе 2 незакрытые задачи — сначала закройте или передайте их");
+    expect(openTasksRefusal("secretary", { total: 5, mine: 1, morning: 1 })).toBe("В отделе 5 незакрытых задач. Закрыть их может руководитель отдела или директор");
+    expect(openTasksRefusal("secretary", null)).toBe("В отделе есть незакрытые задачи. Закрыть их может руководитель отдела или директор");
+  });
+
+  it("tells the director which of the open tasks are his own orders and which wait for the morning — out of the department's list", () => {
+    // his order to Марат, delegated to Айгуль of «Склад»: the only open task there
+    expect(openTasksRefusal("director", { total: 1, mine: 1, morning: 0 })).toBe(
+      "В отделе 1 незакрытая задача — сначала закройте или передайте их. Это ваше поручение, его делают люди отдела: оно в «Мои»",
+    );
+    expect(openTasksRefusal("director", { total: 4, mine: 2, morning: 1 })).toBe(
+      "В отделе 4 незакрытые задачи — сначала закройте или передайте их. 2 из них — ваши поручения, их делают люди отдела: они в «Мои». 1 ждёт утра — её видит только тот, кто её выдал",
+    );
+    expect(openTasksRefusal("director", { total: 3, mine: 3, morning: 0 })).toContain("Все они — ваши поручения");
+    // a head is told of the morning, never of the director's orders
+    expect(openTasksRefusal("manager", { total: 2, mine: 1, morning: 2 })).toBe(
+      "В группе 2 незакрытые задачи — сначала закройте или передайте их. 2 ждут утра — их видит только тот, кто их выдал",
+    );
+  });
+
+  it("leads the refusal where the tasks are (E-4)", () => {
+    expect(openTasksLink("director", { total: 3, mine: 1, morning: 0 }, "Склад")?.href).toBe("/desk/tasks?whose=departments&q=%D0%A1%D0%BA%D0%BB%D0%B0%D0%B4");
+    // only his own order is left: his «Мои», not an empty list of the department
+    expect(openTasksLink("director", { total: 1, mine: 1, morning: 0 }, "Склад")).toEqual({ href: "/desk/tasks", label: "Открыть «Мои»" });
+    // only the morning's, out of his sight: no link
+    expect(openTasksLink("director", { total: 1, mine: 0, morning: 1 }, "Склад")).toBeNull();
+    // the counts did not come: the department's list, as before
+    expect(openTasksLink("director", null, "Склад")?.label).toBe("Открыть задачи отдела");
+    expect(openTasksLink("manager", { total: 2, mine: 0, morning: 0 }, "Розница")?.href).toBe("/desk/tasks?view=department");
+    expect(openTasksLink("secretary", { total: 2, mine: 0, morning: 0 }, "Склад")).toBeNull();
+  });
+
+  it("the open work of another department stays behind with its head when people move (A-12)", () => {
+    const tasks = [
+      { assignee_id: "erlan", department_id: "sales" },
+      { assignee_id: "erlan", department_id: "sales" },
+      { assignee_id: "erlan", department_id: null }, // the director's: it goes nowhere
+      { assignee_id: "aigul", department_id: "opt" },
+      { assignee_id: "timur", department_id: "store" },
+    ];
+    // Ерлан to «Склад»: the two of «Продажи» stay with Марат
+    const erlan = workLeftBehind(["erlan"], tasks, "store", people, departments);
+    expect(erlan.map((item) => [item.department.id, item.count, item.runner?.id ?? null])).toEqual([["sales", 2, "marat"]]);
+    // within the department nothing is said; out of «Склад» (no head) — the director runs it
+    expect(workLeftBehind(["erlan"], tasks, "sales", people, departments)).toEqual([]);
+    expect(workLeftBehind(["timur"], tasks, null, people, departments).map((item) => item.runner)).toEqual([null]);
+    // several at once, one line a department
+    expect(workLeftBehind(["erlan", "aigul"], tasks, "store", people, departments).map((item) => [item.department.id, item.count])).toEqual([
+      ["sales", 2],
+      ["opt", 1],
+    ]);
+    // the group's work answers to its own head
+    expect(workLeftBehind(["aigul"], tasks, "sales", people, departments)[0]?.runner?.id).toBe("dina");
   });
 
   it("counts the people of a node and of its branch", () => {

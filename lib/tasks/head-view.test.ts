@@ -4,6 +4,8 @@ import {
   approveSendsUp,
   decisionsOf,
   defaultHeadView,
+  delegateNoteOf,
+  lastReworkWords,
   departmentLane,
   FROM_DIRECTOR,
   hasDepartmentView,
@@ -11,7 +13,9 @@ import {
   headViewOf,
   headWaitingCount,
   HEAD_TAB_LABEL,
+  outsideBranch,
   quietWord,
+  reissueNeedsChoice,
 } from "./head-view";
 import type { StatusScreen } from "./overview";
 
@@ -99,6 +103,103 @@ describe("the head's one number", () => {
     const department = [row("a", { status: "pending_review" }), row("b", { status: "accepted" })];
     expect(headWaitingCount(own, department, marat, reach, NOW)).toBe(3);
     expect(headWaitingCount([], [], marat, reach, NOW)).toBe(0);
+  });
+});
+
+describe("the head above a group (D-224): the group's own head is called, he is not", () => {
+  // «Продажи» (Марат) › «Опт» (Дина)
+  const tree = {
+    departments: [
+      { id: "sales", head_id: "marat", parent_id: null },
+      { id: "wholesale", head_id: "dina", parent_id: "sales" },
+    ],
+  };
+  const rows = [
+    row("review", { status: "pending_review" }),
+    row("group-review", { status: "pending_review", department_id: "wholesale", author_id: "dina", assignee_id: "aigul" }),
+    row("group-head", { status: "pending_review", department_id: "wholesale", author_id: "dina", assignee_id: "dina" }),
+    { ...row("question", { status: "accepted" }), question: "Какой адрес?" },
+    { ...row("time", { status: "rework" }), time_request: { proposed: "2026-12-02T10:00:00Z" } },
+    { ...row("group-question", { status: "accepted", department_id: "wholesale", assignee_id: "aigul" }), question: "?" },
+    row("late", { status: "accepted", deadline: "2026-11-28T06:00:00Z" }),
+  ];
+
+  it("counts what waits for him: his own departments' hand-ins, questions and requests for time, a group head's own hand-in", () => {
+    expect(decisionsOf(rows, marat, reach, tree).map((task) => task.id)).toEqual(["review", "group-head", "question", "time"]);
+    expect(headWaitingCount([], rows, marat, reach, NOW, tree)).toBe(4);
+  });
+
+  it("the group's work stays in his «Отдел», runnable, but waits for nobody's move there", () => {
+    const lane = departmentLane(rows, marat, reach, tree);
+    expect(lane.all.map((task) => task.id)).toContain("group-review");
+    expect(lane.quiet.has("group-review")).toBe(false);
+    expect([...lane.far]).toEqual(["group-review", "group-question"]);
+  });
+
+  it("a question alone opens «Отдел» first, as a hand-in does", () => {
+    expect(defaultHeadView([rows[3]!], marat, reach, tree)).toBe("department");
+    expect(defaultHeadView([rows[1]!], marat, reach, tree)).toBe("mine");
+  });
+
+  it("without the tree nothing is far", () => {
+    expect(departmentLane(rows, marat, reach).far.size).toBe(0);
+  });
+});
+
+describe("«Делегировать» a task back from rework (D-223)", () => {
+  it("the director's words go down as the first «Пару слов»; any other task starts empty", () => {
+    expect(delegateNoteOf({ status: "rework" }, "  Нет октября  ")).toBe("Нет октября");
+    expect(delegateNoteOf({ status: "rework" }, null)).toBe("");
+    expect(delegateNoteOf({ status: "accepted" }, "Нет октября")).toBe("");
+    expect(delegateNoteOf({ status: "rework" }, "x".repeat(600))).toHaveLength(500);
+  });
+
+  it("the director's newest rework words of a thread", () => {
+    const thread = [
+      { seq: 3, content: "Нет октября", meta: { rework_comment: true } },
+      { seq: 5, content: "И ноября", meta: { rework_comment: true } },
+      { seq: 6, content: "Хорошо", meta: {} },
+      { seq: 7, content: "  ", meta: { rework_comment: true } },
+    ];
+    expect(lastReworkWords(thread)).toBe("И ноября");
+    expect(lastReworkWords([])).toBeNull();
+    expect(lastReworkWords(undefined)).toBeNull();
+  });
+});
+
+describe("«Выдать снова» to the same person — or the choice first (D-139, D-227)", () => {
+  const madi = { assignee_id: "madi", assignee: { full_name: "Мади Каримов" } };
+  const people = [
+    { id: "madi", is_active: true },
+    { id: "gone", is_active: false },
+  ];
+  const branch = new Set(["madi", "aigul"]);
+
+  it("one press while the person works here and, for a head, is of the branch", () => {
+    expect(reissueNeedsChoice(madi, people, branch)).toBe(false);
+    expect(reissueNeedsChoice(madi, people, null)).toBe(false);
+  });
+
+  it("a person who left the head's branch: the choice of his own people first; the director gives to anybody", () => {
+    expect(reissueNeedsChoice(madi, people, new Set(["aigul"]))).toBe(true);
+    expect(reissueNeedsChoice({ ...madi, assignee_id: "zhanna" }, [...people, { id: "zhanna", is_active: true }], null)).toBe(false);
+  });
+
+  it("nobody, or somebody who has left the company: the choice first; a roster not read is no objection", () => {
+    expect(reissueNeedsChoice({ assignee_id: null, assignee: null }, people, null)).toBe(true);
+    expect(reissueNeedsChoice({ ...madi, assignee_id: "gone" }, people, null)).toBe(true);
+    expect(reissueNeedsChoice(madi, null, null)).toBe(false);
+  });
+});
+
+describe("the colleague a refusal suggests (D-226)", () => {
+  it("of the head's branch — one press; elsewhere — the choice opens and says why", () => {
+    expect(outsideBranch({ id: "aigul", name: "Айгуль Сапарова" }, reach.people)).toBeNull();
+    expect(outsideBranch({ id: "zhanna", name: "Жанна Ким" }, reach.people)).toBe("Жанна — не из вашего отдела. Передать можно своим людям");
+  });
+
+  it("the director gives to anybody", () => {
+    expect(outsideBranch({ id: "zhanna", name: "Жанна Ким" }, null)).toBeNull();
   });
 });
 

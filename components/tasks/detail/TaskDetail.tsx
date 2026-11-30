@@ -17,6 +17,7 @@ import { isReactable, showsReactionBar } from "@/lib/points/reactions";
 import { useRecurrenceRules } from "@/lib/recurrence/queries";
 import { delegatesByParent, NO_REACH, type Reach } from "@/lib/tasks/department";
 import { taskDetailModel, type DetailDelegate } from "@/lib/tasks/detail-model";
+import { lastReworkWords } from "@/lib/tasks/head-view";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { useDelegating } from "@/lib/tasks/delegating";
 import type { Me, TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
@@ -104,8 +105,18 @@ export function TaskDetail({
     // a head runs the department's task with the same keys but «Удалить», and passes it in the branch (D-222)
     viewer: me.role === "director" ? null : me,
     onlyIds: me.role === "director" ? null : branch,
+    // «Удалить» names who does the work passed down: it goes with the task (D-223)
+    doerOf: () => delegate?.assignee?.full_name,
   });
-  const employee = useEmployeeControls({ actions: base, companyId: me.companyId, tasks: [task], branch: branch.size > 0 ? branch : null, me });
+  const employee = useEmployeeControls({
+    actions: base,
+    companyId: me.companyId,
+    tasks: [task],
+    branch: branch.size > 0 ? branch : null,
+    me,
+    // the director's words with a return for rework go down with «Делегировать» (D-223)
+    reworkOf: () => lastReworkWords(messages),
+  });
   const rules = useRecurrenceRules(Boolean(task.recurrence_rule_id));
   const rule = task.recurrence_rule_id ? (rules.data?.find((row) => row.id === task.recurrence_rule_id) ?? null) : null;
   const actions = runs ? director.actions : base;
@@ -171,6 +182,7 @@ export function TaskDetail({
         onDirectorKey={(key) => director.press(key, task)}
         onEmployeeKey={(action) => employee.press(action, task)}
         onDeadline={onDeadline}
+        onlyIds={me.role === "director" ? null : branch}
       />
 
       <TaskAbout task={task} model={model} rule={rule} />

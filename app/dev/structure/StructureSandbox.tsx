@@ -14,14 +14,14 @@ import type { StructureActions } from "@/components/desk/team/DepartmentDialogs"
 import { TeamStructure } from "@/components/desk/team/TeamStructure";
 import { TeamTable } from "@/components/desk/team/TeamTable";
 import { StructureList } from "@/components/people/StructureList";
-import type { Load } from "@/lib/people/loads";
+import { teamWorkKey } from "@/lib/people/loads";
 import { applyDelete, applyJoin, applySave, headedBy, type Department } from "@/lib/people/org";
 import { DepartmentRefusal } from "@/lib/people/org-mutations";
 import { departmentKeys } from "@/lib/people/org-queries";
 import { peopleKeys, type Person } from "@/lib/people/queries";
-import type { Me } from "@/lib/tasks/queries";
+import { taskKeys, type Me } from "@/lib/tasks/queries";
 
-import { CASES, companyOf, HEAD_ID, headCompanyOf, stateFor, type StructureCase } from "./fixtures";
+import { CASES, companyOf, HEAD_ID, headCompanyOf, stateFor, workOf, type StructureCase } from "./fixtures";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -30,7 +30,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * the page's own copy — the SQL's refusals played here (`name_taken`, `head_taken`, `cycle`) — or
  * the phone's read-only list (`?phone=1`). Nothing is read or written.
  */
-export function StructureSandbox({ initialCase, phone, theme, asHead = false }: { initialCase: StructureCase; phone: boolean; theme: "dark" | "light"; asHead?: boolean }) {
+export function StructureSandbox({ initialCase, phone, theme, as = null }: { initialCase: StructureCase; phone: boolean; theme: "dark" | "light"; as?: SandboxViewer | null }) {
   const [which, setWhich] = useState<StructureCase>(initialCase);
   const [company, setCompany] = useState(() => companyOf(initialCase));
   const [openId, setOpenId] = useState<string | null>(null);
@@ -109,11 +109,11 @@ export function StructureSandbox({ initialCase, phone, theme, asHead = false }: 
     );
   }
 
-  if (asHead) {
+  if (as) {
     return (
       <div className="min-h-dvh py-6" style={{ background: "var(--page)", color: "var(--text)", paddingLeft: 277, paddingRight: 28 }}>
         {switcher}
-        <HeadDesk key={which} which={which} />
+        <ViewerDesk key={which} which={which} as={as} />
       </div>
     );
   }
@@ -142,37 +142,32 @@ export function StructureSandbox({ initialCase, phone, theme, asHead = false }: 
   );
 }
 
-/** Rings for the head's grid: loads made from the sandbox's states, the same every time. */
-function loadsOf(people: readonly Person[]): Record<string, Load> {
-  const loads: Record<string, Load> = {};
-  for (const person of people) {
-    const state = stateFor(person);
-    if (state === "work") loads[person.id] = { active: 2, overdue: 0, review: 0, nearest: null, waiting: 0 };
-    if (state === "late") loads[person.id] = { active: 2, overdue: 1, review: 0, nearest: "2026-11-27T06:00:00Z", waiting: 0 };
-    if (state === "review") loads[person.id] = { active: 1, overdue: 0, review: 1, nearest: null, waiting: 0 };
-    if (state === "waiting" || state === "stale") loads[person.id] = { active: 1, overdue: 0, review: 0, nearest: null, waiting: 1 };
-  }
-  return loads;
-}
+/** Whose «Команда» the sandbox shows on the desk's very screen (`?as=`). */
+export type SandboxViewer = "head" | "director" | "secretary";
 
 /**
- * The very «Команда» of a head (`?as=head`, D-229) on the sandbox's company: the desk's screen with
- * Марат as `me`, the roster, the departments and the loads put in the cache up front. Writes go to
- * the server as on the desk — the screenshots answer them in the browser; nothing is written here.
+ * The very «Команда» of a viewer on the sandbox's company: a head's (`?as=head`, D-229) with Марат
+ * as `me`, the director's (`?as=director`) or the secretary's (`?as=secretary`) — the roster, the
+ * departments and the open work put in the cache up front (R17: the director's red reads his own
+ * lane only, a head's — his department's tasks). Writes go to the server as on the desk — the
+ * screenshots answer them in the browser; nothing is written here.
  */
-function HeadDesk({ which }: { which: StructureCase }) {
+function ViewerDesk({ which, as }: { which: StructureCase; as: SandboxViewer }) {
   const queryClient = useQueryClient();
   const [me] = useState<Me>(() => {
-    const company = headCompanyOf(which);
+    const company = as === "head" ? headCompanyOf(which) : companyOf(which);
     queryClient.setQueryData(peopleKeys.all, company.people);
     queryClient.setQueryData(departmentKeys.all, company.departments);
-    queryClient.setQueryData(["tasks", "team-loads"], loadsOf(company.people));
-    const head = company.people.find((p) => p.id === HEAD_ID);
-    return { userId: HEAD_ID, companyId: "dev-company", role: "manager", isActive: true, fullName: head?.full_name ?? "Руководитель" };
+    // the secretary reads nobody's tasks (D-104): RLS hands her none
+    queryClient.setQueryData(teamWorkKey, { rows: as === "secretary" ? [] : workOf(company.people, company.departments) });
+    const id = as === "head" ? HEAD_ID : as === "director" ? "p-boss" : (company.people.find((p) => p.role === "secretary")?.id ?? "p-boss");
+    if (as === "director") queryClient.setQueryData(taskKeys.sent(id), []);
+    const viewer = company.people.find((p) => p.id === id);
+    return { userId: id, companyId: "dev-company", role: as === "head" ? "manager" : as === "director" ? "director" : "secretary", isActive: true, fullName: viewer?.full_name ?? "Сотрудник" };
   });
   return (
     <DeskAddress>
-      <DeskScope me={me} role="director" pointsEnabled={false}>
+      <DeskScope me={me} role={as === "secretary" ? "secretary" : "director"} pointsEnabled={false}>
         <TeamTable />
       </DeskScope>
     </DeskAddress>

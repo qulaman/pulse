@@ -2,12 +2,11 @@
 
 import { useMemo } from "react";
 
-import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
+import { useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Reach } from "@/lib/tasks/department";
 import { branchOf, departmentBranch, headedBy, type Department } from "./org";
-import { peopleKeys, usePeople } from "./queries";
-import { rosterKey } from "./roster";
+import { usePeople } from "./queries";
 
 export const departmentKeys = {
   all: ["departments"] as const,
@@ -49,14 +48,11 @@ export function useMyBranch(
   userId: string | undefined,
   enabled = true,
 ): { department: Department | null; branch: ReadonlySet<string>; reach: Reach; isLoading: boolean } {
+  // who is in the branch is read from the people's own rows: a person the director has just put
+  // into the department (or made) reaches the head's open screen — `usePeople` is live over
+  // `profiles` and reads the pickers' roster again with it — as a new head does through `useDepartments`
   const people = usePeople(enabled);
   const departments = useDepartments(enabled);
-  // who is in the branch is read from the people's own rows: a person the director has just put
-  // into the department (or made) must reach the head's open screen, as a new head does through
-  // `useDepartments` — else «Передать…» and the head's reach wait for the next reload
-  useRealtimeInvalidate({ table: "profiles" }, peopleKeys.all, enabled && Boolean(userId));
-  // …and the pickers' roster with them: it is kept for five minutes, and the head picks from it
-  useRealtimeInvalidate({ table: "profiles" }, rosterKey, enabled && Boolean(userId));
   return useMemo(() => {
     const isLoading = people.isLoading || departments.isLoading;
     if (!userId || !people.data || !departments.data) return { department: null, branch: NOBODY, reach: NO_REACH, isLoading };

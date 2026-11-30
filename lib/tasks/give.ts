@@ -83,6 +83,30 @@ export function giveBody(draft: GiveDraft, requestId: string): GiveBody {
   };
 }
 
+/**
+ * «Выдать снова» of a head (D-139, D-227): a closed task of the department goes out again by hand,
+ * as «Новая задача» — the same words, the deadline picked, «срочно» kept. Voice and the parser are the
+ * director's, so the head's copy carries no recording (the director's own «Выдать снова» keeps it).
+ * Words longer than the form takes are cut to its bounds, never refused.
+ */
+export function reissueBody(
+  task: { title: string; body: string | null; priority?: string | null },
+  assigneeId: string,
+  deadlineIso: string | null,
+  requestId: string,
+): GiveBody {
+  const title = task.title.trim().replace(/\s+/g, " ").slice(0, GIVE_LIMITS.title);
+  const body = (task.body ?? "").trim().slice(0, GIVE_LIMITS.body);
+  return {
+    assignee_ids: [assigneeId],
+    title,
+    ...(body ? { body } : {}),
+    ...(deadlineIso ? { deadline_iso: deadlineIso } : {}),
+    ...(task.priority === "high" ? { priority: "high" as const } : {}),
+    client_request_id: requestId,
+  };
+}
+
 /** «Поручено · Стас», «Поручено · Стас и Айгуль», «Поручено · 3 человека». */
 export function giveReceipt(names: readonly string[]): string {
   if (names.length === 0) return "Поручено";

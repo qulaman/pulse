@@ -632,7 +632,7 @@ select throws_ok(
   $$ insert into tasks (company_id, author_id, assignee_id, title, parent_task_id)
      values ('07300000-0000-0000-0000-000000000a00', '07300000-0000-0000-0000-0000000000a1',
              '07300000-0000-0000-0000-0000000000a6', 'Копия от директора pgtap-073', '07300000-0000-0000-0000-000000000113') $$,
-  '42501', null, 'and one in the director''s name to his own person too'
+  'P0001', 'forbidden', 'and one in the director''s name to his own person too (its link to a task he does not run is refused first)'
 );
 select throws_ok(
   $$ insert into task_pass_marks (task_id, new_task_id, user_id, assignee_id)
@@ -1226,11 +1226,11 @@ select is(
   0,
   'a sibling''s person, the director, the secretary, a person of no department, another company''s: untouched'
 );
--- his own card: what everybody may
+-- his own card: as everybody's, kept by the director and the secretary
 set local role authenticated;
-select lives_ok(
+select throws_ok(
   $$ update profiles set position = 'Руководитель продаж' where id = '07300000-0000-0000-0000-0000000000a2' $$,
-  'his own position, as everybody'
+  'P0001', 'forbidden_field_update', 'not his own position, as nobody''s (D-229)'
 );
 select throws_ok(
   $$ update profiles set department_id = '07300000-0000-0000-0000-0000000000d2' where id = '07300000-0000-0000-0000-0000000000a2' $$,

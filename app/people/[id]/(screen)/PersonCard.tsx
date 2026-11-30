@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { Mascot } from "@/components/brand/Mascot";
+import { PlaceLine } from "@/components/people/PlaceLine";
 import { AwardSheet, type AwardTarget } from "@/components/rating/AwardSheet";
 import { TaskCard } from "@/components/tasks/TaskCard";
 import { PersonSkeleton } from "@/components/ui/PageSkeletons";
@@ -17,7 +18,10 @@ import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { formatNum } from "@/lib/desk/format";
 import { closedIn30, finishedOf } from "@/lib/people/counts";
-import { AVAILABILITY_LABEL, ROLE_LABEL, usePerson, usePersonMessages } from "@/lib/people/queries";
+import { useOwnRule } from "@/lib/people/loads";
+import { useDepartments } from "@/lib/people/org-queries";
+import { placeOf } from "@/lib/people/place";
+import { AVAILABILITY_LABEL, ROLE_LABEL, usePeople, usePerson, usePersonClosed, usePersonMessages } from "@/lib/people/queries";
 import { useAwardPoints, useBalance, usePointsEnabled } from "@/lib/points/queries";
 import { useComposeStore } from "@/lib/store/compose";
 import { useTvControl } from "@/lib/tv/mutations";
@@ -58,6 +62,11 @@ export function PersonCard() {
   const me = useMe();
   const person = usePerson(id);
   const tasks = useMyTasks(id);
+  // «закрыто за 30 дн.» — the person's own work: a head's task his person did is not his (R16)
+  const closed = usePersonClosed(id);
+  // where the person stands (A-10): the department and whom they answer to, from the shared roster
+  const roster = usePeople();
+  const departments = useDepartments();
   // who does a task the person passed down (D-223): the director's board holds the company and the tab bar has it read already
   const { delegates } = useOwnBoard(me.data);
   const messages = usePersonMessages(id);
@@ -75,6 +84,8 @@ export function PersonCard() {
 
   // the clock is read once per mount: a lazy initializer is allowed where render is not
   const [now] = useState(() => Date.now());
+  // the red number is the viewer's own late work, as on the desk's card (R17); the list and «открыто» are all of it
+  const owns = useOwnRule();
   const groups = useMemo(() => {
     const all = tasks.data ?? [];
     return {
@@ -82,10 +93,14 @@ export function PersonCard() {
       review: all.filter((t) => t.status === "pending_review"),
       // every finished task, all time — «История», never a second «закрыто» (lib/people/counts.ts)
       closed: finishedOf(all),
-      overdue: all.filter((t) => isOverdue(t)).length,
-      done30: closedIn30(all, now),
+      overdue: all.filter((t) => isOverdue(t) && owns(t)).length,
     };
-  }, [tasks.data, now]);
+  }, [tasks.data, owns]);
+  const done30 = useMemo(() => closedIn30(closed.data ?? [], now), [closed.data, now]);
+  const place = useMemo(() => {
+    const p = person.data;
+    return p && roster.data && departments.data ? placeOf(p, roster.data, departments.data) : null;
+  }, [person.data, roster.data, departments.data]);
 
   // the switch decides a line of the card («Очки выключены»): the card waits for it, or it
   // grew under the finger a moment later (D-122)
@@ -156,6 +171,8 @@ export function PersonCard() {
               ) : null}
               {!p.is_active ? <Chip tone="muted" interactive={false}>Не в команде</Chip> : null}
             </div>
+            {/* beside the 64px circle, so a line coming a moment later hardly moves the card (D-122) */}
+            {place ? <PlaceLine place={place} className="mt-1.5 block text-[13px] leading-[18px] text-muted" /> : null}
           </div>
         </div>
 
@@ -163,7 +180,7 @@ export function PersonCard() {
           {/* not «в работе»: a task nobody has taken yet is open, not in work (§4.4) */}
           <Stat value={tasks.isLoading ? null : groups.open.length + groups.review.length} label="открыто" />
           <Stat value={tasks.isLoading ? null : groups.overdue} label="просрочено" tone={groups.overdue > 0 ? "danger" : undefined} />
-          <Stat value={tasks.isLoading ? null : groups.done30} label="закрыто за 30 дн." tone={groups.done30 > 0 ? "ok" : undefined} />
+          <Stat value={closed.isLoading ? null : done30} label="закрыто за 30 дн." tone={done30 > 0 ? "ok" : undefined} />
           <Stat value={points.isLoading ? null : formatNum(points.data ?? 0)} label="очков" tone={(points.data ?? 0) > 0 ? "gold" : "muted"} />
         </div>
 

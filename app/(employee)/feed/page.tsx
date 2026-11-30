@@ -80,7 +80,7 @@ import {
   waitingTasksLine,
 } from "@/lib/pulse/employee";
 import { canDelegate, delegatesByParent } from "@/lib/tasks/department";
-import { useBossWords, useHeadTasks } from "@/lib/tasks/department-queries";
+import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import { decisionsOf, departmentLane, hasDepartmentView } from "@/lib/tasks/head-view";
 import { bossTextOf, type Delegate } from "@/lib/tasks/issued";
 import { useTaskActions } from "@/lib/tasks/mutations";
@@ -185,10 +185,12 @@ export default function FeedPage() {
   const isHead = hasDepartmentView(me.data, department);
   // the department's work the head runs: what waits for the head's decision calls on Лента too (D-224)
   const headRows = useHeadTasks(meId || undefined, reach, isHead);
+  // the nearest head of each task (D-224): a group's own head is called by its work, not the head above
+  const headTree = useHeadTree(isHead);
   const headWho = useMemo(() => ({ userId: meId, role: me.data?.role ?? "employee" }), [meId, me.data?.role]);
   const decisions = useMemo(
-    () => (isHead && headRows.data ? decisionsOf(departmentLane(headRows.data, headWho, reach).all, headWho, reach) : NO_DECISIONS),
-    [isHead, headRows.data, headWho, reach],
+    () => (isHead && headRows.data ? decisionsOf(departmentLane(headRows.data, headWho, reach).all, headWho, reach, headTree) : NO_DECISIONS),
+    [isHead, headRows.data, headWho, reach, headTree],
   );
   // the head's own orders passed down: who does each (D-223)
   const delegates = useMemo(() => (isHead ? delegatesByParent(headRows.data ?? []) : NO_DELEGATES), [isHead, headRows.data]);

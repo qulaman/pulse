@@ -5,6 +5,7 @@ import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 
 import { useDepartments } from "@/lib/people/org-queries";
+import { usePeople } from "@/lib/people/queries";
 
 import { CHAT_TYPES, toBoardTask, type BoardTask } from "@/lib/pulse/board";
 import { useRealtimeInvalidate, useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
@@ -12,8 +13,8 @@ import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 
 import { BOARD_NOTES, BOARD_SELECT } from "./board-queries";
-import type { Reach } from "./department";
-import { DECISION_STATUSES } from "./head-decisions";
+import { batchesOf, fromDirectorLane, linksWanted, type ChainLink, type HeadTree, type Reach } from "./department";
+import { headAskCount, readHeadAsks, type HeadAsk } from "./head-decisions";
 import { setCompanyDepartments, useDepartmentsKey } from "./issued";
 import { CLOSED_PAGE, CLOSED_STATUSES, TASK_SELECT, taskKeys, useTaskDeletes, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
 
@@ -84,6 +85,35 @@ export function useDepartmentsOverview(enabled = true) {
 
 const newestFirst = (a: TaskRow, b: TaskRow) => (a.created_at > b.created_at ? -1 : a.created_at < b.created_at ? 1 : 0);
 
+/** How far up a chain of work passed down the director's lists look for his own task (a deeper one stays shown). */
+const CHAIN_DEPTH = 4;
+
+/**
+ * A department's list as the director reads it (D-223, D-224): without the subtasks of his own tasks —
+ * «Марат · делает Айгуль» is his lane's card already, and the department's figures leave it out too
+ * (`departments_overview`). The links up the chain the list does not hold are read, a level a round,
+ * in batches short enough for an address and under the server's row cap. A read that fails fails the
+ * list — its screen says so and tries again — rather than showing the director's own work as a
+ * department's; a link the database does not return (a task gone) leaves its row shown.
+ */
+async function withoutDirectorWork<T extends TaskRow>(rows: T[]): Promise<T[]> {
+  const known = new Map<string, ChainLink>(rows.map((row) => [row.id, row]));
+  let wanted = linksWanted(rows, known);
+  for (let round = 0; round < CHAIN_DEPTH && wanted.length > 0; round++) {
+    const reads = await Promise.all(
+      batchesOf(wanted).map((ids) => createBrowserSupabase().from("tasks").select("id, department_id, delegated_from").in("id", ids)),
+    );
+    const links: (ChainLink & { id: string })[] = [];
+    for (const { data, error } of reads) {
+      if (error) throw new Error(error.message);
+      links.push(...(data ?? []));
+    }
+    for (const link of links) known.set(link.id, link);
+    wanted = linksWanted(links.filter((link) => link.department_id != null), known);
+  }
+  return rows.filter((row) => !fromDirectorLane(row, (id) => known.get(id)));
+}
+
 /** A guard, not a page: no department holds this many open orders. */
 const OPEN_CAP = 2000;
 
@@ -118,7 +148,7 @@ export function useDepartmentTasks(departmentId: string | null | undefined, { cl
             .order("created_at", { ascending: false })
             .limit(OPEN_CAP);
       if (error) throw new Error(error.message);
-      return data ?? [];
+      return withoutDirectorWork(data ?? []);
     },
     channel: { table: "tasks", filter: live ? `department_id=eq.${id}` : undefined },
     enabled: live,
@@ -150,8 +180,12 @@ async function fetchEveryDepartment(): Promise<TaskWithPeople[]> {
   ]);
   if (open.error) throw new Error(open.error.message);
   if (closed.error) throw new Error(closed.error.message);
-  useDepartmentPages.setState({ total: closed.count ?? 0 });
-  return [...(open.data ?? []), ...(closed.data ?? [])].sort(newestFirst);
+  const rows = await withoutDirectorWork([...(open.data ?? []), ...(closed.data ?? [])]);
+  // the director's own work passed down is not the departments' (D-224): the count leaves out what the page dropped
+  const kept = new Set(rows.map((row) => row.id));
+  const hiddenClosed = (closed.data ?? []).filter((row) => !kept.has(row.id)).length;
+  useDepartmentPages.setState({ total: Math.max(0, (closed.count ?? 0) - hiddenClosed) });
+  return rows.sort(newestFirst);
 }
 
 /**
@@ -290,32 +324,51 @@ export function useHeadTasks(headId: string | undefined, reach: Reach, enabled =
 }
 
 /**
- * The head's decisions waiting, as one number (D-224): the department's tasks handed in or refused
- * that the head runs — the second half of the head's «Дела» number, beside their own moves
- * (`/api/push/badge` counts the same: the departments of the branch, `DECISION_STATUSES`).
+ * The structure the nearest-head rule reads (`isNearestHead`, D-224): the company's departments, live,
+ * and the people — whose head has left. The same cached reads `useMyBranch` makes, so a screen that
+ * knows the head's reach has it at no cost. Undefined until the departments are read.
+ */
+export function useHeadTree(enabled = true): HeadTree | undefined {
+  const departments = useDepartments(enabled);
+  const people = usePeople(enabled);
+  return useMemo(() => (departments.data ? { departments: departments.data, people: people.data ?? [] } : undefined), [departments.data, people.data]);
+}
+
+/**
+ * The head's work waiting, as one number (D-224): the department's tasks handed in, refused, or in
+ * work with a question or a request for time, where the head is the nearest head — the second half of
+ * the head's «Дела» number, beside their own moves (`/api/push/badge` counts the same rows by the same
+ * rule, `readHeadAsks` + `headAskCount`). The rows are read; the rule runs on the live structure, so a
+ * new head of a group moves the number at once. A word in a thread of those rows (a question) re-reads.
  */
 export function useHeadDecisionCount(headId: string | undefined, reach: Reach, enabled = true) {
   const id = headId ?? "";
   const departments = useMemo(() => sorted(reach.departments), [reach]);
   const key = departmentTaskKeys.decisions(id, departments.join(","));
   const live = enabled && Boolean(headId) && departments.length > 0;
+  const queryClient = useQueryClient();
+  const tree = useHeadTree(live);
   useRealtimeInvalidate({ table: "tasks", event: "DELETE" }, key, live);
-  return useRealtimeQuery<number, TaskRow>({
+  const query = useRealtimeQuery<HeadAsk[], TaskRow>({
     queryKey: key,
-    queryFn: async () => {
-      const { count, error } = await createBrowserSupabase()
-        .from("tasks")
-        .select("id", { count: "exact", head: true })
-        .in("department_id", departments)
-        .neq("assignee_id", id)
-        .in("status", [...DECISION_STATUSES]);
-      if (error) throw new Error(error.message);
-      return count ?? 0;
-    },
+    queryFn: () => readHeadAsks(createBrowserSupabase(), id, departments),
     channel: { table: "tasks" },
     onEvent: (_payload, client) => refetchSoon(client, key),
     enabled: live,
   });
+  useRealtimeListener<TaskMessageRow>(
+    { table: "task_messages" },
+    (payload) => {
+      if (payload.eventType === "DELETE") return;
+      const taskId = (payload.new as Partial<TaskMessageRow> | undefined)?.task_id;
+      if (taskId && queryClient.getQueryData<HeadAsk[]>(key)?.some((task) => task.id === taskId)) refetchSoon(queryClient, key);
+    },
+    () => {},
+    "head-asks",
+    live,
+  );
+  const count = useMemo(() => (query.data ? headAskCount(query.data, id, departments, tree) : undefined), [query.data, id, departments, tree]);
+  return { ...query, data: count };
 }
 
 /**

@@ -16,12 +16,13 @@ import { dailyReportKeys } from "@/lib/daily-report/queries";
 import { allMoves, personMoves, type Move, type MoveKey, type MovePlace } from "@/lib/desk/person-moves";
 import { useCompanySettings } from "@/lib/dictionary-queries";
 import { useSetWorking } from "@/lib/people/card-queries";
+import { useDepartments } from "@/lib/people/org-queries";
 import { isTeamMember, usePeople, useUpdatePerson, type Availability, type Person } from "@/lib/people/queries";
 import { useComposeStore } from "@/lib/store/compose";
 import { personFeedHref } from "@/lib/desk/reports-address";
 import { useMe } from "@/lib/tasks/queries";
 
-import { addressOf } from "./shared";
+import { addressOf, reviveWords } from "./shared";
 
 /** What a screen does its own way: the card under a tile edits in place, the page opens its dialogs. */
 export type MoveHandlers = Partial<Record<MoveKey, () => void>>;
@@ -48,6 +49,8 @@ export function usePersonMoves(place: MovePlace, branch?: ReadonlySet<string>) {
   const settings = useCompanySettings();
   const update = useUpdatePerson();
   const setWorking = useSetWorking();
+  // a head who heads nothing comes back an employee: the toast of «Вернуть» says so (R13)
+  const departments = useDepartments();
   const queryClient = useQueryClient();
   const [award, setAward] = useState<AwardFor | null>(null);
   const viewer = me.data ? { id: me.data.userId, role: me.data.role } : null;
@@ -80,7 +83,7 @@ export function usePersonMoves(place: MovePlace, branch?: ReadonlySet<string>) {
         setWorking.mutate(
           { id: person.id, working: true },
           {
-            onSuccess: () => toast(person.role === "tv" ? `Экран «${person.full_name}» включён` : `${person.full_name} снова в команде. Вход — по новому коду`),
+            onSuccess: () => toast(reviveWords(person, departments.data)),
             onError: (error) => toast(error.message),
           },
         ),

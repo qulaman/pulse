@@ -6,6 +6,7 @@ import { addDays, aqtobeIsoToYmdHm, todayYmd, ymdHmToAqtobeIso, type Ymd } from 
 import { formatNum } from "@/lib/desk/format";
 import { handInVerdict } from "@/lib/desk/tasks";
 import { useCompanySettings } from "@/lib/dictionary-queries";
+import { SUBTASKS_SELECT, withoutEcho } from "@/lib/people/counts";
 import { peopleKeys } from "@/lib/people/queries";
 import { useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
@@ -145,10 +146,15 @@ export const SHORT_LABEL: Record<PeriodLine["key"], string> = {
 
 type PeriodRaw = { tasks: PeriodTask[]; returns: string[] };
 
+/**
+ * A head's task his person did — an echo (D-230) — is that person's «сдано» and «в срок», never the
+ * head's (R16): the subtasks come in the same read and the echoes are dropped before the tally.
+ */
 async function fetchPeriodTasks(personId: string, since: string): Promise<PeriodRaw> {
   const supabase = createBrowserSupabase();
   const [tasks, returns] = await Promise.all([
-    supabase.from("tasks").select("status, deadline, completed_at").eq("assignee_id", personId).gte("completed_at", since),
+    // `closed_at` tells a crossing (`isEcho`)
+    supabase.from("tasks").select(`status, deadline, completed_at, closed_at, ${SUBTASKS_SELECT}`).eq("assignee_id", personId).gte("completed_at", since),
     // a return leaves no mark on the task: each one is a status row of its thread
     supabase
       .from("task_messages")
@@ -160,7 +166,7 @@ async function fetchPeriodTasks(personId: string, since: string): Promise<Period
   ]);
   if (tasks.error) throw new Error(tasks.error.message);
   if (returns.error) throw new Error(returns.error.message);
-  return { tasks: tasks.data ?? [], returns: (returns.data ?? []).map((row) => row.created_at) };
+  return { tasks: withoutEcho(tasks.data ?? []), returns: (returns.data ?? []).map((row) => row.created_at) };
 }
 
 /**

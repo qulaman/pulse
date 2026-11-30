@@ -15,20 +15,27 @@ import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { assignableRoles } from "@/lib/people/access";
 import { addInTurn, BULK_MAX, matchRows, parseBulk, personBody, rowsToAdd, type BulkItem, type BulkOutcome, type RosterPerson } from "@/lib/people/bulk";
+import { shortName } from "@/lib/people/names";
+import { bossOf, departmentOptions, type Department } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
 import { peopleKeys, peopleQuery, ROLE_ABOUT, ROLE_LABEL, type Person, type Role } from "@/lib/people/queries";
 import { rosterKey } from "@/lib/people/roster";
 
 import { dropDraft, keepDraft, peekDraft, useLeaveGuard } from "./useLeaveGuard";
 
 const DRAFT_KEY = "bulk";
+const NO_DEPARTMENTS: readonly Department[] = [];
 // examples nobody is called by: a real colleague's name in the field read as already typed
 const PLACEHOLDER = "Например:\nИван Петров\tБухгалтер\t+7 700 000 00 01\nАнна Смирнова; Прораб; +7 700 000 00 02\nОлег Ким, Водитель";
 
 type Phase = "edit" | "running" | "done";
 
-/** The kiosk is no person and a list makes no directors: both are the one-person form's, with its question. */
+/**
+ * The kiosk is no person and a list makes no directors: both are the one-person form's, with its question.
+ * Nor heads: a head is made by heading a department in «Структура» (R13, D-229) — the server refuses it.
+ */
 function listRoles(editor: Role): Role[] {
-  return assignableRoles(editor, null).filter((role) => role !== "tv" && role !== "director");
+  return assignableRoles(editor, null).filter((role) => role !== "tv" && role !== "director" && role !== "manager");
 }
 
 /** Everybody a row may be, the fired too: bringing one back is a move on their card, not a new login. */
@@ -37,7 +44,7 @@ function rosterOf(people: readonly Person[]): RosterPerson[] {
 }
 
 /** `POST /api/people` itself: the mutation's own toast would say the same thing once per row. */
-async function postPerson(body: ReturnType<typeof personBody> & { client_request_id?: string }): Promise<string> {
+async function postPerson(body: ReturnType<typeof personBody> & { department_id?: string; client_request_id?: string }): Promise<string> {
   let res: Response;
   try {
     res = await fetch("/api/people", {
@@ -88,6 +95,12 @@ export function BulkPeople({ editor, people, onBusy }: { editor: Role; people: r
   const client = useQueryClient();
   const [text, setText] = useState(() => peekDraft<string>(DRAFT_KEY) ?? "");
   const [role, setRole] = useState<Role>("employee");
+  // the whole list joins one department (A-10, D-221) — twenty people are not moved one by one later
+  const departments = useDepartments().data ?? NO_DEPARTMENTS;
+  const [chosenDepartment, setDepartment] = useState<string | null>(null);
+  // a department deleted while the list lay here is no choice: the list goes without one
+  const department = chosenDepartment && departments.some((d) => d.id === chosenDepartment) ? chosenDepartment : null;
+  const bossName = department ? (bossOf({ id: "", department_id: department }, people, departments)?.full_name ?? null) : null;
   const [forced, setForced] = useState<ReadonlySet<number>>(new Set());
   const [phase, setPhase] = useState<Phase>("edit");
   const [batch, setBatch] = useState<BulkItem[]>([]);
@@ -136,7 +149,7 @@ export function BulkPeople({ editor, people, onBusy }: { editor: Role; people: r
     setProgress({ done: 0, total: list.length });
     await addInTurn(
       list,
-      (row) => postPerson({ ...personBody(row, role), client_request_id: requests.current.get(row.line) }),
+      (row) => postPerson({ ...personBody(row, role), ...(department ? { department_id: department } : {}), client_request_id: requests.current.get(row.line) }),
       (outcome) => {
         setOutcomes((all) => new Map(all).set(outcome.line, outcome));
         setProgress((now) => ({ ...now, done: now.done + 1 }));
@@ -285,6 +298,26 @@ export function BulkPeople({ editor, people, onBusy }: { editor: Role; people: r
         </Select>
         <span className="min-w-0 truncate text-[12px] leading-4 text-muted">{ROLE_ABOUT[role]}</span>
       </section>
+
+      {/* a company without departments has nothing to choose: the row is not there */}
+      {departments.length > 0 ? (
+        <section className="bulk-role flex items-center gap-3">
+          <label htmlFor="bulk-department" className="text-[13px] font-medium leading-5 text-muted">
+            Отдел всего списка
+          </label>
+          <Select id="bulk-department" value={department ?? ""} onChange={(event) => setDepartment(event.target.value || null)} disabled={phase !== "edit"} data-testid="bulk-department">
+            <option value="">Без отдела</option>
+            {departmentOptions(departments).map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+          <span className="min-w-0 truncate text-[12px] leading-4 text-muted" data-testid="bulk-boss">
+            Подчиняются: {bossName ? shortName(bossName) : "директору"}
+          </span>
+        </section>
+      ) : null}
 
       {rows.length > 0 ? (
         <section className="flex flex-col gap-1.5" data-testid="bulk-preview">

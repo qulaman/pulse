@@ -1,6 +1,6 @@
 import { apiOk } from "@/lib/api/respond";
 import { addOpsPerson } from "@/lib/ops/accounts";
-import { AddPersonBodySchema, type AddPersonAnswer } from "@/lib/ops/contract";
+import { AddPersonBodySchema, roleByStructure, type AddPersonAnswer } from "@/lib/ops/contract";
 import { withOps } from "@/lib/ops/handler";
 
 export const POST = withOps(
@@ -9,6 +9,8 @@ export const POST = withOps(
     action: "add_person",
     company: ({ params }) => params.id,
     target: ({ body }) => ({ role: body.role }),
+    // R13: a head comes from «Структура» — refused before a ticket, nothing journaled
+    refusal: ({ body }) => roleByStructure(body.role),
   },
   async ({ service, ticket, body, params }) => {
     const userId = await addOpsPerson(service, {

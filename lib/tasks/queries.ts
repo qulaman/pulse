@@ -5,6 +5,7 @@ import { create } from "zustand";
 
 import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { warmRecurrenceRules } from "@/lib/recurrence/queries";
+import { useOwnProfileLive } from "@/lib/people/live";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { useHeadDecisionCount } from "./department-queries";
@@ -49,7 +50,7 @@ export {
 /* -------------------------------------------------------------------------- */
 
 export function useMe() {
-  return useQuery({
+  const query = useQuery({
     queryKey: taskKeys.me(),
     staleTime: 5 * 60_000,
     queryFn: async (): Promise<Me> => {
@@ -59,6 +60,9 @@ export function useMe() {
       return body.profile;
     },
   });
+  // one's own row got another role or «работает» (a head made in «Структура», A-8): read again at once
+  useOwnProfileLive(query.data);
+  return query;
 }
 
 /* -------------------------------------------------------------------------- */

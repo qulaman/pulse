@@ -636,7 +636,7 @@ set local request.jwt.claims = '{"role":"service_role"}';
 
 select throws_ok($$select ops_add_person(pg_temp.ticket('add_person', pg_temp.a()), pg_temp.a(), pg_temp.u(25), 'Имя', 'director', null, '{}')$$,
                  'P0001', 'use_change_director', 'nobody is added as a director');
-select lives_ok($$select ops_add_person(pg_temp.ticket('add_person', pg_temp.a()), pg_temp.a(), pg_temp.u(25), 'pgtap-052 Новый', 'manager', 'Завскладом', '{Новый}')$$,
+select lives_ok($$select ops_add_person(pg_temp.ticket('add_person', pg_temp.a()), pg_temp.a(), pg_temp.u(25), 'pgtap-052 Новый', 'employee', 'Завскладом', '{Новый}')$$,
                 'a person is added');
 
 select throws_ok($$select ops_update_person(pg_temp.ticket('update_person', pg_temp.a()), pg_temp.a(), pg_temp.u(2), '{"role": "director"}')$$,

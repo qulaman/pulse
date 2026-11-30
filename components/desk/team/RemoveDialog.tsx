@@ -9,15 +9,18 @@ import { SegmentTabs, Select } from "@/components/desk/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { reassignTask, revokeTask, setWorking as writeWorking, useDeletePerson, useSetWorking, useStanding } from "@/lib/people/card-queries";
-import { passAll, type Failed, type OpenTask, type OpenWork } from "@/lib/people/handover";
+import { heirOf, passAll, passNotes, type Failed, type OpenTask, type OpenWork, type PassNote } from "@/lib/people/handover";
 import { historyWords } from "@/lib/people/history";
-import { headedBy, successorOptions } from "@/lib/people/org";
+import { shortName } from "@/lib/people/names";
+import { headedBy, successorOptions, type Department } from "@/lib/people/org";
 import { useSaveDepartment } from "@/lib/people/org-mutations";
 import { useDepartments } from "@/lib/people/org-queries";
 import { AVAILABILITY_LABEL, peopleKeys, type Person } from "@/lib/people/queries";
+import { fromName } from "@/lib/tasks/issued";
 import { taskKeys } from "@/lib/tasks/queries";
+import { pluralRu } from "@/lib/tasks/status-text";
 
-import { Face, counted, roleLine } from "./shared";
+import { Face, counted, reviveWords, roleLine, workNote } from "./shared";
 
 const TASK_FORMS: [string, string, string] = ["открытая задача", "открытые задачи", "открытых задач"];
 
@@ -27,15 +30,27 @@ const TASK_FORMS: [string, string, string] = ["открытая задача", "
  */
 export type RemoveMode = "remove" | "erase" | "pass";
 
-/** «3 можно передать · 1 на проверке · 1 отложена». */
+/** «3 можно передать · 1 на проверке · 1 отложена · 1 делегирована». */
 function workLine(open: OpenWork): string {
+  const delegated = open.delegated ?? 0;
   return [
     open.movable > 0 ? `${open.movable} можно передать` : null,
     open.review > 0 ? `${open.review} на проверке` : null,
     open.scheduled > 0 ? `${open.scheduled} ${open.scheduled === 1 ? "отложена" : "отложено"}` : null,
+    delegated > 0 ? `${delegated} ${pluralRu(delegated, ["делегирована", "делегированы", "делегировано"])}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+const NO_TASKS: OpenTask[] = [];
+const NO_DEPARTMENTS: Department[] = [];
+
+/** Where a department's tasks go with the person chosen (R1), in words under «Кому передать». */
+function passWords(note: PassNote, department: string, receiver: string): string {
+  const tasks = `${counted(note.count, ["задача", "задачи", "задач"])} отдела «${department}»`;
+  if (note.stays) return `${tasks} ${pluralRu(note.count, ["останется", "останутся", "останутся"])} в отделе`;
+  return `${tasks} ${pluralRu(note.count, ["станет вашей", "станут вашими", "станут вашими"])}: ${shortName(receiver)} не в этом отделе`;
 }
 
 /** «Айгуль Сапарова больше не в команде · передано 2 из 3». */
@@ -54,13 +69,18 @@ function goneWords(person: Person, done: number, total: number, how: "pass" | "r
  *   parser's names and the rating forget them, «Ушедшие» in «Команда» keep them; their tasks,
  *   points and reports stay theirs (принцип 4), «Вернуть в команду» brings them back.
  * Open work is handed to one person or taken back — nothing is left hanging on someone who left;
- * a department the person headed gets another head in the same dialog, or stands without one
- * (D-221: the database takes the leaver off the head's place by itself). Each task goes with its own
- * `client_request_id`, kept for the life of the dialog: a retry cannot give anybody a task twice;
- * a task that did not go stops the removal and is named, the choice is the director's. The
- * secretary sees the numbers (she reads nobody's tasks, D-104) and may still remove — the handover
- * is the director's, from the row of the person who left (`pass`). The wall is switched off the
- * same way, with nothing to hand over.
+ * each task says whose it is (a department's: «Продажи · от Марата») and, handed to the person
+ * chosen, where it goes (R1: a department's task stays in its department for a person of that
+ * department, a subtask stays its head's task's; anybody else — it becomes the director's). A task
+ * somebody else does in a subtask is not offered: «делает Айгуль — останется в работе» (A-1). A
+ * head's leaving says what waits for him — the department's work handed in or refused, who decides
+ * it now — and the tasks he gave for the morning, which leaving takes away (A-6, R7). A department
+ * the person headed gets another head in the same dialog, or stands without one (D-221: the database
+ * takes the leaver off the head's place by itself). Each task goes with its own `client_request_id`,
+ * kept for the life of the dialog: a retry cannot give anybody a task twice; a task that did not go
+ * stops the removal and is named, the choice is the director's. The secretary sees the numbers (she
+ * reads nobody's tasks, D-104) and may still remove — the handover is the director's, from the row
+ * of the person who left (`pass`). The wall is switched off the same way, with nothing to hand over.
  */
 export function RemoveDialog({
   person,
@@ -107,13 +127,24 @@ export function RemoveDialog({
   const erasable = data?.deletable === true;
   const history = data?.history ?? null;
   const reading = (!kiosk || mode === "erase") && standing.isPending;
-  const movable = director ? (open?.tasks ?? []) : [];
+  const movable = director ? (open?.tasks ?? NO_TASKS) : NO_TASKS;
+  // the tasks somebody else does in a subtask (D-223): not his to pass — they stay in work (A-1)
+  const doing = director ? (open?.doing ?? NO_TASKS) : NO_TASKS;
   // erasing takes nothing over: a card with open work has a history and is not erased
   const handing = mode !== "erase" && !erasable && movable.length > 0;
   const missing = handing && how === "pass" && !to;
   const receivers = roster
     .filter((p) => p.is_active && p.role !== "tv" && p.id !== person.id)
     .sort((a, b) => a.full_name.localeCompare(b.full_name, "ru"));
+  const known = departments ?? NO_DEPARTMENTS;
+  const departmentName = (id: string | null | undefined) => (id ? known.find((d) => d.id === id)?.name : undefined);
+  // «Продажи · от Марата» — whose a department's task is (R17, A-1)
+  const noteOf = (task: OpenTask) => workNote(departmentName(task.department_id), task.author_name);
+  const receiver = to ? (roster.find((p) => p.id === to) ?? null) : null;
+  // where the department's tasks go with the person chosen (R1), said before «Передать»
+  const notes = handing && how === "pass" && receiver ? passNotes(movable, receiver.department_id, known) : [];
+  // who decides the department's waiting work once the head is gone (A-6)
+  const heir = led && departments ? heirOf(led, person.id, nextHead || null, roster, departments) : null;
 
   const requestId = (taskId: string) => {
     const known = requestIds.current.get(taskId);
@@ -129,7 +160,7 @@ export function RemoveDialog({
       () => {
         void queryClient.invalidateQueries({ queryKey: peopleKeys.all });
         void queryClient.invalidateQueries({ queryKey: ["roster"] });
-        toast(kiosk ? `Экран «${person.full_name}» включён` : `${person.full_name} снова в команде. Вход — по новому коду`);
+        toast(reviveWords(person, departments));
       },
       (error: unknown) => toast(error instanceof Error ? error.message : "Не получилось вернуть"),
     );
@@ -294,11 +325,15 @@ export function RemoveDialog({
         ) : movable.length > 0 ? (
           <>
             <ul className="desk-list max-h-[132px] overflow-y-auto" data-testid="remove-tasks">
-              {movable.map((task) => (
-                <li key={task.id} className="truncate py-1 text-[13px] leading-5" title={task.title}>
-                  {task.title}
-                </li>
-              ))}
+              {movable.map((task) => {
+                const note = noteOf(task);
+                return (
+                  <li key={task.id} className="truncate py-1 text-[13px] leading-5" title={note ? `${task.title} · ${note}` : task.title}>
+                    {task.title}
+                    {note ? <span className="text-muted"> · {note}</span> : null}
+                  </li>
+                );
+              })}
             </ul>
             <div className="self-start">
               <SegmentTabs<"pass" | "revoke">
@@ -328,19 +363,55 @@ export function RemoveDialog({
                     Выберите, кому передать
                   </span>
                 ) : null}
+                {notes.map((note) => (
+                  <span key={`${note.departmentId}:${note.stays}`} className="text-[12px] leading-4 text-muted" data-testid="remove-pass-note">
+                    {passWords(note, departmentName(note.departmentId) ?? "отдела", receiver?.full_name ?? "")}
+                  </span>
+                ))}
               </label>
             ) : (
               <p className="text-[13px] leading-[18px] text-muted" data-testid="remove-revoke-hint">
-                Задачи закроются как отозванные — у вас они останутся в «Закрытых».
+                Задачи закроются как отозванные и останутся в «Закрытых».
               </p>
             )}
             {open.review + open.scheduled > 0 ? <p className="text-[13px] leading-[18px] text-muted">Задачи на проверке и отложенные остаются в «Задачах»: примите их или отзовите там.</p> : null}
           </>
-        ) : (
+        ) : doing.length > 0 && open.review + open.scheduled === 0 ? null : (
           <p className="text-[13px] leading-[18px] text-muted">Передавать нечего: задачи на проверке и отложенные остаются в «Задачах» — примите их или отзовите там.</p>
         )}
+        {doing.length > 0 ? (
+          // the work somebody does in a subtask: not offered, it goes on (A-1)
+          <ul className="desk-list max-h-[112px] overflow-y-auto" data-testid="remove-doing">
+            {doing.map((task) => (
+              <li key={task.id} className="flex flex-col py-1" title={`${task.title} · делает ${task.doer ?? ""}`}>
+                <span className="truncate text-[13px] leading-5">{task.title}</span>
+                <span className="truncate text-[12px] leading-4 text-muted">делает {shortName(task.doer)} — останется в работе</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     );
+
+  // what the leaving head leaves besides his own tasks (A-6, R7): the department's decisions and the morning's orders
+  const decisions = open?.decisions ?? 0;
+  const morning = open?.morning ?? 0;
+  const leaving =
+    mode === "remove" && !erasable && !kiosk && !reading && open && (decisions > 0 || morning > 0) ? (
+      <div className="flex flex-col gap-1.5" data-testid="remove-head-work">
+        {decisions > 0 ? (
+          <p className="text-[13px] leading-[18px] text-muted" data-testid="remove-decisions">
+            {counted(decisions, ["задача", "задачи", "задач"])} {led ? `отдела «${led.name}»` : "отдела"} {pluralRu(decisions, ["ждёт", "ждут", "ждут"])} решения —{" "}
+            {heir ? `${pluralRu(decisions, ["её", "их", "их"])} решит ${shortName(heir.full_name)}` : director ? `${pluralRu(decisions, ["будет", "будут", "будут"])} ждать вас` : `${pluralRu(decisions, ["будет", "будут", "будут"])} ждать директора`}.
+          </p>
+        ) : null}
+        {morning > 0 ? (
+          <p className="text-[13px] leading-[18px] text-muted" data-testid="remove-morning">
+            {counted(morning, ["задача", "задачи", "задач"])} на утро {fromName(person.full_name)} не {pluralRu(morning, ["уйдёт", "уйдут", "уйдут"])}: отложенные задачи ушедшего удаляются.
+          </p>
+        ) : null}
+      </div>
+    ) : null;
 
   // the department the person heads: another head from its people, or none (D-221)
   const team =
@@ -392,7 +463,7 @@ export function RemoveDialog({
                 </li>
               ))}
             </ul>
-            <Link href={`/desk/tasks?who=${person.id}`} className="self-start text-[13px] font-medium leading-4 text-muted hover:text-text" onClick={onClose}>
+            <Link href={`/desk/tasks?who=${person.id}&whose=all`} className="self-start text-[13px] font-medium leading-4 text-muted hover:text-text" onClick={onClose}>
               Открыть в «Задачах»
             </Link>
           </div>
@@ -400,6 +471,7 @@ export function RemoveDialog({
           <>
             {about}
             {work}
+            {leaving}
             {team}
           </>
         )}

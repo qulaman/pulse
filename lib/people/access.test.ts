@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assignableRoles, canChangeAccess, canDeletePerson, canEditPerson, canHeadEdit, canResetLogin, headEditable } from "./access";
+import { assignableRoles, canChangeAccess, canDeletePerson, canEditPerson, canHeadEdit, canResetLogin, headEditable, managerByStructure } from "./access";
 
 const director = { id: "d1", role: "director" as const };
 const director2 = { id: "d2", role: "director" as const };
@@ -9,14 +9,29 @@ const marat = { id: "e1", role: "employee" as const };
 const kiosk = { id: "tv", role: "tv" as const };
 
 describe("assignableRoles", () => {
-  it("lets the director hand out every people role, the kiosk only at creation", () => {
-    expect(assignableRoles("director", "employee")).toEqual(["employee", "manager", "secretary", "shopkeeper", "director"]);
+  it("lets the director hand out every people role but the head's, the kiosk only at creation", () => {
+    expect(assignableRoles("director", "employee")).toEqual(["employee", "secretary", "shopkeeper", "director"]);
     expect(assignableRoles("director", null)).toContain("tv");
   });
 
   it("never lets the secretary make a director", () => {
     expect(assignableRoles("secretary", "employee")).not.toContain("director");
-    expect(assignableRoles("secretary", null)).toEqual(["employee", "manager", "secretary", "shopkeeper", "tv"]);
+    expect(assignableRoles("secretary", null)).toEqual(["employee", "secretary", "shopkeeper", "tv"]);
+  });
+
+  it("never hands out «Руководитель» — it follows a department (R13); a head keeps it in the list to be shown and taken off", () => {
+    expect(assignableRoles("director", null)).not.toContain("manager");
+    expect(assignableRoles("secretary", "shopkeeper")).not.toContain("manager");
+    expect(assignableRoles("director", "manager")).toEqual(["employee", "manager", "secretary", "shopkeeper", "director"]);
+    expect(assignableRoles("secretary", "manager")).toEqual(["employee", "manager", "secretary", "shopkeeper"]);
+  });
+
+  it("says «Руководитель» is set in «Структура» only where roles are handed out and it is not on the list", () => {
+    expect(managerByStructure("director", assignableRoles("director", "employee"))).toBe(true);
+    expect(managerByStructure("secretary", assignableRoles("secretary", null))).toBe(true);
+    expect(managerByStructure("director", assignableRoles("director", "manager"))).toBe(false);
+    expect(managerByStructure("director", assignableRoles("director", "tv"))).toBe(false);
+    expect(managerByStructure("manager", assignableRoles("manager", "employee"))).toBe(false);
   });
 
   it("keeps a kiosk a kiosk", () => {

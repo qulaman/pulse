@@ -4,9 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { toast } from "@/components/ui/Toast";
+import { useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 
+import { CLOSED_WINDOW_MS, SUBTASKS_SELECT } from "./counts";
+import { usePeopleLive } from "./live";
 import { countTeam, teamOf, type TeamCount } from "./team";
 
 export type Person = Database["public"]["Tables"]["profiles"]["Row"];
@@ -25,7 +28,8 @@ export const ROLE_LABEL: Record<Role, string> = {
 /** What a role means in one line — the role picker says it under the name (D-104). */
 export const ROLE_ABOUT: Record<Role, string> = {
   employee: "Получает задачи и отчитывается",
-  manager: "Как сотрудник, и видит задачи своих людей",
+  // the role follows the structure (D-229): a head is whoever heads a department
+  manager: "Ведёт отдел: выдаёт задачи своим людям и принимает их работу",
   secretary: "Заявки директора, настройки и команда",
   shopkeeper: "Выдаёт награды из магазина",
   director: "Раздаёт задачи и принимает работу",
@@ -61,9 +65,15 @@ export const peopleQuery = {
   },
 };
 
-/** `enabled` — false keeps the list unasked until a part needs it (the desk's order line, D-154). */
+/**
+ * `enabled` — false keeps the list unasked until a part needs it (the desk's order line, D-154).
+ * Live (A-8): a person moved, a new role, a new head reach every open screen that reads the roster —
+ * the director's Пульс, «Команда», «Структура» — over the one `profiles` channel of the tab
+ * (lib/people/live.ts). A reconnect is that channel's resync, not TanStack's own refetch.
+ */
 export function usePeople(enabled = true) {
-  return useQuery({ ...peopleQuery, enabled });
+  usePeopleLive(enabled);
+  return useQuery({ ...peopleQuery, enabled, refetchOnReconnect: false });
 }
 
 const NOBODY: ReadonlySet<string> = new Set();
@@ -105,6 +115,29 @@ export function usePersonMessages(id: string) {
       if (error) throw new Error(error.message);
       return data ?? [];
     },
+  });
+}
+
+/**
+ * What the director accepted from this person in the last 30 days, each with its subtasks — the
+ * card's «закрыто за 30 дн.» counts the person's own work only (`closedIn30`, R16: a head's task his
+ * person did is that person's). Live on the person's own socket, the one their task list holds.
+ */
+export function usePersonClosed(id: string) {
+  return useRealtimeQuery({
+    queryKey: ["people", id, "closed"],
+    queryFn: async () => {
+      const since = new Date(Date.now() - CLOSED_WINDOW_MS).toISOString();
+      const { data, error } = await createBrowserSupabase()
+        .from("tasks")
+        .select(`status, closed_at, ${SUBTASKS_SELECT}`)
+        .eq("assignee_id", id)
+        .eq("status", "done")
+        .gte("closed_at", since);
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    },
+    channel: { table: "tasks", filter: `assignee_id=eq.${id}` },
   });
 }
 

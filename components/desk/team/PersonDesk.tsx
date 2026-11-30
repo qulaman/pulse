@@ -3,7 +3,7 @@
 import { ArrowRight, Bell, BellOff, CalendarOff, ClipboardCheck, Phone } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, ViewTransition, type ReactNode } from "react";
+import { useEffect, useState, ViewTransition, type ReactNode } from "react";
 
 import { useDeskParams, writeDeskAddress } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
@@ -30,7 +30,7 @@ import { DESK_STATUS_LABEL } from "@/lib/desk/tasks";
 import { useCompanySettings } from "@/lib/dictionary-queries";
 import { assignableRoles, canChangeAccess, canEditPerson, canHeadEdit, canResetLogin, type Who } from "@/lib/people/access";
 import { usePhones, useSavePhone, useSavePhoto, useSetWorking, useStanding } from "@/lib/people/card-queries";
-import { useTeamLoads } from "@/lib/people/loads";
+import { alarmLoad, useOwnRule, useTeamLoads } from "@/lib/people/loads";
 import { bossOf, branchOf, departmentOf, departmentPath, headedBy, looseManager, type Department } from "@/lib/people/org";
 import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { cleanPhone, phoneHref } from "@/lib/people/phone";
@@ -47,7 +47,7 @@ import {
 import { useTeamBalances } from "@/lib/points/queries";
 import { usePushHealth } from "@/lib/push/health-query";
 import { useComposeStore } from "@/lib/store/compose";
-import { useMe, useSentTasks, type TaskWithPeople } from "@/lib/tasks/queries";
+import { useMe, useMyTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { personFeedHref } from "@/lib/desk/reports-address";
 import { deadlineLabel, isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
 
@@ -60,14 +60,16 @@ import { useScreenKeys } from "./keys";
 import { LoginBlock } from "./LoginBlock";
 import { PersonEditor } from "./PersonEditor";
 import { PersonMovesBar, usePersonMoves, type MoveHandlers } from "./PersonMoves";
+import { personFacts } from "./PersonPeek";
 import { PersonStats } from "./PersonStats";
 import { RemoveDialog, type RemoveMode } from "./RemoveDialog";
-import { addressOf, AVAILABILITY_TONE, GridBone, LoadFailed, loadWords, roleLine, StateWord } from "./shared";
+import { addressOf, AVAILABILITY_TONE, GridBone, LoadFailed, loadWords, reviveWords, roleLine, StateWord, workNote } from "./shared";
 import { stateTone, TileFace, tileState } from "./TeamGrid";
 
 const OPEN: TaskStatus[] = ["scheduled", "sent", "accepted", "in_progress", "rework"];
 const CLOSED: TaskStatus[] = ["done", "declined", "revoked"];
 const NO_DEPARTMENTS: Department[] = [];
+const NO_PERSON_TASKS: TaskWithPeople[] = [];
 
 /** A message in one line: the new state, the photo's caption or the words; empty — nothing to show. */
 function messageLine(m: PersonMessage): string {
@@ -84,17 +86,17 @@ function isCrew(person: Person): boolean {
   return person.role !== "director" && person.role !== "tv";
 }
 
-/** The ring of the face, the director's: read from the team's loads. */
+/** The ring of the face, the director's: read from the team's loads, the alarm from his own tasks (R17). */
 function LoadedFace({ person, size }: { person: Person; size: number }) {
   const loads = useTeamLoads();
-  return <TileFace person={person} size={size} state={tileState(person, loads.data?.[person.id], isCrew(person))} />;
+  return <TileFace person={person} size={size} state={tileState(person, alarmLoad(loads.data?.[person.id]), isCrew(person))} />;
 }
 
 /** The load in words, as the grid's card says it. */
 function LoadChip({ person }: { person: Person }) {
   const loads = useTeamLoads();
   if (!loads.data) return null;
-  const load = loads.data[person.id];
+  const load = alarmLoad(loads.data[person.id]);
   return (
     <span className="team-chip" data-tone={stateTone(tileState(person, load, true))}>
       {loadWords(load)}
@@ -139,9 +141,9 @@ function PersonHero({
 }) {
   const works = person.is_active && person.role !== "tv";
   const away = works && person.availability !== "active";
-  // a manager who heads nothing and belongs nowhere: the role is said with it (D-221)
+  // a manager who heads no department: the role is said with it (D-221, A-4)
   const loose = looseManager(person, useDepartments().data ?? NO_DEPARTMENTS);
-  const line = [roleLine(person), loose ? "без отдела" : null, person.is_active ? null : "не в команде"].filter(Boolean).join(" · ");
+  const line = [roleLine(person), loose ? "не ведёт отдел" : null, person.is_active ? null : "не в команде"].filter(Boolean).join(" · ");
   return (
     <section className="person-hero" data-testid="desk-person-identity" data-gone={person.is_active ? undefined : ""}>
       <div className="person-hero-top">
@@ -213,22 +215,20 @@ function TodayReport({ personId, companyId, now }: { personId: string; companyId
   );
 }
 
-/** The director's numbers of the hero: the load that leads to the tasks, the points, today's report. */
+/**
+ * The director's numbers of the hero: the load that leads to the tasks, the points, today's report.
+ * «в работе» is all the person's work; «просрочено» and «на проверке» — the director's own (R17).
+ */
 function DirectorFacts({ person, companyId, pointsOn, now }: { person: Person; companyId: string | undefined; pointsOn: boolean; now: Date }) {
   const loads = useTeamLoads();
   const balances = useTeamBalances(pointsOn);
-  const load = loads.data?.[person.id];
+  const load = alarmLoad(loads.data?.[person.id]);
   const works = person.is_active && person.role !== "tv";
   // a director's card shows the load only when somebody did give them a task
   const loaded = works && (person.role !== "director" || (load?.active ?? 0) > 0);
   if (!loaded) return null;
-  const tasksOf = `/desk/tasks?who=${person.id}`;
   const balance = balances.data?.[person.id] ?? 0;
-  const facts: HeroFact[] = [
-    { key: "work", value: load ? load.active - load.review : 0, label: "в работе", href: `${tasksOf}&tab=working`, title: "Открыть в «Задачах»" },
-    { key: "overdue", value: load?.overdue ?? 0, label: "просрочено", tone: "danger", href: `${tasksOf}&tab=yours`, title: "Открыть в «Задачах»" },
-    { key: "review", value: load?.review ?? 0, label: "на проверке", tone: "warn", href: `${tasksOf}&tab=yours`, title: "Открыть в «Задачах»" },
-  ];
+  const facts: HeroFact[] = personFacts(person.id, load);
   // no points came: no figure, rather than a zero
   if (pointsOn && person.role !== "director" && !balances.isLoadingError) {
     facts.push({ key: "points", value: balance, label: "очков", tone: pointsTone(balance), href: "/desk/rating", title: "Рейтинг" });
@@ -247,38 +247,55 @@ function DirectorFacts({ person, companyId, pointsOn, now }: { person: Person; c
   );
 }
 
-/** The person's tasks from the director's own orders, and the last words they wrote in them. */
+/**
+ * The person's tasks — all their work, whoever gave it (R17, A-7): a department's task says whose
+ * it is («Продажи · от Марата»), a late deadline is red only on the director's own; what waits for
+ * the director first. And the last words they wrote in them.
+ */
 function DirectorLists({ person, meId, now }: { person: Person; meId: string; now: Date }) {
   const router = useRouter();
   const loads = useTeamLoads();
-  const sent = useSentTasks(meId);
+  const mine = useMyTasks(person.id);
+  const owns = useOwnRule();
+  const departments = useDepartments().data ?? NO_DEPARTMENTS;
   const messages = usePersonMessages(person.id);
   const [showClosed, setShowClosed] = useState(false);
   const load = loads.data?.[person.id];
   const works = person.is_active && person.role !== "tv";
   const givable = works && person.role !== "director" && person.id !== meId;
   const loaded = works && (person.role !== "director" || (load?.active ?? 0) > 0);
-  const tasks = useMemo(() => (sent.data ?? []).filter((task) => task.assignee_id === person.id), [sent.data, person.id]);
+  const tasks = mine.data ?? NO_PERSON_TASKS;
   const review = tasks.filter((t) => t.status === "pending_review");
   const open = tasks.filter((t) => OPEN.includes(t.status));
   const closed = tasks.filter((t) => CLOSED.includes(t.status));
-  // what waits for the director first; the stage rings tell the rest, no group titles over the rows
-  const rows = [...review, ...open, ...(showClosed ? closed : [])];
+  // what waits for the director first — his own handed in; the rest by urgency, the stage rings tell
+  // the rest, no group titles over the rows
+  const rows = [...review.filter(owns), ...open, ...review.filter((t) => !owns(t)), ...(showClosed ? closed : [])];
   const openTask = (id: string) => router.push(`/desk/tasks?id=${id}`);
   const shown = (messages.data ?? []).filter((m) => messageLine(m)).slice(0, 8);
+  const noteOf = (t: TaskWithPeople) => (t.department_id ? workNote(departments.find((d) => d.id === t.department_id)?.name, t.author?.full_name) : null);
 
   const columns: Column<TaskWithPeople>[] = [
     {
       key: "title",
       title: "Задача",
-      render: (t) => (
-        <span className="flex min-w-0 items-center gap-2.5">
-          <StatusGlyph status={t.status} overdue={isOverdue(t, now)} size={16} />
-          <span className="truncate" title={t.title}>
-            {t.title}
+      render: (t) => {
+        const note = noteOf(t);
+        return (
+          <span className="flex min-w-0 items-center gap-2.5">
+            <StatusGlyph status={t.status} overdue={owns(t) && isOverdue(t, now)} size={16} />
+            <span className="truncate" title={note ? `${t.title} · ${note}` : t.title}>
+              {t.title}
+              {note ? (
+                <span className="text-muted" data-testid="desk-person-task-note">
+                  {" "}
+                  · {note}
+                </span>
+              ) : null}
+            </span>
           </span>
-        </span>
-      ),
+        );
+      },
     },
     {
       key: "status",
@@ -295,7 +312,8 @@ function DirectorLists({ person, meId, now }: { person: Person; meId: string; no
       sort: (a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"),
       render: (t) => {
         const label = deadlineLabel(t, now);
-        const late = isOverdue(t, now);
+        // the red pencil only on the director's own (R17): a department's late task is its head's to chase
+        const late = owns(t) && isOverdue(t, now);
         return (
           <When overdue={late} className={label.none ? "text-muted" : ""}>
             {label.text}
@@ -322,7 +340,7 @@ function DirectorLists({ person, meId, now }: { person: Person; meId: string; no
                 </button>
               ) : null}
               {tasks.length > 0 ? (
-                <Link href={`/desk/tasks?who=${person.id}`} className="person-section-move">
+                <Link href={`/desk/tasks?who=${person.id}&whose=all`} className="person-section-move">
                   Все в «Задачах»
                   <ArrowRight size={14} aria-hidden />
                 </Link>
@@ -330,10 +348,10 @@ function DirectorLists({ person, meId, now }: { person: Person; meId: string; no
             </>
           }
         >
-          {sent.isLoading ? (
+          {mine.isLoading ? (
             <GridBone rows={3} columns={3} />
-          ) : sent.isLoadingError ? (
-            <LoadFailed what="задачи" onRetry={() => void sent.refetch()} />
+          ) : mine.isLoadingError ? (
+            <LoadFailed what="задачи" onRetry={() => void mine.refetch()} />
           ) : (
             <DataGrid
               aria-label="Задачи"
@@ -561,6 +579,8 @@ export function PersonDesk({ id }: { id: string }) {
   const phones = usePhones();
   const phone = phones.data?.[id] ?? null;
   const setWorking = useSetWorking();
+  // a head who heads nothing comes back an employee: the toast of «Вернуть» says so (R13)
+  const departments = useDepartments().data;
   // a head (D-229): the cards of his own branch, in his own way; the role is read from `me`
   const isHead = me.data?.role === "manager";
   const mine = useMyBranch(isHead ? me.data?.userId : undefined, isHead);
@@ -692,12 +712,11 @@ export function PersonDesk({ id }: { id: string }) {
   const access = canChangeAccess(editor, p);
   const roster = people.data ?? [];
   const manageLogin = canResetLogin(editor, p);
-  const kiosk = p.role === "tv";
   const revive = () =>
     setWorking.mutate(
       { id: p.id, working: true },
       {
-        onSuccess: () => toast(kiosk ? `Экран «${p.full_name}» включён` : `${p.full_name} снова в команде. Вход — по новому коду`),
+        onSuccess: () => toast(reviveWords(p, departments)),
         onError: (error) => toast(error.message),
       },
     );
@@ -752,8 +771,8 @@ export function PersonDesk({ id }: { id: string }) {
           <>
             <CardFacts person={p} phone={phone} people={roster} />
             {isHead ? (
-              // a head: his own card is the profile's; who left is history (D-229)
-              p.id === editor.id ? <p className="person-note">Свою карточку меняют в «Профиле»</p> : null
+              // a head's own card is the director's and the secretary's to change (A-13, R12); who left is history (D-229)
+              p.id === editor.id ? <p className="person-note">Свою карточку меняют директор и секретарь</p> : null
             ) : (
               <p className="person-note">Карточку директора меняет только директор</p>
             )}

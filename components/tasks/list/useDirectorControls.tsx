@@ -17,16 +17,20 @@ import { peopleQuery } from "@/lib/people/queries";
 import { useRecurrenceRules, useUpdateRule } from "@/lib/recurrence/queries";
 import type { DeskAction } from "@/lib/tasks/reasons";
 import { reassignNeedsDeadline, untilWords, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
-import { approveSendsUp, SENT_UP } from "@/lib/tasks/head-view";
+import { approveSendsUp, outsideBranch, reissueNeedsChoice, SENT_UP } from "@/lib/tasks/head-view";
 import { bossText } from "@/lib/tasks/issued";
-import { cachedTask } from "@/lib/tasks/task-cache";
+import { cachedDoer, cachedTask } from "@/lib/tasks/task-cache";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 
 import { ACTION_ICON, ACTION_LABEL, allActionsFor } from "./DirectorTaskCard";
 
-/** `shown` — the keys already on the card or screen: «Ещё» does not offer them a second time. */
-type SheetState = { name: DirectorSheetName | "answer" | "more"; taskId: string; passTo?: PassTo; shown?: readonly DeskAction[] } | null;
+/**
+ * `shown` — the keys already on the card or screen: «Ещё» does not offer them a second time.
+ * `doer` — «Удалить» of a task passed down: who does its work, said in the sheet (D-223).
+ * `why` — «Кому передать?» opened instead of the one press on the colleague a refusal suggested (B-17).
+ */
+type SheetState = { name: DirectorSheetName | "answer" | "more"; taskId: string; passTo?: PassTo; shown?: readonly DeskAction[]; doer?: string | null; why?: string | null } | null;
 
 /**
  * «Все действия» says a little more than a key on a card has room for — in the words of the keys
@@ -67,6 +71,7 @@ export function useDirectorControls({
   afterRemove,
   viewer = null,
   onlyIds = null,
+  doerOf,
 }: {
   base: TaskActions;
   companyId: string;
@@ -91,6 +96,8 @@ export function useDirectorControls({
   viewer?: Pick<Me, "userId" | "role"> | null;
   /** Whom «Передать» and «Выдать снова» may give the task to (the head's branch); absent — anybody. */
   onlyIds?: ReadonlySet<string> | null;
+  /** Who does the work of a task passed down (its full name), as the screen knows it; absent or unknown — the phone's caches are asked. */
+  doerOf?: (taskId: string) => string | null | undefined;
 }): {
   actions: TaskActions;
   press: (action: DeskAction, task: TaskWithPeople) => void;
@@ -166,6 +173,13 @@ export function useDirectorControls({
           setSheet({ name: "reassign", taskId: task.id });
           return;
         }
+        // a head gives work only inside the branch (D-222): a colleague from elsewhere is not one press —
+        // the choice among the head's own people opens, and says why
+        const outside = outsideBranch(suggestion, onlyIds);
+        if (outside) {
+          setSheet({ name: "reassign", taskId: task.id, why: outside });
+          return;
+        }
         const person = { id: suggestion.id, full_name: suggestion.name };
         if (reassignNeedsDeadline(task.deadline, new Date())) {
           setSheet({ name: "passDeadline", taskId: task.id, passTo: { person, note: "" } });
@@ -194,18 +208,19 @@ export function useDirectorControls({
         setSheet({ name: "revoke", taskId: task.id });
         return;
       case "remove":
-        setSheet({ name: "delete", taskId: task.id });
+        // the work passed down goes with the task (`delete_task`): the sheet names who does it
+        setSheet({ name: "delete", taskId: task.id, doer: shortName(doerOf?.(task.id) ?? cachedDoer(queryClient, task.id)?.assignee?.full_name) || null });
         return;
       case "reissue": {
         // the same person only while he still works here — the team as the phone knows it (the
-        // director's screens hold it already; asked for only when it is not there)
+        // director's screens hold it already; asked for only when it is not there) — and, for a head,
+        // while he is still of the branch: the new task is the head's «Новая задача» (D-227)
         void queryClient
           .ensureQueryData(peopleQuery)
           .catch(() => null)
           .then((people) => {
-            const left = people ? !people.some((p) => p.id === task.assignee_id && p.is_active) : false;
-            // nobody to give it to (no assignee, or the person left): the picker first
-            if (!task.assignee_id || !task.assignee?.full_name || left) {
+            // nobody to give it to (no assignee, the person left, or left the head's branch): the picker first
+            if (!task.assignee_id || !task.assignee?.full_name || reissueNeedsChoice(task, people, onlyIds)) {
               setSheet({ name: "reissueTo", taskId: task.id });
               return;
             }
@@ -251,6 +266,11 @@ export function useDirectorControls({
   const [heldQuestion, setHeldQuestion] = useState<string | null>(null);
   if (liveQuestion && liveQuestion !== heldQuestion) setHeldQuestion(liveQuestion);
   const question = liveQuestion ?? heldQuestion;
+  // …and the words a sheet was opened with (who does the work, why the choice opened), the same way
+  const [heldWords, setHeldWords] = useState<{ doer: string | null; why: string | null }>({ doer: null, why: null });
+  const openWords = sheet ? { doer: sheet.doer ?? null, why: sheet.why ?? null } : null;
+  if (openWords && (openWords.doer !== heldWords.doer || openWords.why !== heldWords.why)) setHeldWords(openWords);
+  const words = openWords ?? heldWords;
   const flags = sheetTask
     ? { request: Boolean(requestOf(sheetTask.id)), suggestion: Boolean(sheetTask.status === "declined" && suggestionOf(sheetTask.id)) }
     : {};
@@ -273,6 +293,8 @@ export function useDirectorControls({
         suggestedId={sheetTask.status === "declined" ? (suggestionOf(sheetTask.id)?.id ?? null) : null}
         passTo={sheet?.passTo ?? null}
         onlyIds={onlyIds}
+        doer={words.doer}
+        why={words.why}
         onNeedsDeadline={(passTo, then) => {
           const taskId = sheetTask.id;
           // the picker leaves first, «Срок для …» slides in after it

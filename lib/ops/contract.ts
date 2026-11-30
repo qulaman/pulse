@@ -39,9 +39,21 @@ export type Write = z.infer<typeof WriteSchema>;
 const Slug = z.string().regex(/^[a-z0-9-]{2,40}$/);
 const Name = z.string().trim().min(2).max(120);
 const Position = z.string().trim().max(120);
-/** Roles a person may hold through the console; `director` only through change_director. */
+/**
+ * Roles a person may hold, as the console shows them; `director` only through change_director.
+ * «Руководитель» is shown, never set here (`roleByStructure`).
+ */
 export const OPS_PERSON_ROLES = ["manager", "employee", "shopkeeper", "secretary"] as const;
 export const OpsPersonRoleSchema = z.enum(OPS_PERSON_ROLES);
+
+/**
+ * R13 (D-229): a head is whoever heads a department — the role is given in the company's «Структура»,
+ * never by hand, an operator's included. A body that sets `manager` is refused in the product's words
+ * (`role_by_structure`); a head's other fields still change, a body without `role` keeps his role.
+ */
+export function roleByStructure(role: string | undefined): readonly [status: 409, code: "role_by_structure", message: string] | null {
+  return role === "manager" ? [409, "role_by_structure", "Руководителя назначают в «Структуре»"] : null;
+}
 
 // ---------------------------------------------------------------------- sign-in
 

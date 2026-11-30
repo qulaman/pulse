@@ -14,6 +14,7 @@ import {
   fitsWhose,
   handWords,
   issuerWord,
+  matchesDepartmentName,
   parseWhose,
   takeOverWords,
   whoseRows,
@@ -45,6 +46,24 @@ const task = (id: string, department_id: string | null, extra: Record<string, un
   updated_at: "2026-11-28T10:00:00Z",
   assignee: { full_name: "Ерлан Беков" },
   ...extra,
+});
+
+describe("the search by a department's name (E-4)", () => {
+  it("finds a department's task by its department's own name, any case", () => {
+    expect(matchesDepartmentName(task("a", "store"), "Склад", DEPTS)).toBe(true);
+    expect(matchesDepartmentName(task("a", "store"), "склад", DEPTS)).toBe(true);
+    expect(matchesDepartmentName(task("a", "sales"), "Продажи", DEPTS)).toBe(true);
+  });
+
+  it("does not bring a group's tasks by the name of the department above it", () => {
+    expect(matchesDepartmentName(task("a", "whole"), "Продажи", DEPTS)).toBe(false);
+  });
+
+  it("never matches the director's own task, an unknown department, or an empty search", () => {
+    expect(matchesDepartmentName(task("a", null), "Склад", DEPTS)).toBe(false);
+    expect(matchesDepartmentName(task("a", "gone"), "Склад", DEPTS)).toBe(false);
+    expect(matchesDepartmentName(task("a", "store"), "  ", DEPTS)).toBe(false);
+  });
 });
 
 describe("the lane of «Задачи»", () => {

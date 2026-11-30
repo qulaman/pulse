@@ -4,7 +4,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
-import { GENERIC_ERROR, postJson, type ApiErrorBody } from "@/lib/api/client";
+import { ApiError, GENERIC_ERROR, postJson, type ApiErrorBody } from "@/lib/api/client";
 import { isNetworkError, NetworkError } from "@/lib/net";
 import { shortName } from "@/lib/people/names";
 import { kickPush } from "@/lib/push/client";
@@ -15,7 +15,7 @@ import { markBoardRead } from "./board-queries";
 import { departmentTaskKeys } from "./department-queries";
 import { forgetHold, holdForUndo, Undone } from "./grace";
 import { useDelegatingStore } from "./delegating";
-import { giveBody, giveReceipt, pendingGiven, type GiveDraft } from "./give";
+import { giveBody, giveReceipt, pendingGiven, reissueBody, type GiveDraft } from "./give";
 import { heldKeys } from "./held";
 import { NUDGE_EVERY_MS } from "./lifecycle";
 import { taskKeys, type Me, type TaskWithPeople } from "./query-core";
@@ -800,7 +800,7 @@ type ReissueResult = { taskId: string | null; scheduled: boolean };
  * for the morning (D-38). Online only, as «Поручить»: a task handed out «later» is worse than an
  * honest «нет связи», and the button stays where it was.
  */
-export function useReissue() {
+export function useReissue(role?: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -810,6 +810,15 @@ export function useReissue() {
     mutationFn: async (input: ReissueInput & { requestId: string }): Promise<ReissueResult> => {
       if (typeof navigator !== "undefined" && !navigator.onLine) throw new NetworkError();
       const { task } = input;
+      // a head gives by hand (D-227): his «Выдать снова» is «Новая задача» with the old words — the
+      // director's voice route answers a head «нет доступа». Online only, as the director's: no outbox
+      if (role === "manager") {
+        const answer = (await postJson("/api/tasks", reissueBody(task, input.assigneeId, input.deadlineIso, input.requestId), { outbox: false })) as {
+          result?: { task_ids?: unknown; scheduled?: unknown };
+        } | null;
+        const ids = Array.isArray(answer?.result?.task_ids) ? (answer.result.task_ids as unknown[]).filter((id): id is string => typeof id === "string") : [];
+        return { taskId: ids[0] ?? null, scheduled: answer?.result?.scheduled === true };
+      }
       const words = [task.title, task.body].filter(Boolean).join("\n");
       // what the director said and the recording of it travel with the new task, as a reassign's copy does
       const res = await voiceApi.confirm({
@@ -854,7 +863,8 @@ export function useReissue() {
         toast("Нет связи — не выдал, попробуйте ещё раз");
         return;
       }
-      const words = error instanceof VoiceApiError ? (error.body as ApiErrorBody | null)?.error?.message_ru : null;
+      const words =
+        error instanceof VoiceApiError ? (error.body as ApiErrorBody | null)?.error?.message_ru : error instanceof ApiError && error.message !== GENERIC_ERROR ? error.message : null;
       toast(words ?? "Не получилось выдать снова. Попробуйте ещё раз");
     },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: taskKeys.root }),
@@ -970,7 +980,7 @@ export function useTaskActions(me: Me | undefined): TaskActions {
   const nudge = useNudge();
   const sendMessage = useSendMessage(me);
   const remove = useDeleteTask();
-  const reissue = useReissue();
+  const reissue = useReissue(me?.role);
   const markRead = useMarkRead(me);
   const delegate = useDelegate();
   const pass = usePass();

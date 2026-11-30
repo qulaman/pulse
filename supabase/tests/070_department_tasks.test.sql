@@ -731,7 +731,7 @@ select is(
   'the director gets one «На приёмку · Марат»'
 );
 
--- the director accepting the subtask himself does not move the manager's task
+-- the director accepting the subtask himself sends the manager's task up as well
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"07000000-0000-0000-0000-0000000000a9","role":"authenticated"}';
 select lives_ok(
@@ -750,12 +750,12 @@ select is(
   (select status::text || ' / ' || (select count(*) from task_messages m
                                      where m.task_id = '07000000-0000-0000-0000-000000000102' and m.meta ? 'from_task')
      from tasks where id = '07000000-0000-0000-0000-000000000102'),
-  'accepted / 0',
-  'accepted by the director, the subtask leaves the manager''s task where it was'
+  'pending_review / 1',
+  'accepted by the director, the subtask sends the manager''s task up with the report all the same (20261201100000)'
 );
 select is(
   (select r ->> 'parent_status' from r070 where k = 'up2'),
-  'accepted',
+  'pending_review',
   'and the answer says so'
 );
 
@@ -994,8 +994,8 @@ select throws_ok(
 );
 select throws_ok(
   $$ update tasks set assignee_id = '07000000-0000-0000-0000-0000000000a8' where id = '07000000-0000-0000-0000-000000000110' $$,
-  'P0001', 'not_your_person',
-  'nor gives it to a person outside his branch'
+  'P0001', 'forbidden_field_update',
+  'nor gives it to a person outside his branch (nor to anybody in place: a copy carries it)'
 );
 select throws_ok(
   $$ update tasks set author_id = '07000000-0000-0000-0000-0000000000a3' where id = '07000000-0000-0000-0000-000000000110' $$,
@@ -1314,7 +1314,7 @@ select throws_ok(
 reset role;
 
 -- ---------------------------------------------------------------------------
--- 8. Deleting: a department with open work stays; a gone parent leaves its subtask whole
+-- 8. Deleting: a department with open work stays; a deleted parent takes its subtask with it
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"07000000-0000-0000-0000-0000000000a1","role":"authenticated"}';
@@ -1338,10 +1338,9 @@ select is(
   'the closed task of the deleted department stays, without it'
 );
 select is(
-  (select coalesce(t.delegated_from::text, 'null') || ' / ' || t.status::text
-     from tasks t, r070 where r070.k = 'c15' and t.id = (r070.r ->> 'child_task_id')::uuid),
-  'null / revoked',
-  'the subtask of the deleted task stays, without its parent'
+  (select count(*)::int from tasks t, r070 where r070.k = 'c15' and t.id = (r070.r ->> 'child_task_id')::uuid),
+  0,
+  'the subtask of the deleted task goes with it: the same work (20261201100000)'
 );
 select is(
   (select count(*)::int from departments where id = '07000000-0000-0000-0000-0000000000d5'),
@@ -1524,13 +1523,20 @@ select lives_ok(
                             '07000000-0000-0000-0000-0000000000d1') $$,
   'the director makes the person of open department tasks its head'
 );
--- the head above puts a task of the department below on that department's head: straight, and by
--- «Изменить задачу» on a held one (the same rows, the lane stays)
+-- the head above puts a task of the department below on that department's head: a task in work
+-- changes hands only as a copy (20261201100000; for the checks below the service puts it on him),
+-- a held one by «Изменить задачу» (the same rows, the lane stays)
 set local request.jwt.claims = '{"sub":"07000000-0000-0000-0000-0000000000a2","role":"authenticated"}';
-select lives_ok(
+select throws_ok(
   $$ update tasks set assignee_id = '07000000-0000-0000-0000-0000000000a7' where id = '07000000-0000-0000-0000-000000000138' $$,
-  'the head above moves a task of the department below onto its head'
+  'P0001', 'forbidden_field_update',
+  'the head above does not move a task in work onto its head in place'
 );
+reset role;
+set local request.jwt.claims = '{}';
+update tasks set assignee_id = '07000000-0000-0000-0000-0000000000a7' where id = '07000000-0000-0000-0000-000000000138';
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"07000000-0000-0000-0000-0000000000a2","role":"authenticated"}';
 select lives_ok(
   $$ select edit_task('07000000-0000-0000-0000-000000000139', 'Отложенная нижнего отдела', null, null, false, null,
                       '07000000-0000-0000-0000-0000000000a7') $$,

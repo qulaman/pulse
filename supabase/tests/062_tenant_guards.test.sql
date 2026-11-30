@@ -96,7 +96,7 @@ select lives_ok(
 );
 select throws_ok(
   $$ update tasks set assignee_id = 'e5ec0000-0000-0000-0000-000000000013' where id = 'e5ec0000-0000-0000-0000-0000000000f1' $$,
-  '42501', null, 'a task cannot be handed to another company by an update'
+  'P0001', 'forbidden_field_update', 'a task cannot be handed to another company by an update (nor to anybody in place once sent)'
 );
 select throws_ok(
   $$ update tasks set author_id = 'e5ec0000-0000-0000-0000-000000000011' where id = 'e5ec0000-0000-0000-0000-0000000000f1' $$,
@@ -223,9 +223,9 @@ select throws_ok(
   $$ update profiles set company_id = 'e5ec0000-0000-0000-0000-00000000000b' where id = 'e5ec0000-0000-0000-0000-000000000003' $$,
   'P0001', 'forbidden_field_update', 'an employee cannot move his own card'
 );
-select lives_ok(
+select throws_ok(
   $$ update profiles set position = 'pgtap-sec сотрудник' where id = 'e5ec0000-0000-0000-0000-000000000003' $$,
-  'and still edits his own card'
+  'P0001', 'forbidden_field_update', 'nor writes his own card: the director, the secretary and his head keep it (D-229)'
 );
 reset role;
 

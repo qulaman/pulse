@@ -13,7 +13,7 @@ import { TasksSkeleton } from "@/components/ui/PageSkeletons";
 import { useNamesKey } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { delegatesByParent } from "@/lib/tasks/department";
-import { useBossWords, useHeadTasks } from "@/lib/tasks/department-queries";
+import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import { decisionsOf, defaultHeadView, departmentLane, hasDepartmentView, headViewOf, type HeadView } from "@/lib/tasks/head-view";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
@@ -42,10 +42,12 @@ export default function TasksPage() {
   const { department, branch, reach, isLoading: branchLoading } = useMyBranch(me.data?.userId, role === "manager");
   const head = hasDepartmentView(me.data, department);
   const headRows = useHeadTasks(me.data?.userId, reach, head);
+  // who the nearest head of each task is (D-224): a group's own head is called by its work, not the head above
+  const tree = useHeadTree(head);
   // «у руководителя» or «у директора» follows the department tree, for whoever holds a department's task (D-222)
   useBossWords(role === "manager" || (tasks.data ?? []).some((task) => task.department_id != null));
   const who = useMemo(() => (me.data ? { userId: me.data.userId, role: me.data.role } : null), [me.data]);
-  const lane = useMemo(() => (who && headRows.data ? departmentLane(headRows.data, who, reach) : null), [who, headRows.data, reach]);
+  const lane = useMemo(() => (who && headRows.data ? departmentLane(headRows.data, who, reach, tree) : null), [who, headRows.data, reach, tree]);
   // the head's own orders passed down: who does each (D-223) — the subtasks are the head's own department work
   const delegates = useMemo(() => delegatesByParent(headRows.data ?? []), [headRows.data]);
   const headProps = useMemo(() => (head ? { branch, delegates } : undefined), [head, branch, delegates]);
@@ -61,7 +63,7 @@ export default function TasksPage() {
   const [giving, setGiving] = useState<{ preset: string | null } | null>(null);
   // a read that failed or waits for the network (D-127) opens on the head's own orders
   const laneSettled = lane !== null || headRows.isError || headRows.fetchStatus === "paused";
-  if (head && firstLook === null && who && laneSettled) setFirstLook(lane ? defaultHeadView(lane.all, who, reach) : "mine");
+  if (head && firstLook === null && who && laneSettled) setFirstLook(lane ? defaultHeadView(lane.all, who, reach, tree) : "mine");
   const view: HeadView = chosen ?? firstLook ?? "mine";
   const choose = (next: HeadView) => router.replace(`${pathname}?view=${next}`, { scroll: false });
 
@@ -75,7 +77,7 @@ export default function TasksPage() {
       <HeadSwitch
         value={view}
         mine={(tasks.data ?? []).filter((task) => awaitsMyMove(task, now)).length}
-        department={decisionsOf(lane.all, who, reach).length}
+        department={decisionsOf(lane.all, who, reach, tree).length}
         onChange={choose}
       />
     ) : undefined;
@@ -92,6 +94,7 @@ export default function TasksPage() {
         now={now}
         viewer={who}
         quiet={lane.quiet}
+        far={lane.far}
         title={department?.name ?? "Отдел"}
         switcher={switcher}
         onlyIds={branch}
@@ -122,7 +125,8 @@ export default function TasksPage() {
       report={<ReportEntryRow />}
       switcher={switcher}
       head={headProps}
-      passer={role === "manager"}
+      // «Передать» is a head's (D-226): a manager who heads no department has nobody to answer for (A-4)
+      passer={head}
     />
   );
 }

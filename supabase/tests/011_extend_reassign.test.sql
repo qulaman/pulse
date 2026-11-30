@@ -142,7 +142,8 @@ select is(
 select is(
   (select count(*) from tasks
     where parent_task_id = '0110b000-0000-0000-0000-000000000008'
-      and assignee_id = '0110a000-0000-0000-0000-000000000005' and status = 'sent'),
+      -- given outside the delivery window the copy waits for the morning (D-38): either is «given»
+      and assignee_id = '0110a000-0000-0000-0000-000000000005' and status in ('sent', 'scheduled')),
   1::bigint,
   'a fresh sent task for the new person points at the old one'
 );

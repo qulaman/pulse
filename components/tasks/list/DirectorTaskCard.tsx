@@ -10,6 +10,7 @@ import { shortName } from "@/lib/people/names";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
 import { delegatedPath, handoffSteps } from "@/lib/tasks/handoffs";
+import { HANDOFF_CHOICE, outsideBranch } from "@/lib/tasks/head-view";
 import { delegateStage, directorBylineParts, type Delegate } from "@/lib/tasks/issued";
 import { BLIND_NUDGE_HINT, firstMoveOf, isWaiting, keysBesideCall, keysFor, type DeskAction, type DeskReason, type FirstMove } from "@/lib/tasks/reasons";
 import { isWorking, untilWords, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
@@ -189,8 +190,9 @@ export function DirectorKeys({
   suggestion,
   now,
   onPress,
-  labels,
+  labels: screenLabels,
   reach = null,
+  onlyIds = null,
 }: {
   keys: DeskAction[];
   reason: DeskReason | null;
@@ -201,11 +203,16 @@ export function DirectorKeys({
   /** A screen's own words for a key (the task's screen says «Перенести»). */
   labels?: Partial<Record<DeskAction, string>>;
   reach?: FirstMove;
+  /** Whom the reader may give work to — a head's branch (D-222); absent — anybody (the director). */
+  onlyIds?: ReadonlySet<string> | null;
 }) {
   const call = reach?.kind === "call" ? reach : null;
   const keys = call ? keysBesideCall(given) : given;
   if (keys.length === 0 && !call) return null;
-  const wide = !call && keys.length > 0 ? wideLabelOf(keys[0]!, request, suggestion, now) : null;
+  // a colleague the head may not give work to: the key does not promise him — «Передать…» opens the choice (D-226)
+  const outside = suggestion !== null && outsideBranch(suggestion, onlyIds) !== null;
+  const labels = outside ? { ...screenLabels, handoff: HANDOFF_CHOICE } : screenLabels;
+  const wide = !call && keys.length > 0 ? wideLabelOf(keys[0]!, request, outside ? null : suggestion, now) : null;
   const rest = wide ? keys.slice(1) : keys;
   const button = (key: DeskAction, index: number, label: string, cols: number) => {
     const primary = index === 0 && isPrimaryKey(key, reason);
@@ -330,6 +337,7 @@ export function DirectorTaskCard({
   canRemove = true,
   vacant = null,
   groupHead = null,
+  onlyIds = null,
 }: {
   task: TaskWithPeople;
   /** The board row: question, refusal reason, last word, read cursor. Closed tasks have none. */
@@ -366,6 +374,8 @@ export function DirectorTaskCard({
   vacant?: string | null;
   /** The card stands under its department's row, which names the head (D-224): his own order says only the holder. */
   groupHead?: string | null;
+  /** Whom the reader may give work to — a head's branch (D-222): a suggested colleague outside it is «Передать…»; absent — anybody. */
+  onlyIds?: ReadonlySet<string> | null;
 }) {
   const question = row?.question ?? null;
   const request = row?.time_request && isWorking(task.status) ? row.time_request : null;
@@ -489,6 +499,7 @@ export function DirectorTaskCard({
         onPress={(key) => onAction(key, task)}
         labels={whenDoor ? SCREEN_LABEL : undefined}
         reach={reach}
+        onlyIds={onlyIds}
       />
 
       {canReact ? <ReactionBar taskId={task.id} pointsEnabled={pointsEnabled} className="mt-3" /> : null}

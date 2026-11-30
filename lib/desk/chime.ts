@@ -115,9 +115,14 @@ export function reminderSoundOn(): boolean {
   return value !== "off";
 }
 
-/** Whether this browser chimes and rings: on for the secretary, off for the director (and a head, D-229) until chosen. */
+/**
+ * Whether this browser chimes and rings: on for the secretary, off for the director until chosen. A
+ * head's desk (D-229) has one sound only — his meeting a quarter of an hour ahead (`MeetingRing`),
+ * which rings unless this browser was told «Без звука» (`reminderSoundOn`): his switch says the same,
+ * on until chosen (E-7), in the profile and in the shell alike.
+ */
 export function useDeskSound(role: "director" | "secretary" | "manager"): boolean {
-  const kind = role === "secretary" ? "secretary" : "director";
+  const kind = role === "director" ? "director" : "secretary";
   return useSyncExternalStore(
     subscribeSound,
     () => memory ?? parseSound(readSoundValue(), kind),

@@ -12,7 +12,7 @@ import { HeadSwitch } from "@/components/tasks/list/HeadSwitch";
 import { toast } from "@/components/ui/Toast";
 import { rosterKey } from "@/lib/people/roster";
 import type { BoardTask } from "@/lib/pulse/board";
-import { delegatesByParent, type Reach } from "@/lib/tasks/department";
+import { delegatesByParent, type HeadTree, type Reach } from "@/lib/tasks/department";
 import { decisionsOf, departmentLane, type HeadView } from "@/lib/tasks/head-view";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { taskKeys, type Me, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
@@ -33,7 +33,16 @@ const at = (hours: number | null) => (hours === null ? null : new Date(Date.now(
 const MARAT: Me = { userId: CAST.marat.id, companyId: "company", role: "manager", isActive: true, fullName: CAST.marat.full_name };
 const MADI: Me = { userId: CAST.madi.id, companyId: "company", role: "employee", isActive: true, fullName: CAST.madi.full_name };
 const BOSS: Me = { userId: DIRECTOR.id, companyId: "company", role: "director", isActive: true, fullName: DIRECTOR.name };
-const REACH: Reach = { people: new Set([CAST.madi.id, CAST.aigul.id]), departments: new Set(["dept-sales"]) };
+const REACH: Reach = { people: new Set([CAST.madi.id, CAST.aigul.id, CAST.erlan.id]), departments: new Set(["dept-sales", "dept-opt"]) };
+/** «Продажи» (Марат) › «Опт» (Ерлан): the group's work calls its own head (D-224). */
+const TREE: HeadTree = {
+  departments: [
+    { id: "dept-sales", head_id: CAST.marat.id, parent_id: null },
+    { id: "dept-opt", head_id: CAST.erlan.id, parent_id: "dept-sales" },
+  ],
+};
+/** Open questions of «Дела → Отдел»: one in Марат's department, one in the group. */
+const QUESTION: Record<string, string> = { "d-question": "В каком формате свести — по дилерам или по городам?", "g-question": "Скидку считать от прайса или от прошлой цены?" };
 
 type Who = "marat" | "madi" | "aigul" | "erlan" | "director";
 const NAME: Record<Who, string> = { marat: CAST.marat.full_name, madi: CAST.madi.full_name, aigul: CAST.aigul.full_name, erlan: CAST.erlan.full_name, director: DIRECTOR.name };
@@ -266,6 +275,8 @@ function TasksSandbox({ view: first }: { view: HeadView }) {
     task("m-new", { title: "Сверить остатки по складу с 1С", by: "director", to: "marat", status: "sent", deadline: 6, created: -1 }),
     task("m-passed", { title: KP, by: "director", to: "marat", status: "accepted", accepted: -3, audio: true }),
     task("m-passed-child", { title: KP, by: "marat", to: "madi", status: "accepted", dept: "dept-sales", from: "m-passed", created: -2, accepted: -1.5 }),
+    // back from the director for rework: «Делегировать» carries his words down (D-223)
+    task("m-rework", { title: "Отчёт по дебиторке за квартал", by: "director", to: "marat", status: "rework", accepted: -30, deadline: 20 }),
     // the department's work
     task("d-review", { title: "Обзвонить дилеров по новому прайсу", by: "marat", to: "madi", status: "pending_review", dept: "dept-sales", accepted: -20, completed: -1 }),
     task("d-refused", { title: "Собрать заявки дилеров на декабрь", by: "marat", to: "aigul", status: "declined", dept: "dept-sales", closed: -2 }),
@@ -274,33 +285,39 @@ function TasksSandbox({ view: first }: { view: HeadView }) {
     task("d-done", { title: "Подготовить прайс на ноябрь", by: "marat", to: "madi", status: "done", dept: "dept-sales", accepted: -60, completed: -30, closed: -28 }),
     // the director's order to Мади: seen, not run
     task("q-director", { title: "Акт сверки с «Актобе-Энерго»", by: "director", to: "madi", status: "accepted", accepted: -5 }),
+    // a question of the department: it waits for Марат as a hand-in does (C-5)
+    task("d-question", { title: "Свести продажи по дилерам за ноябрь", by: "marat", to: "madi", status: "accepted", dept: "dept-sales", accepted: -4 }),
+    // the group «Опт» (Ерлан) inside «Продажи»: its hand-in calls Ерлан, Марат sees it «У отдела» (D-224)
+    task("g-review", { title: "Отгрузить заказ «Опт-Строй»", by: "erlan", to: "aigul", status: "pending_review", dept: "dept-opt", accepted: -6, completed: -0.5 }),
+    task("g-question", { title: "Пересчитать скидки оптовикам", by: "erlan", to: "madi", status: "accepted", dept: "dept-opt", accepted: -2 }),
   ]);
   const patch = (taskId: string, change: Partial<TaskWithPeople>) => setRows((list) => list.map((row) => (row.id === taskId ? { ...row, ...change } : row)));
   const actions = memoryActions(patch);
   const asBoard = (list: TaskWithPeople[]): BoardTask[] =>
     list.map((row) => ({
       ...row,
-      question: null,
-      question_id: null,
-      question_at: null,
+      question: QUESTION[row.id] ?? null,
+      question_id: QUESTION[row.id] ? `${row.id}-q` : null,
+      question_at: QUESTION[row.id] ? row.updated_at : null,
       decline_reason: row.status === "declined" ? "Нет доступа к CRM" : null,
       time_request: null,
-      suggestion: null,
+      // «Это к Дане»: Дана is not of Марат's branch — «Передать · Дана» opens his own people (B-17)
+      suggestion: row.status === "declined" ? { id: CAST.dana.id, name: CAST.dana.full_name } : null,
       nudged_at: null,
       partial: false,
-      rework_comment: null,
+      rework_comment: row.status === "rework" ? "Нет октября — добавьте и сверьте с бухгалтерией" : null,
       last_message: null,
       seen_seq: 0,
     }));
   const who = { userId: MARAT.userId, role: MARAT.role };
   const mine = rows.filter((row) => row.assignee_id === MARAT.userId);
-  const lane = departmentLane(asBoard(rows), who, REACH);
+  const lane = departmentLane(asBoard(rows), who, REACH, TREE);
   const delegates = delegatesByParent(rows);
   const switcher = (
     <HeadSwitch
       value={view}
       mine={mine.filter((row) => row.status === "sent" || row.status === "rework").length}
-      department={decisionsOf(lane.all, who, REACH).length}
+      department={decisionsOf(lane.all, who, REACH, TREE).length}
       onChange={setView}
     />
   );
@@ -325,6 +342,7 @@ function TasksSandbox({ view: first }: { view: HeadView }) {
           now={now}
           viewer={who}
           quiet={lane.quiet}
+          far={lane.far}
           title="Продажи"
           switcher={switcher}
           onlyIds={REACH.people}

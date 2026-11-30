@@ -31,7 +31,7 @@ import { useSecretaries } from "@/lib/errands/queries";
 import { useRating } from "@/lib/points/queries";
 import { useDraftTasks } from "@/lib/desk/drafts";
 import { cursorStep, disputeLines, extrasWord, loadStateOf, matchesDue, orderLines, personNow, rowKeys, rowMoves, worstLoad, type LoadState, type Move, type QueryView } from "@/lib/desk/tasks";
-import { loadColor, useTeamLoads } from "@/lib/people/loads";
+import { alarmLoad, loadColor, useTeamLoads, useTeamWork } from "@/lib/people/loads";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { isTeamMember, usePeople, type Person } from "@/lib/people/queries";
 import { absenceOf } from "@/lib/people/team";
@@ -231,6 +231,7 @@ function TodayView({
   const { pointsEnabled } = useDeskScope();
   const people = usePeople();
   const loads = useTeamLoads();
+  const teamWork = useTeamWork();
   const health = usePushHealth();
   const today = todayYmd(now);
   const reports = useTeamDailyReportDay(today, me.companyId);
@@ -361,8 +362,9 @@ function TodayView({
   };
   const noteOf = (state: LoadState, failed: string, refetch: () => void) => <LoadNote state={state} failed={failed} now={now} onRetry={refetch} />;
   const peopleLoad = blockLoad(people);
-  const teamLoad = worstLoad([peopleLoad, blockLoad(loads)]);
-  const loadsMissing = loadStateOf(loads).kind === "failed";
+  // the read behind the loads (one cached list, `teamWorkKey`): its own state says loading, failed, stale
+  const teamLoad = worstLoad([peopleLoad, blockLoad(teamWork)]);
+  const loadsMissing = loadStateOf(teamWork).kind === "failed";
   const calendarLoad = blockLoad(calendar);
   const feedLoad = blockLoad(feed);
   const reportsLoad = blockLoad(reports);
@@ -469,7 +471,10 @@ function TodayView({
     const reportRows = new Map((reports.data?.rows ?? []).map((row) => [row.user_id, row]));
     const staff = (people.data ?? []).filter(isTeamMember);
     return staff.map((person): PersonRow => {
-      const load = loads.data?.[person.id];
+      // the alarm is the director's own (R17, D-224): late, handed in and the nearest deadline count
+      // his lane only; how much the person holds is all their work — a department's late task keeps
+      // the circle busy, never red
+      const load = alarmLoad(loads.data?.[person.id]);
       const color = loadColor(load, person.availability === "active", now.getTime());
       const mine = byPerson.get(person.id) ?? [];
       // no loads to read: the person is unknown, not «дел нет»

@@ -1,5 +1,9 @@
-import { awaitsMyDecision, isDirectorTask, runsTask, type LaneTask, type Reach } from "./department";
+import { isDirectorTask, isNearestHead, runsTask, waitsForHead, type AskingTask, type HeadTree, type LaneTask, type Reach } from "./department";
+import { shortName } from "@/lib/people/names";
+import type { Json } from "@/lib/supabase/types";
+
 import { holderByline, type BylineTask } from "./issued";
+import { metaOf } from "./lifecycle";
 import { awaitsMyMove } from "./my-move";
 import type { DirectorTab, StatusScreen } from "./overview";
 import type { Me, TaskRow } from "./query-core";
@@ -25,17 +29,21 @@ export function hasDepartmentView(me: Pick<Me, "role"> | null | undefined, depar
   return me?.role === "manager" && Boolean(department);
 }
 
-/** What waits for the head's decision in the department: handed in or refused, theirs to run. */
-export function decisionsOf<T extends LaneTask & Pick<TaskRow, "status">>(rows: readonly T[], me: Who, reach: Reach): T[] {
-  return rows.filter((task) => task.assignee_id !== me.userId && awaitsMyDecision(task, me, reach));
+/**
+ * What waits for the head in the department (`waitsForHead`): handed in, refused, a question or a
+ * request for time — on the tasks the head runs and, with the tree given, is the nearest head of
+ * (D-224): what a group's own head decides waits for him, not for the head above.
+ */
+export function decisionsOf<T extends AskingTask>(rows: readonly T[], me: Who, reach: Reach, tree?: HeadTree | null): T[] {
+  return rows.filter((task) => waitsForHead(task, me, reach, tree));
 }
 
 /**
  * The first look of the head's «Дела»: «Отдел» when something there waits for the head's decision,
  * «Мои дела» otherwise — the head's own orders are the default, as for anybody (D-173).
  */
-export function defaultHeadView(rows: readonly (LaneTask & Pick<TaskRow, "status">)[], me: Who, reach: Reach): HeadView {
-  return decisionsOf(rows, me, reach).length > 0 ? "department" : "mine";
+export function defaultHeadView(rows: readonly AskingTask[], me: Who, reach: Reach, tree?: HeadTree | null): HeadView {
+  return decisionsOf(rows, me, reach, tree).length > 0 ? "department" : "mine";
 }
 
 /** The head's tabs of «Отдел» (CONTRACT §1): the head's move, the department's hands, history. */
@@ -58,23 +66,33 @@ export function quietWord(task: BylineTask): string {
  * director's orders and a department's above, seen and not run. The head's own orders are «Мои
  * дела», never here.
  */
-export function departmentLane<T extends LaneTask & { id: string }>(rows: readonly T[], me: Who, reach: Reach): { all: T[]; quiet: ReadonlySet<string> } {
+export function departmentLane<T extends LaneTask & { id: string }>(
+  rows: readonly T[],
+  me: Who,
+  reach: Reach,
+  tree?: HeadTree | null,
+): { all: T[]; quiet: ReadonlySet<string>; far: ReadonlySet<string> } {
   const all = rows.filter((task) => task.assignee_id !== me.userId && (runsTask(task, me, reach) || reach.people.has(task.assignee_id)));
-  return { all, quiet: new Set(all.filter((task) => !runsTask(task, me, reach)).map((task) => task.id)) };
+  const quiet = new Set(all.filter((task) => !runsTask(task, me, reach)).map((task) => task.id));
+  // a group's work its own head decides (D-224): the head above sees it «У отдела» and may decide it,
+  // but it waits for nobody's move on his screen — no reason, no «Ждут меня», no number
+  const far = new Set(tree ? all.filter((task) => !quiet.has(task.id) && !isNearestHead(task, me, tree)).map((task) => task.id) : []);
+  return { all, quiet, far };
 }
 
 /**
  * One number for the head's «Дела» — the tab, the Пульс ball, the app icon (`/api/push/badge`):
- * their own orders waiting for their move, and the department's work waiting for their decision.
+ * their own orders waiting for their move, and the department's work waiting for them (`decisionsOf`).
  */
 export function headWaitingCount(
   own: readonly Pick<TaskRow, "status" | "deadline">[],
-  department: readonly (LaneTask & Pick<TaskRow, "status">)[],
+  department: readonly AskingTask[],
   me: Who,
   reach: Reach,
   now: Date,
+  tree?: HeadTree | null,
 ): number {
-  return own.filter((task) => awaitsMyMove(task, now)).length + decisionsOf(department, me, reach).length;
+  return own.filter((task) => awaitsMyMove(task, now)).length + decisionsOf(department, me, reach, tree).length;
 }
 
 /** The director's status screen said for a department: «у отдела», not «у команды». */
@@ -101,3 +119,58 @@ export function approveSendsUp(
 
 /** The receipt of that accept, with its «Отменить» (D-139). */
 export const SENT_UP = "Принято · задача ушла директору";
+
+/** How long the word that rides with «Делегировать» may be (`POST /api/tasks/[id]/delegate`). */
+export const HAND_NOTE_MAX = 500;
+
+/**
+ * The first «Пару слов» of «Делегировать» (D-223): a task the director sent back for rework carries
+ * his words down to whoever will redo it — the head may clear them; any other task starts empty.
+ */
+export function delegateNoteOf(task: { status: string }, reworkWords: string | null | undefined): string {
+  if (task.status !== "rework") return "";
+  return (reworkWords ?? "").trim().slice(0, HAND_NOTE_MAX);
+}
+
+/** The director's newest words with a return for rework in a thread (`meta.rework_comment`); null — none. */
+export function lastReworkWords(messages: readonly { seq: number; content: string | null; meta: Json }[] | null | undefined): string | null {
+  let best: { seq: number; text: string } | null = null;
+  for (const message of messages ?? []) {
+    const text = message.content?.trim();
+    if (!text || metaOf(message.meta).rework_comment !== true) continue;
+    if (!best || message.seq > best.seq) best = { seq: message.seq, text };
+  }
+  return best?.text ?? null;
+}
+
+/**
+ * «Выдать снова» goes to the same person in one press (D-139) only while that person still works here
+ * and — for a head — is still of his branch: the head's new task is his «Новая задача», and the server
+ * refuses anybody else (`not_your_person`). Otherwise the choice opens first. `people` — the roster as
+ * the phone knows it (null — not read: no objection from it); `onlyIds` — the head's branch, null for
+ * the director.
+ */
+export function reissueNeedsChoice(
+  task: { assignee_id: string | null; assignee?: { full_name: string } | null },
+  people: readonly { id: string; is_active: boolean }[] | null,
+  onlyIds: ReadonlySet<string> | null | undefined,
+): boolean {
+  if (!task.assignee_id || !task.assignee?.full_name) return true;
+  const gone = people ? !people.some((person) => person.id === task.assignee_id && person.is_active) : false;
+  return gone || Boolean(onlyIds && !onlyIds.has(task.assignee_id));
+}
+
+/** The key on a refusal suggesting somebody outside the head's branch: it opens the choice, so it names nobody (the computer's word too). */
+export const HANDOFF_CHOICE = "Передать…";
+
+/**
+ * The colleague a refusal suggests, as a head may take him up (D-222, D-226): «Передать · Айгуль» is
+ * one press only while Айгуль is of the head's branch — the server refuses anybody else
+ * (`not_your_person`). Outside it: the key says «Передать…» and the words the choice among the head's
+ * own people opens with are these. Null — one press is fine (the person is of the branch, or the
+ * reader is the director — `people` null).
+ */
+export function outsideBranch(suggestion: { id: string; name: string }, people: ReadonlySet<string> | null | undefined): string | null {
+  if (!people || people.has(suggestion.id)) return null;
+  return `${shortName(suggestion.name) || "Этот человек"} — не из вашего отдела. Передать можно своим людям`;
+}

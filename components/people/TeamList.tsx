@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { RosterViewSwitch, StructureList, type RosterView } from "@/components/people/StructureList";
+import { PlaceLine } from "@/components/people/PlaceLine";
+import { RosterViewSwitch, StructureList, type DepartmentsRead, type RosterView } from "@/components/people/StructureList";
 import { Chip } from "@/components/ui/Chip";
 import { formatNum } from "@/lib/desk/format";
-import { useDepartments } from "@/lib/people/org-queries";
+import { placesOf, type Place } from "@/lib/people/place";
 import { AVAILABILITY_LABEL, ROLE_LABEL, type Person } from "@/lib/people/queries";
 import { absenceOf, isGoneMember, isTeamMember } from "@/lib/people/team";
 import { textHas } from "@/lib/people/search";
-import { LOAD_COLOR, LOAD_LABEL, loadColor, type Load } from "@/lib/people/loads";
+import { alarmLoad, LOAD_COLOR, LOAD_LABEL, loadColor, type Load } from "@/lib/people/loads";
 import { useTeamBalances } from "@/lib/points/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { initialsOf } from "@/lib/people/names";
@@ -45,65 +46,73 @@ function matches(p: Person, q: string): boolean {
   return textHas([p.full_name, p.position, ...p.aliases, ROLE_LABEL[p.role]], q);
 }
 
-/** One person: avatar with the load dot, name and position, load and points on the right. */
-function Row({ person, load, balance, pointsOn }: { person: Person; load: Load | undefined; balance: number | undefined; pointsOn: boolean }) {
+/**
+ * One person: avatar with the load dot, name and position, load and points on the right; under them,
+ * the width of the card, where the person stands (A-10) — only in a company with departments.
+ * How much work is all of it; red, «просроч.», «на проверке» — only the director's own tasks (R17).
+ */
+function Row({ person, load: all, place, balance, pointsOn }: { person: Person; load: Load | undefined; place: Place | undefined; balance: number | undefined; pointsOn: boolean }) {
   const available = person.is_active && absenceOf(person) === null;
+  const load = alarmLoad(all);
   const color = loadColor(load, available);
   const active = load?.active ?? 0;
   return (
     <li>
       <Link
         href={`/people/${person.id}`}
-        className="flex items-center gap-3 card px-3 py-3 transition-transform duration-[120ms] active:scale-[0.99]"
+        className="block card px-3 py-3 transition-transform duration-[120ms] active:scale-[0.99]"
         style={{ opacity: person.is_active ? 1 : 0.55 }}
       >
-        <span
-          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[14px] font-semibold text-bg"
-          style={{ background: "linear-gradient(135deg, var(--accent), #1FA88F)" }}
-        >
-          {initialsOf(person.full_name)}
+        <span className="flex items-center gap-3">
           <span
-            aria-hidden
-            className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-surface"
-            style={{ background: person.is_active ? LOAD_COLOR[color] : "var(--border)" }}
-          />
-        </span>
+            className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[14px] font-semibold text-bg"
+            style={{ background: "linear-gradient(135deg, var(--accent), #1FA88F)" }}
+          >
+            {initialsOf(person.full_name)}
+            <span
+              aria-hidden
+              className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-surface"
+              style={{ background: person.is_active ? LOAD_COLOR[color] : "var(--border)" }}
+            />
+          </span>
 
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[16px] leading-[22px]">{person.full_name}</span>
-          <span className="block truncate text-[13px] leading-4 text-muted">
-            {person.position ?? ROLE_LABEL[person.role]}
-            {person.aliases.length ? ` · ${person.aliases.join(", ")}` : ""}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[16px] leading-[22px]">{person.full_name}</span>
+            <span className="block truncate text-[13px] leading-4 text-muted">
+              {person.position ?? ROLE_LABEL[person.role]}
+              {person.aliases.length ? ` · ${person.aliases.join(", ")}` : ""}
+            </span>
+          </span>
+
+          <span className="flex shrink-0 flex-col items-end gap-1">
+            {!person.is_active ? (
+              <Chip tone="muted" interactive={false}>не в команде</Chip>
+            ) : person.availability !== "active" ? (
+              <Chip tone="warn" interactive={false}>{AVAILABILITY_LABEL[person.availability]}</Chip>
+            ) : absenceOf(person) === "out" ? (
+              <Chip tone="warn" interactive={false}>не на месте</Chip>
+            ) : person.role === "director" ? null : active === 0 ? (
+              <span className="text-[13px] leading-4 text-muted">дел нет</span>
+            ) : (
+              <span className="nums text-[13px] leading-4" style={{ color: LOAD_COLOR[color] }}>
+                {active} {pluralRu(active, ["задача", "задачи", "задач"])}
+                {load && load.overdue > 0
+                  ? ` · ${load.overdue} просроч.`
+                  : load && load.review > 0
+                    ? ` · ${load.review} на проверке`
+                    : load && (load.waiting ?? 0) > 0
+                      ? ` · ${load.waiting} не ${pluralRu(load.waiting ?? 0, ["принята", "приняты", "приняты"])}`
+                      : ""}
+              </span>
+            )}
+            {pointsOn && isTeamMember(person) ? (
+              <span className="nums whitespace-nowrap text-[13px] font-semibold leading-4" style={{ color: (balance ?? 0) > 0 ? "var(--gold)" : "var(--text-muted)" }}>
+                {formatNum(balance ?? 0)} очк.
+              </span>
+            ) : null}
           </span>
         </span>
-
-        <span className="flex shrink-0 flex-col items-end gap-1">
-          {!person.is_active ? (
-            <Chip tone="muted" interactive={false}>не в команде</Chip>
-          ) : person.availability !== "active" ? (
-            <Chip tone="warn" interactive={false}>{AVAILABILITY_LABEL[person.availability]}</Chip>
-          ) : absenceOf(person) === "out" ? (
-            <Chip tone="warn" interactive={false}>не на месте</Chip>
-          ) : person.role === "director" ? null : active === 0 ? (
-            <span className="text-[13px] leading-4 text-muted">дел нет</span>
-          ) : (
-            <span className="nums text-[13px] leading-4" style={{ color: LOAD_COLOR[color] }}>
-              {active} {pluralRu(active, ["задача", "задачи", "задач"])}
-              {load && load.overdue > 0
-                ? ` · ${load.overdue} просроч.`
-                : load && load.review > 0
-                  ? ` · ${load.review} на проверке`
-                  : load && (load.waiting ?? 0) > 0
-                    ? ` · ${load.waiting} не ${pluralRu(load.waiting ?? 0, ["принята", "приняты", "приняты"])}`
-                    : ""}
-            </span>
-          )}
-          {pointsOn && isTeamMember(person) ? (
-            <span className="nums whitespace-nowrap text-[13px] font-semibold leading-4" style={{ color: (balance ?? 0) > 0 ? "var(--gold)" : "var(--text-muted)" }}>
-              {formatNum(balance ?? 0)} очк.
-            </span>
-          ) : null}
-        </span>
+        {place ? <PlaceLine place={place} fit className="mt-1.5 pl-14 text-[12px] leading-4 text-muted" /> : null}
       </Link>
     </li>
   );
@@ -116,11 +125,11 @@ function Row({ person, load, balance, pointsOn }: { person: Person; load: Load |
  * Counted is the team (lib/people/team.ts): the directors stand apart after it, the wall's kiosk
  * is not a person and lives on «Экран» (D-135), the ones who left only in their fold.
  */
-export function TeamList({ people, loads, pointsOn }: { people: Person[]; loads: Record<string, Load> | undefined; pointsOn: boolean }) {
+export function TeamList({ people, loads, pointsOn, departments }: { people: Person[]; loads: Record<string, Load> | undefined; pointsOn: boolean; departments: DepartmentsRead }) {
   const balances = useTeamBalances(pointsOn);
-  // «Список» or «Структура» (D-221): the departments are read only when the structure is asked for
+  // «Список» or «Структура» (D-221); the departments come from the screen — each row says where its person stands
   const [view, setView] = useState<RosterView>("list");
-  const departments = useDepartments(view === "structure");
+  const places = useMemo(() => placesOf(people, departments.data), [people, departments.data]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("name");
@@ -148,7 +157,8 @@ export function TeamList({ people, loads, pointsOn }: { people: Person[]; loads:
           case "away":
             return away;
           case "busy":
-            return !away && (loadColor(load, true, now) === "red" || (load?.active ?? 0) >= 4);
+            // red is the director's own late work (R17); four open tasks of any kind is a full plate
+            return !away && (loadColor(alarmLoad(load), true, now) === "red" || (load?.active ?? 0) >= 4);
           case "free":
             return !away && (load?.active ?? 0) === 0;
           default:
@@ -174,13 +184,7 @@ export function TeamList({ people, loads, pointsOn }: { people: Person[]; loads:
     return (
       <div className="mt-4">
         <RosterViewSwitch value={view} onChange={setView} />
-        <StructureList
-          people={people}
-          departments={departments.data}
-          failed={departments.isLoadingError}
-          loading={departments.isLoading}
-          hrefOf={(person) => `/people/${person.id}`}
-        />
+        <StructureList people={people} departments={departments.data} failed={departments.isLoadingError} loading={departments.isLoading} hrefOf={(person) => `/people/${person.id}`} />
       </div>
     );
   }
@@ -264,7 +268,7 @@ export function TeamList({ people, loads, pointsOn }: { people: Person[]; loads:
           ) : null}
           <ul className="space-y-2">
             {group.items.map((person) => (
-              <Row key={person.id} person={person} load={loadMap[person.id]} balance={balanceMap[person.id]} pointsOn={pointsOn} />
+              <Row key={person.id} person={person} load={loadMap[person.id]} place={places.get(person.id)} balance={balanceMap[person.id]} pointsOn={pointsOn} />
             ))}
           </ul>
         </section>
@@ -283,7 +287,7 @@ export function TeamList({ people, loads, pointsOn }: { people: Person[]; loads:
           {showInactive ? (
             <ul className="mt-2 space-y-2">
               {inactive.map((person) => (
-                <Row key={person.id} person={person} load={undefined} balance={undefined} pointsOn={false} />
+                <Row key={person.id} person={person} load={undefined} place={undefined} balance={undefined} pointsOn={false} />
               ))}
             </ul>
           ) : null}

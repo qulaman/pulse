@@ -1,8 +1,11 @@
 "use client";
 
+import { PlaceLine } from "@/components/people/PlaceLine";
 import { Chip } from "@/components/ui/Chip";
 import { aqtobeIsoToYmdHm, parseYmd } from "@/lib/datetime/calendar";
-import { AVAILABILITY_LABEL, ROLE_LABEL, type Role } from "@/lib/people/queries";
+import { useDepartments } from "@/lib/people/org-queries";
+import { placeOf } from "@/lib/people/place";
+import { AVAILABILITY_LABEL, ROLE_LABEL, usePeople, type Role } from "@/lib/people/queries";
 import { STRIP_DAYS, useProfileStats } from "@/lib/profile/stats";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { initialsOf } from "@/lib/people/names";
@@ -91,7 +94,16 @@ function DayStrip({ days, title, caption }: { days: number[] | null; title: stri
  */
 export function ProfileCard({ userId, fullName, role, pending = false }: Props) {
   const stats = useProfileStats(pending ? undefined : userId, role);
-  const stat = stats.data;
+  // where one stands (A-10): the department and whom one answers to — not the director's or the wall's
+  const placed = !pending && role !== "director" && role !== "tv";
+  const people = usePeople(placed);
+  const departments = useDepartments(placed);
+  const settled = (query: { data: unknown; isError: boolean; fetchStatus: string }) => query.data !== undefined || query.isError || query.fetchStatus === "paused";
+  // the card says it all at once: a line arriving under the name later moved the numbers (D-122)
+  const ready = !placed || (settled(people) && settled(departments));
+  const stat = ready ? stats.data : undefined;
+  const me = placed && ready ? people.data?.find((person) => person.id === userId) : undefined;
+  const place = me && departments.data ? placeOf(me, people.data ?? [], departments.data) : null;
   const since = sinceLabel(stat?.since ?? null);
 
   return (
@@ -123,6 +135,12 @@ export function ProfileCard({ userId, fullName, role, pending = false }: Props) 
           <h2 className="mt-3.5 text-[24px] font-bold leading-[30px]">{fullName}</h2>
         )}
         <p className="mt-1 text-[14px] leading-[18px] text-muted">{stat ? (stat.position ?? ROLE_LABEL[role]) : " "}</p>
+
+        {stat && place ? (
+          <p className="mx-auto mt-0.5 max-w-[320px] text-[13px] leading-[18px] text-muted">
+            <PlaceLine place={place} />
+          </p>
+        ) : null}
 
         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
           {/* before the data the chip keeps its box: its word is there, unseen */}

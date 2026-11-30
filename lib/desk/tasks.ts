@@ -505,8 +505,11 @@ export type Move = { action: DeskAction; label: string; main: boolean; key?: Mov
 export type MoveFlags = {
   /** the employee asks for another deadline (D-128) */
   request?: { proposed: string } | null;
-  /** the colleague the refusal suggests (D-128) */
-  suggestion?: { name: string } | null;
+  /**
+   * the colleague the refusal suggests (D-128); `outside` — not of the head's branch, so the press
+   * asks whom among his own people instead (B-17)
+   */
+  suggestion?: { name: string; outside?: boolean } | null;
   /** the director's last reminder (D-128) */
   nudgedAt?: string | null;
 };
@@ -519,6 +522,15 @@ function nudgeMove(nudgedAt: string | null | undefined, main: boolean, now: Date
 }
 
 const EXTEND: Move = { action: "extend", label: "Срок", main: false, key: "KeyD" };
+
+/**
+ * «Передать · Айгуль» — the refusal's suggested colleague, one press. Outside a head's branch the
+ * server would refuse it (B-17): the same move asks whom among his own people, and its hint says why.
+ */
+function handoffMove(suggestion: { name: string; outside?: boolean }): Move {
+  if (suggestion.outside) return { action: "handoff", label: "Передать…", main: true, title: `${suggestion.name} — не из вашего отдела: выбрать из своих людей` };
+  return { action: "handoff", label: `Передать · ${suggestion.name.trim().split(/\s+/)[0]}`, main: true, title: `Передать: ${suggestion.name}` };
+}
 
 /**
  * The two buttons a row offers under the hand (hovered or chosen), the reason's own move first —
@@ -550,10 +562,7 @@ export function rowMoves(
       return [{ action: "answer", label: "Ответить", main: true, key: "KeyO" }];
     case "declined":
       return flags.suggestion
-        ? [
-            { action: "handoff", label: `Передать · ${flags.suggestion.name.trim().split(/\s+/)[0]}`, main: true, title: `Передать: ${flags.suggestion.name}` },
-            { action: "insist", label: "Настоять", main: false },
-          ]
+        ? [handoffMove(flags.suggestion), { action: "insist", label: "Настоять", main: false }]
         : [
             { action: "insist", label: "Настоять", main: true },
             { action: "reassign", label: "Передать", main: false, key: "KeyT" },
@@ -583,9 +592,7 @@ export function stackMoves(
       return [{ action: "answer", label: "Ответить", main: true, key: "KeyO" }, EXTEND];
     case "declined":
       return [
-        flags.suggestion
-          ? { action: "handoff", label: `Передать · ${flags.suggestion.name.trim().split(/\s+/)[0]}`, main: true, title: `Передать: ${flags.suggestion.name}` }
-          : { action: "reassign", label: "Передать", main: true, key: "KeyT" },
+        flags.suggestion ? handoffMove(flags.suggestion) : { action: "reassign", label: "Передать", main: true, key: "KeyT" },
         { action: "insist", label: "Настоять", main: false },
         { action: "cancel", label: "Отменить", main: false },
       ];
@@ -802,12 +809,13 @@ const byDeadline = (a: OpenTask, b: OpenTask) => (a.deadline ?? "9").localeCompa
  * move — which, a deadline within a day — when, in work — how much (the taken ones only), given and
  * not taken — how many and the first title (amber after half an hour, never green: D-194),
  * nothing — «дел нет».
- * `tasks` — the director's own open tasks of the person (for the titles); the counts are the
- * company's load, the same as the team's circles on the phone (D-118).
+ * `tasks` — the director's own open tasks of the person (for the titles); `load` — the person's load
+ * as the director's alarm reads it (`alarmLoad`, R17): how much — all their work, the same as the
+ * team's circles on the phone (D-118); late, handed in and the nearest deadline — his own lane only.
  */
 export function personNow(
   person: { availability: string },
-  load: { active: number; overdue: number; nearest: string | null; waiting?: number; review?: number } | undefined,
+  load: { active: number; overdue: number; nearest: string | null; waiting?: number; review?: number; handedIn?: number } | undefined,
   color: LoadColorName,
   tasks: readonly OpenTask[],
   reasons: ReadonlyMap<string, DeskReason>,
@@ -835,9 +843,10 @@ export function personNow(
   const waiting = Math.max(load?.waiting ?? 0, untaken.length);
   const notTaken = waiting > 0 ? `${waiting} не ${pluralRu(waiting, ["принята", "приняты", "приняты"])}` : "";
   if (color === "green" && load) {
-    // «в работе» is what is in hand: neither the untaken nor what is handed in and waits on the director
+    // «в работе» is what is in hand: neither the untaken nor anything handed in, whoever accepts it
+    // (`handedIn` of `alarmLoad`); «на проверке» names only what waits on the viewer (R17)
     const review = load.review ?? 0;
-    const taken = Math.max(0, load.active - (load.waiting ?? 0) - review);
+    const taken = Math.max(0, load.active - (load.waiting ?? 0) - (load.handedIn ?? review));
     const parts = [
       taken > 0 ? `${taken} в работе` : "",
       review > 0 ? `${review} на проверке` : "",

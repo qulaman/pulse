@@ -10,13 +10,22 @@ export const PERSON_ROLES = ["employee", "manager", "secretary", "shopkeeper", "
  * The roles an editor may hand out (D-104). The director — any; the secretary — anything
  * but director, so nobody climbs by her hand. A kiosk login is created as a kiosk and
  * stays one: a person never becomes the wall and the wall never becomes a person.
- * `target` is the person's current role, `null` while the person is being created.
+ * «Руководитель» is never handed out here (R13, D-229): the role follows heading a department,
+ * set in «Структура»; a person who is one keeps it in the list, so the card can show it and
+ * the editor can take it off. `target` is the person's current role, `null` while the person is
+ * being created.
  */
 export function assignableRoles(editor: Role, target: Role | null): Role[] {
   if (target === "tv") return ["tv"];
-  const people: Role[] =
-    editor === "director" ? [...PERSON_ROLES] : editor === "secretary" ? PERSON_ROLES.filter((r) => r !== "director") : [];
+  const people: Role[] = (
+    editor === "director" ? [...PERSON_ROLES] : editor === "secretary" ? PERSON_ROLES.filter((r) => r !== "director") : []
+  ).filter((role) => role !== "manager" || target === "manager");
   return target === null && people.length > 0 ? [...people, "tv"] : people;
+}
+
+/** Whether the picker should show «Руководитель» as a word it does not offer (R13): an editor who hands out roles, a role not his to pick. */
+export function managerByStructure(editor: Role, roles: readonly Role[]): boolean {
+  return (editor === "director" || editor === "secretary") && roles.length > 1 && !roles.includes("manager");
 }
 
 /** Whether the editor may change this person's card at all (name, position, aliases, status). */

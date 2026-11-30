@@ -34,8 +34,8 @@ import { personFeedHref } from "@/lib/desk/reports-address";
 import { useCompanySettings } from "@/lib/dictionary-queries";
 import { canChangeAccess, canEditPerson, canHeadEdit, type Who } from "@/lib/people/access";
 import { usePhones, useSetWorking } from "@/lib/people/card-queries";
-import { useTeamLoads, type Load } from "@/lib/people/loads";
-import { bossOf, departmentOf, departmentPath, headedBy, type Department } from "@/lib/people/org";
+import { alarmLoad, byUrgency, useOwnRule, useTeamLoads, useTeamWork, type Load, type WorkRow } from "@/lib/people/loads";
+import { bossOf, departmentOf, departmentPath, headedBy, looseManager, type Department } from "@/lib/people/org";
 import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { ROLE_LABEL, isTeamMember, usePeople, type Person, type Role } from "@/lib/people/queries";
 import { absenceOf, countTeam, isGoneMember } from "@/lib/people/team";
@@ -43,7 +43,7 @@ import { useTeamBalances } from "@/lib/points/queries";
 import type { Health } from "@/lib/push/health";
 import { usePushHealth } from "@/lib/push/health-query";
 import { useComposeStore } from "@/lib/store/compose";
-import { sortByUrgency, useMe, useSentTasks, type TaskWithPeople } from "@/lib/tasks/queries";
+import { useMe, useSentTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { noPushIds, taskAttention } from "@/lib/tasks/attention";
 import { useHeadTasks } from "@/lib/tasks/department-queries";
 import { isOverdue, pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
@@ -51,7 +51,7 @@ import { isOverdue, pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
 import { HeroBone, DeskHero, type HeroFact } from "./Hero";
 import { arrowOf, onControl, stepKey, useScreenKeys } from "./keys";
 import { PersonMovesBar, usePersonMoves, type MoveHandlers } from "./PersonMoves";
-import { PersonPeek } from "./PersonPeek";
+import { PersonPeek, type OpenList } from "./PersonPeek";
 import { PersonStats } from "./PersonStats";
 import { RemoveDialog, type RemoveMode } from "./RemoveDialog";
 import { useLiveStructure } from "./DepartmentDialogs";
@@ -59,18 +59,17 @@ import type { HeadScope } from "./head";
 import { TeamCard, type CardTab } from "./TeamCard";
 import { TeamGrid, TilesBone, tileState, type TileFacts } from "./TeamGrid";
 import { TeamStructure } from "./TeamStructure";
-import { AwayTag, GridBone, LoadTally, ROLE_ORDER, StateWord, addressOf, counted, loadWords, matchesPerson, useBoxWidth } from "./shared";
+import { AwayTag, GridBone, LoadTally, ROLE_ORDER, StateWord, addressOf, counted, loadWords, matchesPerson, reviveWords, useBoxWidth, workNote } from "./shared";
 
 const NO_LOADS: Record<string, Load> = {};
 const NO_BALANCES: Record<string, number> = {};
 const NO_TASKS: TaskWithPeople[] = [];
+const NO_WORK: WorkRow[] = [];
 const NO_DEPARTMENTS: Department[] = [];
 /** What a person is on now: handed in or not sent yet is not «now». */
 const NOW_STATUSES: TaskStatus[] = ["sent", "accepted", "in_progress", "rework"];
-/** Their open work in the peek: also what waits for the director's «Принято» and what is not sent yet. */
-const OPEN_STATUSES: TaskStatus[] = [...NOW_STATUSES, "pending_review", "scheduled"];
 /** Below this width of the table a column steps aside, the least needed first (the panel open, a narrow window). */
-const ROOM: Partial<Record<string, number>> = { login: 900, report: 800, points: 720 };
+const ROOM: Partial<Record<string, number>> = { login: 900, report: 800, points: 720, department: 640 };
 const ROWS = '[data-testid="desk-team-table"] [data-row-key]';
 /** The tiles of the grid, in the order they stand (D-172). */
 const TILES = '[data-testid="desk-team-grid"] [data-row-key]';
@@ -147,18 +146,28 @@ function NameCell({ person }: { person: Person }) {
 }
 
 /**
- * The load: the count and its tally, both lead to the person's tasks — to «Ждут вас» when the move
- * is the director's. The red pencil for what is late, the pen for what waits for him; a deadline
- * merely close is nobody's move yet (D-158).
+ * Where the numbers of a person lead (R17): the list in «Задачи» that holds them. The count is all
+ * the work — the director's «Все» (`whose=all`), a head's «Отдел»; what waits for the viewer —
+ * «Ждут вас», his own; a head's own row — his «Мои дела».
  */
-function LoadCell({ person, load, scale }: { person: Person; load: Load | undefined; scale: number }) {
+function tasksHref(person: Person, head: HeadScope | null, meId: string | undefined, waits: boolean): string {
+  if (head) return person.id === meId ? "/desk/tasks?view=mine" : `/desk/tasks?view=department&who=${person.id}${waits ? "&tab=yours" : ""}`;
+  return `/desk/tasks?who=${person.id}&whose=all${waits ? "&tab=yours" : ""}`;
+}
+
+/**
+ * The load: the count and its tally, both lead to the person's tasks — to «Ждут вас» when the move
+ * is the viewer's. The count is all the work; the red pencil and the pen only for the viewer's own
+ * (R17, `alarmLoad`): what is late, what waits for him. A deadline merely close is nobody's move yet (D-158).
+ */
+function LoadCell({ person, load, scale, href }: { person: Person; load: Load | undefined; scale: number; href: (waits: boolean) => string }) {
   const active = load?.active ?? 0;
   if (active === 0) return <span className="text-muted">{person.availability === "active" ? "дел нет" : "—"}</span>;
   const late = (load?.overdue ?? 0) > 0;
   const waits = (load?.review ?? 0) > 0;
   const tone = late ? TONE_VAR.danger : waits ? TONE_VAR.warn : undefined;
   return (
-    <Link href={`/desk/tasks?who=${person.id}${late || waits ? "&tab=yours" : ""}`} className="flex items-center gap-2.5" title={`${loadWords(load)} — открыть в «Задачах»`} data-testid="team-load">
+    <Link href={href(late || waits)} className="flex items-center gap-2.5" title={`${loadWords(load)} — открыть в «Задачах»`} data-testid="team-load">
       <span className="nums w-5 text-right" style={tone ? { color: tone } : undefined}>
         {active}
       </span>
@@ -167,12 +176,16 @@ function LoadCell({ person, load, scale }: { person: Person; load: Load | undefi
   );
 }
 
-/** What the person is on now: the most urgent open task — late first, then the nearest deadline. */
-function NowCell({ task, now }: { task: TaskWithPeople | undefined; now: Date }) {
+/**
+ * What the person is on now: the most urgent open task of all their work — late first, then the
+ * nearest deadline. A late deadline is said in red only on the viewer's own task (R17); a
+ * department's says whose it is in its title.
+ */
+function NowCell({ task, now, own, note }: { task: WorkRow | undefined; now: Date; own: boolean; note: string | null }) {
   if (!task) return <span className="text-muted/40">—</span>;
-  const late = isOverdue(task, now);
+  const late = own && isOverdue(task, now);
   return (
-    <Link href={`/desk/tasks?id=${task.id}`} className="flex min-w-0 items-baseline gap-2 hover:underline" title={task.title} data-testid="team-now">
+    <Link href={`/desk/tasks?id=${task.id}`} className="flex min-w-0 items-baseline gap-2 hover:underline" title={note ? `${task.title} · ${note}` : task.title} data-testid="team-now">
       <span className="min-w-[3.5em] truncate">{task.title}</span>
       {task.deadline ? (
         // today goes without its word — the column is «Сейчас»; the title keeps the room
@@ -219,7 +232,10 @@ type ViewProps = {
   balances: Record<string, number>;
   pointsOn: boolean;
   push: Map<string, Health> | undefined;
+  /** The viewer's own orders and decisions: what turns a ring amber (the director's lane, a head's department tasks). */
   tasks: TaskWithPeople[];
+  /** Every open task of the people in sight, whoever gave it (R17): what each is on, the card's «Задачи». */
+  work: WorkRow[];
   report: Map<string, TeamDayRow> | null;
   now: Date;
   /**
@@ -247,9 +263,11 @@ type ViewProps = {
  * `?view=structure` — the departments as a tree (D-221, `TeamStructure`): the grid's card under the
  * node, the grid's keys, the toolbar's search and filters fading the circles they leave out.
  */
-function TeamTableView({ director, companyId, me, people, departments, departmentsFailed, loading, failed, retrying, onRetry, loads, balances, pointsOn, push, tasks, report, now, head = null }: ViewProps) {
+function TeamTableView({ director, companyId, me, people, departments, departmentsFailed, loading, failed, retrying, onRetry, loads, balances, pointsOn, push, tasks, work, report, now, head = null }: ViewProps) {
   // who sees the work of the people: the director over the company, a head over his branch (D-229)
   const lead = director || head !== null;
+  // the viewer's own tasks (R17): only they turn a ring red or amber, colour a deadline, fill the hero
+  const owns = useOwnRule();
   const router = useRouter();
   const pathname = usePathname();
   const setWorking = useSetWorking();
@@ -287,27 +305,42 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     return (Object.keys(ROLE_ORDER) as Role[]).filter((r) => present.has(r)).sort((a, b) => ROLE_ORDER[a] - ROLE_ORDER[b]);
   }, [all]);
 
-  // who has a task nobody took past the grace or whose pushes do not reach: the ring turns amber, never green (D-194)
+  // who has a task of the viewer's nobody took past the grace or whose pushes do not reach: the ring
+  // turns amber, never green (D-194) — a task the viewer does not run is not his to chase (R17)
   const staleIds = useMemo(() => {
     const noPush = noPushIds(push);
     const ids = new Set<string>();
     for (const task of tasks) {
-      if (task.status !== "sent") continue;
+      if (task.status !== "sent" || !owns(task)) continue;
       const reason = taskAttention(task, { now, noPush });
       if (reason === "unaccepted" || reason === "no_push") ids.add(task.assignee_id);
     }
     return ids;
-  }, [tasks, push, now]);
+  }, [tasks, push, now, owns]);
 
-  // what each person is on: their most urgent open task, from the director's own orders
+  // what each person is on: their most urgent open task of all their work (R17), whoever gave it
   const current = useMemo(() => {
-    const map = new Map<string, TaskWithPeople>();
-    const open = tasks.filter((task) => NOW_STATUSES.includes(task.status));
-    for (const task of sortByUrgency(open, now)) if (!map.has(task.assignee_id)) map.set(task.assignee_id, task);
+    const map = new Map<string, WorkRow>();
+    const open = work.filter((task) => NOW_STATUSES.includes(task.status));
+    for (const task of byUrgency(open, now)) if (!map.has(task.assignee_id)) map.set(task.assignee_id, task);
     return map;
-  }, [tasks, now]);
+  }, [work, now]);
+  // «Продажи · от Марата» under a department's task (R17)
+  const departmentName = useMemo(() => new Map(departments.map((d) => [d.id, d.name])), [departments]);
+  const personName = useMemo(() => new Map((people ?? []).map((p) => [p.id, p.full_name])), [people]);
+  const noteOf = (task: Pick<WorkRow, "department_id" | "author_id">) =>
+    task.department_id ? workNote(departmentName.get(task.department_id), task.author_id ? personName.get(task.author_id) : null) : null;
+  const hrefOf = (p: Person) => (waits: boolean) => tasksHref(p, head, me?.id, waits);
+  // where the person stands in the structure (D-221): the peek's «Отдел», the list's column (A-10)
+  const departmentLine = (p: Person): string | null => {
+    const led = headedBy(p.id, departments);
+    if (led) return `ведёт «${departmentPath(led, departments)}»`;
+    const own = departmentOf(p, departments);
+    return own ? departmentPath(own, departments) : null;
+  };
 
-  const load = (p: Person) => (works(p) ? loads[p.id] : undefined);
+  // the alarm reads the viewer's own share (R17); how much there is — all of it
+  const load = (p: Person) => (works(p) ? alarmLoad(loads[p.id]) : undefined);
   const overdueOf = (p: Person) => load(p)?.overdue ?? 0;
   const reviewOf = (p: Person) => load(p)?.review ?? 0;
   const scale = Math.max(5, ...all.filter(works).map((p) => loads[p.id]?.active ?? 0));
@@ -356,6 +389,26 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
       render: (p) => <span className={p.is_active ? "" : "text-muted"}>{ROLE_LABEL[p.role]}</span>,
     });
   }
+  // where each stands (A-10): only in a company that has departments — one without them reads as it did
+  if (departments.length > 0) {
+    columns.push({
+      key: "department",
+      title: "Отдел",
+      width: "minmax(120px,0.8fr)",
+      sort: (a, b) => (departmentLine(a) ?? "~").localeCompare(departmentLine(b) ?? "~", "ru") || byName(a, b),
+      render: (p) => {
+        if (p.role === "director") return null;
+        const line = departmentLine(p);
+        return line ? (
+          <span className={`block truncate ${p.is_active ? "" : "text-muted"}`} title={line} data-testid="team-department">
+            {line}
+          </span>
+        ) : (
+          <span className="text-muted">без отдела</span>
+        );
+      },
+    });
+  }
   if (lead) {
     columns.push(
       {
@@ -366,8 +419,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
         // a director gets no orders: a dash unless somebody gave them one; who left shows only what is still on them
         render: (p) => {
           const held = loads[p.id]?.active ?? 0;
-          if (!p.is_active && held > 0) return <LoadCell person={p} load={loads[p.id]} scale={scale} />;
-          return crew(p) || (works(p) && held > 0) ? <LoadCell person={p} load={load(p)} scale={scale} /> : <span className="text-muted/40">—</span>;
+          if (!p.is_active && held > 0) return <LoadCell person={p} load={alarmLoad(loads[p.id])} scale={scale} href={hrefOf(p)} />;
+          return crew(p) || (works(p) && held > 0) ? <LoadCell person={p} load={load(p)} scale={scale} href={hrefOf(p)} /> : <span className="text-muted/40">—</span>;
         },
       },
       {
@@ -377,7 +430,11 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
         width: "minmax(0,1.5fr)",
         // the undated last, whichever way
         sort: (a, b) => (current.get(a.id)?.deadline ?? "9999").localeCompare(current.get(b.id)?.deadline ?? "9999"),
-        render: (p) => (crew(p) || current.has(p.id) ? <NowCell task={current.get(p.id)} now={now} /> : null),
+        render: (p) => {
+          if (!crew(p) && !current.has(p.id)) return null;
+          const task = current.get(p.id);
+          return <NowCell task={task} now={now} own={task ? owns(task) : false} note={task ? noteOf(task) : null} />;
+        },
       },
     );
     if (report) {
@@ -439,7 +496,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
         ...trouble("overdue", lateCount, "с просрочкой", "danger"),
         ...trouble("review", reviewCount, "на проверке", "warn"),
         ...(head ? [] : trouble("unreachable", deaf, "без уведомлений", null)),
-        { key: "open", value: open, label: pluralRu(open, ["открытая задача", "открытые задачи", "открытых задач"]), href: "/desk/tasks", title: "Открыть «Задачи»" },
+        // all the work of the team: the list that holds it all — the director's «Все», a head's «Отдел» (R17)
+        { key: "open", value: open, label: pluralRu(open, ["открытая задача", "открытые задачи", "открытых задач"]), href: head ? "/desk/tasks?view=department" : "/desk/tasks?whose=all", title: "Открыть «Задачи»" },
       ]
     : [...trouble("unreachable", deaf, "без уведомлений", null), ...trouble("away", away, "не на месте", null)];
   const calm = lead && lateCount === 0 && reviewCount === 0 ? "просрочек нет" : null;
@@ -518,7 +576,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     setWorking.mutate(
       { id: p.id, working: true },
       {
-        onSuccess: () => toast(p.role === "tv" ? `Экран «${p.full_name}» включён` : `${p.full_name} снова в команде. Вход — по новому коду`),
+        onSuccess: () => toast(reviveWords(p, departments)),
         onError: (error) => toast(error.message),
       },
     );
@@ -630,7 +688,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
   const statsOf = (p: Person): ReactNode => <PersonStats person={p} now={now} />;
   const factsOf = (p: Person): TileFacts => ({
     stale: staleIds.has(p.id),
-    load: load(p) ?? (p.is_active ? undefined : loads[p.id]),
+    load: load(p) ?? (p.is_active ? undefined : alarmLoad(loads[p.id])),
     report: report?.get(p.id),
     balance: pointsOn && crew(p) ? (balances[p.id] ?? 0) : null,
     push: push?.get(p.id),
@@ -650,16 +708,12 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
   const count = shown.filter((p) => p.is_active).length;
   const narrowed = Boolean(query || role || filter);
   const opened = failed ? null : byId(openId);
-  // where the person stands in the structure (D-221): the peek's «Отдел»
-  const departmentLine = (p: Person): string | null => {
-    const led = headedBy(p.id, departments);
-    if (led) return `ведёт «${departmentPath(led, departments)}»`;
-    const own = departmentOf(p, departments);
-    return own ? departmentPath(own, departments) : null;
-  };
   // left out by the search, the role or a number of the hero: pale in the structure, the tree stays whole
   const shownIds = new Set(shown.map((p) => p.id));
-  const openTasksOf = (id: string) => sortByUrgency(tasks.filter((task) => task.assignee_id === id && OPEN_STATUSES.includes(task.status)), now);
+  // the person's open work, whoever gave it (R17), and the viewer's own orders not sent yet
+  const openTasksOf = (id: string): WorkRow[] =>
+    byUrgency([...work.filter((task) => task.assignee_id === id), ...tasks.filter((task) => task.assignee_id === id && task.status === "scheduled")], now);
+  const listOf = (p: Person): OpenList => ({ tasks: openTasksOf(p.id), href: tasksHref(p, head, me?.id, false), noteOf, owns });
   const visibleColumns = columns.filter((column) => width === 0 || width >= (ROOM[column.key] ?? 0));
   // the card under the row of the grid and under the node of the structure: one and the same (D-172, D-221)
   const card =
@@ -673,9 +727,9 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
         roster={all}
         phone={phones.data?.[opened.id] ?? null}
         phonesReady={!phones.isPending}
-        load={load(opened) ?? (opened.is_active ? undefined : loads[opened.id])}
+        load={load(opened) ?? (opened.is_active ? undefined : alarmLoad(loads[opened.id]))}
         stale={staleIds.has(opened.id)}
-        tasks={lead ? openTasksOf(opened.id) : NO_TASKS}
+        tasks={lead ? listOf(opened) : null}
         push={push?.get(opened.id)}
         now={now}
         tab={cardTab}
@@ -928,9 +982,10 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
             person={opened}
             boss={bossOf(opened, all, departments)}
             department={departmentLine(opened)}
+            loose={looseManager(opened, departments)}
             director={director}
             load={load(opened)}
-            tasks={director ? openTasksOf(opened.id) : NO_TASKS}
+            tasks={director ? listOf(opened) : null}
             report={report?.get(opened.id)}
             balance={pointsOn && crew(opened) ? (balances[opened.id] ?? 0) : null}
             push={push?.get(opened.id)}
@@ -991,6 +1046,8 @@ function DirectorTeam() {
   const people = usePeople();
   const departments = useDepartments();
   const loads = useTeamLoads();
+  // the same read as the loads (one cache): the rows behind them, for «Сейчас» and the card's «Задачи»
+  const work = useTeamWork();
   const balances = useTeamBalances(pointsEnabled);
   const push = usePushHealth();
   const sent = useSentTasks(me.data?.userId);
@@ -1023,6 +1080,7 @@ function DirectorTeam() {
       pointsOn={pointsEnabled && !balances.isLoadingError}
       push={push.data}
       tasks={sent.data ?? NO_TASKS}
+      work={work.data?.rows ?? NO_WORK}
       report={reportsOn === false || day.isError ? null : (report ?? new Map())}
       now={now}
     />
@@ -1053,6 +1111,7 @@ function SecretaryTeam() {
       pointsOn={false}
       push={push.data}
       tasks={NO_TASKS}
+      work={NO_WORK}
       report={null}
       now={now}
     />
@@ -1073,6 +1132,7 @@ function HeadTeam() {
   const departments = useDepartments();
   const mine = useMyBranch(userId);
   const loads = useTeamLoads();
+  const work = useTeamWork();
   const tasks = useHeadTasks(userId, mine.reach, Boolean(mine.department));
   const head = useMemo<HeadScope | null>(
     () => (mine.department ? { department: mine.department, tree: mine.reach.departments, branch: mine.branch } : null),
@@ -1109,6 +1169,7 @@ function HeadTeam() {
       pointsOn={false}
       push={undefined}
       tasks={tasks.data ?? NO_TASKS}
+      work={work.data?.rows ?? NO_WORK}
       report={null}
       now={now}
     />

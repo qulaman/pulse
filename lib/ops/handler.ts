@@ -36,7 +36,15 @@ type ActionSpec<TBody extends Write> = {
   target: (scope: Scope<TBody>) => Json;
   /** A repeat's answer from the journal's `result`; `duplicate: true` is added here. Default: as kept. */
   replay?: (result: JournalResult, scope: Scope<TBody> & { service: OpsClient }) => unknown;
+  /**
+   * A refusal the body alone decides (R13: «Руководитель» only from «Структура»), said before a
+   * ticket is taken — nothing reaches the journal or the base: `[status, code, words]`, or null.
+   */
+  refusal?: (scope: Scope<TBody>) => OpsRefusal | null;
 };
+
+/** A route's own refusal: `[status, code, message_ru]`. */
+export type OpsRefusal = readonly [status: number, code: string, message: string];
 
 export type OpsContext<TBody, TTicket> = Scope<TBody> & {
   req: Request;
@@ -103,6 +111,8 @@ export function withOps(
       let ticket: string | null = null;
       if ("action" in spec) {
         const scope = { body: body as Write, params };
+        const refused = spec.refusal?.(scope);
+        if (refused) return refuse(...refused);
         const outcome = await opsRpc(db, "ops_ticket", {
           p_action: spec.action,
           p_company: spec.company(scope),

@@ -17,15 +17,16 @@ import { When } from "@/components/desk/ui/When";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { useEmployeeControls } from "@/components/tasks/list/useEmployeeControls";
 import { Button } from "@/components/ui/Button";
-import { firstHeadTab, headPartFor, headReasons, headTabOf, ownMainMove, ownSections, OWN_TAB_LABEL, OWN_TABS, parseOwnTab } from "@/lib/desk/head";
+import { firstHeadTab, headPartFor, headReasons, headTabOf, ownMainMove, ownSections, OWN_TAB_LABEL, OWN_TABS, parseOwnTab, suggestionFit } from "@/lib/desk/head";
 import { rowKeys, rowMoves, tableSections, groupOf, loadStateOf, type Move } from "@/lib/desk/tasks";
 import { isPlainKey } from "@/lib/desk/keys";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { useGoneIds, usePeople } from "@/lib/people/queries";
+import { useDelegatingStore } from "@/lib/tasks/delegating";
 import { delegatesByParent } from "@/lib/tasks/department";
-import { useBossWords, useHeadTasks } from "@/lib/tasks/department-queries";
+import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import { decisionsOf, defaultHeadView, departmentLane, HEAD_TAB_LABEL, headViewOf, type HeadView } from "@/lib/tasks/head-view";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { useTaskActions } from "@/lib/tasks/mutations";
@@ -38,11 +39,11 @@ import { useNow } from "@/lib/useNow";
 
 import type { BoardTask } from "@/lib/pulse/board";
 import type { Department } from "@/lib/people/org";
-import type { Reach } from "@/lib/tasks/department";
+import type { HeadTree, Reach } from "@/lib/tasks/department";
 import type { EmployeeTab } from "@/lib/tasks/overview";
 
 import { taggedActions, usePanelFlow, useWidthBucket, writeParams } from "./flow";
-import { HeadOwnPanel, ownMenu } from "./HeadOwnPanel";
+import { HeadOwnPanel, ownMenu, type OwnDoing } from "./HeadOwnPanel";
 import { FailedScreen, LoadFailure } from "./LoadState";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { MiniButton, MoreButton } from "./RowMoves";
@@ -117,22 +118,34 @@ export function HeadTasksView({
   const actions = useTaskActions(me);
   const people = usePeople();
   const who = useMemo(() => ({ userId: me.userId, role: me.role }), [me.userId, me.role]);
-  const lane = useMemo(() => (rows ? departmentLane(rows, who, reach) : null), [rows, who, reach]);
+  // who is the nearest head of each task (R14, D-224): a group's work waits for its own head, not for him
+  const tree = useHeadTree();
+  const lane = useMemo(() => (rows ? departmentLane(rows, who, reach, tree) : null), [rows, who, reach, tree]);
   // the head's own orders delegated: who does each (D-223) — the subtasks are his department's work
   const delegates = useMemo(() => delegatesByParent(rows ?? NO_ROWS), [rows]);
 
   const chosen = headViewOf(params.get("view"));
   // the first look is decided once the department's work is read, and kept (the phone's rule)
   const [firstLook, setFirstLook] = useState<HeadView | null>(null);
-  if (firstLook === null && (lane || rowsFailed || !department)) setFirstLook(lane ? defaultHeadView(lane.all, who, reach) : "mine");
+  if (firstLook === null && (lane || rowsFailed || !department)) setFirstLook(lane ? defaultHeadView(lane.all, who, reach, tree) : "mine");
   // a task named by its id (a push, the phone's link `/tasks/<id>`) opens the part whose list holds it
   const ownIds = useMemo(() => new Set(own.map((task) => task.id)), [own]);
   const laneIds = useMemo(() => (lane ? new Set(lane.all.map((task) => task.id)) : null), [lane]);
   const view: HeadView = department ? headPartFor({ chosen, openId: params.get("id"), ownIds, laneIds, firstLook }) : "mine";
   const setView = (next: HeadView) => writeParams({ view: next, tab: null, group: null, id: null }, { type: "desk-switch" });
+  // a task named from the other part — the subtask from his own order («делает Ерлан»), the order
+  // from its subtask — opens in the part whose list holds it; the tabs of the two parts differ
+  const openTask = useCallback(
+    (id: string) => {
+      const part: HeadView | null = ownIds.has(id) ? "mine" : laneIds?.has(id) ? "department" : null;
+      if (part && part !== view) writeParams({ id, view: part, tab: null }, { type: "desk-switch" });
+      else writeParams({ id }, { type: "desk-pick" });
+    },
+    [ownIds, laneIds, view],
+  );
 
   const mineWaiting = own.filter((task) => awaitsMyMove(task, now)).length;
-  const decisions = lane ? decisionsOf(lane.all, who, reach).length : 0;
+  const decisions = lane ? decisionsOf(lane.all, who, reach, tree).length : 0;
 
   // «Новая задача»: `?new=1` — the palette and the key open it as the button does
   const giving = params.get("new") === "1";
@@ -185,14 +198,14 @@ export function HeadTasksView({
           <LoadFailure what="задачи отдела" offline={false} busy={false} onRetry={onRowsRetry} />
         ) : lane ? (
           // mounted once the work is read: its first tab is decided on what waits (`firstHeadTab`)
-          <HeadDepartment me={me} lane={lane} rows={rows ?? NO_ROWS} reach={reach} branch={branch} actions={actions} now={now} />
+          <HeadDepartment me={me} lane={lane} rows={rows ?? NO_ROWS} reach={reach} tree={tree} branch={branch} actions={actions} now={now} openAnywhere={openTask} />
         ) : (
           <p className="px-1 py-6 text-[14px] leading-5 text-muted" data-testid="desk-head-department-loading">
             Загружаю задачи отдела…
           </p>
         )
       ) : (
-        <HeadMine me={me} own={own} delegates={delegates} branch={branch} actions={actions} now={now} />
+        <HeadMine me={me} own={own} delegates={delegates} branch={branch} actions={actions} now={now} openTask={openTask} />
       )}
 
       {department ? (
@@ -220,6 +233,7 @@ function HeadMine({
   branch,
   actions,
   now,
+  openTask,
 }: {
   me: Me;
   own: readonly TaskWithPeople[];
@@ -227,6 +241,8 @@ function HeadMine({
   branch: ReadonlySet<string>;
   actions: ReturnType<typeof useTaskActions>;
   now: Date;
+  /** a task into the panel — one of «Отдел» switches the part */
+  openTask: (id: string) => void;
 }) {
   const params = useDeskParams();
   const openId = params.get("id");
@@ -240,10 +256,24 @@ function HeadMine({
     return by;
   }, [own]);
   const controls = useEmployeeControls({ actions, companyId: me.companyId, tasks: own, branch: branch.size > 0 ? branch : null, me });
-  const openTask = useCallback((id: string) => writeParams({ id }, { type: "desk-pick" }), []);
   const closeTask = useCallback(() => writeParams({ id: null }), []);
+  // «Делегировать» still in its «Отменить» window: the row steps its keys aside at the tap (D-223)
+  const delegating = useDelegatingStore((state) => state.byTask);
+  const doingOf = (taskId: string): OwnDoing => {
+    const live = delegates.get(taskId);
+    if (live) return { id: live.id };
+    return delegating[taskId] ? { id: null } : null;
+  };
   const menuOf = (task: TaskWithPeople) =>
-    ownMenu(task, { me, branch, delegated: delegates.has(task.id), press: controls.press, canPass: controls.canPass(task), onOpen: () => openTask(task.id) });
+    ownMenu(task, {
+      me,
+      branch,
+      doing: doingOf(task.id),
+      press: controls.press,
+      canPass: controls.canPass(task),
+      onOpen: () => openTask(task.id),
+      onTakeBack: (id) => actions.revoke(id),
+    });
 
   const columns: Column<TaskWithPeople>[] = [
     {
@@ -252,7 +282,7 @@ function HeadMine({
       width: "minmax(200px,1fr)",
       render: (task) => {
         const doer = delegates.get(task.id);
-        const move = ownMainMove(task);
+        const move = ownMainMove(task, doingOf(task.id) !== null);
         return (
           // `w-full`: the first cell of the desk's table is a flex box (the mark's slot) — the title's
           // container must not shrink to nothing in it
@@ -359,7 +389,7 @@ function HeadMine({
             me={me}
             actions={actions}
             now={now}
-            delegated={delegates.has(openId)}
+            delegate={delegates.get(openId) ?? null}
             branch={branch}
             controls={controls}
             onOpenTask={openTask}
@@ -379,17 +409,23 @@ function HeadDepartment({
   lane,
   rows,
   reach,
+  tree,
   branch,
   actions,
   now,
+  openAnywhere,
 }: {
   me: Me;
   lane: { all: BoardTask[]; quiet: ReadonlySet<string> } | null;
   rows: readonly BoardTask[];
   reach: Reach;
+  /** the structure the nearest-head rule reads (`useHeadTree`); undefined — not read yet */
+  tree: HeadTree | undefined;
   branch: ReadonlySet<string>;
   actions: ReturnType<typeof useTaskActions>;
   now: Date;
+  /** a task named from the panel (the head's own order over a subtask): «Мои дела» when it is his */
+  openAnywhere: (id: string) => void;
 }) {
   const params = useDeskParams();
   const panel = useDeskPanel();
@@ -401,7 +437,8 @@ function HeadDepartment({
   const all = lane?.all ?? NO_ROWS;
   const quiet = lane?.quiet ?? NONE;
   const who = useMemo(() => ({ userId: me.userId, role: me.role }), [me.userId, me.role]);
-  const reasons = useMemo(() => headReasons(all, who, reach, now), [all, who, reach, now]);
+  // «Ждут меня» — where he is the nearest head (R14); a group's work stands «У отдела», his to decide still
+  const reasons = useMemo(() => headReasons(all, who, reach, now, tree), [all, who, reach, now, tree]);
   const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const tabOf = useCallback((task: TaskWithPeople) => headTabOf(task, reasons.get(task.id) ?? null), [reasons]);
 
@@ -458,7 +495,9 @@ function HeadDepartment({
   const movesOf = (task: TaskWithPeople): Move[] => {
     if (quiet.has(task.id)) return [];
     const row = byId.get(task.id);
-    return rowMoves(task, reasons.get(task.id) ?? null, { request: row?.time_request, suggestion: row?.suggestion, nudgedAt: row?.nudged_at }, now);
+    // the colleague a refusal suggests is one press only inside his branch (B-17): else the press asks whom
+    const { inside, outside } = suggestionFit(row?.suggestion, branch);
+    return rowMoves(task, reasons.get(task.id) ?? null, { request: row?.time_request, suggestion: inside ?? (outside ? { ...outside, outside: true } : null), nudgedAt: row?.nudged_at }, now);
   };
   const keysOf = (task: TaskWithPeople) => (quiet.has(task.id) ? [] : rowKeys(task, { request: Boolean(byId.get(task.id)?.time_request) }));
   const menuOf = (task: TaskWithPeople): MenuItem[] => acts.menu(task, { onOpenRow: () => openTask(task.id) });
@@ -585,7 +624,7 @@ function HeadDepartment({
             base={taggedActions(actions, flow.mark)}
             now={now}
             pointsEnabled={false}
-            onOpenTask={openTask}
+            onOpenTask={openAnywhere}
             onClose={closeTask}
             next={flow.next}
             focusToken={focus === openId ? 1 : 0}

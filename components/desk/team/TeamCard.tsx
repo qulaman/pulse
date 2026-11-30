@@ -13,13 +13,12 @@ import { useDepartments } from "@/lib/people/org-queries";
 import { cleanPhone, phoneHref } from "@/lib/people/phone";
 import { AVAILABILITY_LABEL, ROLE_LABEL, useUpdatePerson, type Person } from "@/lib/people/queries";
 import type { Health } from "@/lib/push/health";
-import type { TaskWithPeople } from "@/lib/tasks/queries";
 
 import { deskDraftOf, deskPatchOf, headPatchOf } from "./draft";
 import type { HeadScope } from "./head";
 import { CopyButton } from "./fields";
 import { CardFacts, PushBlock } from "./PersonDesk";
-import { OpenTasks } from "./PersonPeek";
+import { OpenTasks, type OpenList } from "./PersonPeek";
 import { PersonEditor } from "./PersonEditor";
 import { loadWords } from "./shared";
 import { stateTone, TileFace, tileState } from "./TeamGrid";
@@ -68,10 +67,12 @@ export function TeamCard({
   phone: string | null;
   /** the phones came: the editor starts from the real number, not an empty field */
   phonesReady: boolean;
+  /** The load as the viewer's alarm reads it (`alarmLoad`, R17). */
   load?: Load;
   /** a task of theirs not taken past the grace (the grid's `TileFacts.stale`) */
   stale?: boolean;
-  tasks: TaskWithPeople[];
+  /** The person's open work, whoever gave it (R17); null — the viewer reads nobody's tasks. */
+  tasks: OpenList | null;
   push?: Health;
   now: Date;
   tab: CardTab;
@@ -91,11 +92,11 @@ export function TeamCard({
   const access = head ? false : canChangeAccess(me, person);
   const works = person.is_active && person.role !== "tv";
   const showStats = director && crew && Boolean(stats);
-  const showTasks = (director || Boolean(head)) && works;
+  const showTasks = (director || Boolean(head)) && works && tasks !== null;
   // the page's order: the numbers, the work, the facts (D-194)
   const tabs = [
     ...(showStats ? [{ value: "stats" as const, label: "Показатели" }] : []),
-    ...(showTasks ? [{ value: "tasks" as const, label: "Задачи", count: tasks.length }] : []),
+    ...(showTasks && tasks ? [{ value: "tasks" as const, label: "Задачи", count: tasks.tasks.length }] : []),
     { value: "data" as const, label: editing ? "Данные · правка" : "Данные" },
   ];
   const current: CardTab = tabs.some((item) => item.value === tab) ? tab : tabs[0].value;
@@ -123,7 +124,7 @@ export function TeamCard({
             </h2>
           </Morph>
           <p className="team-card-line">
-            {[position, ROLE_LABEL[person.role], loose ? "без отдела" : null, person.is_active ? null : "не в команде"].filter(Boolean).join(" · ")}
+            {[position, ROLE_LABEL[person.role], loose ? "не ведёт отдел" : null, person.is_active ? null : "не в команде"].filter(Boolean).join(" · ")}
           </p>
           <p className="team-card-chips">
             {away ? (
@@ -165,7 +166,7 @@ export function TeamCard({
 
       <div key={current} className="team-card-body @container" data-testid={`team-card-${current}`}>
         {current === "stats" ? stats : null}
-        {current === "tasks" ? <OpenTasks tasks={tasks} personId={person.id} now={now} /> : null}
+        {current === "tasks" && tasks ? <OpenTasks list={tasks} now={now} /> : null}
         {current === "data" ? (
           <div className="grid items-start gap-x-10 gap-y-6 @min-[900px]:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
             <div className="min-w-0">
@@ -173,8 +174,8 @@ export function TeamCard({
                 <>
                   <CardFacts person={person} phone={phone} people={roster} />
                   {head ? (
-                    // a head: his own card is the profile's; who left is history (D-229)
-                    person.id === me.id ? <p className="pt-2 text-[12px] leading-4 text-muted">Свою карточку меняют в «Профиле»</p> : null
+                    // a head's own card is the director's and the secretary's to change (A-13, R12); who left is history (D-229)
+                    person.id === me.id ? <p className="pt-2 text-[12px] leading-4 text-muted">Свою карточку меняют директор и секретарь</p> : null
                   ) : (
                     <p className="pt-2 text-[12px] leading-4 text-muted">Карточку директора меняет только директор</p>
                   )}

@@ -48,6 +48,7 @@ export function TaskStatusCard({
   onDirectorKey,
   onEmployeeKey,
   onDeadline,
+  onlyIds = null,
 }: {
   task: TaskWithPeople;
   model: TaskDetailModel;
@@ -68,6 +69,8 @@ export function TaskStatusCard({
   onEmployeeKey: (action: EmployeeAction) => void;
   /** A tap on the deadline capsule (D-187): the director moves it, the assignee asks for time. */
   onDeadline?: () => void;
+  /** Whom the reader may give work to — a head's branch (D-222); absent — anybody (the director). */
+  onlyIds?: ReadonlySet<string> | null;
 }) {
   // the keys and notes of whoever runs the task — the director, or a head on the department's (D-222)
   const { isDirector, runs, mine, question, request, suggestion, waiting, tone, from, to, doing } = model;
@@ -207,7 +210,7 @@ export function TaskStatusCard({
 
       {/* the buttons of whoever runs it — the same as on the card */}
       {runs ? (
-        <DirectorKeys keys={keys} reason={model.reason} request={request} suggestion={suggestion} now={now} onPress={onDirectorKey} labels={SCREEN_LABEL} reach={reach} />
+        <DirectorKeys keys={keys} reason={model.reason} request={request} suggestion={suggestion} now={now} onPress={onDirectorKey} labels={SCREEN_LABEL} reach={reach} onlyIds={onlyIds} />
       ) : null}
       {canReact ? <ReactionBar taskId={task.id} pointsEnabled={pointsEnabled} className="mt-3" /> : null}
       {/* only the holder answers: a head opening the director's order to their person reads it, no more */}

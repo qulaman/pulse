@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { BoardTask } from "@/lib/pulse/board";
 
+import { doerBelow } from "./department";
 import { taskKeys, type TaskRow, type TaskWithPeople } from "./query-core";
 
 /* -------------------------------------------------------------------------- */
@@ -44,6 +45,18 @@ export function cachedTask(queryClient: QueryClient, taskId: string): TaskWithPe
     }
   }
   return undefined;
+}
+
+/**
+ * Who does the work of a task passed down, as the phone's caches know it (`doerBelow`, D-223): the
+ * board, a department's list, the task's own subtasks. Null — no live subtask is held anywhere.
+ */
+export function cachedDoer(queryClient: QueryClient, taskId: string): TaskWithPeople | null {
+  const rows: TaskWithPeople[] = [];
+  for (const [, data] of queryClient.getQueriesData<unknown>({ queryKey: taskKeys.root })) {
+    if (Array.isArray(data)) for (const task of data as TaskWithPeople[]) if (task?.delegated_from) rows.push(task);
+  }
+  return doerBelow(rows, taskId);
 }
 
 export function snapshotTasks(queryClient: QueryClient) {

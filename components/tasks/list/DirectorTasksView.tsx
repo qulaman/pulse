@@ -34,10 +34,10 @@ import {
   type Section,
 } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { purgeWords } from "@/lib/tasks/status-text";
 import { useSearchHold } from "@/lib/ui/searchHold";
 
-import { delegatesByParent, isDirectorTask } from "@/lib/tasks/department";
+import { delegatesByParent, doerBelow, isDirectorTask } from "@/lib/tasks/department";
 import { HEAD_TAB_LABEL, headScreen, quietWord } from "@/lib/tasks/head-view";
 import type { Me } from "@/lib/tasks/queries";
 
@@ -78,6 +78,7 @@ export function DirectorTasksView({
   departments,
   viewer = null,
   quiet = NONE,
+  far = NONE,
   title = "Задачи",
   switcher,
   onlyIds = null,
@@ -121,6 +122,11 @@ export function DirectorTasksView({
   viewer?: Pick<Me, "userId" | "role"> | null;
   /** Tasks the reader sees and does not run — what else the head's people hold: quiet, «от директора» / «от Марата», no keys. */
   quiet?: ReadonlySet<string>;
+  /**
+   * Tasks the reader runs where a nearer head decides — a group with a head of its own (D-224): «У
+   * отдела» with their keys, but no reason — not in «Ждут меня», not in the number, not in the status screen.
+   */
+  far?: ReadonlySet<string>;
   title?: string;
   /** Under the title: the head's «Мои дела · Отдел». */
   switcher?: ReactNode;
@@ -164,14 +170,14 @@ export function DirectorTasksView({
   const reasons = useMemo(() => {
     const map = new Map<string, DeskReason>();
     for (const task of all) {
-      // a task the reader does not run waits for nobody's move here (D-224)
-      if (quiet.has(task.id)) continue;
+      // a task the reader does not run, or one a group's own head decides, waits for nobody's move here (D-224)
+      if (quiet.has(task.id) || far.has(task.id)) continue;
       const row = rows.get(task.id);
       const reason = reasonFor(task, row?.question, now, Boolean(row?.time_request));
       if (reason) map.set(task.id, reason);
     }
     return map;
-  }, [all, rows, now, quiet]);
+  }, [all, rows, now, quiet, far]);
 
   // whose pushes do not reach them (D-114): an order to them needs the director at once (D-194)
   const health = usePushHealth();
@@ -180,11 +186,13 @@ export function DirectorTasksView({
 
   const people = useMemo(() => peopleLoad(all, reasons), [all, reasons]);
   const scoped = useMemo(() => (personId ? all.filter((task) => task.assignee_id === personId) : all), [all, personId]);
-  // the verdict counts only what the reader runs (D-224): the director's orders to a head's people are seen, not heard
+  // the verdict counts only what the reader runs and is called by (D-224): the director's orders to a
+  // head's people are seen, not heard; a group's work its own head is called by is not the head above's alarm
   const screen = useMemo(() => {
-    const said = directorScreen(quiet.size > 0 ? scoped.filter((task) => !quiet.has(task.id)) : scoped, reasons, now, { noPush });
+    const heard = quiet.size > 0 || far.size > 0 ? scoped.filter((task) => !quiet.has(task.id) && !far.has(task.id)) : scoped;
+    const said = directorScreen(heard, reasons, now, { noPush });
     return head ? headScreen(said) : said;
-  }, [scoped, reasons, now, noPush, quiet, head]);
+  }, [scoped, reasons, now, noPush, quiet, far, head]);
   const found = useMemo(() => scoped.filter((task) => matchesQuery(task, query)), [scoped, query]);
 
   const piles = useMemo(() => {
@@ -247,6 +255,8 @@ export function DirectorTasksView({
     now,
     viewer: head ? viewer : null,
     onlyIds,
+    // «Удалить» of a task passed down names who does its work — down the chain, from the board
+    doerOf: (id) => doerBelow(board, id)?.assignee?.full_name,
   });
   const { press, answer } = controls;
 
@@ -272,7 +282,9 @@ export function DirectorTasksView({
     : null;
 
   const person = personId ? people.find((p) => p.id === personId) : undefined;
-  const closedLoaded = all.filter((task) => task.status === "done" || task.status === "revoked" || task.status === "declined").length;
+  // the director's lane only: a vacant branch's refusal joins the list to be decided, but it is a
+  // department's task, and «Очистить закрытые» leaves the departments' tasks alone (`purge_closed_tasks`)
+  const closedLoaded = given.filter((task) => task.status === "done" || task.status === "revoked" || task.status === "declined").length;
   // the server's count: the list holds the latest pages only, the purge takes all of them
   const closedCount = Math.max(closedLoaded, closedPages?.total ?? 0);
   const moreClosed = closedPages !== undefined && closedCount > closedLoaded;
@@ -286,6 +298,7 @@ export function DirectorTasksView({
       attention={screen.attention}
       onWorking={() => setTab("working")}
       workingLabel={labels.working}
+      head={head}
     />
   );
 
@@ -397,6 +410,7 @@ export function DirectorTasksView({
               onMore={controls.more}
               delegate={delegates.get(task.id) ?? null}
               vacant={vacant.get(task.id) ?? null}
+              onlyIds={head ? onlyIds : null}
             />
           )}
         />
@@ -465,8 +479,7 @@ export function DirectorTasksView({
 
       <Sheet open={purgeAsk} onClose={() => setPurgeAsk(false)} title="Очистить закрытые">
         <p className="text-[16px] leading-[22px] text-muted">
-          Удалить {closedCount} {pluralRu(closedCount, ["закрытую задачу", "закрытые задачи", "закрытых задач"])} насовсем, вместе с перепиской? Отказы
-          тоже уйдут. Начисленные очки останутся.
+          {purgeWords(closedCount, (departments?.lines.length ?? 0) > 0)}
         </p>
         <div className="mt-4 flex gap-2">
           <Button variant="danger" block loading={purgePending} onClick={() => onPurge?.(() => setPurgeAsk(false))}>
@@ -489,9 +502,12 @@ function EmptyState({
   attention,
   onWorking,
   workingLabel,
+  head,
 }: {
   /** «У команды», or «У отдела» on a head's «Отдел» */
   workingLabel: string;
+  /** a head reads the screen: his tasks are given by the form, not by voice (D-227) */
+  head: boolean;
   tab: DirectorTab;
   query: string;
   nothingAtAll: boolean;
@@ -504,8 +520,11 @@ function EmptyState({
     return (
       <div className="flex flex-col items-center rounded-[20px] border border-border/70 px-6 py-10 text-center">
         <Mascot state="calm" size={64} />
-        <p className="mt-4 font-display text-[17px] font-semibold">Пока ничего не отправлено</p>
-        <p className="mt-1 text-[14px] leading-[19px] text-muted">Задача — голосом: потяните маскота на Пульсе вниз и скажите, что сделать</p>
+        {/* a head gives tasks by hand, never by voice (D-227): the way is the form behind «+» */}
+        <p className="mt-4 font-display text-[17px] font-semibold">{head ? "В отделе пока нет задач" : "Пока ничего не отправлено"}</p>
+        <p className="mt-1 text-[14px] leading-[19px] text-muted">
+          {head ? "Новая задача — «+» вверху: кому, что сделать и к какому сроку" : "Задача — голосом: потяните маскота на Пульсе вниз и скажите, что сделать"}
+        </p>
       </div>
     );
   }

@@ -253,10 +253,11 @@ select lives_ok(
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"07400000-0000-0000-0000-0000000000a6","role":"authenticated"}';
-select lives_ok(
+select throws_ok(
   $$ update profiles set full_name = 'Айгуль Новая pgtap-074', position = 'Продавец', aliases = array['Айка'], availability = 'sick'
       where id = '07400000-0000-0000-0000-0000000000a6' $$,
-  'an employee writes her name, nicknames, position and presence'
+  'P0001', 'forbidden_field_update',
+  'an employee writes neither her name, nicknames, position nor presence: no screen of hers does (D-229, 20261201110000)'
 );
 do $do$
 declare
@@ -331,8 +332,8 @@ reset role;
 select is(
   (select array[p.full_name, p.position, p.availability::text, coalesce(p.telegram_chat_id::text, '-'), p.settings::text]
      from profiles p where p.id = '07400000-0000-0000-0000-0000000000a6'),
-  array['Айгуль Новая pgtap-074', 'Продавец', 'sick', '-', '{}'],
-  'her card holds what she may write and nothing else'
+  array['Айгуль pgtap-074', null, 'active', '-', '{}'],
+  'her card holds nothing she wrote herself'
 );
 set local request.jwt.claims = '{}';
 update profiles set availability = 'active' where id = '07400000-0000-0000-0000-0000000000a6';
@@ -419,7 +420,7 @@ select is(
   (select array_agg(p.full_name || ':' || t.rule_code || ':' || t.amount order by p.full_name, t.rule_code)
      from point_transactions t join profiles p on p.id = t.user_id
     where t.task_id in ('07400000-0000-0000-0000-000000000202', (select (r->>'child_task_id')::uuid from r074 where k = 'late'))),
-  array['Айгуль Новая pgtap-074:late:-5', 'Айгуль Новая pgtap-074:quick_accept:1', 'Марат pgtap-074:late:-5'],
+  array['Айгуль pgtap-074:late:-5', 'Айгуль pgtap-074:quick_accept:1', 'Марат pgtap-074:late:-5'],
   'the late one stays on the head too: he answers for the deadline'
 );
 -- recalled, then done by the head himself: paid as before
@@ -617,7 +618,7 @@ begin
     perform set_config('request.jwt.claims', '{"sub":"07400000-0000-0000-0000-0000000000a3","role":"authenticated"}', true);
     insert into tasks (company_id, author_id, assignee_id, title, status, deadline)
     values ('07400000-0000-0000-0000-000000000a00', '07400000-0000-0000-0000-0000000000a3', '07400000-0000-0000-0000-0000000000a7',
-            'Круг pgtap-074 ' || i, 'sent', now() + interval '3 day')
+            'Круг pgtap-074', 'sent', now() + interval '3 day')
     returning id into v_id;
     insert into r074 values ('loop' || i, jsonb_build_object('id', v_id));
     perform set_config('request.jwt.claims', '{"sub":"07400000-0000-0000-0000-0000000000a7","role":"authenticated"}', true);
@@ -662,7 +663,7 @@ begin
     perform set_config('request.jwt.claims', '{"sub":"07400000-0000-0000-0000-0000000000a0","role":"authenticated"}', true);
     insert into tasks (company_id, author_id, assignee_id, title, status, deadline)
     values ('07400000-0000-0000-0000-000000000a00', '07400000-0000-0000-0000-0000000000a0', '07400000-0000-0000-0000-0000000000a6',
-            'Отказ pgtap-074 ' || i, 'sent', now() + interval '3 day')
+            'Отказ pgtap-074', 'sent', now() + interval '3 day')
     returning id into v_id;
     insert into r074 values ('dec' || i, jsonb_build_object('id', v_id));
     perform set_config('request.jwt.claims', '{"sub":"07400000-0000-0000-0000-0000000000a6","role":"authenticated"}', true);
@@ -709,7 +710,7 @@ select lives_ok(
 );
 reset role;
 select is(
-  (select array[(select array_agg(t.user_id::text || ':' || t.rule_code || ':' || t.amount)
+  (select array[(select array_agg(t.user_id::text || ':' || t.rule_code || ':' || t.amount order by t.user_id)
                    from point_transactions t
                   where t.task_id in ('07400000-0000-0000-0000-000000000208', (select (r->>'child_task_id')::uuid from r074 where k = 'empty')))::text,
                 (select c.status::text from tasks c where c.id = (select (r->>'child_task_id')::uuid from r074 where k = 'empty')),
@@ -718,8 +719,8 @@ select is(
                     and m.type = 'status_change' and m.meta->>'new_status' = 'done')::text,
                 (select count(*) from notification_deliveries d
                   where d.task_id = (select (r->>'child_task_id')::uuid from r074 where k = 'empty') and d.event_kind = 'done')::text]),
-  array['{07400000-0000-0000-0000-0000000000a2:early:5}', 'revoked', '0', '0'],
-  'his own work is his; the empty hand-in is paid nothing, accepted by nobody, no «Принято» pushed'
+  array['{07400000-0000-0000-0000-0000000000a2:early:5,07400000-0000-0000-0000-0000000000a7:quick_accept:1}', 'revoked', '0', '0'],
+  'his own work is his; the empty hand-in is paid nothing for its deadline (its «быстро принял» — a new order taken at once), accepted by nobody, no «Принято» pushed'
 );
 
 -- ---------------------------------------------------------------------------

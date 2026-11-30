@@ -184,8 +184,11 @@ export function fixtures(now: number = Date.now()) {
     task({ title: "Встретить машину с плиткой", by: "director", to: "aigul", status: "accepted", accepted: -200, created: -260, deadline: 6 * 60 }),
     task({ title: "Разобрать возвраты", by: "marat", to: "stas", status: "done", dept: DEPT.sales, accepted: -5000, completed: -4300, closed: -4200, created: -6000 }),
     task({ title: passed.title, by: "director", to: "aigul", status: "accepted", accepted: -280, created: -300 }),
+    // a refusal suggesting Ерлан of «Склад» — outside Марат's branch: «Передать…» asks whom (B-17)
+    task({ title: "Привезти образцы плитки со склада", by: "marat", to: "aigul", status: "declined", dept: DEPT.sales, created: -500, closed: -20 }),
   ];
-  const copy = work[work.length - 1];
+  const copy = work[work.length - 2];
+  const outside = work[work.length - 1];
 
   const message = (taskId: string, sender: Who, minutes: number, content: string, meta: Record<string, unknown>, type: TaskMessage["type"] = "system", seq = 1): TaskMessage =>
     ({ id: id(++n), company_id: COMPANY, task_id: taskId, sender_id: P[sender], sender: { full_name: NAME[sender] }, type, content, meta, file_path: null, seq, created_at: at(minutes) as string }) as TaskMessage;
@@ -202,7 +205,20 @@ export function fixtures(now: number = Date.now()) {
   };
 
   const board = (row: TaskWithPeople): BoardTask =>
-    ({ ...row, question: null, question_id: null, question_at: null, decline_reason: row.status === "declined" ? "Поставщик не даёт скидку больше 3%" : null, time_request: null, suggestion: null, nudged_at: null, partial: false, rework_comment: null, last_message: null, seen_seq: 0 }) as BoardTask;
+    ({
+      ...row,
+      question: null,
+      question_id: null,
+      question_at: null,
+      decline_reason: row.id === outside.id ? "Это к складу" : row.status === "declined" ? "Поставщик не даёт скидку больше 3%" : null,
+      time_request: null,
+      suggestion: row.id === outside.id ? { id: P.erlan, name: NAME.erlan } : null,
+      nudged_at: null,
+      partial: false,
+      rework_comment: null,
+      last_message: null,
+      seen_seq: 0,
+    }) as BoardTask;
 
   return { own, rows: work.map(board), messages, all: [...own, ...work], kp, kpChild, passed, copy };
 }

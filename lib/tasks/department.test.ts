@@ -3,14 +3,22 @@ import { describe, expect, it } from "vitest";
 import {
   awaitsDirector,
   awaitsMyDecision,
+  batchesOf,
   canDelegate,
   delegatesByParent,
+  doerBelow,
+  fromDirectorLane,
   headOverTask,
   isDepartmentTask,
   isDirectorTask,
+  isNearestHead,
+  LINK_BATCH,
+  linksWanted,
   NO_REACH,
+  oneMarkPerWork,
   ownsNoise,
   runsTask,
+  waitsForHead,
   type Reach,
 } from "./department";
 
@@ -168,6 +176,81 @@ describe("awaitsDirector / headOverTask", () => {
   });
 });
 
+describe("isNearestHead / waitsForHead — the head above a group is not called by the group's work", () => {
+  // «Продажи» (Марат) › «Опт» (Дина) › «Розница» (nobody); «Склад» — nobody
+  const tree = {
+    departments: [
+      { id: "sales", head_id: "marat", parent_id: null },
+      { id: "opt", head_id: "dina", parent_id: "sales" },
+      { id: "retail", head_id: null, parent_id: "opt" },
+      { id: "store", head_id: null, parent_id: null },
+    ],
+    people: [
+      { id: "marat", is_active: true },
+      { id: "dina", is_active: true },
+    ],
+  };
+  const reachOf = { people: new Set(["erlan", "dina", "aigul"]), departments: new Set(["sales", "opt", "retail"]) };
+  const optReach = { people: new Set(["aigul"]), departments: new Set(["opt", "retail"]) };
+  const task = (department_id: string | null, change: Record<string, unknown> = {}) => ({
+    department_id,
+    author_id: "x",
+    assignee_id: "aigul",
+    status: "pending_review" as const,
+    ...change,
+  });
+
+  it("the group's own head is the nearest; the head above is not", () => {
+    expect(isNearestHead(task("opt"), dina, tree)).toBe(true);
+    expect(isNearestHead(task("opt"), marat, tree)).toBe(false);
+    // a group with nobody heading it answers to the head above it
+    expect(isNearestHead(task("retail"), dina, tree)).toBe(true);
+    expect(isNearestHead(task("retail"), marat, tree)).toBe(false);
+    expect(isNearestHead(task("sales"), marat, tree)).toBe(true);
+  });
+
+  it("the group's head handing in his own work: the head above is the nearest", () => {
+    expect(isNearestHead(task("opt", { assignee_id: "dina" }), marat, tree)).toBe(true);
+    expect(isNearestHead(task("opt", { assignee_id: "dina" }), dina, tree)).toBe(false);
+  });
+
+  it("the group's head has left: the head above is the nearest again", () => {
+    const gone = { ...tree, people: [{ id: "marat", is_active: true }, { id: "dina", is_active: false }] };
+    expect(isNearestHead(task("opt"), marat, gone)).toBe(true);
+  });
+
+  it("never the director's lane, never the director, never without the tree", () => {
+    expect(isNearestHead(task(null), marat, tree)).toBe(false);
+    expect(isNearestHead(task("sales"), director, tree)).toBe(false);
+    expect(isNearestHead(task("sales"), marat, null)).toBe(false);
+  });
+
+  it("waits for the head: handed in, refused, a question or a request for time in work — where he is the nearest head", () => {
+    expect(waitsForHead(task("sales"), marat, reachOf, tree)).toBe(true);
+    expect(waitsForHead(task("sales", { status: "declined" }), marat, reachOf, tree)).toBe(true);
+    expect(waitsForHead(task("sales", { status: "accepted", question: "Какой адрес?" }), marat, reachOf, tree)).toBe(true);
+    expect(waitsForHead(task("sales", { status: "rework", time_request: { proposed: "2026-12-02T10:00:00Z" } }), marat, reachOf, tree)).toBe(true);
+    // a late task is the doer's move; a question on a closed task is nobody's
+    expect(waitsForHead(task("sales", { status: "accepted", deadline: "2026-11-01T00:00:00Z" }), marat, reachOf, tree)).toBe(false);
+    expect(waitsForHead(task("sales", { status: "done", question: "?" }), marat, reachOf, tree)).toBe(false);
+  });
+
+  it("the group's hand-in waits for the group's head, not the head above — who still runs it", () => {
+    expect(waitsForHead(task("opt"), dina, optReach, tree)).toBe(true);
+    expect(waitsForHead(task("opt"), marat, reachOf, tree)).toBe(false);
+    expect(runsTask(task("opt"), marat, reachOf)).toBe(true);
+    // no tree given: the wider rule of who runs it
+    expect(waitsForHead(task("opt"), marat, reachOf)).toBe(true);
+  });
+
+  it("not the head's own work, not a task he does not run", () => {
+    expect(waitsForHead(task("sales", { assignee_id: "marat" }), marat, reachOf, tree)).toBe(false);
+    expect(waitsForHead(task("store"), marat, reachOf, tree)).toBe(false);
+    expect(waitsForHead(task(null), marat, reachOf, tree)).toBe(false);
+    expect(waitsForHead(task("sales"), director, NO_REACH, tree)).toBe(false);
+  });
+});
+
 describe("delegatesByParent", () => {
   const row = (id: string, delegated_from: string | null, status: "sent" | "accepted" | "done" | "revoked" | "declined", created_at: string) => ({
     id,
@@ -192,6 +275,94 @@ describe("delegatesByParent", () => {
   it("of two rows the newest wins", () => {
     const map = delegatesByParent([row("old", "p1", "sent", "2026-11-29T09:00:00Z"), row("new", "p1", "sent", "2026-11-29T11:00:00Z")]);
     expect(map.get("p1")?.id).toBe("new");
+  });
+});
+
+describe("fromDirectorLane — the director's own work passed down is his, not a department's", () => {
+  const links = new Map([
+    ["p", { department_id: null, delegated_from: null }],
+    ["s1", { department_id: "sales", delegated_from: "p" }],
+    ["s2", { department_id: "opt", delegated_from: "s1" }],
+    ["d", { department_id: "sales", delegated_from: null }],
+    ["e1", { department_id: "opt", delegated_from: "d" }],
+    ["loop-a", { department_id: "sales", delegated_from: "loop-b" }],
+    ["loop-b", { department_id: "sales", delegated_from: "loop-a" }],
+  ]);
+  const lookup = (id: string) => links.get(id);
+
+  it("a subtask of the director's task, at any depth of the chain", () => {
+    expect(fromDirectorLane({ delegated_from: "p" }, lookup)).toBe(true);
+    expect(fromDirectorLane({ delegated_from: "s1" }, lookup)).toBe(true);
+  });
+
+  it("a department's own work passed down, a plain task, an unknown link, a loop — stay the department's", () => {
+    expect(fromDirectorLane({ delegated_from: "d" }, lookup)).toBe(false);
+    expect(fromDirectorLane({ delegated_from: "e1" }, lookup)).toBe(false);
+    expect(fromDirectorLane({ delegated_from: null }, lookup)).toBe(false);
+    expect(fromDirectorLane({ delegated_from: "gone" }, lookup)).toBe(false);
+    expect(fromDirectorLane({ delegated_from: "loop-a" }, lookup)).toBe(false);
+  });
+});
+
+describe("reading the links up a chain", () => {
+  it("asks for what the rows came from and nothing known, each once", () => {
+    const rows = [{ delegated_from: "p" }, { delegated_from: "p" }, { delegated_from: "s1" }, { delegated_from: null }];
+    expect(linksWanted(rows, new Map([["s1", {}]]))).toEqual(["p"]);
+    expect(linksWanted([], new Map())).toEqual([]);
+  });
+
+  it("in reads of a hundred ids, in order, the last one shorter", () => {
+    const ids = Array.from({ length: 250 }, (_, index) => `t${index}`);
+    const batches = batchesOf(ids);
+    expect(LINK_BATCH).toBe(100);
+    expect(batches.map((batch) => batch.length)).toEqual([100, 100, 50]);
+    expect(batches.flat()).toEqual(ids);
+    expect(batchesOf(ids.slice(0, 100))).toHaveLength(1);
+    expect(batchesOf([])).toEqual([]);
+    expect(batchesOf(["a", "b", "c"], 2)).toEqual([["a", "b"], ["c"]]);
+    expect(batchesOf(["a", "b"], 0)).toEqual([["a"], ["b"]]);
+  });
+});
+
+describe("oneMarkPerWork — a head's circle draws one arc per work", () => {
+  const parents = new Map([
+    ["s1", "p"],
+    ["s2", "s1"],
+    ["other", "elsewhere"],
+  ]);
+  const parentOf = (id: string) => parents.get(id) ?? null;
+  const row = (id: string) => ({ id });
+
+  it("a task and its subtask carried together are one work: the task above stays", () => {
+    expect(oneMarkPerWork([row("p"), row("s1")], parentOf).map((task) => task.id)).toEqual(["p"]);
+    expect(oneMarkPerWork([row("p"), row("s1"), row("s2")], parentOf).map((task) => task.id)).toEqual(["p"]);
+  });
+
+  it("a subtask whose task is not carried here is work of its own; unknown parents change nothing", () => {
+    expect(oneMarkPerWork([row("s1"), row("other"), row("x")], parentOf).map((task) => task.id)).toEqual(["s1", "other", "x"]);
+    expect(oneMarkPerWork([row("p"), row("s1")], () => undefined)).toHaveLength(2);
+  });
+});
+
+describe("doerBelow", () => {
+  const row = (id: string, delegated_from: string | null, status: "sent" | "accepted" | "done" | "revoked", assignee_id: string) => ({
+    id,
+    delegated_from,
+    status,
+    assignee_id,
+    created_at: "2026-11-29T10:00:00Z",
+  });
+
+  it("the person of the live subtask, down the whole chain", () => {
+    const rows = [row("s1", "p", "accepted", "dina"), row("s2", "s1", "accepted", "stas")];
+    expect(doerBelow(rows, "p")?.assignee_id).toBe("stas");
+    expect(doerBelow(rows, "s1")?.assignee_id).toBe("stas");
+  });
+
+  it("the chain stops where the work is closed; nobody below — null", () => {
+    expect(doerBelow([row("s1", "p", "accepted", "dina"), row("s2", "s1", "done", "stas")], "p")?.assignee_id).toBe("dina");
+    expect(doerBelow([row("s1", "p", "revoked", "dina")], "p")).toBeNull();
+    expect(doerBelow([], "p")).toBeNull();
   });
 });
 

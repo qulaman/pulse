@@ -12,6 +12,9 @@ import { pluralRu } from "@/lib/tasks/status-text";
 
 export type RosterView = "list" | "structure";
 
+/** The departments as a screen hands them down: the list once it has come, and how its read stands. */
+export type DepartmentsRead = { data: Department[] | undefined; isLoading: boolean; isLoadingError: boolean };
+
 const VIEWS: { key: RosterView; label: string }[] = [
   { key: "list", label: "Список" },
   { key: "structure", label: "Структура" },

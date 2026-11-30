@@ -10,12 +10,14 @@ import { peopleKeys, personSaveError, type Person } from "./queries";
 
 /**
  * A refusal of the structure's server (D-221), with its code — `name_taken`, `head_taken`,
- * `cycle`… — so the form says it under the field it is about, and its words.
+ * `cycle`… — so the form says it under the field it is about, and its words; `extra` — what the
+ * answer carries beside them (`has_open_tasks`: `open`, the counts, E-4).
  */
 export class DepartmentRefusal extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly extra: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -29,7 +31,10 @@ async function send(url: string, method: "POST" | "DELETE", body: Record<string,
     throw new DepartmentRefusal("offline", "Нет связи — попробуйте ещё раз");
   }
   const answer = (await res.json().catch(() => ({}))) as { error?: { code?: string; message_ru?: string } } & Record<string, unknown>;
-  if (!res.ok) throw new DepartmentRefusal(answer.error?.code ?? "failed", answer.error?.message_ru ?? fallback);
+  if (!res.ok) {
+    const { error, ...extra } = answer;
+    throw new DepartmentRefusal(error?.code ?? "failed", error?.message_ru ?? fallback, extra);
+  }
   return answer;
 }
 

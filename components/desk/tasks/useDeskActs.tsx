@@ -13,10 +13,14 @@ import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { takeOverWords } from "@/lib/desk/departments";
+import { outsideWords, suggestionFit } from "@/lib/desk/head";
 import { ACT_LABEL, isDangerAction, keyOfAction, rowKeys } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
+import { useDepartments } from "@/lib/people/org-queries";
 import { peopleQuery } from "@/lib/people/queries";
 import { useRecurrenceRules, useUpdateRule } from "@/lib/recurrence/queries";
+import { delegatesByParent } from "@/lib/tasks/department";
+import { useSubtasks } from "@/lib/tasks/department-queries";
 import type { DeskAction } from "@/lib/tasks/desk";
 import { canEdit } from "@/lib/tasks/edit";
 import { reassignNeedsDeadline, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
@@ -40,7 +44,7 @@ export type ActFrom = { at?: Anchor; scope?: Element | null };
 type Ask =
   | { kind: "deadline"; mode: "extend"; ids: string[]; anchor: Anchor; then?: () => void }
   | { kind: "deadline"; mode: "pass" | "reissue"; ids: [string]; anchor: Anchor; person: Picked; note: string }
-  | { kind: "people"; mode: "reassign" | "reissue"; ids: [string]; anchor: Anchor }
+  | { kind: "people"; mode: "reassign" | "reissue"; ids: [string]; anchor: Anchor; notice?: string }
   | { kind: "rework"; ids: [string] }
   | { kind: "revoke"; ids: string[]; then?: () => void }
   | { kind: "remove"; ids: [string] };
@@ -175,6 +179,8 @@ export function useDeskActs({
   /** May this hand do this to the task (a head's limits; the director may everything). */
   const allowed = (action: DeskAction | "reply" | "edit", task: TaskWithPeople) =>
     action === "open" || (!limits?.readOnly?.(task) && !limits?.hide?.includes(action as DeskAction));
+  /** The refusal's suggested colleague as this hand may take him up: a head only inside his branch (B-17). */
+  const suggestionOf = (taskId: string) => suggestionFit(flagsOf(taskId).suggestion, limits?.people);
   const press = (action: DeskAction | "reply" | "edit", task: TaskWithPeople, from?: ActFrom) => {
     if (!allowed(action, task)) return;
     switch (action) {
@@ -211,24 +217,30 @@ export function useDeskActs({
       case "retime":
         open({ kind: "deadline", mode: "extend", ids: [task.id], anchor: anchorFor(task.id, "extend", from) });
         return;
-      case "reassign":
-        open({ kind: "people", mode: "reassign", ids: [task.id], anchor: anchorFor(task.id, "reassign", from) });
+      case "reassign": {
+        // a refusal suggesting somebody outside a head's branch: the picker says why he is not there (B-17)
+        const { outside } = task.status === "declined" ? suggestionOf(task.id) : { outside: null };
+        open({ kind: "people", mode: "reassign", ids: [task.id], anchor: anchorFor(task.id, "reassign", from), notice: outside ? outsideWords(outside.name) : undefined });
         return;
+      }
       case "handoff": {
-        const suggestion = flagsOf(task.id).suggestion;
+        const { inside, outside } = suggestionOf(task.id);
         const anchor = anchorFor(task.id, "reassign", from);
-        if (!suggestion) open({ kind: "people", mode: "reassign", ids: [task.id], anchor });
-        else reassignTo(task, { id: suggestion.id, full_name: suggestion.name }, "", anchor);
+        // outside a head's branch the server refuses the one press: his own people to choose from, and why
+        if (!inside) open({ kind: "people", mode: "reassign", ids: [task.id], anchor, notice: outside ? outsideWords(outside.name) : undefined });
+        else reassignTo(task, { id: inside.id, full_name: inside.name }, "", anchor);
         return;
       }
       case "reissue": {
         const anchor = anchorFor(task.id, "reissue", from);
-        // the same person only while he still works here — else the picker first (D-139)
+        // the same person only while he still works here — else the picker first (D-139); a head's
+        // only while the person is still of his branch: the new task is his «Новая задача» (B-5)
         void queryClient
           .ensureQueryData(peopleQuery)
           .catch(() => null)
           .then((people) => {
-            const left = people ? !people.some((person) => person.id === task.assignee_id && person.is_active) : false;
+            const gone = people ? !people.some((person) => person.id === task.assignee_id && person.is_active) : false;
+            const left = gone || Boolean(limits?.people && !limits.people.has(task.assignee_id));
             if (!task.assignee_id || !task.assignee?.full_name || left) {
               open({ kind: "people", mode: "reissue", ids: [task.id], anchor });
               return;
@@ -257,11 +269,14 @@ export function useDeskActs({
    */
   const menu = (task: TaskWithPeople, { onOpenRow, extra = [] }: { onOpenRow?: () => void; extra?: MenuItem[] } = {}): MenuItem[] => {
     const flags = flagsOf(task.id);
+    const { inside } = suggestionOf(task.id);
     const keys = rowKeys(task, { request: Boolean(flags.request) });
-    const all = allActionsFor(task, { request: Boolean(flags.request), suggestion: Boolean(task.status === "declined" && flags.suggestion) }).filter((action) => allowed(action, task));
+    // outside a head's branch the suggested colleague is no one press (B-17): the menu keeps one
+    // «Передать…», which asks whom among his people and says why
+    const all = allActionsFor(task, { request: Boolean(flags.request), suggestion: Boolean(task.status === "declined" && inside) }).filter((action) => allowed(action, task));
     const item = (action: DeskAction): MenuItem => ({
       key: action,
-      label: action === "handoff" && flags.suggestion ? `Передать · ${shortName(flags.suggestion.name)}` : ACT_LABEL[action],
+      label: action === "handoff" && inside ? `Передать · ${shortName(inside.name)}` : ACT_LABEL[action],
       hint: keyOfAction(action, keys),
       danger: isDangerAction(action),
       onSelect: () => press(action, task),
@@ -359,7 +374,8 @@ export function useDeskActs({
         </Popover>
       );
     } else if (ask.kind === "people") {
-      const suggestion = ask.mode === "reassign" && first.status === "declined" ? flagsOf(first.id).suggestion : null;
+      // the suggested colleague first — only one this hand may give the task to (B-17)
+      const suggestion = ask.mode === "reassign" && first.status === "declined" ? suggestionOf(first.id).inside : null;
       node = (
         <Popover key={`${ask.kind}:${ask.mode}`} open onClose={close} anchor={ask.anchor} width={320} label="Кому">
           <PersonPicker
@@ -369,7 +385,7 @@ export function useDeskActs({
             suggestedIds={suggestion ? [suggestion.id] : []}
             withNote={ask.mode === "reassign"}
             // a department's task passed on by the director becomes his (D-224); a head passes inside his branch
-            notice={ask.mode === "reassign" && !limits ? takeOverWords(first) : null}
+            notice={ask.notice ?? (ask.mode === "reassign" && !limits ? takeOverWords(first) : null)}
             onlyIds={limits?.people ?? null}
             onPick={(person, note) => (ask.mode === "reassign" ? reassignTo(first, person, note, ask.anchor) : reissueTo(first, person, ask.anchor))}
           />
@@ -385,6 +401,8 @@ export function useDeskActs({
             {remove ? TEXT.removeConfirm : count > 1 ? "Исполнители увидят, что задачи отозваны, а задачи останутся в истории. Отменить можно сразу — в уведомлении." : TEXT.revokeConfirm}
           </p>
           {count === 1 ? <p className="mt-2 line-clamp-2 text-[14px] font-medium leading-5">«{first.title}»</p> : null}
+          {/* the deletion takes the subtasks down the chain with it (R4): said before the press */}
+          {remove ? <RemovedWork taskId={first.id} /> : null}
           {!remove && reach ? (
             <p className="mt-2 text-[13px] leading-5 text-muted" data-testid="desk-confirm-reach">
               {reach[0].toUpperCase() + reach.slice(1)} — руководители увидят, что их отозвали вы
@@ -420,10 +438,42 @@ export function useDeskActs({
     }
   }
 
-  return { actions, press, answer, menu, bulk, node, asking: ask !== null };
+  return { actions, press, answer, menu, bulk, node, asking: ask !== null, suggestionOf };
 }
 
 export type DeskActs = ReturnType<typeof useDeskActs>;
+
+/** How deep a chain of passed-down work is followed for the name: a head, a group's head, a person. */
+const CHAIN_DEPTH = 4;
+
+/**
+ * «Удалится и работа, которую делает Ерлан» (R4): `delete_task` takes the task's open subtasks down the
+ * whole chain with it, so the «sure?» names who does the work at its bottom. Read only in a company
+ * with departments — without them there are no subtasks; nothing passed down — no line.
+ */
+function RemovedWork({ taskId }: { taskId: string }) {
+  const departments = useDepartments();
+  const has = (departments.data?.length ?? 0) > 0;
+  return has ? <ChainDoer taskId={taskId} depth={0} doer={null} /> : null;
+}
+
+/** One link of the chain: the live subtask of `taskId`, then its own — the last doer is named. */
+function ChainDoer({ taskId, depth, doer }: { taskId: string; depth: number; doer: string | null }) {
+  const subtasks = useSubtasks(taskId);
+  if (subtasks.isPending && depth > 0) return <DoerLine name={doer} />;
+  const live = delegatesByParent(subtasks.data ?? []).get(taskId);
+  if (live && depth < CHAIN_DEPTH) return <ChainDoer taskId={live.id} depth={depth + 1} doer={live.assignee?.full_name ?? doer} />;
+  return <DoerLine name={doer} />;
+}
+
+function DoerLine({ name }: { name: string | null }) {
+  if (name === null) return null;
+  return (
+    <p className="mt-2 text-[14px] leading-5 text-text" data-testid="desk-remove-doer">
+      Удалится и работа, которую делает {shortName(name) || "сотрудник"}
+    </p>
+  );
+}
 
 /** Esc twice within this to drop what was typed (В-12 з). */
 const ESC_ARM_MS = 4000;

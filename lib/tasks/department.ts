@@ -62,8 +62,17 @@ export function awaitsMyDecision(task: LaneTask & Pick<TaskRow, "status">, me: W
   return runsTask(task, me, reach);
 }
 
-type Headed = { id: string; head_id: string | null; parent_id: string | null };
-type Staff = { id: string; is_active: boolean };
+/** A department as the head rules read it: who heads it, what it sits in. */
+export type Headed = { id: string; head_id: string | null; parent_id: string | null };
+/** A person as the head rules read it: a head who has left heads nothing. */
+export type Staff = { id: string; is_active: boolean };
+
+/**
+ * The structure the nearest-head rule reads (`isNearestHead`): the company's departments and the
+ * people, for who has left. People not given (or not read yet) — every head counts as there: the
+ * database drops a head who leaves (`head_id → null`).
+ */
+export type HeadTree = { departments: readonly Headed[]; people?: readonly Staff[] };
 
 /**
  * Who runs a department's task: the nearest head up the tree from the task's department — never the
@@ -97,6 +106,38 @@ export function awaitsDirector(
   return headOverTask(task, departments, people) === null;
 }
 
+/**
+ * I am the nearest head of this task (D-224, a head above a group): a department's task whose nearest
+ * active head up the tree, its doer aside, is me — the very one `task_owner()` sends «На приёмку», «Не
+ * может», a question and «Просрочено» to. A head above a group that has a head of its own runs the
+ * group's work (`runsTask`) and may decide it, but it does not wait for him: it does not count, call or
+ * colour his screens — the number on «Дела», the app icon, «Ждут меня», Лента. The director's lane is
+ * never a head's; nobody is the nearest head of their own work. A tree not read yet names nobody.
+ */
+export function isNearestHead(task: Pick<TaskRow, "department_id" | "assignee_id">, me: Who, tree: HeadTree | null | undefined): boolean {
+  if (me.role !== "manager" || task.department_id == null || task.assignee_id === me.userId || !tree) return false;
+  return headOverTask(task, tree.departments, tree.people ?? []) === me.userId;
+}
+
+/** A task with what its thread asks (the board row's `question`, `time_request`). */
+export type AskingTask = LaneTask & Pick<TaskRow, "status"> & { question?: string | null; time_request?: unknown };
+
+const IN_WORK: ReadonlySet<TaskRow["status"]> = new Set(["sent", "accepted", "in_progress", "rework"]);
+
+/**
+ * The task waits for this head's move — the one rule of every number that says «ждут меня» on a
+ * head's screens (the «Дела» switch and tab, the app icon, Лента; D-224): handed in, refused, or in
+ * work with an open question or a request for time — what «Ждут меня» lists — on a task the head runs
+ * and is the nearest head of (`isNearestHead`). A late task is the doer's move and is not counted. No
+ * tree given — the wider rule of who runs it, as before the nearest head was known.
+ */
+export function waitsForHead(task: AskingTask, me: Who, reach: Reach, tree?: HeadTree | null): boolean {
+  if (me.role !== "manager" || task.assignee_id === me.userId || !runsTask(task, me, reach)) return false;
+  if (tree && !isNearestHead(task, me, tree)) return false;
+  if (task.status === "pending_review" || task.status === "declined") return true;
+  return IN_WORK.has(task.status) && (Boolean(task.question) || Boolean(task.time_request));
+}
+
 type Delegate = Pick<TaskRow, "id" | "delegated_from" | "status" | "assignee_id" | "created_at">;
 
 const CLOSED_DELEGATE: ReadonlySet<TaskRow["status"]> = new Set(["done", "revoked"]);
@@ -113,6 +154,76 @@ export function delegatesByParent<T extends Delegate>(tasks: readonly T[]): Map<
     if (!known || known.created_at < task.created_at) live.set(task.delegated_from, task);
   }
   return live;
+}
+
+/** A task's place in a chain of work passed down: its department and the task it came from. */
+export type ChainLink = Pick<TaskRow, "department_id" | "delegated_from">;
+
+/**
+ * The director's own work, passed down (D-223, D-224): a subtask whose chain of `delegated_from` climbs
+ * to a task of the director's lane. On the director's screens it is his task «Марат · делает Айгуль»
+ * already — a department's list shows it no second time. `lookup` — the tasks known up the chain; a
+ * link not known says no (the row stays shown).
+ */
+export function fromDirectorLane(task: Pick<TaskRow, "delegated_from">, lookup: (id: string) => ChainLink | undefined): boolean {
+  const seen = new Set<string>();
+  for (let at = task.delegated_from; at && !seen.has(at); ) {
+    seen.add(at);
+    const up = lookup(at);
+    if (!up) return false;
+    if (up.department_id == null) return true;
+    at = up.delegated_from;
+  }
+  return false;
+}
+
+/** The tasks up the chain still to read: what the rows came from and the known ones do not hold, each once. */
+export function linksWanted(rows: readonly Pick<TaskRow, "delegated_from">[], known: ReadonlyMap<string, unknown>): string[] {
+  const ids = new Set<string>();
+  for (const row of rows) if (row.delegated_from && !known.has(row.delegated_from)) ids.add(row.delegated_from);
+  return [...ids];
+}
+
+/** How many ids one `in` read carries: short enough for an address, far under the server's row cap. */
+export const LINK_BATCH = 100;
+
+/** Ids in reads of `size`, in their order. */
+export function batchesOf<T>(items: readonly T[], size: number = LINK_BATCH): T[][] {
+  const step = Math.max(1, Math.floor(size));
+  const batches: T[][] = [];
+  for (let at = 0; at < items.length; at += step) batches.push(items.slice(at, at + step));
+  return batches;
+}
+
+/**
+ * Who does the work of a task passed down (D-223): its live subtask, followed all the way down a chain
+ * (the head of a group passed it on again) — the person the work is really with. Null — nobody below.
+ */
+export function doerBelow<T extends Delegate>(tasks: readonly T[], taskId: string): T | null {
+  const live = delegatesByParent(tasks);
+  const seen = new Set([taskId]);
+  let at = live.get(taskId) ?? null;
+  while (at && !seen.has(at.id)) {
+    seen.add(at.id);
+    const next = live.get(at.id);
+    if (!next) break;
+    at = next;
+  }
+  return at;
+}
+
+/**
+ * One work, one mark (D-223, D-228): of a task and its subtask carried together — a head's circle on the
+ * director's Пульс holds his own task and his branch's work — the subtask is the same work again, and
+ * goes; the task above stays (it is the one that may be the director's and alarm him). A chain keeps its
+ * top. `parentOf` — the task a row came from (`delegated_from`), when it is known.
+ */
+export function oneMarkPerWork<T extends { id: string }>(tasks: readonly T[], parentOf: (id: string) => string | null | undefined): T[] {
+  const ids = new Set(tasks.map((task) => task.id));
+  return tasks.filter((task) => {
+    const parent = parentOf(task.id);
+    return !parent || !ids.has(parent);
+  });
 }
 
 /** A head holding the director's task may pass it down while nobody else is doing it. */

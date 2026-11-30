@@ -7,10 +7,12 @@ import { Avatar } from "@/components/desk/ui/PersonCell";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
 import { TONE_VAR, type Tone } from "@/components/desk/ui/tone";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
-import type { Load } from "@/lib/people/loads";
+import { handedElsewhere, inHand, type Load } from "@/lib/people/loads";
+import { headedBy, type Department } from "@/lib/people/org";
 import type { Availability, Person, Role } from "@/lib/people/queries";
 import { ROLE_LABEL } from "@/lib/people/queries";
 import { textHas } from "@/lib/people/search";
+import { fromName } from "@/lib/tasks/issued";
 import { pluralRu } from "@/lib/tasks/status-text";
 
 /** Roles in the order of the role picker (TeamRoster), the wall last. */
@@ -92,17 +94,53 @@ export function AwayTag({ availability }: { availability: Availability }) {
   );
 }
 
+/**
+ * The toast of «Вернуть в команду» (D-160). A manager who heads no department comes back an
+ * employee (R13: the role follows heading a department, the database sets it on the way back) —
+ * said, with where a head is named again; the wall is switched on.
+ */
+export function reviveWords(person: Pick<Person, "id" | "full_name" | "role">, departments: readonly Department[] | undefined): string {
+  if (person.role === "tv") return `Экран «${person.full_name}» включён`;
+  if (person.role === "manager" && departments && !headedBy(person.id, departments)) {
+    return `${person.full_name} снова в команде — сотрудником: руководителя назначают в «Структуре». Вход — по новому коду`;
+  }
+  return `${person.full_name} снова в команде. Вход — по новому коду`;
+}
+
+/**
+ * Whose a department's task is, in the words of the director's card (R17, CONTRACT §1): «Продажи ·
+ * от Марата». The director's own task says nothing — it is the usual.
+ */
+export function workNote(department: string | null | undefined, author: string | null | undefined): string | null {
+  if (!department) return null;
+  const from = fromName(author);
+  return from ? `${department} · ${from}` : department;
+}
+
+/**
+ * A department's open work that stays behind on a move (A-12, `workLeftBehind`): «2 открытые задачи
+ * отдела «Продажи» остаются у Марата» — the head who gave them still runs them; none — the director.
+ */
+export function leftBehindWords(item: { count: number; department: { name: string }; runner: { full_name: string } | null }): string {
+  const tasks = `${counted(item.count, ["открытая задача", "открытые задачи", "открытых задач"])} отдела «${item.department.name}»`;
+  const who = item.runner ? fromName(item.runner.full_name).replace(/^от /, "") : "директора";
+  return `${tasks} ${pluralRu(item.count, ["остаётся", "остаются", "остаются"])} у ${who}`;
+}
+
 /** The load in words, for a title: «3 в работе · 1 просрочена · 1 на проверке». */
 export function loadWords(load: Load | undefined): string {
   if (!load || load.active === 0) return "открытых задач нет";
-  // a task given and not taken is «не принята», never «в работе» (the stage words, D-194)
+  // a task given and not taken is «не принята», never «в работе» (the stage words, D-194); handed in
+  // is never «в работе» either — the viewer's «на проверке», somebody else's «сдано» (R17)
   const waiting = load.waiting ?? 0;
-  const working = load.active - load.review - waiting;
+  const working = inHand(load) - waiting;
+  const elsewhere = handedElsewhere(load);
   return [
     working > 0 ? `${working} в работе` : null,
     waiting > 0 ? `${waiting} не ${pluralRu(waiting, ["принята", "приняты", "приняты"])}` : null,
     load.overdue > 0 ? `${load.overdue} ${pluralRu(load.overdue, ["просрочена", "просрочены", "просрочено"])}` : null,
     load.review > 0 ? `${load.review} на проверке` : null,
+    elsewhere > 0 ? `${elsewhere} ${pluralRu(elsewhere, ["сдана", "сданы", "сдано"])}` : null,
   ]
     .filter(Boolean)
     .join(" · ");

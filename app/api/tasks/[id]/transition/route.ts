@@ -1,13 +1,33 @@
 import { after } from "next/server";
 import { z } from "zod";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { TASK_ID, userSupabase, withAuth } from "@/lib/api/handler";
-import { apiOk, NO_ACCESS, NO_PERSON, NO_TASK, rpcFailure, rpcResult, STATUS_MOVED } from "@/lib/api/respond";
+import { apiError, apiOk, NO_ACCESS, NO_PERSON, NO_TASK, rpcFailure, rpcResult, STATUS_MOVED } from "@/lib/api/respond";
+import { shortName } from "@/lib/people/names";
 import { kickDeliveries } from "@/lib/push/send";
 import { createServiceSupabase } from "@/lib/supabase/service";
 import type { Database } from "@/lib/supabase/types";
+import { subtaskOpenWords } from "@/lib/tasks/status-text";
 
 type TaskStatus = Database["public"]["Enums"]["task_status"];
+
+/** The subtask statuses `transition_task` counts as work still going (`subtask_open`). */
+const SUBTASK_OPEN: readonly TaskStatus[] = ["scheduled", "sent", "accepted", "in_progress", "rework", "pending_review"];
+
+/** Who does the open subtask of a task, under the caller's own RLS — the one who runs it sees it; null — unseen. */
+async function doerOf(supabase: SupabaseClient<Database>, taskId: string): Promise<string | null> {
+  const { data } = await supabase
+    .from("tasks")
+    .select("assignee:profiles!tasks_assignee_id_fkey(full_name)")
+    .eq("delegated_from", taskId)
+    .in("status", [...SUBTASK_OPEN])
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return shortName(data?.assignee?.full_name) || null;
+}
 
 const STATUSES = [
   "scheduled",
@@ -56,6 +76,10 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     });
 
     if (error) {
+      // «Не могу» on a task whose work is passed down (D-223): refused, said by the name of who does it
+      if (error.message.includes("subtask_open")) {
+        return apiError(409, "subtask_open", subtaskOpenWords(await doerOf(supabase, taskId)));
+      }
       return rpcFailure(
         error,
         {

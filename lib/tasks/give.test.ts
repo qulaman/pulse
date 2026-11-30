@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ManualTaskSchema } from "./manual-issue";
-import { canGive, emptyGive, giveBody, givePresets, giveProblems, giveReceipt, giveWhen, nextOpening, pendingGiven } from "./give";
+import { canGive, emptyGive, giveBody, givePresets, giveProblems, giveReceipt, giveWhen, nextOpening, pendingGiven, reissueBody } from "./give";
 
 // Monday 2026-11-30, 12:00 Aqtobe
 const NOW = new Date("2026-11-30T07:00:00Z");
@@ -71,5 +71,31 @@ describe("the quiet hours' opening", () => {
   it("this morning before it, tomorrow after the evening", () => {
     expect(nextOpening(new Date("2026-11-30T01:00:00Z"), "08:00")).toBe("2026-11-30T03:00:00.000Z");
     expect(nextOpening(new Date("2026-11-30T17:00:00Z"), "08:00")).toBe("2026-12-01T03:00:00.000Z");
+  });
+});
+
+describe("«Выдать снова» of a head goes as «Новая задача» (D-139, D-227)", () => {
+  const stas = "11111111-1111-4111-8111-111111111111";
+  const key = "22222222-2222-4222-8222-222222222222";
+
+  it("the same words to the person picked, the deadline picked, «срочно» kept — the route's own schema", () => {
+    const body = reissueBody({ title: " Обзвонить  дилеров ", body: "Список у Айгуль", priority: "high" }, stas, "2026-12-01T18:00:00+05:00", key);
+    expect(body).toEqual({
+      assignee_ids: [stas],
+      title: "Обзвонить дилеров",
+      body: "Список у Айгуль",
+      deadline_iso: "2026-12-01T18:00:00+05:00",
+      priority: "high",
+      client_request_id: key,
+    });
+    expect(ManualTaskSchema.safeParse(body).success).toBe(true);
+  });
+
+  it("no deadline, no details, a plain one — only what there is; long words are cut to the form's bounds", () => {
+    expect(reissueBody({ title: "КП", body: null, priority: "normal" }, stas, null, key)).toEqual({ assignee_ids: [stas], title: "КП", client_request_id: key });
+    const long = reissueBody({ title: "x".repeat(400), body: "y".repeat(2500) }, stas, null, key);
+    expect(long.title).toHaveLength(300);
+    expect(long.body).toHaveLength(2000);
+    expect(ManualTaskSchema.safeParse(long).success).toBe(true);
   });
 });

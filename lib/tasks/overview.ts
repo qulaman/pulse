@@ -153,7 +153,9 @@ export function workingSections<T extends Groupable & { scheduled_send_at?: stri
   }
   sections.push(...groupTasks([...rest], "deadline", now).map((group) => ({
     key: group.key,
-    title: group.key === "review" ? reviewTitle : group.title,
+    // the only closed-looking work in hand is a refusal somebody else decides — a head's quiet one,
+    // or a group's its own head settles (D-224): it is said as what it is, not as history
+    title: group.key === "review" ? reviewTitle : group.key === "closed" ? "Отказы" : group.title,
     tone: BUCKET_TONE[group.key as Bucket] ?? "muted",
     tasks: group.tasks,
   })));

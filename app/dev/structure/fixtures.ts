@@ -1,4 +1,5 @@
 import type { TileState } from "@/components/desk/team/TeamGrid";
+import type { WorkRow } from "@/lib/people/loads";
 import type { Department } from "@/lib/people/org";
 import type { Person } from "@/lib/people/queries";
 
@@ -159,6 +160,55 @@ export function headCompanyOf(which: StructureCase): { people: Person[]; departm
   const left = base.people.find((p) => p.department_id === sales.id && p.id !== sales.head_id);
   if (left && which === "fifty") left.is_active = false;
   return { people: base.people, departments: [...base.departments, retail] };
+}
+
+const TITLES = [
+  "Сверить остатки по складу",
+  "Подготовить КП для «Казцинка» с доставкой до Риддера",
+  "Обзвонить клиентов по акции",
+  "Отчёт по продажам за неделю",
+  "Отгрузить заказ 1184 до обеда",
+];
+
+/**
+ * The open work behind the desk's «Команда» (R17), made from the sandbox's states, the same every
+ * time: a department's tasks from its head — late, handed in, not taken — and beside them the
+ * director's own orders, one of them late. The director's red reads only his; a head's only his
+ * department's. A head's own work and the work of people without a head over them is the director's.
+ */
+export function workOf(people: readonly Person[], departments: readonly Department[]): WorkRow[] {
+  const rows: WorkRow[] = [];
+  const late = "2026-11-27T06:00:00Z";
+  const later = "2026-12-24T06:00:00Z";
+  for (const person of people) {
+    const state = stateFor(person);
+    const head = departments.find((d) => d.id === person.department_id)?.head_id ?? null;
+    // the department's own task, from its head; a head and the people of a vacancy get the director's
+    const own = head && head !== person.id ? { author_id: head, department_id: person.department_id } : { author_id: "p-boss", department_id: null };
+    const add = (n: number, patch: Partial<WorkRow>) =>
+      rows.push({
+        id: `w-${person.id}-${n}`,
+        title: TITLES[(Number(person.id.replace(/\D/g, "")) + n) % TITLES.length],
+        assignee_id: person.id,
+        delegated_from: null,
+        deadline: later,
+        status: "accepted",
+        created_at: "2026-11-25T04:00:00Z",
+        ...own,
+        ...patch,
+      });
+    if (state === "work") {
+      add(1, {});
+      add(2, { author_id: "p-boss", department_id: null, deadline: late });
+    }
+    if (state === "late") {
+      add(1, { deadline: late });
+      add(2, { author_id: "p-boss", department_id: null });
+    }
+    if (state === "review") add(1, { status: "pending_review" });
+    if (state === "waiting" || state === "stale") add(1, { status: "sent" });
+  }
+  return rows;
 }
 
 /** A ring for each circle, so the tree is seen with its colours: the same every time. */

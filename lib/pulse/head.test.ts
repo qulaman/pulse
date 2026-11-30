@@ -10,6 +10,12 @@ describe("a head's Лента hears the department's decisions (D-224)", () => {
     expect(describeDecisions([task("a", "pending_review")], [task("a", "declined")]).map((p) => p.text)).toEqual(["Не может · Ерлан: «КП для Казцинка»"]);
   });
 
+  it("a question and a request for time are news too — they wait for the head as well", () => {
+    expect(describeDecisions([], [{ ...task("a", "accepted"), question: "Какой адрес?" }]).map((p) => p.text)).toEqual(["Вопрос · Ерлан: «КП для Казцинка»"]);
+    expect(describeDecisions([], [{ ...task("a", "accepted"), time_request: { proposed: "2026-12-02T10:00:00Z" } }]).map((p) => p.text)).toEqual(["Просит срок · Ерлан: «КП для Казцинка»"]);
+    expect(describeDecisions([], [task("a", "accepted")])).toEqual([]);
+  });
+
   it("what already waited is not news again", () => {
     expect(describeDecisions([task("a", "pending_review")], [task("a", "pending_review")])).toEqual([]);
     expect(arrivedDecisions([task("a", "pending_review")], [task("a", "pending_review"), task("b", "declined")])).toEqual(["b"]);

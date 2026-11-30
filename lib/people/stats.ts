@@ -7,6 +7,7 @@ import { useTeamDailyReportPeriod } from "@/lib/daily-report/queries";
 import type { DailyReportStatus, TeamPeriodRow } from "@/lib/daily-report/types";
 import { addDays, aqtobeIsoToYmdHm, todayYmd, ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
 import { useCompanySettings } from "@/lib/dictionary-queries";
+import { SUBTASKS_SELECT, withoutEcho } from "@/lib/people/counts";
 import { useTeamLoads, type Load } from "@/lib/people/loads";
 import { periodWindows, tallyTasks, type PeriodTask, type TaskTally, type Window } from "@/lib/people/period";
 import { isTeamMember, peopleKeys, type Person } from "@/lib/people/queries";
@@ -279,11 +280,30 @@ export type ReportStats = {
 
 type TasksRaw = { doneAll: number; tasks: StatsTask[]; returns: string[] };
 
+/**
+ * A head's task his person did — an echo (D-230) — is that person's hand-in and acceptance, never the
+ * head's (R16). The list brings its subtasks along and drops the echoes before anything is tallied
+ * (`isEcho`, SQL `task_echo` with its crossing as an approximation). The all-time count is one count
+ * request with an anti-join: it leaves out every accepted task with a subtask handed in or accepted;
+ * the rarer crossing (a subtask recalled in the moment the task was accepted, `task_crossed`) it
+ * cannot see — PostgREST compares no column of a subtask with its parent's — and counts such a task
+ * as the holder's.
+ */
 async function fetchTasks(personId: string, since: string): Promise<TasksRaw> {
   const supabase = createBrowserSupabase();
   const [done, tasks, returns] = await Promise.all([
-    supabase.from("tasks").select("id", { count: "exact", head: true }).eq("assignee_id", personId).eq("status", "done"),
-    supabase.from("tasks").select("status, deadline, completed_at, created_at, scheduled_send_at").eq("assignee_id", personId).gte("completed_at", since),
+    supabase
+      .from("tasks")
+      .select("id, subs:tasks!delegated_from(id)", { count: "exact", head: true })
+      .eq("assignee_id", personId)
+      .eq("status", "done")
+      .in("subs.status", ["done", "pending_review"])
+      .is("subs", null),
+    supabase
+      .from("tasks")
+      .select(`status, deadline, completed_at, closed_at, created_at, scheduled_send_at, ${SUBTASKS_SELECT}`)
+      .eq("assignee_id", personId)
+      .gte("completed_at", since),
     // a return leaves no mark on the task: each one is a status row of its thread (as period.ts reads it)
     supabase
       .from("task_messages")
@@ -296,7 +316,7 @@ async function fetchTasks(personId: string, since: string): Promise<TasksRaw> {
   if (done.error) throw new Error(done.error.message);
   if (tasks.error) throw new Error(tasks.error.message);
   if (returns.error) throw new Error(returns.error.message);
-  return { doneAll: done.count ?? 0, tasks: tasks.data ?? [], returns: (returns.data ?? []).map((row) => row.created_at) };
+  return { doneAll: done.count ?? 0, tasks: withoutEcho(tasks.data ?? []), returns: (returns.data ?? []).map((row) => row.created_at) };
 }
 
 async function fetchReports(personId: string, from: Ymd): Promise<ReportRow[]> {

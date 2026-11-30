@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import Link from "next/link";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -13,6 +14,8 @@ import { crewTasks } from "@/lib/idle/crew";
 import { lookOf, wordOf, type CrewTask, type Look } from "@/lib/idle/look";
 import { addressOf, RING_OUT, teamField, type Member, type Pick, type Seat } from "@/lib/idle/people";
 import { shortName, useNamesKey, initialsOf } from "@/lib/people/names";
+import { oneMarkPerWork } from "@/lib/tasks/department";
+import { taskKeys } from "@/lib/tasks/query-core";
 import { useDeepRest } from "@/lib/useDeepRest";
 
 const DEFAULT_CLOCK = restingClock("sleep");
@@ -129,18 +132,30 @@ export function PeopleField({
     }
   }, [golden]);
 
+  // which task each one came from, when a head passed it down (D-223): the board these circles are
+  // drawn from holds it — read with the members, which change whenever the board does; a task's
+  // `delegated_from` never changes. No board in the cache (a sandbox) — nothing to fold
+  const queryClient = useQueryClient();
+  const parentOf = useMemo(() => {
+    const board = queryClient.getQueryData<readonly { id: string; delegated_from?: string | null }[]>(taskKeys.board());
+    const parents = new Map((board ?? []).filter((row) => row.delegated_from).map((row) => [row.id, row.delegated_from as string]));
+    return (id: string) => parents.get(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `members` are drawn from that very board: its change is the signal to read it again
+  }, [members, queryClient]);
+
   // what each circle says right now: a done task counts only during its moment of gold
   const crew = useMemo(
     () =>
       members.map((member) => {
         const keep = (t: CrewTask) => t.status !== "done" || gold.has(t.id);
         // his own tasks for his card; the circle says his branch's work too — a head's people are
-        // not in the field, their alarms over the director's tasks show on him (D-228)
+        // not in the field, their alarms over the director's tasks show on him (D-228). A task of his
+        // and its subtask in his branch are one work: one arc, not two (`oneMarkPerWork`)
         const tasks = member.tasks.filter(keep);
-        const carried = member.branch?.length ? crewTasks(member).filter(keep) : tasks;
+        const carried = member.branch?.length ? oneMarkPerWork(crewTasks(member), parentOf).filter(keep) : tasks;
         return { member, tasks, look: lookOf(carried), sign: signOf(carried) };
       }),
-    [members, gold],
+    [members, gold, parentOf],
   );
   const looks = useMemo(() => new Map(crew.map((c) => [c.member.id, c.look])), [crew]);
 

@@ -1914,6 +1914,7 @@ export type Database = {
       task_pass_marks: {
         Row: {
           assignee_id: string
+          kind: string
           new_task_id: string
           task_id: string
           txid: number
@@ -1921,6 +1922,7 @@ export type Database = {
         }
         Insert: {
           assignee_id: string
+          kind?: string
           new_task_id: string
           task_id: string
           txid?: number
@@ -1928,6 +1930,7 @@ export type Database = {
         }
         Update: {
           assignee_id?: string
+          kind?: string
           new_task_id?: string
           task_id?: string
           txid?: number
@@ -3049,6 +3052,7 @@ export type Database = {
       }
       morning_brief_body: {
         Args: {
+          p_decisions?: number
           p_due: string
           p_first: string
           p_late: number
@@ -3431,6 +3435,10 @@ export type Database = {
         Returns: Json
       }
       subordinates: { Args: { mgr: string }; Returns: string[] }
+      task_crossed: {
+        Args: { p_sub: string; p_task: string }
+        Returns: boolean
+      }
       task_echo: {
         Args: { p_task: Database["public"]["Tables"]["tasks"]["Row"] }
         Returns: boolean

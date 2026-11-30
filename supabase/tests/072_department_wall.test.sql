@@ -139,10 +139,10 @@ reset role;
 
 select is(pg_temp.lines('07200000-0000-0000-0000-000000000101'), 'task_sent',
           'the passing on is no «В работе» of the manager: T1''s line of it is taken back');
-select is(pg_temp.lines(pg_temp.child('07200000-0000-0000-0000-000000000101')), 'task_sent',
-          'the subtask is «Новая задача» of its person');
-select is((select e.actor_id from tv_events e where e.task_id = pg_temp.child('07200000-0000-0000-0000-000000000101')),
-          '07200000-0000-0000-0000-0000000000a6'::uuid, 'about E1, who does it');
+select is(pg_temp.lines(pg_temp.child('07200000-0000-0000-0000-000000000101')), '',
+          'the subtask is no second «Новая задача»: one order, one line (D-224)');
+select is((select e.actor_id from tv_events e where e.task_id = '07200000-0000-0000-0000-000000000101'),
+          '07200000-0000-0000-0000-0000000000a2'::uuid, 'the order''s one line is about M1, to whom it was given');
 select is(pg_temp.lines('07200000-0000-0000-0000-000000000102'), 'task_accepted task_review task_sent',
           'T2, taken by the manager himself: his «В работе» and «На проверке»');
 select is(pg_temp.lines('07200000-0000-0000-0000-000000000106'), 'task_accepted task_sent',
@@ -168,7 +168,7 @@ set local request.jwt.claims = '{"sub":"07200000-0000-0000-0000-0000000000a9","r
 insert into s072 values ('in_hand', tv_summary(false));
 reset role;
 
-select is(pg_temp.lines(pg_temp.child('07200000-0000-0000-0000-000000000101')), 'task_accepted task_sent',
+select is(pg_temp.lines(pg_temp.child('07200000-0000-0000-0000-000000000101')), 'task_accepted',
           'S1 taken: «В работе» of E1');
 select is((select (r->'today'->>'in_work')::int from s072 where k = 'in_hand'), 1,
           '«в работе»: S1 once — T1, T3, T4, T5, T6 are in their subtasks'' hands, not twice');
@@ -234,7 +234,7 @@ reset role;
 
 select is((select status::text from tasks where id = '07200000-0000-0000-0000-000000000101'), 'pending_review',
           'T1 went up for review');
-select is(pg_temp.lines(pg_temp.child('07200000-0000-0000-0000-000000000101')), 'task_accepted task_done task_review task_sent',
+select is(pg_temp.lines(pg_temp.child('07200000-0000-0000-0000-000000000101')), 'task_accepted task_done task_review',
           'S1: «В работе», «На проверке», «Готово» — all E1''s');
 select is(pg_temp.lines('07200000-0000-0000-0000-000000000101'), 'task_sent',
           'T1 going up is no «На проверке» of the manager: the work handed up is E1''s');
@@ -281,10 +281,10 @@ select is(pg_temp.lines('07200000-0000-0000-0000-000000000102'), 'task_accepted 
 select is(pg_temp.lines('07200000-0000-0000-0000-000000000103'), 'task_done task_review task_sent',
           'T3, done by himself after the recall: «Готово» of the manager');
 select is(pg_temp.lines('07200000-0000-0000-0000-000000000105'), 'task_sent', 'T5: nothing beyond «Новая задача»');
-select is(pg_temp.lines(pg_temp.child('07200000-0000-0000-0000-000000000105')), 'task_sent',
-          'S5, passed on again by M2: neither «В работе», «На проверке» nor «Готово»');
+select is(pg_temp.lines(pg_temp.child('07200000-0000-0000-0000-000000000105')), '',
+          'S5, passed on again by M2: neither «Новая задача», «В работе», «На проверке» nor «Готово»');
 select is(pg_temp.lines(pg_temp.child(pg_temp.child('07200000-0000-0000-0000-000000000105'))),
-          'task_accepted task_done task_review task_sent', 'the last link of the chain gives all of E3''s lines');
+          'task_accepted task_done task_review', 'the last link of the chain gives all of E3''s work');
 select is(pg_temp.lines('07200000-0000-0000-0000-000000000107'), 'task_accepted task_done task_review task_sent',
           'a department''s task: an ordinary line at every step');
 select is((select count(*)::int from tv_events e

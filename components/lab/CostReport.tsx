@@ -373,7 +373,7 @@ export function CostReport() {
           {headcount > ROSTER_CAP ? (
             <Toggle
               label={`Ростер не больше ${ROSTER_CAP} человек`}
-              hint={trim ? `экономит ${usd(trimSaves)} в месяц` : "в промпт только нужные люди, например отдел руководителя"}
+              hint={trim ? `экономит ${usd(trimSaves)} в месяц` : "в промпт только нужные люди, например отдел, которому поручает директор"}
               checked={trimRoster}
               onChange={setTrimRoster}
             />

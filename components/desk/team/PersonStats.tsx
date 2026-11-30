@@ -22,7 +22,7 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { dayName, rangeText, shortHm, timeOf } from "@/lib/daily-report/format";
 import { WEEKDAYS_SHORT_RU } from "@/lib/datetime/calendar";
 import { formatNum } from "@/lib/desk/format";
-import type { Load } from "@/lib/people/loads";
+import { alarmLoad, handedElsewhere, inHand, type Load } from "@/lib/people/loads";
 import { ENOUGH, enough, onTimeWords, speedWords, weeksWith } from "@/lib/people/enough";
 import { PERIOD_DAYS } from "@/lib/people/period";
 import type { Person } from "@/lib/people/queries";
@@ -424,22 +424,28 @@ function NowTile({ source, now, index, className }: { source: Source<Load>; now:
   return (
     <Tile tileKey="now" icon={ListTodo} label="Сейчас" index={index} className={className}>
       <Body source={source} what="задачи в работе" bones={<TileBones picture={28} />}>
-        {(load) => {
+        {(all) => {
+          // how much — all the work; late and handed in — the director's own (R17, `alarmLoad`)
+          const load = alarmLoad(all);
           if (load.active === 0) return <Quiet icon={CircleCheck}>Открытых задач нет</Quiet>;
-          const working = Math.max(0, load.active - load.review - load.overdue);
+          // in hand and not late: all the work less all that is handed in, whoever accepts it
+          const working = Math.max(0, inHand(load) - load.overdue);
+          const elsewhere = handedElsewhere(load);
           const nearest = load.overdue === 0 && load.nearest && new Date(load.nearest).getTime() > now.getTime() ? humanAqtobe(new Date(load.nearest), now) : null;
-          // apart, so they add up to the figure: in work and not late, late, handed in and waiting
+          // apart, so they add up to the figure: in work and not late, late, handed in and waiting for
+          // the director, handed in to somebody else (a head) — the last quiet, and only when there is some
           const parts: Part[] = [
             { key: "working", label: "в работе", value: working, tone: "muted" },
             { key: "overdue", label: "просрочено", value: load.overdue, tone: "danger" },
             { key: "review", label: "на проверке", value: load.review, tone: "warn" },
+            ...(elsewhere > 0 ? [{ key: "elsewhere", label: "сдано", value: elsewhere, tone: "muted" as const }] : []),
           ];
           return (
             <>
               <Figure unit={pluralRu(load.active, ["задача", "задачи", "задач"])}>
                 <Count value={load.active} />
               </Figure>
-              <dl className="grid grid-cols-3 gap-2">
+              <dl className="grid gap-2" style={{ gridTemplateColumns: `repeat(${parts.length}, minmax(0, 1fr))` }}>
                 {parts.map((part) => (
                   <div key={part.key} className="flex min-w-0 flex-col">
                     <dt className="flex items-center gap-1.5 truncate text-[12px] leading-4 text-muted">

@@ -44,6 +44,11 @@ async function madeBefore(service: ReturnType<typeof createServiceSupabase>, com
 export const POST = withAuth<z.infer<typeof BodySchema>>(
   ["director", "secretary"],
   async ({ profile, body }) => {
+    // a head is whoever heads a department (R13, D-229): the role comes with «Структура», never by hand —
+    // asked first, so the secretary hears the same words as the director
+    if (body.role === "manager") {
+      return apiError(409, "role_by_structure", "Руководителя назначают в «Структуре»");
+    }
     if (!assignableRoles(profile.role, null).includes(body.role)) {
       return apiError(403, "forbidden", "Директора добавляет только директор");
     }
