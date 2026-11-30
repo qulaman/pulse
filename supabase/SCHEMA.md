@@ -4,7 +4,7 @@
 
 Зачем он нужен. Схема базы — результат всех миграций по порядку. Функция при каждой правке записывается целиком заново, поэтому одно имя встречается в нескольких файлах, а действует только последнее определение. Указатель говорит, где оно лежит. Перед правкой функции открой файл из столбца «Действует» и копируй тело оттуда, а не из первого найденного поиском.
 
-Миграций — 105, строк — 39279. Функций — 255, их определений — 483; устаревших тел — 19186 строк (49 % текста миграций).
+Миграций — 108, строк — 41001. Функций — 257, их определений — 496; устаревших тел — 20470 строк (50 % текста миграций).
 
 ## Функции
 
@@ -28,6 +28,7 @@
 | `company_settings_unsafe` | `20261130120000_closures.sql:231` | 1 |
 | `confirm_voice_batch` | `20261201100000_task_pairs.sql:879` | 10 |
 | `create_shop_order` | `20260917170000_shop_fixes.sql:49` | 2 |
+| `daily_report_branch` | `20261202120000_head_reports.sql:38` | 1 |
 | `daily_report_checked_on` | `20261028120000_daily_reports.sql:55` | 1 |
 | `daily_report_clock` | `20261028120000_daily_reports.sql:35` | 1 |
 | `daily_report_holiday` | `20261124172000_daily_report_period_speed.sql:21` | 2 |
@@ -163,7 +164,7 @@
 | `ops.task_json` | `20261104130000_ops_console.sql:312` | 1 |
 | `overdue_alerts_due` | `20261129120000_department_alerts.sql:482` | 3 |
 | `pass_task` | `20261130100000_head_rights.sql:359` | 1 |
-| `person_daily_reports` | `20261118120000_daily_report_remind_excuse.sql:655` | 1 |
+| `person_daily_reports` | `20261202120000_head_reports.sql:609` | 2 |
 | `point_transactions_hold_guard` | `20260917160000_shop.sql:80` | 1 |
 | `points_rule` | `20261014120000_points_game.sql:22` | 1 |
 | `profiles_back_to_team` | `20261201110000_department_numbers.sql:1603` | 1 |
@@ -176,7 +177,7 @@
 | `purge_closed_tasks` | `20261201100000_task_pairs.sql:805` | 2 |
 | `push_health` | `20260924150100_push_health.sql:22` | 1 |
 | `push_when` | `20260925200000_push_words.sql:23` | 1 |
-| `react_to_task` | `20261014120000_points_game.sql:209` | 1 |
+| `react_to_task` | `20261202110000_doer_points.sql:67` | 2 |
 | `reaction_glyph` | `20261014120000_points_game.sql:42` | 1 |
 | `reaction_points` | `20261014120000_points_game.sql:33` | 1 |
 | `reassign_task` | `20261129110000_department_tasks.sql:650` | 5 |
@@ -188,14 +189,14 @@
 | `recurrence_spawn` | `20261022120000_recurrence_live.sql:324` | 1 |
 | `redeem_login_code` | `20261014150000_login_codes.sql:152` | 1 |
 | `release_login_code` | `20261014150000_login_codes.sql:202` | 1 |
-| `remind_daily_report` | `20261118120000_daily_report_remind_excuse.sql:245` | 1 |
+| `remind_daily_report` | `20261202120000_head_reports.sql:650` | 2 |
 | `request_deadline` | `20260926120000_task_lifecycle.sql:225` | 1 |
 | `resolve_points_dispute` | `20261014120000_points_game.sql:415` | 1 |
 | `respond_event` | `20260924150000_push_foundation.sql:176` | 2 |
 | `revoke_sessions` | `20261124180000_tenant_guards_tail.sql:63` | 2 |
 | `revoke_task` | `20261129110000_department_tasks.sql:495` | 2 |
 | `ru_plural` | `20260924150300_director_signals.sql:16` | 1 |
-| `save_department` | `20261130100000_head_rights.sql:937` | 2 |
+| `save_department` | `20261202100000_acting_head.sql:342` | 3 |
 | `send_announcements_now` | `20260926140000_send_now.sql:156` | 1 |
 | `send_task_now` | `20261129110000_department_tasks.sql:1330` | 2 |
 | `set_notify_prefs` | `20261130100000_head_rights.sql:1637` | 2 |
@@ -210,22 +211,23 @@
 | `task_follows_parent` | `20261129110000_department_tasks.sql:176` | 1 |
 | `task_handover` | `20261201100000_task_pairs.sql:79` | 3 |
 | `task_of_my_company` | `20261124180000_tenant_guards_tail.sql:18` | 1 |
-| `task_owner` | `20261129110000_department_tasks.sql:137` | 1 |
+| `task_owner` | `20261202100000_acting_head.sql:35` | 2 |
 | `task_question_answered` | `20261130100000_head_rights.sql:858` | 5 |
 | `task_sent_at` | `20261014120000_points_game.sql:61` | 1 |
 | `task_signal_prefs` | `20261129120000_department_alerts.sql:423` | 1 |
-| `task_status_guard` | `20261201100000_task_pairs.sql:426` | 9 |
+| `task_status_guard` | `20261202100000_acting_head.sql:254` | 10 |
 | `task_status_message` | `20260907120100_tasks_and_messages.sql:125` | 1 |
 | `task_streak_of` | `20261201110000_department_numbers.sql:372` | 3 |
 | `tasks_board_touch_tv` | `20261021150000_board_live_week.sql:253` | 1 |
 | `tasks_department_stamp` | `20261201100000_task_pairs.sql:191` | 3 |
-| `tasks_field_guard` | `20261201100000_task_pairs.sql:290` | 8 |
-| `tasks_points` | `20261201110000_department_numbers.sql:166` | 4 |
+| `tasks_field_guard` | `20261202100000_acting_head.sql:104` | 9 |
+| `tasks_late_fine` | `20261202110000_doer_points.sql:241` | 1 |
+| `tasks_points` | `20261202110000_doer_points.sql:273` | 5 |
 | `tasks_subtasks_follow` | `20261129110000_department_tasks.sql:1960` | 1 |
 | `team_channel_alerts_due` | `20260924160000_push_followups.sql:124` | 1 |
-| `team_daily_report_day` | `20261201120000_department_reports.sql:247` | 4 |
-| `team_daily_report_period` | `20261201120000_department_reports.sql:369` | 6 |
-| `team_daily_reports_feed` | `20261125120000_daily_report_checks.sql:361` | 1 |
+| `team_daily_report_day` | `20261202120000_head_reports.sql:76` | 5 |
+| `team_daily_report_period` | `20261202120000_head_reports.sql:204` | 7 |
+| `team_daily_reports_feed` | `20261202120000_head_reports.sql:436` | 2 |
 | `team_role` | `20260922120100_errands.sql:36` | 1 |
 | `thank_errand` | `20260923210000_errand_thanks.sql:12` | 1 |
 | `transition_errand` | `20260922120100_errands.sql:409` | 1 |
@@ -302,7 +304,7 @@
 | `ops.tickets` | `20261104130000_ops_console.sql:31` | — |
 | `orders` | `20260917160000_shop.sql:48` | `20260917170000` |
 | `point_disputes` | `20261014120000_points_game.sql:321` | — |
-| `point_transactions` | `20260910140000_points_and_settings.sql:8` | `20261014120000`, `20261028120000` |
+| `point_transactions` | `20260910140000_points_and_settings.sql:8` | `20261014120000`, `20261028120000`, `20261202110000` |
 | `profile_phones` | `20261104120000_person_contact.sql:21` | — |
 | `profiles` | `20260907120000_foundation.sql:38` | `20260923235000`, `20261104120000`, `20261129100000` |
 | `push_subscriptions` | `20260910180000_delivery_outbox.sql:8` | `20260924150100` |
@@ -310,10 +312,10 @@
 | `reminders` | `20260910100000_voice_pipeline.sql:111` | — |
 | `shop_items` | `20260917160000_shop.sql:9` | — |
 | `task_messages` | `20260907120100_tasks_and_messages.sql:39` | — |
-| `task_pass_marks` | `20261130100000_head_rights.sql:58` | `20261201100000` |
-| `task_reactions` | `20261014120000_points_game.sql:182` | — |
+| `task_pass_marks` | `20261130100000_head_rights.sql:58` | `20261201100000`, `20261202100000` |
+| `task_reactions` | `20261014120000_points_game.sql:182` | `20261202110000` |
 | `task_reads` | `20260916140000_task_reads.sql:7` | `20260917120000` |
-| `tasks` | `20260907120100_tasks_and_messages.sql:6` | `20260910100000`, `20260926120000`, `20261022120000`, `20261129110000`, `20261130100000` |
+| `tasks` | `20260907120100_tasks_and_messages.sql:6` | `20260910100000`, `20260926120000`, `20261022120000`, `20261129110000`, `20261130100000`, `20261202110000` |
 | `tv_events` | `20260917190000_tv_events.sql:16` | — |
 | `tv_pair_attempts` | `20261118140100_tv_pairing.sql:66` | — |
 | `tv_pairings` | `20261118140100_tv_pairing.sql:23` | — |
@@ -332,7 +334,7 @@
 | `announcements.announcements_insert` | `20260926210000_rls_initplan_fk_indexes.sql:31` | 2 |
 | `announcements.announcements_select` | `20260926210000_rls_initplan_fk_indexes.sql:34` | 2 |
 | `companies.companies_select` | `20260926210000_rls_initplan_fk_indexes.sql:37` | 3 |
-| `daily_reports.daily_reports_select` | `20261028120000_daily_reports.sql:98` | 1 |
+| `daily_reports.daily_reports_select` | `20261202120000_head_reports.sql:65` | 2 |
 | `departments.departments_select` | `20261129100000_departments.sql:55` | 1 |
 | `errands.errands_insert` | `20261124090000_tenant_guards.sql:115` | 2 |
 | `errands.errands_select` | `20260922120100_errands.sql:301` | 1 |
@@ -382,7 +384,7 @@
 | `storage.objects.voice_select_own` | `20260910100000_voice_pipeline.sql:243` | 1 |
 | `task_messages.task_messages_insert` | `20261130100000_head_rights.sql:833` | 4 |
 | `task_messages.task_messages_select` | `20261129110000_department_tasks.sql:228` | 3 |
-| `task_reactions.task_reactions_select` | `20261014120000_points_game.sql:200` | 1 |
+| `task_reactions.task_reactions_select` | `20261202110000_doer_points.sql:60` | 2 |
 | `task_reads.task_reads_insert` | `20261124180000_tenant_guards_tail.sql:49` | 3 |
 | `task_reads.task_reads_select` | `20260917120000_messages_fixes.sql:87` | 2 |
 | `task_reads.task_reads_update` | `20261124180000_tenant_guards_tail.sql:54` | 3 |
@@ -432,7 +434,7 @@
 | `trg_orders_updated` | `orders` | `20260917160000_shop.sql:65` |
 | `trg_point_transactions_hold_guard` | `point_transactions` | `20260917160000_shop.sql:100` |
 | `trg_profiles_deactivated` | `profiles` | `20261014180000_login_sessions.sql:122` |
-| `trg_profiles_department_fit` | `profiles` | `20261129100000_departments.sql:249` |
+| `trg_profiles_department_fit` | `profiles` | `20261202100000_acting_head.sql:79` |
 | `trg_profiles_guard` | `profiles` | `20260907120000_foundation.sql:95` |
 | `trg_profiles_head_off` | `profiles` | `20261129100000_departments.sql:227` |
 | `trg_profiles_left_held_tasks` | `profiles` | `20261201100000_task_pairs.sql:870` |
@@ -445,6 +447,7 @@
 | `trg_tasks_board_touch_tv` | `tasks` | `20261021150000_board_live_week.sql:272` |
 | `trg_tasks_department_stamp` | `tasks` | `20261129110000_department_tasks.sql:327` |
 | `trg_tasks_field_guard` | `tasks` | `20260907150000_guards_and_tv_isolation.sql:96` |
+| `trg_tasks_late_fine` | `tasks` | `20261202110000_doer_points.sql:268` |
 | `trg_tasks_points` | `tasks` | `20261014120000_points_game.sql:169` |
 | `trg_tasks_subtasks_follow` | `tasks` | `20261129110000_department_tasks.sql:2116` |
 | `trg_tasks_updated_at` | `tasks` | `20260907120100_tasks_and_messages.sql:32` |
@@ -495,3 +498,4 @@
 | `20261104120000_person_contact.sql` | `insert into storage.buckets` |
 | `20261104122000_dev_tools_flag.sql` | `update companies` |
 | `20261129100000_departments.sql` | `update profiles` |
+| `20261202100000_acting_head.sql` | `update departments`, `update profiles` |

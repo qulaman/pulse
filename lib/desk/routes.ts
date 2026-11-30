@@ -81,10 +81,12 @@ export const DESK_NAV: Record<DeskRole, DeskNavItem[]> = {
     { href: "/desk/ether", label: "Эфир", group: "air", key: "A" },
     { href: "/desk/settings", label: "Настройки", group: "setup", key: "H" },
   ],
-  // a head (D-229): his orders and his department's, his branch — nothing of the director's desk
+  // a head (D-229): his orders and his department's, his branch and its daily reports (Q6b) — no
+  // other part of the director's desk
   manager: [
     { href: "/desk/tasks", label: "Задачи", group: "work", badge: "tasks", key: "T" },
     { href: "/desk/team", label: "Команда", group: "people", key: "K" },
+    { href: "/desk/reports", label: "Отчёты", group: "people", key: "O" },
   ],
 };
 
@@ -136,9 +138,10 @@ export function deskDevToolsOpen(role: Role | undefined, devTools: boolean): boo
 /**
  * What a head opens on the desk (D-229) — by a list of what he may, not of what he may not: a new
  * section of the director's is closed to him until it is named here. «Команда» is his branch; a new
- * person is the director's and the secretary's to add.
+ * person is the director's and the secretary's to add. «Отчёты» — the daily reports of his branch,
+ * read and reminded, never marked (Q6b).
  */
-const HEAD_OPEN = ["/desk/tasks", "/desk/team", DESK_PROFILE];
+const HEAD_OPEN = ["/desk/tasks", "/desk/team", "/desk/reports", DESK_PROFILE];
 const HEAD_CLOSED = ["/desk/team/new"];
 
 /** May this role see this desk screen; `/desk` itself is everybody's (it only leads home). */
@@ -259,7 +262,8 @@ export function deskRouteFor(pathname: string, search: string, role: Role | unde
 /**
  * A head's phone addresses on the desk (D-229): his Лента and «Дела» are «Задачи» (the part of
  * «Дела» he was on — `?view=` — goes along), a task opens in its panel, his people in «Команда»,
- * the profile; everything else of his phone has no desk screen and opens as it is.
+ * his branch's reports in «Отчёты» (Q6b; his own report `/report` stays the phone's), the profile;
+ * everything else of his phone has no desk screen and opens as it is.
  */
 function headRouteFor(pathname: string, search: string): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
@@ -270,6 +274,9 @@ function headRouteFor(pathname: string, search: string): string | null {
       return withQuery(DESK_HOME.manager, keep(search, ["view"]));
     case "/people":
       return "/desk/team";
+    case "/reports":
+      // the phone's feed filters mean the same on the desk (D-198); «не проверены» is the director's
+      return withQuery("/desk/reports", keep(search, ["tab", "who", "day"]));
     case "/profile":
       return DESK_PROFILE;
   }

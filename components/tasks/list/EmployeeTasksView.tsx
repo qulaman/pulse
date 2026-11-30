@@ -9,7 +9,7 @@ import { PageHead } from "@/components/ui/PageHead";
 import { ASK_FROM_DEFAULT } from "@/lib/daily-report/due";
 import { useReportDue } from "@/lib/daily-report/queries";
 import { nowHm } from "@/lib/datetime/calendar";
-import { useReactionPrices, useTaskReactions } from "@/lib/points/game";
+import { usePassedReactions, useReactionPrices, useTaskReactions } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
 import type { BoardTask } from "@/lib/pulse/board";
 import { canDelegate } from "@/lib/tasks/department";
@@ -89,6 +89,8 @@ export function EmployeeTasksView({
 }) {
   // the director's reactions (D-133): a gold outline and a badge on the card
   const reactions = useTaskReactions();
+  // the director's reactions on the tasks a head passed down: the doer's, said quietly (D-237)
+  const passedReactions = usePassedReactions();
   const prices = useReactionPrices();
   const pointsEnabled = usePointsEnabled().data === true;
 
@@ -217,6 +219,7 @@ export function EmployeeTasksView({
               onAction={move}
               reaction={reactions.data?.[task.id] ?? null}
               reactionPoints={pointsEnabled && reactions.data?.[task.id] ? prices[reactions.data[task.id]] : null}
+              passed={passedReactions.data?.[task.id] ?? null}
               delegable={head ? canDelegate(task, headMe, head.branch.size > 0, head.delegates.has(task.id)) : false}
               delegate={head?.delegates.get(task.id) ?? null}
             />

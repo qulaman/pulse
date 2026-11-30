@@ -158,7 +158,10 @@ export type TeamDayRow = {
 export type DailyReportReminder = {
   /** Queued at. */
   at: string;
-  by: "director" | "auto";
+  /** who: the director, a head of a department (his branch, Q6b), or the evening sweep */
+  by: "director" | "manager" | "auto";
+  /** the one who pressed «Напомнить»; absent for the sweep and before the heads could remind */
+  by_id?: string | null;
   sent_at: string | null;
   seen_at: string | null;
 };
@@ -340,8 +343,11 @@ export type CheckDailyReportsResult = { reports: ReviewMark[]; duplicate?: boole
 
 /** One row of `person_daily_reports(p_user_id, p_from, p_to)`: the report and the dispute on its minus. */
 export type PersonDailyReport = DailyReport & {
-  /** The person's dispute of this report's minus; null — none. */
-  dispute: { id: string; transaction_id: string; text: string; created_at: string; resolved: boolean } | null;
+  /**
+   * The person's dispute of this report's minus; null — none. `text` — their words, the director's
+   * to read; a head gets the dispute without them (null, Q6b): it is between the person and the director.
+   */
+  dispute: { id: string; transaction_id: string; text: string | null; created_at: string; resolved: boolean } | null;
 };
 
 /** `excuse_daily_report(...)`: the stored report and the points given back (0 — there was no minus). */

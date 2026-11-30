@@ -697,9 +697,9 @@ set local request.jwt.claims = '{"sub":"07500000-0000-0000-0000-0000000000ad","r
 select lives_ok($$ insert into r075 select 'up9', transition_task((select (r->>'child_task_id')::uuid from r075 where k = 'd109'), 'done') $$,
                 'R2 (A-2): the new head accepts it');
 reset role;
-select is((select t.status::text || ' / ' || p.role::text from tasks t join profiles p on p.id = t.assignee_id
+select is((select t.status::text || ' / ' || right(t.assignee_id::text, 2) from tasks t
             where t.id = '07500000-0000-0000-0000-000000000109'),
-          'pending_review / employee', 'R2 (A-2): the order goes up, though its holder heads nothing now');
+          'pending_review / ad', 'R2 (A-2): the order went over to the new head with the change (20261202100000), and goes up');
 
 -- 2d. the holder switched off (B-4)
 set local role authenticated;

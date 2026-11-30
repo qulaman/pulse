@@ -75,7 +75,9 @@ export function personMoves(person: MovePerson, ctx: MoveContext): PersonMoveSet
 
   const work: Move[] = [];
   if (director && works(person)) work.push({ key: "tasks", label: "Задачи человека" });
-  if (director && member && ctx.reportsOn !== false && place !== "diary") work.push({ key: "reports", label: "Отчёты человека" });
+  // a head reads the reports of his own people (Q6b): «Отчёты человека» is theirs too
+  const reads = director || (viewer.role === "manager" && (ctx.branch ?? NOBODY).has(person.id));
+  if (reads && member && ctx.reportsOn !== false && place !== "diary") work.push({ key: "reports", label: "Отчёты человека" });
   if (director && member && ctx.pointsOn) work.push({ key: "award", label: "Начислить очки…" });
 
   // today's availability — a fact of the team, so of a member only (D-99)

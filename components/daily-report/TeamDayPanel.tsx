@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { HapticSwitch } from "@/components/ui/HapticSwitch";
 import { useRemindDailyReport } from "@/lib/daily-report/actions";
 import { markGone, personDayLine, STATE_DOT, STATE_TITLE, STATE_TONE, teamTotalsLine, timeOf } from "@/lib/daily-report/format";
+import { reminderWho } from "@/lib/daily-report/hand";
 import type { DailyReportReminder, TeamDay, TeamDayRow, TeamDayState } from "@/lib/daily-report/types";
 import { shortName } from "@/lib/people/names";
 import { useGoneIds } from "@/lib/people/queries";
@@ -21,17 +22,21 @@ import { RollCallBone } from "./TeamSkeletons";
  * (one push a person a day, its receipt in the row) and «Напомнить всем». The words of the reports
  * are in the feed itself; no «пришёл / ушёл» and no hours anywhere (owner, answer 7; D-194).
  */
-export function TeamRollCall({ day, failed = false, onRetry }: { day: TeamDay | undefined; failed?: boolean; onRetry?: () => void }) {
+export function TeamRollCall({ day, failed = false, onRetry, reader = DIRECTOR_READER }: { day: TeamDay | undefined; failed?: boolean; onRetry?: () => void; reader?: ReminderReader }) {
   if (day) {
     return (
       <>
-        <DaySummary day={day} />
-        <DayPeople day={day} />
+        <DaySummary day={day} branch={reader.role === "manager"} />
+        <DayPeople day={day} reader={reader} />
       </>
     );
   }
   return failed ? <LoadFailed onRetry={onRetry} /> : <RollCallBone />;
 }
+
+/** Who reads the roll call: the receipts of another's «Напомнить» name who pressed it (`reminderWho`). */
+export type ReminderReader = Parameters<typeof reminderWho>[1];
+const DIRECTOR_READER: ReminderReader = { role: "director" };
 
 // «ждём» is not done: a hollow segment, never green, never the brand colour (lib/tasks/tone.ts)
 const BAR: { state: TeamDayState; tone: BarTone; label: string }[] = [
@@ -41,7 +46,8 @@ const BAR: { state: TeamDayState; tone: BarTone; label: string }[] = [
   { state: "away", tone: STATE_DOT.away, label: "отпуск, больничный" },
 ];
 
-function DaySummary({ day }: { day: TeamDay }) {
+/** `branch` — a head reads his branch's day (Q6b): «в отделе», not «в команде». */
+function DaySummary({ day, branch }: { day: TeamDay; branch: boolean }) {
   const t = day.totals;
   const goneIds = useGoneIds();
   // the team now (lib/people/team.ts): the day's rows hold whoever left with a report that day too
@@ -66,7 +72,7 @@ function DaySummary({ day }: { day: TeamDay }) {
           <span className="truncate">{!day.workday ? "Отчёт сегодня не нужен" : "Сегодня"}</span>
         </span>
         <span className="shrink-0 text-[12px] leading-4 text-muted">
-          <span className="nums text-text">{team}</span> в команде
+          <span className="nums text-text">{team}</span> {branch ? "в отделе" : "в команде"}
         </span>
       </div>
 
@@ -115,14 +121,17 @@ function DaySummary({ day }: { day: TeamDay }) {
 /** The roll call reads «whom do we wait for» first: the people still owing today's report lead. */
 const ROLL_ORDER: TeamDayState[] = ["pending", "missed", "submitted", "away", "off"];
 
-/** «напомнил 17:32 · увидел» / «· не открывал» / «авто 18:00 · в очереди» — principle 8, never «не получил». */
-function receiptText(reminder: DailyReportReminder): string {
-  const who = reminder.by === "director" ? `напомнил ${timeOf(reminder.at)}` : `авто ${timeOf(reminder.at)}`;
+/**
+ * «напомнил 17:32 · увидел» / «· не открывал» / «авто 18:00 · в очереди» — principle 8, never «не
+ * получил»; another's reminder by who pressed it, «Марат напомнил 17:32» (`reminderWho`).
+ */
+function receiptText(reminder: DailyReportReminder, reader: ReminderReader): string {
+  const who = `${reminderWho(reminder, reader)} ${timeOf(reminder.at)}`;
   const state = reminder.seen_at ? "увидел" : reminder.sent_at ? "не открывал" : "в очереди";
   return `${who} · ${state}`;
 }
 
-function DayPeople({ day }: { day: TeamDay }) {
+function DayPeople({ day, reader }: { day: TeamDay; reader: ReminderReader }) {
   const goneIds = useGoneIds();
   const remind = useRemindDailyReport();
   // reminded from here, the day's rows not back yet: no second button meanwhile (the hook says it in a toast)
@@ -140,7 +149,11 @@ function DayPeople({ day }: { day: TeamDay }) {
     );
 
   if (groups.length === 0) {
-    return <p className="mt-4 rounded-[20px] border border-border/70 px-6 py-7 text-center text-[15px] text-muted">В команде пока никого</p>;
+    return (
+      <p className="mt-4 rounded-[20px] border border-border/70 px-6 py-7 text-center text-[15px] text-muted">
+        {reader.role === "manager" ? "В отделе пока никого" : "В команде пока никого"}
+      </p>
+    );
   }
 
   return (
@@ -169,7 +182,7 @@ function DayPeople({ day }: { day: TeamDay }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[16px] leading-[22px]">{shortName(row.full_name)}</span>
                   <span className="nums block truncate text-[13px] leading-[18px] text-muted">
-                    {[row.gone ? "больше не в команде" : "", row.reminded && row.state === "pending" ? receiptText(row.reminded) : personDayLine(row)]
+                    {[row.gone ? "больше не в команде" : "", row.reminded && row.state === "pending" ? receiptText(row.reminded, reader) : personDayLine(row)]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>

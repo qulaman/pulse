@@ -9,6 +9,8 @@ import { Face } from "@/components/desk/ui/Face";
 import { Select } from "@/components/desk/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
+import { useStanding } from "@/lib/people/card-queries";
+import { takeOverOf, takeOverWords, tookOverWords } from "@/lib/people/handover";
 import { useTeamWork } from "@/lib/people/loads";
 import { shortName } from "@/lib/people/names";
 import {
@@ -141,6 +143,12 @@ export function DepartmentDialog({
   const trimmed = name.trim();
   const tooLong = trimmed.length > NAME_MAX;
   const nameProblem = tooLong ? `Не длиннее ${NAME_MAX} знаков` : error?.field === "name" ? error.text : null;
+  // the head who stops being one (A-2, E-4): the SQL makes him an employee (`departments_head_left`)
+  const former = was?.head_id && was.head_id !== (headId || null) ? (people.find((p) => p.id === was.head_id && p.is_active) ?? null) : null;
+  // what he passed down to his people goes over to the new head (D-236) — counted for whoever reads cards (D-104);
+  // a head changing his group's head has no such read: the line is not said
+  const formerWork = useStanding(former?.id ?? "", Boolean(former) && !scope).data?.open;
+  const takesOver = former ? takeOverWords(takeOverOf(formerWork), former.full_name, head?.full_name) : null;
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -154,8 +162,11 @@ export function DepartmentDialog({
     setBusy(true);
     setError(null);
     try {
-      await actions.save({ ...draft, client_request_id: requestId });
-      toast(savedWords(ask, draft, people, departments, group));
+      const saved = (await actions.save({ ...draft, client_request_id: requestId })) as { moved?: number } | null | undefined;
+      // how many went over: the base's own count (D-236, `moved`) — absent before its migration: nothing said
+      // said whenever the base moved something — a department that had no head, or whose head has left, too
+      const moved = typeof saved?.moved === "number" ? { count: saved.moved, director: takeOverOf(formerWork).director } : null;
+      toast([savedWords(ask, draft, people, departments, group), tookOverWords(moved, head?.full_name)].filter(Boolean).join(" · "));
       onClose();
     } catch (refusal) {
       if (refusedOutright(refusal)) {
@@ -186,8 +197,6 @@ export function DepartmentDialog({
         : movesIn
           ? into.replace(/^./, (first) => first.toUpperCase())
           : usual;
-  // the head who stops being one (A-2, E-4): the SQL makes him an employee (`departments_head_left`)
-  const former = was?.head_id && was.head_id !== (headId || null) ? (people.find((p) => p.id === was.head_id && p.is_active) ?? null) : null;
   const titles = group ? GROUP_TITLE : TITLE;
 
   return (
@@ -247,6 +256,11 @@ export function DepartmentDialog({
           {former ? (
             <span className="text-[12px] leading-4" style={{ color: "var(--warn)" }} data-testid="department-former-head">
               {shortName(former.full_name)} перестанет быть руководителем и станет сотрудником
+            </span>
+          ) : null}
+          {takesOver ? (
+            <span className="text-[12px] leading-4 text-muted" data-testid="department-takes-over">
+              {takesOver}
             </span>
           ) : null}
         </label>

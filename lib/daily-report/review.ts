@@ -95,6 +95,11 @@ export type ReportsFeed = {
   loadingMore: boolean;
   /** The first page failed (the screen says so and offers a retry). */
   error: boolean;
+  /**
+   * The first page was refused (`forbidden`): the reader may not read the team's reports — a head who
+   * leads no department (Q6b). A retry would only be refused again: the screen says why instead.
+   */
+  refused: boolean;
   retry: () => void;
   /** `days` are still the feed under the filter before this one — its own answer is on the way. */
   placeholder: boolean;
@@ -223,7 +228,7 @@ export function useReportsFeed(filter: ReportsFeedFilter, companyId: string | un
     on,
   );
 
-  const { data, hasNextPage, fetchNextPage, isFetchingNextPage, isError, isPlaceholderData, refetch } = query;
+  const { data, hasNextPage, fetchNextPage, isFetchingNextPage, isError, isPlaceholderData, refetch, error } = query;
   const loadMore = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
@@ -240,6 +245,7 @@ export function useReportsFeed(filter: ReportsFeedFilter, companyId: string | un
     loadMore,
     loadingMore: isFetchingNextPage,
     error: isError && !data,
+    refused: isError && !data && error instanceof DailyReportFailure && error.code === "forbidden",
     retry,
     placeholder: isPlaceholderData,
   };

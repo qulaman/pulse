@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   approveSendsUp,
+  awayNotice,
   decisionsOf,
   defaultHeadView,
   delegateNoteOf,
@@ -16,6 +17,7 @@ import {
   outsideBranch,
   quietWord,
   reissueNeedsChoice,
+  standInsOf,
 } from "./head-view";
 import type { StatusScreen } from "./overview";
 
@@ -238,5 +240,42 @@ describe("the head's own work is «Мои дела», never «Ждут меня�
     expect(departmentLane([own], marat, reach).all).toEqual([]);
     expect(defaultHeadView([own], marat, reach)).toBe("mine");
     expect(headWaitingCount([], [own], marat, reach, NOW)).toBe(0);
+  });
+});
+
+describe("a head away (D-236): the head above stands in, the away head is told who decides", () => {
+  // «Продажи» (Марат) › «Опт» (Дина, in the test as the group's head)
+  const departments = [
+    { id: "sales", head_id: "marat", parent_id: null },
+    { id: "wholesale", head_id: "dina", parent_id: "sales" },
+  ];
+  const people = (dina: string, marat = "active") => [
+    { id: "marat", is_active: true, availability: marat, full_name: "Марат Оспанов" },
+    { id: "dina", is_active: true, availability: dina, full_name: "Дина Ахметова" },
+  ];
+  const group = row("g", { status: "pending_review", department_id: "wholesale", author_id: "dina", assignee_id: "aigul" });
+  const own = row("o", { status: "pending_review" });
+
+  it("the head above: the group's hand-in waits for him, said «за Дину: в отпуске»", () => {
+    const tree = { departments, people: people("vacation") };
+    expect(decisionsOf([group, own], marat, reach, tree).map((task) => task.id)).toEqual(["g", "o"]);
+    expect([...departmentLane([group, own], marat, reach, tree).far]).toEqual([]);
+    expect(standInsOf([group, own], marat, tree)).toEqual(new Map([["g", "за Дину: в отпуске"]]));
+  });
+
+  it("back at work: the group's again, nothing said", () => {
+    const tree = { departments, people: people("active") };
+    expect(decisionsOf([group, own], marat, reach, tree).map((task) => task.id)).toEqual(["o"]);
+    expect(standInsOf([group, own], marat, tree).size).toBe(0);
+  });
+
+  it("the away head's own «Отдел» says who decides meanwhile — the head above, or the director", () => {
+    const dina = { userId: "dina", role: "manager" } as const;
+    expect(awayNotice(dina, { departments, people: people("vacation") })).toBe("Вы в отпуске — решения по отделу сейчас принимает Марат");
+    expect(awayNotice(dina, { departments, people: people("sick", "vacation") })).toBe("Вы на больничном — решения по отделу сейчас принимает директор");
+    expect(awayNotice(dina, { departments, people: people("active") })).toBeNull();
+    expect(awayNotice(dina, null)).toBeNull();
+    // the away group head is not waited for
+    expect(decisionsOf([group], dina, { people: new Set(["aigul"]), departments: new Set(["wholesale"]) }, { departments, people: people("vacation") })).toEqual([]);
   });
 });

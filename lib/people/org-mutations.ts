@@ -76,7 +76,7 @@ export type SaveDepartment = DepartmentDraft & {
  */
 export function useSaveDepartment() {
   const queryClient = useQueryClient();
-  return useMutation<Department | null, DepartmentRefusal, SaveDepartment, Snapshot>({
+  return useMutation<(Department & { moved?: number }) | null, DepartmentRefusal, SaveDepartment, Snapshot>({
     mutationFn: async (input) => {
       const answer = await send(
         "/api/departments",
@@ -84,7 +84,10 @@ export function useSaveDepartment() {
         { id: input.id, name: input.name, head_id: input.head_id, parent_id: input.parent_id, client_request_id: input.client_request_id },
         "Не получилось сохранить отдел",
       );
-      return ((answer.result as { department?: Department } | undefined)?.department ?? null) as Department | null;
+      // `moved` — the tasks a former head passed down that went over to the new one (D-236), when the base says
+      const result = answer.result as { department?: Department; moved?: number } | undefined;
+      const department = result?.department ?? null;
+      return (department && typeof result?.moved === "number" ? { ...department, moved: result.moved } : department) as (Department & { moved?: number }) | null;
     },
     onMutate: async (input) => {
       const before = await snapshot(queryClient);

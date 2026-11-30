@@ -25,7 +25,7 @@ import { useRoster } from "@/lib/people/roster";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { answer, answerInput, closedOf } from "@/lib/pulse/answers";
 import { lanesOf } from "@/lib/pulse/board";
-import { pickedMatch } from "@/lib/confirm/department";
+import { pickedMatch, shortlistOf } from "@/lib/confirm/department";
 import { chosenId, hasAssignee, isSendable, mainField, whyNothingToSend } from "@/lib/confirm/entities";
 import { useIngestStore, type IngestErrorCode } from "@/lib/store/ingest";
 import { useMe, usePulseBoard, useSentTasks } from "@/lib/tasks/queries";
@@ -195,7 +195,8 @@ export function DeskConfirm() {
       assignee_id: person.id,
       assignee_name: null,
       // a department named in the words stays with the match: «руководитель · Продажи» beside its head (D-225)
-      assignee: pickedMatch(before?.assignee, { user_id: person.id, full_name: person.full_name }),
+      // — the department itself when its button was pressed: one head may head two of them (D-236)
+      assignee: pickedMatch(before?.assignee, { user_id: person.id, full_name: person.full_name, department_id: person.department_id }),
       blocked: undefined,
     });
   };
@@ -208,8 +209,9 @@ export function DeskConfirm() {
       if (canSend) void sendBatch(now && quiet);
     };
     keys.current.pick = (n: number) => {
-      const candidate = digitsFor >= 0 ? entities[digitsFor].assignee?.candidates[n - 1] : undefined;
-      if (candidate) pickAssignee(digitsFor, { id: candidate.user_id, full_name: candidate.full_name });
+      // the very list the buttons show (`shortlistOf`): the departments when the words fit several
+      const pick = digitsFor >= 0 ? shortlistOf(entities[digitsFor].assignee)[n - 1] : undefined;
+      if (pick) pickAssignee(digitsFor, { id: pick.user_id, full_name: pick.full_name, department_id: pick.department_id });
     };
   });
   useEffect(() => {

@@ -8,16 +8,15 @@ import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { shortHm } from "@/lib/daily-report/format";
-import { useTeamDailyReportDay } from "@/lib/daily-report/queries";
+import { useReportSettings, useTeamDailyReportDay } from "@/lib/daily-report/queries";
 import type { ReportsFeed } from "@/lib/daily-report/review";
 import type { FeedDay, FeedReport, ReportsFeedFilter } from "@/lib/daily-report/types";
 import { nowHm, type Ymd } from "@/lib/datetime/calendar";
 import { allChecked, checkableIds, dayCountLine, dayHead, dayRowKey, isMorningLine, landingDay, shownDays, waitingCount, waitingText } from "@/lib/desk/reports-feed";
-import { useCompanySettings } from "@/lib/dictionary-queries";
 import { shortName } from "@/lib/people/names";
 
 import { LedgerEntry } from "./Ledger";
-import { RollCall } from "./RollCall";
+import { RollCall, type ReminderReader } from "./RollCall";
 
 /** A day's section counts as «on top» once its top has passed this far under the scroller's top (its head is stuck). */
 const ON_TOP_PX = 48;
@@ -55,7 +54,10 @@ export type FeedViewProps = {
   feed: ReportsFeed;
   filter: ReportsFeedFilter;
   companyId: string | undefined;
+  /** The reader marks (D-198): «новый», «Проверить», «Проверить все». A head reads the marks only (Q6b). */
   director: boolean;
+  /** Who reads: the receipts of another's «Напомнить» name the role. */
+  reader?: ReminderReader;
   /** Names of the company's directors by id, for «Проверено · Аян» when it was not me. */
   checkerName: (id: string | null | undefined) => string | null;
   now: Date;
@@ -234,6 +236,7 @@ function DayRoll({
   now,
   pointsOn,
   openId,
+  reader,
   onOpenPerson,
   onReady,
 }: {
@@ -242,11 +245,12 @@ function DayRoll({
   now: Date;
   pointsOn: boolean;
   openId: string | null;
+  reader?: ReminderReader;
   onOpenPerson: (userId: string, day: Ymd) => void;
   /** The roll call stands on screen (or left it): the day's head leaves the count to it only then. */
   onReady: (ready: boolean) => void;
 }) {
-  const settings = useCompanySettings();
+  const settings = useReportSettings();
   const rules = settings.data?.daily_report;
   const team = useTeamDailyReportDay(date, companyId, Boolean(companyId));
   const [expanded, setExpanded] = useState(false);
@@ -277,6 +281,7 @@ function DayRoll({
         offWord={day.workday ? null : (rules?.holidays ?? []).includes(day.date) ? "праздник" : "выходной"}
         pointsOn={pointsOn}
         now={now}
+        reader={reader}
         selectedId={openId}
         openId={openId}
         onSelect={(userId) => onOpenPerson(userId, day.date as Ymd)}
@@ -302,6 +307,7 @@ export function FeedView({
   filter,
   companyId,
   director,
+  reader,
   checkerName,
   now,
   today,
@@ -322,7 +328,7 @@ export function FeedView({
   recent,
   onClearFilters,
 }: FeedViewProps) {
-  const settings = useCompanySettings();
+  const settings = useReportSettings();
   const rules = settings.data?.daily_report;
   const holidays: readonly string[] = rules?.holidays ?? [];
   const filtered = Boolean(filter.who || filter.q || filter.unchecked);
@@ -475,7 +481,7 @@ export function FeedView({
               />
               {open ? (
                 <div id={`rep-feed-day-${day.date}`} className="rep-feed-body">
-                  {rolled ? <DayRoll date={date} companyId={companyId} now={now} pointsOn={pointsOn} openId={openId} onOpenPerson={onOpenPerson} onReady={setRollReady} /> : null}
+                  {rolled ? <DayRoll date={date} companyId={companyId} now={now} pointsOn={pointsOn} openId={openId} reader={reader} onOpenPerson={onOpenPerson} onReady={setRollReady} /> : null}
                   {day.reports.length === 0 ? (
                     <p className="rep-feed-none">{day.today ? "Пока ни одного отчёта" : "Отчётов нет"}</p>
                   ) : (

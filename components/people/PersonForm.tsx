@@ -9,7 +9,7 @@ import { SwitchPill } from "@/components/people/SwitchPill";
 import { Button } from "@/components/ui/Button";
 import { initialAlias, suggestAliases } from "@/lib/people/aliases";
 import { shortName } from "@/lib/people/names";
-import { bossOf, departmentOptions, departmentPath, headedBy } from "@/lib/people/org";
+import { bossOf, departmentOptions, departmentPath, hasDepartment, headedBy } from "@/lib/people/org";
 import { useDepartments } from "@/lib/people/org-queries";
 import { generatePassword } from "@/lib/people/password";
 import {
@@ -69,13 +69,12 @@ export function patchOf(draft: PersonDraft, access = true): PersonPatch {
     availability: draft.availability,
   };
   if (!access) return patch;
-  return { ...patch, role: draft.role, department_id: draft.department_id, is_active: draft.is_active };
+  // a role outside the departments takes none with it (D-236): a secretary's old department goes
+  return { ...patch, role: draft.role, department_id: hasDepartment(draft.role) ? draft.department_id : null, is_active: draft.is_active };
 }
 
-/** A person who works in a department, not the director at the top or the wall. */
-export function hasDepartment(role: Role): boolean {
-  return role !== "director" && role !== "tv";
-}
+/** A person who works in a department — not the director, the secretary (D-236) or the wall: lib/people/org.ts. */
+export { hasDepartment };
 
 /**
  * The card's «Отдел» on the phone (D-221): the department is chosen, whom the person answers to is

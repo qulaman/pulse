@@ -5,6 +5,7 @@ import { apiError, apiOk } from "@/lib/api/respond";
 import { assignableRoles } from "@/lib/people/access";
 import { suggestAliases } from "@/lib/people/aliases";
 import { syntheticEmail } from "@/lib/people/email";
+import { hasDepartment, noDepartmentWords } from "@/lib/people/org";
 import { cleanPhone, phoneLooksRight } from "@/lib/people/phone";
 import { loadRoster } from "@/lib/roster";
 import { createServiceSupabase } from "@/lib/supabase/service";
@@ -51,6 +52,10 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     }
     if (!assignableRoles(profile.role, null).includes(body.role)) {
       return apiError(403, "forbidden", "Директора добавляет только директор");
+    }
+    // the director, the secretary and the wall stand outside the departments (D-236): said, not dropped
+    if (body.department_id && !hasDepartment(body.role)) {
+      return apiError(400, "validation_error", noDepartmentWords(body.role));
     }
     const service = createServiceSupabase();
 

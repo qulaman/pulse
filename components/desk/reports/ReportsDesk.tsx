@@ -41,9 +41,11 @@ import {
   shownDays,
 } from "@/lib/desk/reports-feed";
 import { readSheetOpen, sheetOpenOnServer, subscribeSheet, writeSheetOpen } from "@/lib/desk/reports-sheet";
+import { EMPTY_BRANCH_WORDS, NO_BRANCH_WORDS, reportsHand } from "@/lib/daily-report/hand";
+import { useReportSettings } from "@/lib/daily-report/queries";
 import { useCompanyCard } from "@/lib/desk/settings-queries";
-import { useCompanySettings } from "@/lib/dictionary-queries";
 import { shortName, useNamesKey } from "@/lib/people/names";
+import { useMyBranch } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
 import { useMe } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
@@ -110,7 +112,7 @@ export function ReportsDesk() {
   const address = readAddress(new URLSearchParams(params.toString()));
   const openId = address.person;
 
-  const settings = useCompanySettings();
+  const settings = useReportSettings();
   const rules = settings.data?.daily_report;
   const askFrom = askFromOf(rules?.ask_from);
   // the module switched off: the screen says so and asks the database nothing (it would refuse)
@@ -118,9 +120,14 @@ export function ReportsDesk() {
   // the day and its words come from this computer's clock: the server's HTML is the skeleton
   const hydrated = useHydrated();
   const companyId = me.data?.companyId;
-  const director = me.data?.role === "director";
+  // the director reads the team and marks it; a head reads his branch and reminds it (Q6b)
+  const hand = reportsHand(me.data?.role);
+  const director = hand?.review === true;
+  const ofBranch = hand?.scope === "branch";
   const people = usePeople();
-  const company = useCompanyCard();
+  const { branch, department, isLoading: branchLoading } = useMyBranch(me.data?.userId, ofBranch);
+  // a department with nobody in it yet: said once, not an empty табель over an empty feed
+  const emptyBranch = !branchLoading && department !== null && branch.size === 0;
   const live = hydrated && !off && Boolean(companyId);
 
   /* ---- the feed ---- */
@@ -385,21 +392,34 @@ export function ReportsDesk() {
     { keys: ["T"], label: "К сегодняшнему дню" },
     { keys: ["↑", "↓"], label: "Выбрать день или отчёт" },
     { keys: ["Enter"], label: "Раскрыть или свернуть день · открыть дневник человека" },
-    { keys: ["A"], label: "Проверено / снять отметку — и к следующему" },
-    { keys: ["Shift", "A"], label: "Проверить все просмотренные за день" },
+    // «Проверено» is the director's (D-198): a head's list has no such keys
+    ...(director
+      ? [
+          { keys: ["A"], label: "Проверено / снять отметку — и к следующему" },
+          { keys: ["Shift", "A"], label: "Проверить все просмотренные за день" },
+        ]
+      : []),
     { keys: ["F"], label: "Найти человека или слово" },
     { keys: ["Ctrl P"], label: "Распечатать отчёты ленты" },
   ]);
 
   /* ---- who is who ---- */
+  // a head searches his branch: nobody else's reports are his to read (Q6b)
   const searchable: SearchablePerson[] = useMemo(
     () =>
       (people.data ?? [])
-        .filter((person) => person.role !== "tv")
+        .filter((person) => person.role !== "tv" && (!ofBranch || branch.has(person.id)))
         .map((person) => ({ id: person.id, full_name: person.full_name, position: person.position, avatar_url: person.avatar_url, aliases: person.aliases, gone: !person.is_active })),
-    [people.data],
+    [people.data, ofBranch, branch],
   );
   const whoPerson = filter.who ? (searchable.find((person) => person.id === filter.who) ?? reportPerson(days, filter.who)) : null;
+  // the receipts of «Напомнить» name who pressed it: «Марат напомнил 18:04» (Q6b)
+  const role = me.data?.role;
+  const userId = me.data?.userId;
+  const reader = useMemo(
+    () => ({ role, userId, nameOf: (id: string) => shortName(people.data?.find((person) => person.id === id)?.full_name) || null }),
+    [role, userId, people.data],
+  );
   const checkerName = (id: string | null | undefined) => {
     if (!id || id === me.data?.userId) return null;
     const person = searchable.find((row) => row.id === id);
@@ -508,17 +528,27 @@ export function ReportsDesk() {
     <DeskPage width="full">
       {head}
       {off ? (
-        <EmptyState
-          title="Отчёты за день выключены"
-          hint="Включаются в настройках компании: рабочие дни, начало дня и напоминание — там же"
-          action={
-            <Link href="/desk/settings?tab=team">
-              <Button size="sm" variant="secondary">
-                Открыть настройки
-              </Button>
-            </Link>
-          }
-        />
+        hand?.settings ? (
+          <EmptyState
+            title="Отчёты за день выключены"
+            hint="Включаются в настройках компании: рабочие дни, начало дня и напоминание — там же"
+            action={
+              <Link href="/desk/settings?tab=team">
+                <Button size="sm" variant="secondary">
+                  Открыть настройки
+                </Button>
+              </Link>
+            }
+          />
+        ) : (
+          // the settings are the director's (Q6b): a head is told who switches them on
+          <EmptyState title="Отчёты за день выключены" hint="Их включает директор в настройках компании" />
+        )
+      ) : hydrated && ofBranch && feed.refused ? (
+        // a head the database does not give a branch to read (he leads no department): said, not an error
+        <EmptyState title={NO_BRANCH_WORDS.title} hint={NO_BRANCH_WORDS.hint} />
+      ) : hydrated && ofBranch && emptyBranch ? (
+        <EmptyState title={EMPTY_BRANCH_WORDS.title} hint={EMPTY_BRANCH_WORDS.hint} />
       ) : !hydrated ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3.5">
           <TabelBone />
@@ -565,6 +595,7 @@ export function ReportsDesk() {
             filter={filter}
             companyId={companyId}
             director={director}
+            reader={reader}
             checkerName={checkerName}
             now={now}
             today={today}
@@ -594,14 +625,29 @@ export function ReportsDesk() {
             focus={diaryFocus}
             today={today}
             director={director}
+            settle={hand?.settle === true}
+            branch={ofBranch ? branch : null}
             onDay={(next) => go({ day: next >= today ? null : next })}
             onAll={() => go({ person: null, day: null, who: openId, q: "", unchecked: false })}
           />
         </InPanel>
       ) : null}
-      {hydrated && !off && paper ? <PrintSheet company={company.data?.name} title={paper.title} note={paper.note} sheet={paper.sheet} kind={paper.kind} /> : null}
+      {hydrated && !off && paper ? (
+        // the company's card (`/api/company`) is the director's and the secretary's: a head's sheet goes without the name
+        director ? (
+          <CompanyPrintSheet title={paper.title} note={paper.note} sheet={paper.sheet} kind={paper.kind} />
+        ) : (
+          <PrintSheet company={undefined} title={paper.title} note={paper.note} sheet={paper.sheet} kind={paper.kind} />
+        )
+      ) : null}
     </DeskPage>
   );
+}
+
+/** The sheet for Ctrl+P under the company's name — the director's: the card is read only for him. */
+function CompanyPrintSheet(props: Omit<Parameters<typeof PrintSheet>[0], "company">) {
+  const company = useCompanyCard();
+  return <PrintSheet {...props} company={company.data?.name} />;
 }
 
 /** A person known only from the feed (left the team): their name and face from their report. */

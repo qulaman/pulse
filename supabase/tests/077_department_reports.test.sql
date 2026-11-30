@@ -411,8 +411,10 @@ set local request.jwt.claims = '{"sub":"07700000-0000-0000-0000-0000000000e2","r
 select lives_ok($$ select submit_daily_report(null, null, '', null, null) $$, 'MR''s day has his own RT2: no words needed, as before');
 select is((select r -> 'report' -> 'tasks' -> 0 ->> 'title' from (select my_daily_report(null) as r) s), 'RT2 pgtap-077',
           'the report''s snapshot holds RT2 only');
--- only the director reads the team's reports; another company's people are in nobody's
-select throws_ok($$ select team_daily_report_day(null) $$, 'P0001', 'forbidden', 'a head does not read the team''s day');
+-- an employee does not read the team's reports (a head reads his branch's — 080); another
+-- company's people are in nobody's
+set local request.jwt.claims = '{"sub":"07700000-0000-0000-0000-0000000000e5","role":"authenticated"}';
+select throws_ok($$ select team_daily_report_day(null) $$, 'P0001', 'forbidden', 'an employee does not read the team''s day');
 set local request.jwt.claims = '{"sub":"07700000-0000-0000-0000-0000000000e3","role":"authenticated"}';
 select throws_ok($$ select team_daily_report_period(current_date, current_date) $$, 'P0001', 'forbidden', 'an employee does not read the period');
 set local request.jwt.claims = '{"sub":"07700000-0000-0000-0000-0000000000a1","role":"authenticated"}';

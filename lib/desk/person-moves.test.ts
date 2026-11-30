@@ -97,8 +97,15 @@ describe("personMoves — a head over his own team (D-229)", () => {
   const mine = new Set(["a", "left"]);
   const asHead = (place: MovePlace = "card"): MoveContext => ({ place, viewer: HEAD, pointsOn: true, branch: mine });
 
-  it("his own person: «Изменить», «Карточка», vacation and sick — no task here, no game, no login, no «Удалить…»", () => {
-    expect(keys(personMoves(worker, asHead()))).toEqual({ main: ["edit", "card"], more: ["vacation", "sick"] });
+  it("his own person: «Изменить», «Карточка», the person's reports, vacation and sick — no task here, no game, no login, no «Удалить…»", () => {
+    expect(keys(personMoves(worker, asHead()))).toEqual({ main: ["edit", "card"], more: ["reports", "|", "vacation", "sick"] });
+  });
+
+  it("«Отчёты человека» for his own working people only, never in the diary itself or with the reports off (Q6b)", () => {
+    expect(keys(personMoves(worker, asHead("diary"))).more).not.toContain("reports");
+    expect(keys(personMoves(worker, { ...asHead(), reportsOn: false })).more).not.toContain("reports");
+    expect(keys(personMoves({ ...worker, id: "x" }, asHead())).more).not.toContain("reports");
+    expect(keys(personMoves({ ...worker, id: "left", is_active: false }, asHead())).more).not.toContain("reports");
   });
 
   it("a person outside his branch, his own card, who left: to look at only", () => {

@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   awaitsDirector,
   awaitsMyDecision,
+  awayHeadOf,
+  awayOf,
   batchesOf,
   canDelegate,
+  deciderOf,
   delegatesByParent,
   doerBelow,
   fromDirectorLane,
@@ -385,5 +388,60 @@ describe("canDelegate", () => {
   it("only a head delegates", () => {
     expect(canDelegate({ ...held, assignee_id: "erlan" }, erlan, true, false)).toBe(false);
     expect(canDelegate({ ...held, assignee_id: "boss" }, director, true, false)).toBe(false);
+  });
+});
+
+describe("a head away — on vacation or sick leave — is stood in for (D-236)", () => {
+  // «Продажи» (Марат) › «Опт» (Дина) › «Розница» (nobody)
+  const tree = [
+    { id: "sales", head_id: "marat", parent_id: null },
+    { id: "opt", head_id: "dina", parent_id: "sales" },
+    { id: "retail", head_id: null, parent_id: "opt" },
+  ];
+  const at = (id: string, availability = "active") => ({ id, is_active: true, availability });
+  const handed = (department_id: string, assignee_id = "aigul") => ({ department_id, author_id: "x", assignee_id, status: "pending_review" as const });
+  const reachOf = { people: new Set(["dina", "aigul"]), departments: new Set(["sales", "opt", "retail"]) };
+  const dinaReach = { people: new Set(["aigul"]), departments: new Set(["opt", "retail"]) };
+
+  it("away is vacation or sick leave; «не на месте до …» is not", () => {
+    expect(awayOf({ availability: "vacation" })).toBe("vacation");
+    expect(awayOf({ availability: "sick" })).toBe("sick");
+    expect(awayOf({ availability: "active" })).toBeNull();
+    expect(awayOf({})).toBeNull();
+    expect(awayOf(null)).toBeNull();
+  });
+
+  it("the group's work goes to the head above while its head is away; back at work — his again", () => {
+    const awayDina = [at("marat"), at("dina", "vacation")];
+    expect(headOverTask(handed("opt"), tree, awayDina)).toBe("marat");
+    expect(headOverTask(handed("retail"), tree, awayDina)).toBe("marat");
+    expect(isNearestHead(handed("opt"), marat, { departments: tree, people: awayDina })).toBe(true);
+    expect(isNearestHead(handed("opt"), dina, { departments: tree, people: awayDina })).toBe(false);
+    expect(waitsForHead(handed("opt"), marat, reachOf, { departments: tree, people: awayDina })).toBe(true);
+    expect(waitsForHead(handed("opt"), dina, dinaReach, { departments: tree, people: awayDina })).toBe(false);
+    // back at work
+    const back = [at("marat"), at("dina")];
+    expect(isNearestHead(handed("opt"), dina, { departments: tree, people: back })).toBe(true);
+    expect(isNearestHead(handed("opt"), marat, { departments: tree, people: back })).toBe(false);
+  });
+
+  it("everybody up the branch away: the director decides it as his own", () => {
+    const allAway = [at("marat", "sick"), at("dina", "vacation")];
+    expect(headOverTask(handed("opt"), tree, allAway)).toBeNull();
+    expect(awaitsDirector(handed("opt"), tree, allAway)).toBe(true);
+    expect(awaitsDirector(handed("sales"), tree, allAway)).toBe(true);
+    // without the presence read — the heads count as at work
+    expect(awaitsDirector(handed("opt"), tree, [{ id: "dina", is_active: true }])).toBe(false);
+  });
+
+  it("whom the decider stands in for, and who decides a department now", () => {
+    const awayDina = [at("marat"), at("dina", "vacation")];
+    expect(awayHeadOf(handed("opt"), tree, awayDina)).toEqual({ id: "dina", away: "vacation" });
+    expect(awayHeadOf(handed("retail"), tree, awayDina)).toEqual({ id: "dina", away: "vacation" });
+    expect(awayHeadOf(handed("sales"), tree, awayDina)).toBeNull();
+    expect(awayHeadOf(handed("opt"), tree, [at("marat"), at("dina")])).toBeNull();
+    expect(deciderOf("opt", tree, awayDina)).toBe("marat");
+    expect(deciderOf("opt", tree, [at("marat"), at("dina")])).toBe("dina");
+    expect(deciderOf("sales", tree, [at("marat", "vacation")])).toBeNull();
   });
 });

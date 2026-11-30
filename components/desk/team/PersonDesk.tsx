@@ -31,7 +31,7 @@ import { useCompanySettings } from "@/lib/dictionary-queries";
 import { assignableRoles, canChangeAccess, canEditPerson, canHeadEdit, canResetLogin, type Who } from "@/lib/people/access";
 import { usePhones, useSavePhone, useSavePhoto, useSetWorking, useStanding } from "@/lib/people/card-queries";
 import { alarmLoad, useOwnRule, useTeamLoads } from "@/lib/people/loads";
-import { bossOf, branchOf, departmentOf, departmentPath, headedBy, looseManager, type Department } from "@/lib/people/org";
+import { bossOf, branchOf, departmentOf, departmentPath, hasDepartment, headedBy, looseManager, type Department } from "@/lib/people/org";
 import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { cleanPhone, phoneHref } from "@/lib/people/phone";
 import {
@@ -442,7 +442,8 @@ export function CardFacts({ person, phone, people, onEdit }: { person: Person; p
       <FormRow label="Роль" align="text">
         {ROLE_LABEL[person.role]}
       </FormRow>
-      {person.role !== "director" && person.role !== "tv" ? (
+      {/* the director, the secretary and the wall stand outside the departments (D-236) */}
+      {hasDepartment(person.role) ? (
         <>
           <FormRow label="Отдел" align="text">
             <span data-testid="desk-person-department">

@@ -35,7 +35,7 @@ import { useCompanySettings } from "@/lib/dictionary-queries";
 import { canChangeAccess, canEditPerson, canHeadEdit, type Who } from "@/lib/people/access";
 import { usePhones, useSetWorking } from "@/lib/people/card-queries";
 import { alarmLoad, byUrgency, useOwnRule, useTeamLoads, useTeamWork, type Load, type WorkRow } from "@/lib/people/loads";
-import { bossOf, departmentOf, departmentPath, headedBy, looseManager, type Department } from "@/lib/people/org";
+import { bossOf, departmentOf, departmentPath, hasDepartment, headedBy, looseManager, type Department } from "@/lib/people/org";
 import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { ROLE_LABEL, isTeamMember, usePeople, type Person, type Role } from "@/lib/people/queries";
 import { absenceOf, countTeam, isGoneMember } from "@/lib/people/team";
@@ -397,7 +397,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
       width: "minmax(120px,0.8fr)",
       sort: (a, b) => (departmentLine(a) ?? "~").localeCompare(departmentLine(b) ?? "~", "ru") || byName(a, b),
       render: (p) => {
-        if (p.role === "director") return null;
+        // the director, the secretary and the wall stand outside the departments (D-236)
+        if (!hasDepartment(p.role)) return null;
         const line = departmentLine(p);
         return line ? (
           <span className={`block truncate ${p.is_active ? "" : "text-muted"}`} title={line} data-testid="team-department">

@@ -11,7 +11,8 @@ import { hearsOf, sameRows } from "@/lib/pulse/own";
 import { useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
-import { delegatesByParent, isDepartmentTask } from "./department";
+import { awayHeadOf, delegatesByParent, isDepartmentTask } from "./department";
+import { vacancyWords } from "./issued";
 import { TASK_SELECT, taskKeys, useTaskDeletes, type Me, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
 import { ON_BOARD } from "@/lib/tasks/lifecycle";
 
@@ -157,8 +158,9 @@ const NO_VACANT: ReadonlyMap<string, string> = new Map();
  * The board and its split by whose it is (D-224, lib/pulse/own.ts): `all` — the whole company, for
  * the people and for a passed-down task's subtask (`delegates`); `own` — what may count, alarm or
  * speak on this screen: the director's own lane and a department's task handed in or refused where
- * nobody heads the branch all the way up (`hearsOf`, `awaitsDirector`). `vacant` — those tasks, by
- * id, with their department's name, for the cards' «Склад · без руководителя».
+ * nobody heads the branch at work all the way up (`hearsOf`, `awaitsDirector`; an away head counts as
+ * none, D-236). `vacant` — those tasks, by id, with the cards' tail in words: «Склад · без
+ * руководителя», «Опт · за Ерлана: в отпуске» (`vacancyWords`).
  * `own` keeps its identity while it holds the same row objects, so a department's event (the
  * director's socket has no filter) refreshes the people and leaves the verdict asleep, and the
  * structure arriving after the board changes nothing unless a branch really is vacant. The structure
@@ -188,10 +190,14 @@ export function useOwnBoard(me: Me | undefined, enabled = true) {
     const waiting = (own ?? NO_ROWS).filter(isDepartmentTask);
     if (waiting.length === 0 || !structure) return NO_VACANT;
     const byId = new Map(structure.departments.map((department) => [department.id, department]));
+    const names = new Map(structure.people.map((person) => [person.id, person.full_name]));
     return new Map(
       waiting.map((task) => {
         const department = byId.get(task.department_id as string);
-        return [task.id, department ? departmentPath(department, structure.departments) : "Отдел"] as const;
+        const place = department ? departmentPath(department, structure.departments) : "Отдел";
+        // its head away and nobody above at work (D-236): «Опт · за Ерлана: в отпуске», else «… · без руководителя»
+        const away = awayHeadOf(task, structure.departments, structure.people);
+        return [task.id, vacancyWords(place, away ? { fullName: names.get(away.id), away: away.away } : null)] as const;
       }),
     );
   }, [own, structure]);

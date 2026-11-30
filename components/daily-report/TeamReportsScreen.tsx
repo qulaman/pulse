@@ -4,11 +4,14 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 
 import { periodOf, type PeriodKind } from "@/lib/daily-report/format";
-import { useTeamDailyReportPeriod } from "@/lib/daily-report/queries";
+import { EMPTY_BRANCH_WORDS, NO_BRANCH_WORDS, reportsHand, type ReportsHand } from "@/lib/daily-report/hand";
+import { DailyReportFailure, useTeamDailyReportPeriod } from "@/lib/daily-report/queries";
 import { useReportsFeed, useUncheckedReportsCount } from "@/lib/daily-report/review";
 import { readReportsAddress, reportsHref, type ReportsAddress } from "@/lib/daily-report/team-feed";
 import { todayYmd, type Ymd } from "@/lib/datetime/calendar";
-import { useNamesKey } from "@/lib/people/names";
+import { shortName, useNamesKey } from "@/lib/people/names";
+import { useMyBranch } from "@/lib/people/org-queries";
+import { usePeople } from "@/lib/people/queries";
 import { useMe } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNow } from "@/lib/useNow";
@@ -37,11 +40,30 @@ export function TeamReportsScreen() {
   const range = kind === "custom" && custom ? custom : periodOf(kind === "month" ? "month" : "week", today);
 
   const companyId = me.data?.companyId;
-  const director = me.data?.role === "director";
-  const filter = useMemo(() => ({ who: address.who, q: "", unchecked: address.unchecked }), [address.who, address.unchecked]);
+  // the director reads the team and marks it; a head reads his branch and reminds it (Q6b)
+  const hand = reportsHand(me.data?.role) ?? NO_HAND;
+  const director = hand.review;
+  const ofBranch = hand.scope === "branch";
+  const { branch, department, isLoading: branchLoading } = useMyBranch(me.data?.userId, ofBranch);
+  // the roster names who pressed «Напомнить» in the receipts: «Марат напомнил 18:04»
+  const people = usePeople();
+  const role = me.data?.role;
+  const userId = me.data?.userId;
+  const reader = useMemo(
+    () => ({ role, userId, nameOf: (id: string) => shortName(people.data?.find((person) => person.id === id)?.full_name) || null }),
+    [role, userId, people.data],
+  );
+  // «не проверены» is the director's (D-198): a head's address never narrows to it
+  const shown = useMemo(() => (director || !address.unchecked ? address : { ...address, unchecked: false }), [director, address]);
+  const filter = useMemo(() => ({ who: shown.who, q: "", unchecked: shown.unchecked }), [shown.who, shown.unchecked]);
   const feed = useReportsFeed(filter, companyId, address.tab === "feed");
   const period = useTeamDailyReportPeriod(range.from, range.to, address.tab === "period" && Boolean(companyId));
   const unchecked = useUncheckedReportsCount(companyId, director);
+  // a head the database gives no branch (he leads no department): one calm line instead of the tabs
+  const refused = ofBranch && (feed.refused || (period.error instanceof DailyReportFailure && period.error.code === "forbidden" && !period.data));
+  // …and one whose department has nobody yet: no empty strip over an empty feed
+  const emptyBranch = ofBranch && !branchLoading && department !== null && branch.size === 0;
+  const notice = refused ? NO_BRANCH_WORDS : emptyBranch ? EMPTY_BRANCH_WORDS : null;
 
   const go = useCallback(
     (patch: Partial<ReportsAddress>, how: "push" | "replace" = "push") => {
@@ -59,7 +81,7 @@ export function TeamReportsScreen() {
 
   return (
     <TeamReportsView
-      address={address}
+      address={shown}
       // a filter or a person is a step back; the tab and the day it opened on are not
       onTab={(tab) => go({ tab, day: null }, "replace")}
       onPerson={(who) => go({ tab: "feed", who, day: null })}
@@ -81,6 +103,13 @@ export function TeamReportsScreen() {
       periodStale={period.isPlaceholderData}
       periodFailed={period.isError && !period.data}
       onRetryPeriod={() => void period.refetch()}
+      hand={hand}
+      scope={ofBranch ? branch : null}
+      reader={reader}
+      notice={notice}
     />
   );
 }
+
+/** A reader the screen does not know yet (or no team reader): reads, marks nothing — the layout lets only readers in. */
+const NO_HAND: ReportsHand = { scope: "team", review: false, settle: false, remind: false, settings: false };

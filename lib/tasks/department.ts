@@ -64,21 +64,37 @@ export function awaitsMyDecision(task: LaneTask & Pick<TaskRow, "status">, me: W
 
 /** A department as the head rules read it: who heads it, what it sits in. */
 export type Headed = { id: string; head_id: string | null; parent_id: string | null };
-/** A person as the head rules read it: a head who has left heads nothing. */
-export type Staff = { id: string; is_active: boolean };
+/**
+ * A person as the head rules read it: a head who has left heads nothing, and a head who is not at
+ * work — `availability` vacation or sick leave — is stood in for (D-236). Without `availability` (a
+ * read that does not ask for it) the head counts as at work.
+ */
+export type Staff = { id: string; is_active: boolean; availability?: string | null; full_name?: string };
+
+/** Why a head is not at work: on vacation or on sick leave. */
+export type Away = "vacation" | "sick";
+
+/**
+ * Not at work (D-236): on vacation or on sick leave — the rule `task_owner()` reads. «Не на месте до
+ * …» (`away_until`, D-99) is an hour or a day out of the office, not this: such a head still decides.
+ */
+export function awayOf(person: Pick<Staff, "availability"> | null | undefined): Away | null {
+  return person?.availability === "vacation" || person?.availability === "sick" ? person.availability : null;
+}
 
 /**
  * The structure the nearest-head rule reads (`isNearestHead`): the company's departments and the
- * people, for who has left. People not given (or not read yet) — every head counts as there: the
- * database drops a head who leaves (`head_id → null`).
+ * people, for who has left and who is away. People not given (or not read yet) — every head counts as
+ * there and at work: the database drops a head who leaves (`head_id → null`).
  */
 export type HeadTree = { departments: readonly Headed[]; people?: readonly Staff[] };
 
 /**
  * Who runs a department's task: the nearest head up the tree from the task's department — never the
- * task's own doer (nobody accepts their own work) and never somebody who has left. Null — the branch
- * is vacant all the way up: the director runs it (the SQL twin is `task_owner()`). A head the roster
- * has not brought yet counts as there: the database drops a head who leaves (`head_id → null`).
+ * task's own doer (nobody accepts their own work), never somebody who has left, and never a head who
+ * is away (D-236: on vacation or sick leave the head above stands in, as for a vacant post). Null —
+ * nobody heads the branch at work all the way up: the director runs it (the SQL twin is
+ * `task_owner()`). A head the roster has not brought yet counts as there and at work.
  */
 export function headOverTask(task: Pick<TaskRow, "department_id" | "assignee_id">, departments: readonly Headed[], people: readonly Staff[] = []): string | null {
   const byId = new Map(departments.map((department) => [department.id, department]));
@@ -87,15 +103,40 @@ export function headOverTask(task: Pick<TaskRow, "department_id" | "assignee_id"
   for (let at = task.department_id ? byId.get(task.department_id) : undefined; at && !seen.has(at.id); at = at.parent_id ? byId.get(at.parent_id) : undefined) {
     seen.add(at.id);
     const head = at.head_id;
-    if (head && head !== task.assignee_id && staff.get(head)?.is_active !== false) return head;
+    const person = head ? staff.get(head) : undefined;
+    if (head && head !== task.assignee_id && person?.is_active !== false && !awayOf(person)) return head;
   }
   return null;
 }
 
 /**
+ * The head a department's task would answer to if everybody were at work, while that head is away
+ * (D-236): who is stood in for and why — the words «за Ерлана: в отпуске» beside the task of whoever
+ * decides it now. Null — its nearest head is at work, or there is none.
+ */
+export function awayHeadOf(
+  task: Pick<TaskRow, "department_id" | "assignee_id">,
+  departments: readonly Headed[],
+  people: readonly Staff[] = [],
+): { id: string; away: Away } | null {
+  const present = headOverTask(task, departments, people.map((person) => ({ id: person.id, is_active: person.is_active })));
+  const away = present ? awayOf(people.find((person) => person.id === present)) : null;
+  return present && away ? { id: present, away } : null;
+}
+
+/**
+ * Who decides a department's work now (D-236): its head while at work; else the nearest head above at
+ * work; null — the director. A department not in the list is nobody's.
+ */
+export function deciderOf(departmentId: string, departments: readonly Headed[], people: readonly Staff[] = []): string | null {
+  return headOverTask({ department_id: departmentId, assignee_id: "" }, departments, people);
+}
+
+/**
  * A department's task that waits for the director himself (D-224): handed in or refused, and nobody
- * heads its department or any department above it but, at most, the doer — the one case a
- * department's work is the director's to decide. It counts, colours and calls like his own.
+ * heads its department or any department above it but, at most, the doer — or the heads there are
+ * all away (D-236) — the one case a department's work is the director's to decide. It counts, colours
+ * and calls like his own. `people` must carry `availability` for an away head to count as away.
  */
 export function awaitsDirector(
   task: Pick<TaskRow, "department_id" | "assignee_id" | "status">,
@@ -108,11 +149,13 @@ export function awaitsDirector(
 
 /**
  * I am the nearest head of this task (D-224, a head above a group): a department's task whose nearest
- * active head up the tree, its doer aside, is me — the very one `task_owner()` sends «На приёмку», «Не
- * может», a question and «Просрочено» to. A head above a group that has a head of its own runs the
- * group's work (`runsTask`) and may decide it, but it does not wait for him: it does not count, call or
- * colour his screens — the number on «Дела», the app icon, «Ждут меня», Лента. The director's lane is
- * never a head's; nobody is the nearest head of their own work. A tree not read yet names nobody.
+ * active head at work up the tree, its doer aside, is me — the very one `task_owner()` sends «На
+ * приёмку», «Не может», a question and «Просрочено» to. A head above a group that has a head of its
+ * own runs the group's work (`runsTask`) and may decide it, but it does not wait for him: it does not
+ * count, call or colour his screens — the number on «Дела», the app icon, «Ждут меня», Лента. While
+ * the group's head is away (D-236) it is the head above's again, and not the away head's; back at
+ * work — his again. The director's lane is never a head's; nobody is the nearest head of their own
+ * work. A tree not read yet names nobody.
  */
 export function isNearestHead(task: Pick<TaskRow, "department_id" | "assignee_id">, me: Who, tree: HeadTree | null | undefined): boolean {
   if (me.role !== "manager" || task.department_id == null || task.assignee_id === me.userId || !tree) return false;

@@ -14,11 +14,47 @@ import { normalize } from "../text/normalize";
 /** A department as the parse needs it: its name, its head and its place in the tree, never more. */
 export type DepartmentRef = { id: string; name: string; head_id: string | null; parent_id: string | null };
 
-/** A department the words fit, as the confirm card shows it; `head_id` only when the head may be given the task. */
-export type AddressedDepartment = { id: string; name: string; head_id: string | null };
+/**
+ * A department the words fit, as the confirm card shows it; `head_id` only when the head may be given
+ * the task. `away` — its own head is not at work (D-236: vacation, sick leave): `head_id` is then the
+ * nearest head above at work who stands in, or null when nobody does, and the card says whom for.
+ */
+export type AddressedDepartment = { id: string; name: string; head_id: string | null; away?: { id: string; full_name: string; availability: "vacation" | "sick" } };
 
-/** How an order reached a department: what was said, and the departments it fits — one is the address, several the card asks about. */
-export type DepartmentRoute = { said: string; options: AddressedDepartment[] };
+/** A person of the roster as the routing reads them: whether they are at work (`availability`, D-236). */
+type RosterPerson = RosterUser & { availability?: string | null };
+
+const awayOf = (person: RosterPerson | undefined): "vacation" | "sick" | null =>
+  person?.availability === "vacation" || person?.availability === "sick" ? person.availability : null;
+
+/**
+ * Whom an order to a department goes to (D-225, D-236): its head while at work; while the head is
+ * away — the nearest head up the tree who is active and at work (a vacant or away post above is passed
+ * over, as `task_owner()` does), never the director himself; null — nobody stands in. A department with
+ * no head, or whose head has left, is nobody's: the card asks for a person, as before.
+ */
+function addressOf(department: DepartmentRef, byId: ReadonlyMap<string, DepartmentRef>, active: ReadonlyMap<string, RosterPerson>): AddressedDepartment {
+  const head = department.head_id ? active.get(department.head_id) : undefined;
+  const base = { id: department.id, name: department.name };
+  if (!head) return { ...base, head_id: null };
+  const away = awayOf(head);
+  if (!away) return { ...base, head_id: head.id };
+  const seen = new Set([department.id]);
+  for (let up = department.parent_id ? byId.get(department.parent_id) : undefined; up && !seen.has(up.id); up = up.parent_id ? byId.get(up.parent_id) : undefined) {
+    seen.add(up.id);
+    const above = up.head_id ? active.get(up.head_id) : undefined;
+    if (above && !awayOf(above)) return { ...base, head_id: above.id, away: { id: head.id, full_name: head.full_name, availability: away } };
+  }
+  return { ...base, head_id: null, away: { id: head.id, full_name: head.full_name, availability: away } };
+}
+
+/**
+ * How an order reached a department: what was said, and the departments it fits — one is the address,
+ * several the card asks about. `chosen` — the department the card stands on (its id): the one the words
+ * named, or the one the director picked among several. Two departments may be given to one person (a
+ * head standing in for an away head below him, D-236), so the department, not the person, says which.
+ */
+export type DepartmentRoute = { said: string; options: AddressedDepartment[]; chosen?: string | null };
 
 export type DepartmentMatch = {
   status: "matched" | "ambiguous" | "unmatched";
@@ -188,17 +224,20 @@ export function departmentNames(departments: readonly DepartmentRef[]): string[]
  *    departments, and a department they fit beats a doubtful person or nobody, while several
  *    departments are offered only where no person was found at all.
  * The task goes to the department's head; a department without one (or whose head is no longer
- * among the people the speaker may give work to) gets nobody, and the card says why.
+ * among the people the speaker may give work to) gets nobody, and the card says why. A head away
+ * (vacation, sick leave — `availability` in the roster, D-236) is stood in for by the nearest head
+ * above at work; with nobody above, the card says the head is away and asks for a person.
  */
 export function routeToDepartment(
   input: Pick<MatchNameInput, "assignee_name" | "assignee_queries" | "assignee_confidence">,
   person: AssigneeMatch,
   departments: readonly DepartmentRef[],
-  roster: readonly RosterUser[],
+  roster: readonly RosterPerson[],
   cfg: MatchingConfig,
 ): AssigneeMatch | null {
   if (departments.length === 0) return null;
   const active = new Map(roster.filter((u) => u.is_active).map((u) => [u.id, u]));
+  const byId = new Map(departments.map((d) => [d.id, d]));
   const named = input.assignee_name?.trim() ?? "";
   if (named && [...active.values()].some((u) => normalize(u.full_name) === normalize(named))) return null;
 
@@ -222,11 +261,7 @@ export function routeToDepartment(
     if (match.status === "ambiguous" && person.status !== "unmatched") return null;
   }
 
-  const options: AddressedDepartment[] = match.options.map((d) => ({
-    id: d.id,
-    name: d.name,
-    head_id: d.head_id && active.has(d.head_id) ? d.head_id : null,
-  }));
+  const options: AddressedDepartment[] = match.options.map((d) => addressOf(d, byId, active));
   const department: DepartmentRoute = { said: said || copied?.name || "", options };
 
   if (match.status === "matched") {
@@ -238,14 +273,19 @@ export function routeToDepartment(
       user_id: head.id,
       candidates: [{ user_id: head.id, full_name: head.full_name, score: 1 }],
       flag: sure ? "ok" : "check",
-      department,
+      department: { ...department, chosen: options[0].id },
     };
   }
 
-  // several departments: their heads are whom the director picks from, in the order of the options
+  // several departments: their heads are whom the director picks from, in the order of the options,
+  // each person once — a head standing in for an away head below him heads two of them (D-236); the
+  // card offers the departments themselves (`departmentChoices`)
+  const seen = new Set<string>();
   const candidates = options.flatMap((o) => {
     const head = o.head_id ? active.get(o.head_id) : undefined;
-    return head ? [{ user_id: head.id, full_name: head.full_name, score: 1 }] : [];
+    if (!head || seen.has(head.id)) return [];
+    seen.add(head.id);
+    return [{ user_id: head.id, full_name: head.full_name, score: 1 }];
   });
   return { status: "ambiguous", user_id: null, candidates, flag: "check", department };
 }

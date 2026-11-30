@@ -16,14 +16,15 @@ const BodySchema = z.strictObject({
 });
 
 /**
- * «Напомнить» on the desk's «Отчёты» (D-183): a «Директор ждёт отчёт за день» push to the ones who
- * owe today's report — one a person a day, the evening sweep's own included, through the
- * company's delivery window. The RPC under the director's session decides who is reminded and
- * why the rest are not (`skipped`), and dedupes a replay by `client_request_id` (принцип 7);
- * the route only kicks the queue so the push leaves now rather than at the next sweep.
+ * «Напомнить» on «Отчёты» (D-183): a «Директор ждёт отчёт за день» push to the ones who owe today's
+ * report — one a person a day, the evening sweep's own included, through the company's delivery
+ * window. A head of a department reminds the people of his branch (Q6b; his push names the head).
+ * The RPC under the caller's session decides who is reminded and why the rest are not (`skipped` —
+ * somebody outside the head's branch among them), and dedupes a replay by `client_request_id`
+ * (принцип 7); the route only kicks the queue so the push leaves now rather than at the next sweep.
  */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director"],
+  ["director", "manager"],
   async ({ req, body }) => {
     // the RPC reminds about today; a tap from another day (replayed late) is refused, not re-aimed
     if (body.date && body.date !== todayYmd()) {
@@ -36,7 +37,7 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
 
     if (error) {
       const refusals = {
-        forbidden: [403, "Напоминать может только директор"],
+        forbidden: [403, "Напоминать может директор или руководитель отдела"],
         bad_request: [400, "Выберите от одного до ста человек"],
       } as const;
       return rpcFailure(error, refusals, "remind_daily_report");

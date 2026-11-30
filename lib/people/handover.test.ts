@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Department, OrgPerson } from "./org";
-import { heirOf, OPEN, openWork, passAll, passNotes, type OpenTask } from "./handover";
+import { heirOf, OPEN, openWork, passAll, passNotes, takeOverOf, takeOverWords, tookOverWords, type OpenTask } from "./handover";
 
 const task = (id: string, status: OpenTask["status"], more: Partial<OpenTask> = {}): OpenTask => ({ id, title: id, status, deadline: null, ...more });
 
@@ -56,6 +56,52 @@ describe("passNotes (R1)", () => {
       { departmentId: "sales", count: 2, stays: false },
     ]);
     expect(passNotes(tasks, null, DEPARTMENTS).find((note) => !note.stays)?.count).toBe(2);
+  });
+});
+
+describe("takeOverWords and tookOverWords (D-236)", () => {
+  it("says what the new head takes over before the change, the director's tasks by name", () => {
+    expect(takeOverWords({ count: 2, director: true }, "Марат Оспанов", "Данияр Кенжебеков")).toBe(
+      "2 задачи директора, делегированные людям отдела, перейдут от Марата к Данияру: работу по ним продолжают те же люди",
+    );
+    expect(takeOverWords({ count: 1, director: true }, "Динара Касымова", "Сауле Байжанова")).toBe(
+      "1 задача директора, делегированная людям отдела, перейдёт от Динары к Сауле: работу по ней продолжают те же люди",
+    );
+    // a group's head passed down the tasks of the head above: not the director's
+    expect(takeOverWords({ count: 5, director: false }, "Марат Оспанов", "Асхат Нурланов")).toBe(
+      "5 делегированных людям отдела задач перейдут от Марата к Асхату: работу по ним продолжают те же люди",
+    );
+  });
+
+  it("says nothing when nothing goes over or nobody new comes", () => {
+    expect(takeOverWords({ count: 0, director: false }, "Марат Оспанов", "Асхат Нурланов")).toBeNull();
+    expect(takeOverWords({ count: 2, director: true }, "Марат Оспанов", null)).toBeNull();
+    expect(takeOverWords(null, "Марат Оспанов", "Асхат Нурланов")).toBeNull();
+  });
+
+  it("the toast after the change: the base's count, with or without a head before", () => {
+    expect(tookOverWords({ count: 2, director: true }, "Данияр Кенжебеков")).toBe("Данияр теперь ведёт 2 задачи директора, делегированные людям отдела");
+    expect(tookOverWords({ count: 3, director: false }, "Данияр Кенжебеков")).toBe("Данияр теперь ведёт 3 делегированные людям отдела задачи");
+    expect(tookOverWords({ count: 1, director: false }, "Данияр Кенжебеков")).toBe("Данияр теперь ведёт 1 делегированную людям отдела задачу");
+    expect(tookOverWords({ count: 0, director: false }, "Данияр Кенжебеков")).toBeNull();
+    expect(tookOverWords(null, "Данияр Кенжебеков")).toBeNull();
+  });
+
+  it("counts only the passed-down work still going on — handed in stays with who handed it in", () => {
+    const work = openWork(
+      [
+        task("a", "accepted", { doer: "Айгуль" }),
+        task("b", "sent", { doer: "Стас", department_id: "sales" }),
+        task("c", "pending_review", { doer: "Мади" }),
+        task("d", "rework", { doer: "Дана" }),
+        task("e", "accepted"),
+      ],
+      true,
+    );
+    expect(work).toMatchObject({ delegated: 4, moving: 2, movingDirector: 1 });
+    expect(takeOverOf(work)).toEqual({ count: 2, director: false });
+    expect(takeOverOf(openWork([task("a", "in_progress", { doer: "Айгуль" })], true))).toEqual({ count: 1, director: true });
+    expect(takeOverOf(null)).toEqual({ count: 0, director: false });
   });
 });
 

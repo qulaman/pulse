@@ -1376,6 +1376,7 @@ export type Database = {
           id: string
           order_id: string | null
           quiet: boolean
+          reaction_task_id: string | null
           reason: string
           rule_code: string | null
           source: Database["public"]["Enums"]["point_source"]
@@ -1391,6 +1392,7 @@ export type Database = {
           id?: string
           order_id?: string | null
           quiet?: boolean
+          reaction_task_id?: string | null
           reason: string
           rule_code?: string | null
           source: Database["public"]["Enums"]["point_source"]
@@ -1406,6 +1408,7 @@ export type Database = {
           id?: string
           order_id?: string | null
           quiet?: boolean
+          reaction_task_id?: string | null
           reason?: string
           rule_code?: string | null
           source?: Database["public"]["Enums"]["point_source"]
@@ -1944,6 +1947,8 @@ export type Database = {
           code: string
           company_id: string
           created_at: string
+          doer_id: string | null
+          doer_task_id: string | null
           task_id: string
           updated_at: string
         }
@@ -1952,6 +1957,8 @@ export type Database = {
           code: string
           company_id: string
           created_at?: string
+          doer_id?: string | null
+          doer_task_id?: string | null
           task_id: string
           updated_at?: string
         }
@@ -1960,6 +1967,8 @@ export type Database = {
           code?: string
           company_id?: string
           created_at?: string
+          doer_id?: string | null
+          doer_task_id?: string | null
           task_id?: string
           updated_at?: string
         }
@@ -1976,6 +1985,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_reactions_doer_task_id_fkey"
+            columns: ["doer_task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
             referencedColumns: ["id"]
           },
           {
@@ -2048,6 +2064,7 @@ export type Database = {
           department_id: string | null
           group_id: string | null
           id: string
+          late_fine: boolean | null
           parent_task_id: string | null
           passed_by: string | null
           passed_to: string | null
@@ -2076,6 +2093,7 @@ export type Database = {
           department_id?: string | null
           group_id?: string | null
           id?: string
+          late_fine?: boolean | null
           parent_task_id?: string | null
           passed_by?: string | null
           passed_to?: string | null
@@ -2104,6 +2122,7 @@ export type Database = {
           department_id?: string | null
           group_id?: string | null
           id?: string
+          late_fine?: boolean | null
           parent_task_id?: string | null
           passed_by?: string | null
           passed_to?: string | null
@@ -2777,6 +2796,7 @@ export type Database = {
         Args: { client_request_id?: string; p_item_id: string }
         Returns: Json
       }
+      daily_report_branch: { Args: never; Returns: string[] }
       daily_report_checked_on: { Args: { p_settings: Json }; Returns: string }
       daily_report_clock: {
         Args: { p_default: string; p_key: string; p_settings: Json }

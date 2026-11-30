@@ -21,6 +21,7 @@ import {
   cellMark,
   cellTitle,
   diaryCalendar,
+  disputeLine,
   entryDay,
   excuseHint,
   missedLine,
@@ -39,16 +40,15 @@ import {
   type DiaryCell,
 } from "@/lib/daily-report/diary";
 import { taskMeta } from "@/lib/daily-report/format";
-import { dailyReportKeys } from "@/lib/daily-report/queries";
+import { dailyReportKeys, useReportSettings } from "@/lib/daily-report/queries";
 import { useCheckReports, useSeenOnScreen } from "@/lib/daily-report/review";
 import type { PersonDailyReport } from "@/lib/daily-report/types";
 import { aqtobeIsoToYmdHm, WEEKDAYS_SHORT_RU, weeksInMonth, type Ymd } from "@/lib/datetime/calendar";
-import { useCompanySettings } from "@/lib/dictionary-queries";
 import { usePeople, type Person } from "@/lib/people/queries";
 import { useResolveDispute } from "@/lib/points/game";
 import { useNow } from "@/lib/useNow";
 
-import { ChangedLine, CheckButton, SeenLine } from "./Ledger";
+import { ChangedLine, CheckButton, CheckedMark, SeenLine } from "./Ledger";
 
 /** What the page mounts it with, in the shell's right-hand panel — from the feed and from the «Табель» card alike. */
 export type DiaryProps = {
@@ -58,8 +58,12 @@ export type DiaryProps = {
   today: Ymd;
   /** A day of the diary's calendar double-clicked or «Открыть этот день»: that day in the feed, open. */
   onDay: (day: Ymd) => void;
-  /** The director reads: «новый», «Просмотрено» and «Проверить» on the reports (D-198). */
+  /** The director reads: «новый», «Просмотрено» and «Проверить» on the reports (D-198). A head reads the marks only (Q6b). */
   director: boolean;
+  /** «Уважительная причина…» and the answer to a disputed minus — the director's (D-183); a head reads them only. */
+  settle?: boolean;
+  /** A head's branch (`useMyBranch`): the moves of the person's card in his own way (D-229); null — the director's. */
+  branch?: ReadonlySet<string> | null;
   /** «Все отчёты ›» — the feed of this person alone, through the months (D-198). */
   onAll: () => void;
 };
@@ -88,10 +92,10 @@ const personKey = (userId: string, from: Ymd, to: Ymd) => ["daily-report", "team
  * that day in the feed. No arrival, leaving or hours (D-198); the director's marks on each
  * handed-in report: «новый», «просмотрено 17:41», «Проверить» / «Проверено 16:30».
  */
-export function Diary({ userId, focus, today, onDay, director, onAll }: DiaryProps) {
+export function Diary({ userId, focus, today, onDay, director, settle = director, branch = null, onAll }: DiaryProps) {
   const { pointsEnabled } = useDeskScope();
   const people = usePeople();
-  const settings = useCompanySettings();
+  const settings = useReportSettings();
   const rules = settings.data?.daily_report;
   const person = people.data?.find((row) => row.id === userId) ?? null;
   const now = useNow();
@@ -169,7 +173,7 @@ export function Diary({ userId, focus, today, onDay, director, onAll }: DiaryPro
 
   return (
     <article className="rep-diary flex flex-col" data-testid="desk-diary" data-user={userId}>
-      <DiaryHead person={person} />
+      <DiaryHead person={person} branch={branch} />
 
       <section className="rep-diary-month" aria-label="Месяц">
         <div className="rep-diary-month-row">
@@ -223,6 +227,7 @@ export function Diary({ userId, focus, today, onDay, director, onAll }: DiaryPro
               ringed={ringed === report.report_date}
               pointsOn={pointsEnabled}
               director={director}
+              settle={settle}
               now={now}
               listKey={personKey(userId, range.from, range.to)}
               onRing={() => setRinged(report.report_date)}
@@ -237,9 +242,12 @@ export function Diary({ userId, focus, today, onDay, director, onAll }: DiaryPro
 
 /* ---- the head ---------------------------------------------------------------------------------- */
 
-/** The person over their diary, with the moves every desk card has (D-194) — «Начислить очки…» and today's availability under «⋯». */
-function DiaryHead({ person }: { person: Person }) {
-  const moves = usePersonMoves("diary");
+/**
+ * The person over their diary, with the moves every desk card has (D-194) — «Начислить очки…» and
+ * today's availability under «⋯»; a head's — his own moves on his people (D-229, `branch`).
+ */
+function DiaryHead({ person, branch }: { person: Person; branch: ReadonlySet<string> | null }) {
+  const moves = usePersonMoves("diary", branch ?? undefined);
   const where = awayWord(person.availability, person.is_active);
   return (
     <PanelHeader>
@@ -322,6 +330,7 @@ function Entry({
   ringed,
   pointsOn,
   director,
+  settle,
   now,
   listKey,
   onRing,
@@ -331,6 +340,7 @@ function Entry({
   ringed: boolean;
   pointsOn: boolean;
   director: boolean;
+  settle: boolean;
   now: Date;
   listKey: readonly unknown[];
   onRing: () => void;
@@ -341,9 +351,11 @@ function Entry({
   const stamp = stampOf(report, now);
   const submitted = report.status === "submitted";
   const state = submitted ? "submitted" : move === "excused" ? "excused" : "missed";
-  // «Просмотрено» by sight and «Проверено» by hand — a handed-in report only, the director's (D-198)
+  // «Просмотрено» by sight and «Проверено» by hand — a handed-in report only, the director's (D-198);
+  // a head reads the marks as they stand (Q6b)
   const marked = director && submitted;
   const fresh = marked && !report.seen_at && !report.checked_at;
+  const facts = !director && submitted && Boolean(report.seen_at || report.checked_at || report.changed_after_check_at);
   const seenRef = useSeenOnScreen(report.id, fresh);
   const { check } = useCheckReports();
   return (
@@ -409,18 +421,30 @@ function Entry({
             {report.tasks.length > 0 ? tasksLine(report) : <span className="rep-diary-compact-time">без слов и задач</span>}
           </p>
         )
-      ) : move === "dispute" && report.dispute ? (
+      ) : settle && move === "dispute" && report.dispute ? (
         <Dispute report={report} listKey={listKey} />
       ) : move === "excused" ? (
         <p className="rep-diary-excused">Уважительная: {report.excused_reason}</p>
-      ) : (
+      ) : settle ? (
         <Excuse report={report} pointsOn={pointsOn} />
-      )}
+      ) : report.dispute ? (
+        // the dispute is between the person and the director (D-183, Q6b): a head is told only where
+        // it stands — the person's words do not come to him
+        <p className="rep-diary-dispute-who" data-testid="desk-diary-dispute">
+          {disputeLine(report.dispute)}
+        </p>
+      ) : null}
       {marked ? (
         <div className="rep-diary-marks" data-testid="desk-diary-marks">
           {report.checked_at ? null : <SeenLine report={report} />}
           <ChangedLine report={report} />
           <CheckButton report={report} size="sm" keys={[]} testId="desk-diary-check" onCheck={(on) => check([report.id], on)} />
+        </div>
+      ) : facts ? (
+        <div className="rep-diary-marks" data-testid="desk-diary-marks">
+          {report.checked_at ? null : <SeenLine report={report} byDirector />}
+          <ChangedLine report={report} />
+          <CheckedMark report={report} />
         </div>
       ) : null}
     </article>
@@ -452,10 +476,13 @@ function Dispute({ report, listKey }: { report: PersonDailyReport; listKey: read
   return (
     <div className="rep-diary-dispute" data-testid="desk-diary-dispute">
       <p className="rep-diary-dispute-who">Оспаривает минус:</p>
-      <blockquote className="rep-diary-quote">
-        <Quote size={14} aria-hidden />
-        «{dispute.text}»
-      </blockquote>
+      {/* the director's answer always carries the words; never a pair of empty quotes */}
+      {dispute.text ? (
+        <blockquote className="rep-diary-quote">
+          <Quote size={14} aria-hidden />
+          «{dispute.text}»
+        </blockquote>
+      ) : null}
       <div className="rep-diary-row">
         <Button size="sm" variant="secondary" icon={<Undo2 size={14} aria-hidden />} disabled={resolve.isPending} onClick={() => answer(true)} data-testid="desk-diary-refund">
           Вернуть очки

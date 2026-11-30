@@ -54,4 +54,8 @@ describe("backTarget (D-113): «Назад» on every screen that is not a tab's
     expect(backTarget("employee", "/ether")).toBe("/feed");
     expect(backTarget("employee", "/somewhere")).toBe("/feed");
   });
+
+  it("leads a head from his branch's reports back to his own «Отчёты» (Q6b)", () => {
+    expect(backTarget("employee", "/reports", false, true)).toBe("/report");
+  });
 });

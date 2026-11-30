@@ -134,7 +134,8 @@ function DepartmentBlock({ node, hrefOf, depth }: { node: OrgNode<Person>; hrefO
  */
 export function StructureList({ people: roster, departments, failed, loading, hrefOf }: { people: Person[]; departments: Department[] | undefined; failed: boolean; loading: boolean; hrefOf: (person: Person) => string | null }) {
   const tree = useMemo(() => orgTree(roster, departments ?? []), [roster, departments]);
-  const directors = roster.filter((p) => p.is_active && p.role === "director");
+  // the top: the directors, and the secretary beside them — she belongs to no department (D-236)
+  const directors = roster.filter((p) => p.is_active && (p.role === "director" || p.role === "secretary")).sort((a, b) => Number(a.role === "secretary") - Number(b.role === "secretary"));
 
   if (loading) return <p className="mt-4 card px-4 py-6 text-center text-[16px] leading-[22px] text-muted">Загружаю отделы…</p>;
   if (failed) {
@@ -155,7 +156,7 @@ export function StructureList({ people: roster, departments, failed, loading, hr
                   <Circle person={person} big />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[16px] font-semibold leading-[22px]">{shortName(person.full_name)}</span>
-                    <span className="block text-[13px] leading-4 text-muted">директор</span>
+                    <span className="block text-[13px] leading-4 text-muted">{person.role === "secretary" ? "секретарь" : "директор"}</span>
                   </span>
                 </Row>
               </li>

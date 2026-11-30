@@ -38,10 +38,13 @@ export function MyReportView({
   waiting = false,
   pop = null,
   tabel,
+  branch,
 }: {
   day: MyDailyReportDay;
   /** «Табель» — the person's month, between the form and the past days (D-219); the page's `MyTabel`. */
   tabel?: ReactNode;
+  /** A head's way into his branch's reports (Q6b), under his own form; the page's `BranchReportsRow`. */
+  branch?: ReactNode;
   /** Past days, newest first; undefined while they load. */
   history: readonly DailyReport[] | undefined;
   /** «Показать ещё» under the past days; absent — everything is here. */
@@ -76,6 +79,9 @@ export function MyReportView({
           <p className="mt-1 text-[14px] leading-[19px] text-muted">Директор включает их в настройках — тогда здесь появится форма</p>
         </div>
       )}
+
+      {/* the head's branch: below his own report, so nothing stands between him and «Сдать» */}
+      {day.enabled ? branch : null}
 
       {tabel ? (
         <>

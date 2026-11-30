@@ -14,7 +14,7 @@ import { useNamesKey } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { delegatesByParent } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
-import { decisionsOf, defaultHeadView, departmentLane, hasDepartmentView, headViewOf, type HeadView } from "@/lib/tasks/head-view";
+import { awayNotice, decisionsOf, defaultHeadView, departmentLane, hasDepartmentView, headViewOf, standInsOf, type HeadView } from "@/lib/tasks/head-view";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
@@ -48,6 +48,10 @@ export default function TasksPage() {
   useBossWords(role === "manager" || (tasks.data ?? []).some((task) => task.department_id != null));
   const who = useMemo(() => (me.data ? { userId: me.data.userId, role: me.data.role } : null), [me.data]);
   const lane = useMemo(() => (who && headRows.data ? departmentLane(headRows.data, who, reach, tree) : null), [who, headRows.data, reach, tree]);
+  // a head away (D-236): the head above decides for him — «за Ерлана: в отпуске» by the holder's name;
+  // the away head's own «Отдел» says who decides meanwhile
+  const standIns = useMemo(() => (who && lane ? standInsOf(lane.all, who, tree) : undefined), [who, lane, tree]);
+  const notice = useMemo(() => (who ? awayNotice(who, tree) : null), [who, tree]);
   // the head's own orders passed down: who does each (D-223) — the subtasks are the head's own department work
   const delegates = useMemo(() => delegatesByParent(headRows.data ?? []), [headRows.data]);
   const headProps = useMemo(() => (head ? { branch, delegates } : undefined), [head, branch, delegates]);
@@ -95,6 +99,8 @@ export default function TasksPage() {
         viewer={who}
         quiet={lane.quiet}
         far={lane.far}
+        vacant={standIns}
+        notice={notice}
         title={department?.name ?? "Отдел"}
         switcher={switcher}
         onlyIds={branch}

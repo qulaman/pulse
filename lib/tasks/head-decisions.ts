@@ -66,15 +66,15 @@ export async function readHeadAsks(supabase: SupabaseClient<Database>, headId: s
 
 /**
  * The structure the nearest-head rule needs, read under the caller's RLS: the company's departments
- * and whether their heads still work here. Null — the structure could not be read: the caller falls
- * back to the wider rule of who runs the task.
+ * and whether their heads still work here and are at work (D-236: an away head is stood in for). Null —
+ * the structure could not be read: the caller falls back to the wider rule of who runs the task.
  */
 export async function readHeadTree(supabase: SupabaseClient<Database>): Promise<HeadTree | null> {
   const { data: departments, error } = await supabase.from("departments").select("id, head_id, parent_id");
   if (error || !departments) return null;
   const heads = [...new Set(departments.map((d) => d.head_id).filter((id): id is string => Boolean(id)))];
   if (heads.length === 0) return { departments };
-  const people = await supabase.from("profiles").select("id, is_active").in("id", heads);
+  const people = await supabase.from("profiles").select("id, is_active, availability").in("id", heads);
   return { departments, people: (people.data ?? []) as Staff[] };
 }
 

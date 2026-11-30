@@ -6,11 +6,16 @@ import { buildVocabularyHints } from "@/lib/ai/stt";
 import type { RosterUser } from "@/lib/matchName";
 import { createServiceSupabase } from "@/lib/supabase/service";
 
-export type RosterProfile = RosterUser & { position: string | null };
+/**
+ * A person of the roster: the matcher's fields, the position, and whether they are at work today
+ * (`availability`): an order to a department whose head is on vacation or sick leave goes to the head
+ * above (D-236).
+ */
+export type RosterProfile = RosterUser & { position: string | null; availability: string | null };
 
-const ROSTER_COLUMNS = "id, full_name, aliases, is_active, position";
+const ROSTER_COLUMNS = "id, full_name, aliases, is_active, position, availability";
 
-type RosterRow = { id: string; full_name: string; aliases: string[] | null; is_active: boolean; position: string | null };
+type RosterRow = { id: string; full_name: string; aliases: string[] | null; is_active: boolean; position: string | null; availability: string | null };
 
 const toRoster = (rows: RosterRow[] | null): RosterProfile[] =>
   (rows ?? []).map((row) => ({
@@ -19,6 +24,7 @@ const toRoster = (rows: RosterRow[] | null): RosterProfile[] =>
     aliases: row.aliases ?? [],
     is_active: row.is_active,
     position: row.position,
+    availability: row.availability,
   }));
 
 /**

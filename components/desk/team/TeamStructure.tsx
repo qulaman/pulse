@@ -20,6 +20,9 @@ import { TileFace, type TileState } from "./TeamGrid";
 const PEOPLE: [string, string, string] = ["человек", "человека", "человек"];
 const DEPARTMENTS: [string, string, string] = ["отдел", "отдела", "отделов"];
 const GROUPS: [string, string, string] = ["группа", "группы", "групп"];
+
+/** Who stands at the top of the company's tree, in a word: the director, or the secretary beside him (D-236). */
+const topRole = (person: { role: string }) => (person.role === "secretary" ? "секретарь" : "директор");
 /** A column of the pyramid: never narrower — three circles and a name stand in it (D-221). */
 const COLUMN = { minCol: 240, gap: 16 };
 
@@ -427,7 +430,14 @@ function DepartmentNode({
  */
 export function TeamStructure({ people, departments, failed = false, canManage, stateOf, faded, chosenId, openId, card, onOpen, onCard, onMenu, actions, head }: TeamStructureProps) {
   const tree = useMemo(() => orgTree(people, departments), [people, departments]);
-  const directors = useMemo(() => people.filter((p) => p.is_active && p.role === "director").sort((a, b) => a.full_name.localeCompare(b.full_name, "ru")), [people]);
+  // the top of the company: the directors, and beside them the secretary — she belongs to no department (D-236)
+  const directors = useMemo(
+    () =>
+      people
+        .filter((p) => p.is_active && (p.role === "director" || p.role === "secretary"))
+        .sort((a, b) => Number(a.role === "secretary") - Number(b.role === "secretary") || a.full_name.localeCompare(b.full_name, "ru")),
+    [people],
+  );
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<Open>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -555,7 +565,7 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
       ) : null}
 
       <div ref={top} className="org-apex">
-        <section className="org-top" aria-label={head ? "Руководитель" : "Директор"} data-testid="org-top">
+        <section className="org-top" aria-label={head ? "Руководитель" : "Директор и секретарь"} data-testid="org-top">
           {tops.length === 0 ? (
             <span className="org-top-name">{head ? head.department.name : "Директор"}</span>
           ) : (
@@ -568,7 +578,7 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
                 data-chosen={chosenId === person.id ? "" : undefined}
                 data-open={openId === person.id ? "" : undefined}
                 aria-pressed={openId === person.id}
-                title={head ? `${person.full_name} · руководитель «${head.department.name}»` : `${person.full_name} · директор`}
+                title={head ? `${person.full_name} · руководитель «${head.department.name}»` : `${person.full_name} · ${topRole(person)}`}
                 onClick={() => onOpen(person.id)}
                 onDoubleClick={() => onCard(person.id)}
                 data-testid="org-director"
@@ -578,7 +588,7 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
                 </Morph>
                 <span className="flex min-w-0 flex-col items-start">
                   <span className="org-top-name">{person.full_name}</span>
-                  <span className="org-head-role">{head ? `руководитель «${head.department.name}»` : "директор"}</span>
+                  <span className="org-head-role">{head ? `руководитель «${head.department.name}»` : topRole(person)}</span>
                 </span>
               </button>
             ))

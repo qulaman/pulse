@@ -79,6 +79,7 @@ export function DirectorTasksView({
   viewer = null,
   quiet = NONE,
   far = NONE,
+  notice = null,
   title = "Задачи",
   switcher,
   onlyIds = null,
@@ -95,9 +96,11 @@ export function DirectorTasksView({
   /** The live board (`usePulseBoard`): questions, refusal reasons, last words, read cursors. */
   board: readonly BoardTask[];
   /**
-   * A department's task handed in or refused where nobody heads the branch all the way up waits for
-   * the director (D-224, `useOwnBoard`): by task id, its department's name. Those rows of the board
-   * join the list — «Ждут вас», the status screen, the number — with «Склад · без руководителя».
+   * A department's task handed in or refused where nobody heads the branch at work all the way up
+   * waits for the director (D-224, D-236, `useOwnBoard`): by task id, the card's tail in words
+   * (`vacancyWords`: «Склад · без руководителя», «Опт · за Ерлана: в отпуске»). Those rows of the
+   * board join the list — «Ждут вас», the status screen, the number. On a head's «Отдел» the same map
+   * says whom the head stands in for (`standInsOf`: «за Ерлана: в отпуске») and adds no rows.
    */
   vacant?: ReadonlyMap<string, string>;
   actions: TaskActions;
@@ -127,6 +130,8 @@ export function DirectorTasksView({
    * отдела» with their keys, but no reason — not in «Ждут меня», not in the number, not in the status screen.
    */
   far?: ReadonlySet<string>;
+  /** A head away himself (D-236): who decides his department's work meanwhile (`awayNotice`), one quiet line under the switch. */
+  notice?: string | null;
   title?: string;
   /** Under the title: the head's «Мои дела · Отдел». */
   switcher?: ReactNode;
@@ -187,12 +192,14 @@ export function DirectorTasksView({
   const people = useMemo(() => peopleLoad(all, reasons), [all, reasons]);
   const scoped = useMemo(() => (personId ? all.filter((task) => task.assignee_id === personId) : all), [all, personId]);
   // the verdict counts only what the reader runs and is called by (D-224): the director's orders to a
-  // head's people are seen, not heard; a group's work its own head is called by is not the head above's alarm
+  // head's people are seen, not heard; a group's work its own head is called by is not the head above's alarm.
+  // A head away (D-236) is called by none of it, yet it is his department's: the screen counts it, calmly
   const screen = useMemo(() => {
-    const heard = quiet.size > 0 || far.size > 0 ? scoped.filter((task) => !quiet.has(task.id) && !far.has(task.id)) : scoped;
+    const away = Boolean(notice);
+    const heard = quiet.size > 0 || far.size > 0 ? scoped.filter((task) => !quiet.has(task.id) && (away || !far.has(task.id))) : scoped;
     const said = directorScreen(heard, reasons, now, { noPush });
     return head ? headScreen(said) : said;
-  }, [scoped, reasons, now, noPush, quiet, far, head]);
+  }, [scoped, reasons, now, noPush, quiet, far, head, notice]);
   const found = useMemo(() => scoped.filter((task) => matchesQuery(task, query)), [scoped, query]);
 
   const piles = useMemo(() => {
@@ -333,6 +340,11 @@ export function DirectorTasksView({
       />
 
       {switcher}
+      {notice ? (
+        <p className="mt-2 px-1 text-[14px] leading-[19px] text-muted" data-testid="head-away-notice">
+          {notice}
+        </p>
+      ) : null}
 
       <div className="mt-3">
         <StatusScreen screen={screen} now={now} title={person ? person.name : undefined} onNearest={showNearest} action={statusAction} />
@@ -398,7 +410,7 @@ export function DirectorTasksView({
               showPerson={!personId}
               reacted={Boolean(reactions.data?.[task.id])}
               // reactions are the director's (D-30): a head's «Отдел» has none
-              canReact={!head && isReactable(task, meId) && showsReactionBar(task.status, Boolean(reactions.data?.[task.id]))}
+              canReact={!head && isReactable(task, meId, Boolean(reactions.data?.[task.id])) && showsReactionBar(task.status, Boolean(reactions.data?.[task.id]))}
               quiet={quiet.has(task.id) ? quietWord(task) : null}
               canRemove={!head}
               pointsEnabled={pointsEnabled}

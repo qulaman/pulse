@@ -102,7 +102,12 @@ async function decisionsOf(service: Service, companyId: string, personId: string
     .in("department_id", tree)
     .in("status", ["pending_review", "declined"]);
   if (error) throw new Error(`decisions read failed: ${error.message}`);
-  return (data ?? []).filter((task) => headOverTask(task, departments) === personId).length;
+  if (!data?.length) return 0;
+  // who has left and who is away (D-236): a head on vacation or sick leave is stood in for, as `task_owner()` does
+  const heads = [...new Set(departments.map((department) => department.head_id).filter((id): id is string => Boolean(id)))];
+  const people = await service.from("profiles").select("id, is_active, availability").eq("company_id", companyId).in("id", heads);
+  if (people.error) throw new Error(`heads read failed: ${people.error.message}`);
+  return data.filter((task) => headOverTask(task, departments, people.data ?? []) === personId).length;
 }
 
 /** The tasks the person gave for later (R7): leaving the team takes them away before they reach anybody. */

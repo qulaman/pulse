@@ -8,7 +8,8 @@ import { Kbd } from "@/components/desk/ui/Kbd";
 import { Popover } from "@/components/desk/ui/Popover";
 import { searchPeople } from "@/lib/desk/palette";
 
-export type PickPerson = { id: string; full_name: string; position?: string | null };
+/** `department_id` — picked as a department's head from the shortlist: the card stands on that department (D-236). */
+export type PickPerson = { id: string; full_name: string; position?: string | null; department_id?: string | null };
 
 /** A row of the list: a person, under «Похоже, это» when the matcher thought of them. */
 type Option = { person: PickPerson; suggested: boolean };

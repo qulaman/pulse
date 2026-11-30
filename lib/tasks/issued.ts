@@ -100,6 +100,57 @@ export function dativeName(fullName: string | null | undefined): string {
 }
 
 /**
+ * A first name in the accusative — «за Марата», «за Дану», «за Алию», «за Сергея», «за Айгуль». An
+ * animate masculine is its genitive; a feminine in «-а»/«-я» changes its ending; a name ending in a
+ * consonant or «-ь» the surname cannot place stays as the roster has it.
+ */
+export function accusativeFirst(name: string, gender: Gender): string {
+  const lower = name.toLowerCase();
+  if (lower.length < 2) return name;
+  if (lower.endsWith("ия")) return `${name.slice(0, -1)}ю`;
+  if (lower.endsWith("я")) return `${name.slice(0, -1)}ю`;
+  if (lower.endsWith("а")) return `${name.slice(0, -1)}у`;
+  return genitiveFirst(name, gender);
+}
+
+function accusativeSurname(surname: string, gender: Gender): string {
+  const lower = surname.toLowerCase();
+  if (gender === "f" && /(ова|ева|ёва|ина|ына)$/.test(lower)) return `${surname.slice(0, -1)}у`;
+  return genitiveSurname(surname, gender);
+}
+
+/** «за Ерлана», «за Дану Б.» — the screen's name (`shortName`) after «за», in the accusative. */
+export function forName(fullName: string | null | undefined): string {
+  const short = shortName(fullName);
+  if (!short) return "";
+  const gender = genderOf((fullName ?? "").trim().split(/\s+/)[1]);
+  const [first, ...rest] = short.split(" ");
+  return `за ${[accusativeFirst(first!, gender), ...rest.map((word) => (word.endsWith(".") ? word : accusativeSurname(word, gender)))].join(" ")}`;
+}
+
+/** Why a head is away, in a card's words (D-236). */
+export const AWAY_WORD: Record<"vacation" | "sick", string> = { vacation: "в отпуске", sick: "на больничном" };
+
+/**
+ * «за Ерлана: в отпуске» — beside a task decided now by whoever stands in for its away head (D-236):
+ * the head above on a head's «Отдел», the director on his own screens, the head the voice card routes
+ * an order to.
+ */
+export function standInWords(fullName: string | null | undefined, away: "vacation" | "sick"): string {
+  const who = forName(fullName);
+  return who ? `${who}: ${AWAY_WORD[away]}` : `руководитель ${AWAY_WORD[away]}`;
+}
+
+/**
+ * The tail of a department's task that waits for the director (`vacant`, D-224): «Склад · без
+ * руководителя» — nobody heads the branch; «Опт · за Ерлана: в отпуске» — its head is away and nobody
+ * above is at work (D-236).
+ */
+export function vacancyWords(place: string, away?: { fullName: string | null | undefined; away: "vacation" | "sick" } | null): string {
+  return away ? `${place} · ${standInWords(away.fullName, away.away)}` : `${place} · без руководителя`;
+}
+
+/**
  * The stage of the subtask on its parent's card — the one ladder of D-194 (Поручено → В работе →
  * На проверке → Готово), a return in place of «В работе», a refusal where it happened.
  */
@@ -139,7 +190,8 @@ export type BylineParts = { before: string | null; holder: string; after: string
  * The people of a task as the director reads them, when there is more to say than the holder:
  * «Асхат → Ерлан» — a department's task; «Марат · делает Мади» — his own task a head passed down;
  * «Ерлан · Склад · без руководителя» — a department's task that waits for the director because
- * nobody heads its branch (`vacant` — the department's name, D-224). `groupHead` — the card stands
+ * nobody heads its branch at work (`vacant` — the tail in words, `vacancyWords`, D-224, D-236); on a
+ * head's «Отдел» the same tail says whom the head stands in for («за Ерлана: в отпуске»). `groupHead` — the card stands
  * under its department, whose head the group already names: his own order says only the holder.
  * `readerId` — who reads the card: a task of the director's lane somebody else gave (another
  * director, a head's order from before the departments) names its giver too, «Ербол → Юля», so it
@@ -153,7 +205,7 @@ export function directorBylineParts(
   readerId?: string | null,
 ): BylineParts | null {
   const holder = shortName(task.assignee?.full_name) || "без исполнителя";
-  if (vacant && isDepartmentTask(task)) return { before: null, holder, after: `· ${vacant} · без руководителя` };
+  if (vacant && isDepartmentTask(task)) return { before: null, holder, after: `· ${vacant}` };
   if (delegate) return { before: null, holder, after: `· делает ${shortName(delegate.assignee?.full_name) || "сотрудник"}` };
   if (isDepartmentTask(task)) {
     const head = shortName(task.author?.full_name);

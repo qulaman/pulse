@@ -11,7 +11,8 @@ import { myMoveFilter } from "@/lib/tasks/my-move";
  * (every task with no department, whoever gave it, D-224); for everybody else — the orders waiting
  * for their move (new, sent back for rework, overdue), the same number as the «Дела» tab (D-173);
  * for a head of a department besides — the department's work waiting for the head where the head is
- * the nearest head: handed in, refused, a question, a request for time (D-224, `waitsForHead`).
+ * the nearest head at work — a head away is stood in for by the head above (D-236): handed in,
+ * refused, a question, a request for time (D-224, `waitsForHead`).
  * Counted under the caller's own RLS.
  */
 export const GET = withAuth("any", async ({ req, profile }) => {
@@ -19,8 +20,8 @@ export const GET = withAuth("any", async ({ req, profile }) => {
   const director = profile.role === "director";
   const query = supabase.from("tasks").select("id", { count: "exact", head: true });
   if (director) {
-    // the director's lane handed back, and a department's work nobody else can decide: no head in
-    // its department nor above (D-224) — the screens count the same with `awaitsDirector`
+    // the director's lane handed back, and a department's work nobody else can decide: no head at work
+    // in its department nor above (D-224, D-236) — the screens count the same with `awaitsDirector`
     const [own, handed, departments] = await Promise.all([
       query.is("department_id", null).in("status", [...DECISION_STATUSES]),
       supabase.from("tasks").select("department_id, assignee_id, status").not("department_id", "is", null).in("status", [...DECISION_STATUSES]),
@@ -29,7 +30,7 @@ export const GET = withAuth("any", async ({ req, profile }) => {
     // a base without the structure yet, or a read that failed, leaves the director's own count
     if (handed.error || departments.error || !handed.data?.length) return apiOk({ count: own.count ?? 0 });
     const heads = departments.data.map((d) => d.head_id).filter((id): id is string => Boolean(id));
-    const people = heads.length ? await supabase.from("profiles").select("id, is_active").in("id", heads) : { data: [] };
+    const people = heads.length ? await supabase.from("profiles").select("id, is_active, availability").in("id", heads) : { data: [] };
     const vacant = handed.data.filter((task) => awaitsDirector(task, departments.data, people.data ?? [])).length;
     return apiOk({ count: (own.count ?? 0) + vacant });
   }

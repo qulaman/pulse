@@ -13,7 +13,7 @@ import { toast } from "@/components/ui/Toast";
 import { rosterKey } from "@/lib/people/roster";
 import type { BoardTask } from "@/lib/pulse/board";
 import { delegatesByParent, type HeadTree, type Reach } from "@/lib/tasks/department";
-import { decisionsOf, departmentLane, type HeadView } from "@/lib/tasks/head-view";
+import { awayNotice, decisionsOf, departmentLane, standInsOf, type HeadView } from "@/lib/tasks/head-view";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { taskKeys, type Me, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
 import type { TaskStatus } from "@/lib/tasks/status-text";
@@ -167,14 +167,14 @@ function useClient() {
   );
 }
 
-export function HeadSandbox({ screen, name, staleRoster = false }: { screen: "task" | "tasks"; name: string; staleRoster?: boolean }) {
+export function HeadSandbox({ screen, name, staleRoster = false, away = null }: { screen: "task" | "tasks"; name: string; staleRoster?: boolean; away?: "group" | "me" | null }) {
   const client = useClient();
   const queryClient = useQueryClient();
   // the people pickers read the roster: the cast, not a query. `staleRoster` — the cached roster of a
   // phone that has not heard of the head's people yet: the picker asks the network for them
   useState(() => queryClient.setQueryData(rosterKey, staleRoster ? ROSTER.filter((person) => !REACH.people.has(person.id)) : ROSTER));
   if (!client) return null;
-  return screen === "tasks" ? <TasksSandbox view={name === "department" ? "department" : "mine"} /> : <TaskSandbox key={name} name={name} />;
+  return screen === "tasks" ? <TasksSandbox view={name === "department" ? "department" : "mine"} away={away} /> : <TaskSandbox key={name} name={name} />;
 }
 
 function memoryActions(patch: (taskId: string, change: Partial<TaskWithPeople>) => void, onDelegate?: (taskId: string, name: string, id: string) => void): TaskActions {
@@ -266,7 +266,8 @@ function TaskSandbox({ name }: { name: string }) {
 }
 
 /** «Дела» of Марат: his own orders and «Отдел» — the department's work, the director's orders to his people quiet. */
-function TasksSandbox({ view: first }: { view: HeadView }) {
+/** `away` (D-236): «group» — Ерлан, the head of «Опт», on vacation; «me» — Марат himself on sick leave. */
+function TasksSandbox({ view: first, away = null }: { view: HeadView; away?: "group" | "me" | null }) {
   const now = useMemo(() => new Date(), []);
   const [view, setView] = useState<HeadView>(first);
   const [giving, setGiving] = useState<{ preset: string | null } | null>(null);
@@ -311,13 +312,22 @@ function TasksSandbox({ view: first }: { view: HeadView }) {
     }));
   const who = { userId: MARAT.userId, role: MARAT.role };
   const mine = rows.filter((row) => row.assignee_id === MARAT.userId);
-  const lane = departmentLane(asBoard(rows), who, REACH, TREE);
+  const tree: HeadTree = {
+    ...TREE,
+    people: [
+      { id: CAST.marat.id, is_active: true, availability: away === "me" ? "sick" : "active", full_name: CAST.marat.full_name },
+      { id: CAST.erlan.id, is_active: true, availability: away === "group" ? "vacation" : "active", full_name: CAST.erlan.full_name },
+    ],
+  };
+  const lane = departmentLane(asBoard(rows), who, REACH, tree);
+  const standIns = standInsOf(lane.all, who, tree);
+  const notice = awayNotice(who, tree);
   const delegates = delegatesByParent(rows);
   const switcher = (
     <HeadSwitch
       value={view}
       mine={mine.filter((row) => row.status === "sent" || row.status === "rework").length}
-      department={decisionsOf(lane.all, who, REACH, TREE).length}
+      department={decisionsOf(lane.all, who, REACH, tree).length}
       onChange={setView}
     />
   );
@@ -343,6 +353,8 @@ function TasksSandbox({ view: first }: { view: HeadView }) {
           viewer={who}
           quiet={lane.quiet}
           far={lane.far}
+          vacant={standIns}
+          notice={notice}
           title="Продажи"
           switcher={switcher}
           onlyIds={REACH.people}

@@ -2,10 +2,9 @@
 
 import { useMemo, useState } from "react";
 
-import { useTeamDailyReportPeriod } from "@/lib/daily-report/queries";
+import { useReportSettings, useTeamDailyReportPeriod } from "@/lib/daily-report/queries";
 import { buildTabel, type Tabel } from "@/lib/daily-report/tabel";
 import type { Ymd } from "@/lib/datetime/calendar";
-import { useCompanySettings } from "@/lib/dictionary-queries";
 import { usePeople } from "@/lib/people/queries";
 import type { ReportPerson } from "@/lib/people/stats";
 import { useMe } from "@/lib/tasks/queries";
@@ -26,7 +25,8 @@ export function useTabel(from: Ymd, to: Ymd, today: Ymd, enabled: boolean) {
   const me = useMe();
   const period = useTeamDailyReportPeriod(from, to, enabled);
   const marks = usePeriodMarks(from, to, enabled, me.data?.companyId);
-  const settings = useCompanySettings();
+  // the rules as the reader may read them: a head's under RLS, not through the director's settings (Q6b)
+  const settings = useReportSettings();
   const people = usePeople(enabled);
 
   const roster = useMemo(() => {

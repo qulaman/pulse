@@ -1,0 +1,139 @@
+/* ==========================================================================================
+   «Сегодня» → «Люди» by department (D-239, components/desk/today/PeopleLanes.tsx), over the
+   block's card (graphite.css, «today-team») and the circles' own look (journal.css, .desk-crew-*).
+   - A lane per department in the order of «Структура»: the head line on the left — the name, the
+     head or «Без руководителя», a short line — the circles on the right, on one grid for every lane,
+     so the columns of circles stand under each other down the block.
+   - A group inside a department hangs on the department's guide line, a step quieter; deeper ones
+     the same, their name the way («Опт › Филиал Алматы»). A rule only between departments.
+   - The names stay under the block's own: 13 px regular against its 600, the rest 12 px muted.
+   - A narrow block puts the head line over the circles, as one line.
+   ========================================================================================== */
+
+:root[data-surface="desk"][data-journal][data-graphite] {
+  .day-crew {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    margin-top: 4px;
+  }
+  .day-crew-dept {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    padding: 4px 0;
+    border-top: 1px solid var(--rule-soft);
+
+    &:last-child {
+      padding-bottom: 0;
+    }
+  }
+  .day-crew-lane {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: 200px minmax(0, 1fr);
+    align-items: start;
+    column-gap: 16px;
+  }
+  /* the head line: level with the circles' top, the whole lane's height (a group's guide runs down it) */
+  .day-crew-head {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-self: stretch;
+    gap: 2px;
+    padding: 12px 0 8px;
+  }
+  .day-crew-lane[data-inner] .day-crew-head {
+    padding-left: 12px;
+    box-shadow: inset 1px 0 0 var(--rule);
+  }
+  .day-crew-name {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .day-crew-lane[data-inner] .day-crew-name {
+    color: var(--ink-2);
+  }
+  /* the way to a deeper group: one line that gives way to an ellipsis, the group's own name under it whole */
+  .day-crew-trail {
+    overflow: hidden;
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .day-crew-who {
+    overflow: hidden;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* the short line wraps rather than lose its red count */
+  .day-crew-facts {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .day-crew-fact {
+    white-space: nowrap;
+  }
+  .day-crew-facts,
+  .day-crew-who[data-vacant] {
+    color: var(--ink-3);
+  }
+  /* a department with nobody: a quiet line where the circles would be, never an empty grid */
+  .day-crew-empty {
+    align-self: center;
+    padding: 12px 0;
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  @container (max-width: 639px) {
+    .day-crew-lane {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .day-crew-lane[data-inner] {
+      padding-left: 12px;
+      box-shadow: inset 1px 0 0 var(--rule);
+    }
+    /* the name on its line, the head and the short line after it on the next */
+    .day-crew-head,
+    .day-crew-lane[data-inner] .day-crew-head {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: baseline;
+      column-gap: 8px;
+      row-gap: 0;
+      padding: 8px 0 2px;
+      box-shadow: none;
+    }
+    .day-crew-trail,
+    .day-crew-name {
+      flex-basis: 100%;
+    }
+    .day-crew-who {
+      max-width: 60%;
+    }
+    .day-crew-who + .day-crew-facts::before {
+      margin-right: 8px;
+      color: var(--ink-3);
+      content: "·";
+    }
+    .day-crew-empty {
+      align-self: start;
+      padding: 2px 0 8px;
+    }
+  }
+}

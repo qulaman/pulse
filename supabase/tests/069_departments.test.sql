@@ -363,7 +363,7 @@ select is((select department_id from profiles where id = pg_temp.u(7)), pg_temp.
 select is((select role::text from profiles where id = pg_temp.u(7)), 'manager', 'as a manager');
 
 -- the director is the root of the tree and the wall is no person: neither is in a department;
--- the secretary and the shopkeeper may be
+-- nor is the secretary (20261202100000); the shopkeeper may be
 select pg_temp.login(1);
 select lives_ok(
   $$ update profiles set department_id = pg_temp.d('Склад') where id = pg_temp.u(1) $$,
@@ -381,7 +381,7 @@ select lives_ok(
 );
 select is(
   (select count(*)::int from profiles where id in (pg_temp.u(2), pg_temp.u(13)) and department_id = pg_temp.d('Склад')),
-  2, 'both are in it'
+  1, 'the shopkeeper is in it, the secretary stays in none'
 );
 reset role;
 insert into profiles (id, company_id, full_name, role, department_id) values
@@ -464,12 +464,12 @@ select lives_ok($$ select save_department(pg_temp.d('Продажи'), 'Прод
 -- ---------------------------------------------------------------------------
 -- 9. delete_department: the people stay without a department, the departments under it go up
 -- ---------------------------------------------------------------------------
--- the secretary in a department: she deletes it with her own card in it, one she may not edit
-select lives_ok($$ update profiles set department_id = pg_temp.d('Опт') where id = pg_temp.u(2) $$, 'the director puts the secretary in «Опт»');
+-- the secretary asked into a department stays in none (20261202100000), and deletes it
+select lives_ok($$ update profiles set department_id = pg_temp.d('Опт') where id = pg_temp.u(2) $$, 'the director puts the secretary in «Опт» — she stays in none');
 select pg_temp.login(2);
 select is(
   delete_department(pg_temp.d('Опт'), pg_temp.u(803)) - 'department_id',
-  '{"people": 3, "children": 1, "duplicate": false}'::jsonb, 'the secretary deletes «Опт»: three people, one department under it'
+  '{"people": 2, "children": 1, "duplicate": false}'::jsonb, 'the secretary deletes «Опт»: two people, one department under it'
 );
 select is(
   delete_department(pg_temp.d('Опт'), pg_temp.u(803)) ->> 'duplicate', 'true', 'a repeat of the request is a repeat, not a refusal'

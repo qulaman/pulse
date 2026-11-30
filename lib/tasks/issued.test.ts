@@ -2,7 +2,23 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { setCompanyNames } from "@/lib/people/names";
 
-import { bossLead, bossText, bossTextOf, delegateStage, directorByline, directorBylineParts, fromName, genitiveFirst, holderByline, runnerOf, setCompanyDepartments } from "./issued";
+import {
+  accusativeFirst,
+  bossLead,
+  bossText,
+  bossTextOf,
+  delegateStage,
+  directorByline,
+  directorBylineParts,
+  forName,
+  fromName,
+  genitiveFirst,
+  holderByline,
+  runnerOf,
+  setCompanyDepartments,
+  standInWords,
+  vacancyWords,
+} from "./issued";
 
 afterEach(() => setCompanyNames([]));
 
@@ -95,10 +111,18 @@ describe("directorBylineParts — a narrow row cuts the giver first (D-224)", ()
   });
 
   it("a department's task that waits for the director names its department and the vacancy after the holder", () => {
-    expect(directorBylineParts(task("store"), null, "Склад")).toEqual({ before: null, holder: "Ерлан", after: "· Склад · без руководителя" });
-    expect(directorByline(task("store"), null, "Склад")).toBe("Ерлан · Склад · без руководителя");
+    const vacancy = vacancyWords("Склад");
+    expect(directorBylineParts(task("store"), null, vacancy)).toEqual({ before: null, holder: "Ерлан", after: "· Склад · без руководителя" });
+    expect(directorByline(task("store"), null, vacancy)).toBe("Ерлан · Склад · без руководителя");
     // the vacancy is a department's: the director's own task is never said so
-    expect(directorByline(task(null, "Ерлан Сапаров"), null, "Склад")).toBeNull();
+    expect(directorByline(task(null, "Ерлан Сапаров"), null, vacancy)).toBeNull();
+  });
+
+  it("a head away and nobody above at work: the director decides for him, and the card says whose (D-236)", () => {
+    const away = vacancyWords("Опт", { fullName: "Ерлан Бекмуханов", away: "vacation" });
+    expect(away).toBe("Опт · за Ерлана: в отпуске");
+    expect(directorByline(task("opt"), null, away)).toBe("Ерлан · Опт · за Ерлана: в отпуске");
+    expect(vacancyWords("Склад", { fullName: "Дана Жумабаева", away: "sick" })).toBe("Склад · за Дану: на больничном");
   });
 
   it("a task of the director's lane somebody else gave names its giver; the reader's own order does not", () => {
@@ -200,5 +224,25 @@ describe("runnerOf — who runs a department's task (D-222)", () => {
     expect(bossText("На проверке у директора", { department_id: "sales", assignee_id: "marat" })).toBe("На проверке у директора");
     expect(bossText("На проверке у директора", { department_id: "sales", assignee_id: "erlan" })).toBe("На проверке у руководителя");
     expect(bossTextOf("на проверке у директора", [{ department_id: "sales", assignee_id: "erlan" }, { department_id: "store", assignee_id: "erlan" }])).toBe("на проверке у директора");
+  });
+});
+
+describe("whom a head stands in for (D-236)", () => {
+  it("a first name in the accusative, by the ending and the surname", () => {
+    expect(accusativeFirst("Марат", "m")).toBe("Марата");
+    expect(accusativeFirst("Дана", "f")).toBe("Дану");
+    expect(accusativeFirst("Алия", "f")).toBe("Алию");
+    expect(accusativeFirst("Сергей", "m")).toBe("Сергея");
+    expect(accusativeFirst("Айгуль", "f")).toBe("Айгуль");
+    expect(accusativeFirst("Никита", "m")).toBe("Никиту");
+    // a consonant the surname cannot place stays as it is
+    expect(accusativeFirst("Айгерим", null)).toBe("Айгерим");
+  });
+
+  it("«за Ерлана: в отпуске», «за Дану: на больничном»", () => {
+    expect(forName("Ерлан Бекмуханов")).toBe("за Ерлана");
+    expect(standInWords("Ерлан Бекмуханов", "vacation")).toBe("за Ерлана: в отпуске");
+    expect(standInWords("Дана Жумабаева", "sick")).toBe("за Дану: на больничном");
+    expect(standInWords(null, "vacation")).toBe("руководитель в отпуске");
   });
 });

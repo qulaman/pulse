@@ -58,9 +58,14 @@ export function reactionPricesOf(raw: unknown): ReactionPrices {
 
 /**
  * A task the director may react to: it reached somebody else and was not taken back — the same
- * rule as `react_to_task` (scheduled and revoked tasks say `not_reactable`).
+ * rule as `react_to_task` (scheduled and revoked tasks say `not_reactable`). Not a subtask (D-237):
+ * one work, one reaction — it is put on the task at the top of the chain and goes to whoever did
+ * the work; a second one on the subtask would pay the same person twice. A subtask that already
+ * carries the director's reaction (`reacted`, put before) keeps its row, so it can be changed or
+ * taken off.
  */
-export function isReactable(task: { status: string; assignee_id: string | null }, meId: string): boolean {
+export function isReactable(task: { status: string; assignee_id: string | null; delegated_from?: string | null }, meId: string, reacted = false): boolean {
+  if (task.delegated_from && !reacted) return false;
   return Boolean(task.assignee_id) && task.assignee_id !== meId && task.status !== "scheduled" && task.status !== "revoked";
 }
 

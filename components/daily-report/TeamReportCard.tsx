@@ -61,13 +61,19 @@ export function TeamReportCard({
   report,
   onCheck,
   onPerson,
+  review = true,
 }: {
   report: FeedReport;
   onCheck: (on: boolean) => void;
   /** The person's own feed; undefined — this is it already. */
   onPerson?: () => void;
+  /**
+   * The reader marks (D-198): «новый», «Просмотрено» by sight, «Проверить». A head of a department
+   * reads the marks as they stand, with no button and no sighting of his own (Q6b).
+   */
+  review?: boolean;
 }) {
-  const fresh = !report.seen_at;
+  const fresh = review && !report.seen_at;
   const seenRef = useSeenOnScreen(report.id, fresh && report.status === "submitted");
   const [open, setOpen] = useState(false);
   const [clamped, setClamped] = useState(false);
@@ -86,7 +92,8 @@ export function TeamReportCard({
 
   const checked = Boolean(report.checked_at);
   const changed = !checked && report.changed_after_check_at ? timeOf(report.changed_after_check_at) : "";
-  const meta = changed ? `изменён после проверки ${changed}` : !checked && report.seen_at ? `просмотрено ${timeOf(report.seen_at)}` : "";
+  // to a reader who does not mark (a head, Q6b) the look is said as the director's
+  const meta = changed ? `изменён после проверки ${changed}` : !checked && report.seen_at ? `${review ? "просмотрено" : "директор просмотрел"} ${timeOf(report.seen_at)}` : "";
   const who = (
     <>
       <span className="relative shrink-0" style={{ opacity: report.gone ? 0.55 : 1 }}>
@@ -165,18 +172,31 @@ export function TeamReportCard({
       ) : null}
       {!open && report.tasks.length > 0 && meta ? <TasksLine report={report} onOpen={() => setOpen(true)} className="mt-1 w-full" /> : null}
 
-      <div className="mt-1.5 flex min-h-[44px] items-center gap-2.5">
-        {!open && report.tasks.length > 0 && !meta ? (
-          <TasksLine report={report} onOpen={() => setOpen(true)} className="flex-1" />
-        ) : (
-          <span className="nums flex min-w-0 flex-1 items-center gap-1.5 text-[13px] leading-[18px] text-muted">
-            {meta && !changed ? <EyeIcon /> : null}
-            <span className="truncate">{meta}</span>
-          </span>
-        )}
-        <CheckButton checked={checked} at={report.checked_at ?? null} onPress={() => onCheck(!checked)} />
-      </div>
+      {/* a reader without «Проверить» (a head, Q6b) has no foot when it would stand empty */}
+      {review || checked || meta || (!open && report.tasks.length > 0) ? (
+        <div className="mt-1.5 flex min-h-[44px] items-center gap-2.5">
+          {!open && report.tasks.length > 0 && !meta ? (
+            <TasksLine report={report} onOpen={() => setOpen(true)} className="flex-1" />
+          ) : (
+            <span className="nums flex min-w-0 flex-1 items-center gap-1.5 text-[13px] leading-[18px] text-muted">
+              {meta && !changed ? <EyeIcon /> : null}
+              <span className="truncate">{meta}</span>
+            </span>
+          )}
+          {review ? <CheckButton checked={checked} at={report.checked_at ?? null} onPress={() => onCheck(!checked)} /> : checked ? <CheckedWord at={report.checked_at ?? null} /> : null}
+        </div>
+      ) : null}
     </article>
+  );
+}
+
+/** «✓ директор проверил 19:05» — the director's check as words, for a reader who does not mark (a head, Q6b). */
+function CheckedWord({ at }: { at: string | null }) {
+  return (
+    <span className="nums inline-flex min-h-[44px] shrink-0 items-center gap-1.5 text-[13px] font-semibold leading-[18px] text-ok" data-testid="feed-checked">
+      <CheckIcon size={15} />
+      директор проверил{at ? ` ${timeOf(at)}` : ""}
+    </span>
   );
 }
 

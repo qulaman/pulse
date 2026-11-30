@@ -1,8 +1,8 @@
-import { isDirectorTask, isNearestHead, runsTask, waitsForHead, type AskingTask, type HeadTree, type LaneTask, type Reach } from "./department";
+import { awayHeadOf, awayOf, deciderOf, isDirectorTask, isNearestHead, runsTask, waitsForHead, type AskingTask, type HeadTree, type LaneTask, type Reach } from "./department";
 import { shortName } from "@/lib/people/names";
 import type { Json } from "@/lib/supabase/types";
 
-import { holderByline, type BylineTask } from "./issued";
+import { AWAY_WORD, holderByline, standInWords, type BylineTask } from "./issued";
 import { metaOf } from "./lifecycle";
 import { awaitsMyMove } from "./my-move";
 import type { DirectorTab, StatusScreen } from "./overview";
@@ -78,6 +78,40 @@ export function departmentLane<T extends LaneTask & { id: string }>(
   // but it waits for nobody's move on his screen — no reason, no «Ждут меня», no number
   const far = new Set(tree ? all.filter((task) => !quiet.has(task.id) && !isNearestHead(task, me, tree)).map((task) => task.id) : []);
   return { all, quiet, far };
+}
+
+/**
+ * The words beside the tasks a head decides now only because their own head is away (D-236) — «за
+ * Ерлана: в отпуске» — by task id: the head above stands in, and his «Отдел» says for whom, quietly by
+ * the holder's name (the card's tail, as «без руководителя» is the director's). Empty with no tree.
+ */
+export function standInsOf<T extends LaneTask & { id: string }>(rows: readonly T[], me: Who, tree: HeadTree | null | undefined): ReadonlyMap<string, string> {
+  const words = new Map<string, string>();
+  if (!tree) return words;
+  const people = tree.people ?? [];
+  for (const task of rows) {
+    if (!isNearestHead(task, me, tree)) continue;
+    const away = awayHeadOf(task, tree.departments, people);
+    if (away && away.id !== me.userId) words.set(task.id, standInWords(people.find((person) => person.id === away.id)?.full_name, away.away));
+  }
+  return words;
+}
+
+/**
+ * The «Отдел» of a head who is away himself (D-236): who decides its work meanwhile — «Вы в отпуске —
+ * решения по отделу сейчас принимает Марат» (the nearest head above at work) or «… принимает
+ * директор». His department's work waits for that one, not for him; back at work — his again. Null —
+ * the head is at work, or the tree is not read.
+ */
+export function awayNotice(me: Who, tree: HeadTree | null | undefined): string | null {
+  if (!tree || me.role !== "manager") return null;
+  const people = tree.people ?? [];
+  const away = awayOf(people.find((person) => person.id === me.userId));
+  const own = tree.departments.find((department) => department.head_id === me.userId);
+  if (!away || !own) return null;
+  const decider = deciderOf(own.id, tree.departments, people);
+  const who = decider ? shortName(people.find((person) => person.id === decider)?.full_name) || "руководитель выше" : "директор";
+  return `Вы ${AWAY_WORD[away]} — решения по отделу сейчас принимает ${who}`;
 }
 
 /**

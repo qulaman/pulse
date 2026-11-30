@@ -9,8 +9,9 @@ import type { DirectorDepartments } from "@/components/tasks/list/useDirectorDep
 import { toast } from "@/components/ui/Toast";
 import type { BoardTask } from "@/lib/pulse/board";
 import { departmentPath } from "@/lib/people/org";
-import { awaitsDirector } from "@/lib/tasks/department";
+import { awaitsDirector, awayHeadOf } from "@/lib/tasks/department";
 import { departmentLines, staleLine } from "@/lib/tasks/department-lines";
+import { vacancyWords } from "@/lib/tasks/issued";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 
@@ -21,7 +22,7 @@ import { build, buildDepartments, DIRECTOR, rules } from "./fixtures";
  * memory — cards leave their tab, the next one opens, toasts speak — and nothing reaches
  * the network or anybody's phone.
  */
-export function Sandbox({ role, empty, departments: withDepartments = false }: { role: "director" | "employee"; empty: boolean; departments?: boolean }) {
+export function Sandbox({ role, empty, departments: withDepartments = false, away = false }: { role: "director" | "employee"; empty: boolean; departments?: boolean; away?: boolean }) {
   const company = useMemo(() => (withDepartments ? buildDepartments() : null), [withDepartments]);
   const initial = useMemo(() => (empty ? { tasks: [], board: [] } : (company ?? build())), [empty, company]);
   // the departments of «У команды» (D-224): one unfolds at a time, its «Закрытые» by a tap
@@ -128,12 +129,16 @@ export function Sandbox({ role, empty, departments: withDepartments = false }: {
   const vacant = useMemo(() => {
     if (!company) return undefined;
     const map = new Map<string, string>();
+    // `away=1` (D-236): the head of «Стройка» is on vacation — its hand-ins and refusals wait for the director
+    const people = company.people.map((person) => ({ id: person.id, is_active: true, availability: away && person.id === company.departments.find((d) => d.id === "dept-build")?.head_id ? "vacation" : "active" }));
     for (const row of board) {
       const department = company.departments.find((d) => d.id === row.department_id);
-      if (department && awaitsDirector(row, company.departments)) map.set(row.id, departmentPath(department, company.departments));
+      if (!department || !awaitsDirector(row, company.departments, people)) continue;
+      const head = awayHeadOf(row, company.departments, people);
+      map.set(row.id, vacancyWords(departmentPath(department, company.departments), head ? { fullName: company.people.find((person) => person.id === head.id)?.full_name, away: head.away } : null));
     }
     return map;
-  }, [company, board]);
+  }, [company, board, away]);
   const departments: DirectorDepartments | undefined = company
     ? {
         lines: departmentLines(company.departments, company.overview, company.people),

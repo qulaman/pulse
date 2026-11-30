@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { BranchReportsRow } from "@/components/daily-report/BranchReportsRow";
 import { MyReportView } from "@/components/daily-report/MyReportView";
 import { MyTabel } from "@/components/daily-report/MyTabel";
 import type { Pop } from "@/components/daily-report/PointsPop";
@@ -52,6 +53,8 @@ export default function ReportPage() {
       waiting={waiting}
       pop={pop}
       tabel={<MyTabel day={day.data} />}
+      // a head of a department reads his branch's reports from here (Q6b)
+      branch={<BranchReportsRow />}
       onSubmit={(input) =>
         submit.mutate(input, {
           // game feel after the write, over the screen (принцип 1a)

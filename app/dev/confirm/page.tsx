@@ -211,6 +211,35 @@ const DEPARTMENTS: PostprocessedEntity[] = [
       ],
     },
   }),
+  // D-236: the group's head on vacation — the head above stands in; a top head on sick leave — nobody does
+  deptTask("Обзвонить оптовиков по новому прайсу", "отделу опта", {
+    status: "matched",
+    user_id: MARAT.id,
+    candidates: [{ user_id: MARAT.id, full_name: MARAT.full_name, score: 1 }],
+    flag: "ok",
+    department: { said: "отделу опта", options: [{ id: "d-opt", name: "Опт", head_id: MARAT.id, away: { id: ERLAN.id, full_name: ERLAN.full_name, availability: "vacation" } }] },
+  }),
+  // two departments alike, one head behind both — the head of «Опт» away, Марат stands in: two chips, the chip is the department
+  deptTask("Свести продажи за ноябрь", "продажам", {
+    status: "ambiguous",
+    user_id: null,
+    candidates: [{ user_id: MARAT.id, full_name: MARAT.full_name, score: 1 }],
+    flag: "check",
+    department: {
+      said: "продажам",
+      options: [
+        { id: "d-opt", name: "Опт", head_id: MARAT.id, away: { id: ERLAN.id, full_name: ERLAN.full_name, availability: "vacation" } },
+        { id: "d-sales", name: "Продажи", head_id: MARAT.id },
+      ],
+    },
+  }),
+  deptTask("Сдать акты сверки", "бухгалтерии", {
+    status: "unmatched",
+    user_id: null,
+    candidates: [],
+    flag: "check",
+    department: { said: "бухгалтерии", options: [{ id: "d-acc", name: "Бухгалтерия", head_id: null, away: { id: CAST.aigul.id, full_name: CAST.aigul.full_name, availability: "sick" } }] },
+  }),
 ];
 
 export default function DevConfirmPage() {

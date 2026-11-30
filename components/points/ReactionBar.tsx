@@ -1,6 +1,8 @@
 "use client";
 
 import { haptic } from "@/lib/haptics";
+import { reactionGoesTo, useWorkDoer, type PassedReaction } from "@/lib/points/doer";
+import { dativeName } from "@/lib/tasks/issued";
 import { useReactionPrices, useReactToTask, useTaskReactions } from "@/lib/points/game";
 import { priceLabel, REACTION_CODES, REACTION_GLYPH, REACTION_LABEL, type ReactionCode } from "@/lib/points/reactions";
 import { pluralRu } from "@/lib/tasks/status-text";
@@ -16,6 +18,8 @@ export function ReactionBar({ taskId, pointsEnabled, className = "" }: { taskId:
   const prices = useReactionPrices();
   const react = useReactToTask();
   const current = reactions.data?.[taskId] ?? null;
+  // a task passed down: the reaction goes to whoever did the work (D-237) — said under the row
+  const goesTo = reactionGoesTo(useWorkDoer(taskId).data, pointsEnabled);
 
   const press = (code: ReactionCode) => {
     haptic(12);
@@ -57,6 +61,11 @@ export function ReactionBar({ taskId, pointsEnabled, className = "" }: { taskId:
           );
         })}
       </div>
+      {goesTo ? (
+        <p className="mt-1.5 text-[13px] leading-4 text-muted" data-testid="reaction-goes-to">
+          {goesTo}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -81,6 +90,26 @@ export function ReactionBadge({ code, points, className = "" }: { code: Reaction
       </span>
       от директора
       {points && points > 0 ? <span className="nums">· +{points}</span> : null}
+    </span>
+  );
+}
+
+/**
+ * The director's reaction on a task the reader passed down (D-237): it is the doer's — said quietly
+ * on the holder's card and screen, «❤️ Ерлану», never gold and never as his own.
+ */
+export function PassedReactionNote({ passed, className = "" }: { passed: PassedReaction; className?: string }) {
+  const to = passed.doer ? dativeName(passed.doer) : null;
+  return (
+    <span
+      data-testid="reaction-passed"
+      title="Реакция директора — тому, кто сделал работу"
+      className={`inline-flex items-center gap-1.5 text-[13px] leading-4 text-muted ${className}`}
+    >
+      <span aria-hidden className="text-[15px] leading-4">
+        {REACTION_GLYPH[passed.code]}
+      </span>
+      {to ?? "тому, кто сделал работу"}
     </span>
   );
 }

@@ -27,7 +27,7 @@ import { shortName } from "@/lib/people/names";
 import { usePeople, useTeam } from "@/lib/people/queries";
 import { UNDO_MS } from "@/lib/tasks/grace";
 
-import { LoadFailed, TeamRollCall } from "./TeamDayPanel";
+import { LoadFailed, TeamRollCall, type ReminderReader } from "./TeamDayPanel";
 import { ChecksIcon, CheckIcon, TeamReportCard, TeamReportFold } from "./TeamReportCard";
 import { FeedDaysBone, ReportCardBone, StripBone } from "./TeamSkeletons";
 
@@ -64,6 +64,9 @@ export function TeamFeedPanel({
   companyId,
   feed,
   uncheckedCount,
+  review = true,
+  scope = null,
+  reader,
 }: {
   address: ReportsAddress;
   onPerson: (userId: string | null) => void;
@@ -73,6 +76,12 @@ export function TeamFeedPanel({
   companyId: string | undefined;
   feed: ReportsFeed;
   uncheckedCount: number | undefined;
+  /** The reader marks (D-198): «Не проверены», «Проверить», «Проверить все». A head reads only (Q6b). */
+  review?: boolean;
+  /** Whose reports «Человек ▾» offers: a head's branch (Q6b); null — the team. */
+  scope?: ReadonlySet<string> | null;
+  /** Who reads: the receipts of another's «Напомнить» name who pressed it. */
+  reader?: ReminderReader;
 }) {
   const { check } = useCheckReports();
   const [rollOpen, setRollOpen] = useState(false);
@@ -162,13 +171,18 @@ export function TeamFeedPanel({
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Какие отчёты">
-        <FilterChip on={!address.unchecked} onClick={() => onUnchecked(false)} testId="chip-all">
-          Все
-        </FilterChip>
-        <FilterChip on={address.unchecked} onClick={() => onUnchecked(!address.unchecked)} testId="chip-unchecked">
-          Не проверены
-          {uncheckedCount ? <span className="nums font-bold">{uncheckedCount}</span> : null}
-        </FilterChip>
+        {/* «Не проверены» is the director's work list (D-198): a head's feed has the person chip only */}
+        {review ? (
+          <>
+            <FilterChip on={!address.unchecked} onClick={() => onUnchecked(false)} testId="chip-all">
+              Все
+            </FilterChip>
+            <FilterChip on={address.unchecked} onClick={() => onUnchecked(!address.unchecked)} testId="chip-unchecked">
+              Не проверены
+              {uncheckedCount ? <span className="nums font-bold">{uncheckedCount}</span> : null}
+            </FilterChip>
+          </>
+        ) : null}
         {address.who ? (
           <FilterChip on onClick={() => onPerson(null)} testId="chip-person" label={`Показать всех, не только ${personName}`}>
             <span className="max-w-[9.5rem] truncate">{personName || "Человек"}</span>
@@ -201,6 +215,7 @@ export function TeamFeedPanel({
               withStrip={showStrip}
               list={list}
               folded={folded}
+              review={review}
               onCheck={checkOne}
               onCheckDay={checkDay}
               onPerson={address.who ? undefined : onPerson}
@@ -221,9 +236,10 @@ export function TeamFeedPanel({
         </>
       )}
 
-      <RollCallSheet open={rollOpen} onClose={() => setRollOpen(false)} today={today} companyId={companyId} />
+      <RollCallSheet open={rollOpen} onClose={() => setRollOpen(false)} today={today} companyId={companyId} reader={reader} />
       <PeopleSheet
         open={peopleOpen}
+        scope={scope}
         onClose={() => setPeopleOpen(false)}
         onPick={(userId) => {
           setPeopleOpen(false);
@@ -308,6 +324,7 @@ function FeedDayBlock({
   withStrip,
   list,
   folded,
+  review,
   onCheck,
   onCheckDay,
   onPerson,
@@ -319,12 +336,14 @@ function FeedDayBlock({
   withStrip: boolean;
   list: FeedReport[];
   folded: ReadonlySet<string>;
+  /** «Проверить все» and «Проверить» are the director's (D-198). */
+  review: boolean;
   onCheck: (day: FeedDay, report: FeedReport, after: string | null, on: boolean) => void;
   onCheckDay: (day: FeedDay, list: readonly FeedReport[]) => void;
   onPerson?: (userId: string) => void;
 }) {
   const head = dayHead(day.date, now);
-  const batch = batchCheckIds(list.filter((report) => !folded.has(report.id))).length;
+  const batch = review ? batchCheckIds(list.filter((report) => !folded.has(report.id))).length : 0;
   // the team's count is the team's: one person's feed and today under the strip go without it
   const count = address.who || (day.today && withStrip) ? "" : dayCountLine(day);
   const line = [count, missedLine(day.missed_people, Boolean(address.who))].filter(Boolean).join(" · ");
@@ -363,6 +382,7 @@ function FeedDayBlock({
               <TeamReportCard
                 key={report.id}
                 report={report}
+                review={review}
                 onCheck={(on) => onCheck(day, report, after, on)}
                 onPerson={onPerson ? () => onPerson(report.user_id) : undefined}
               />
@@ -400,21 +420,24 @@ function EmptyFeed({ address, name }: { address: ReportsAddress; name: string })
 /* -------------------------------------------------------------------------- */
 
 /** Today's roll call: the team's day is read when the sheet opens, live while it is up. */
-function RollCallSheet({ open, onClose, today, companyId }: { open: boolean; onClose: () => void; today: Ymd; companyId: string | undefined }) {
+function RollCallSheet({ open, onClose, today, companyId, reader }: { open: boolean; onClose: () => void; today: Ymd; companyId: string | undefined; reader?: ReminderReader }) {
   const day = useTeamDailyReportDay(today, companyId, open);
   return (
     <Sheet open={open} onClose={onClose} title="Сегодня">
       <div className="pb-2">
-        <TeamRollCall day={day.data?.date === today ? day.data : undefined} failed={day.isError && !day.data} onRetry={() => void day.refetch()} />
+        <TeamRollCall day={day.data?.date === today ? day.data : undefined} failed={day.isError && !day.data} onRetry={() => void day.refetch()} reader={reader} />
       </div>
     </Sheet>
   );
 }
 
-/** «Человек ▾»: the team by name; a tap opens that person's reports. */
-function PeopleSheet({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (userId: string) => void }) {
+/** «Человек ▾»: the team by name — a head's branch only (Q6b); a tap opens that person's reports. */
+function PeopleSheet({ open, scope, onClose, onPick }: { open: boolean; scope: ReadonlySet<string> | null; onClose: () => void; onPick: (userId: string) => void }) {
   const team = useTeam(open);
-  const people = useMemo(() => [...team.members].sort((a, b) => a.full_name.localeCompare(b.full_name, "ru")), [team.members]);
+  const people = useMemo(
+    () => team.members.filter((person) => !scope || scope.has(person.id)).sort((a, b) => a.full_name.localeCompare(b.full_name, "ru")),
+    [team.members, scope],
+  );
   return (
     <Sheet open={open} onClose={onClose} title="Чьи отчёты">
       <ul className="flex flex-col pb-2" data-testid="people-sheet">

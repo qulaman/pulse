@@ -30,6 +30,7 @@ function task(id: string, status: TaskStatus, title: string, body: string | null
     delegated_from: null,
     department_id: null,
     passed_by: null,
+    late_fine: null,
     passed_to: null,
     group_id: null,
     title,

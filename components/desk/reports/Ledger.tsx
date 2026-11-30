@@ -180,13 +180,27 @@ export function CheckButton({
   );
 }
 
-/** «просмотрено 17:41» — quiet: an eye and the time the director first had it whole on screen. */
-export function SeenLine({ report }: { report: Pick<DailyReport, "seen_at"> }) {
+/** «✓ директор проверил 16:30» — the director's check as words, for whoever reads without marking (a head, Q6b). */
+export function CheckedMark({ report }: { report: Pick<DailyReport, "checked_at"> }) {
+  if (!isChecked(report)) return null;
+  return (
+    <span className="rep-feed-seen rep-feed-checked-mark nums" title={`Директор проверил в ${timeOf(report.checked_at)}`} data-testid="desk-feed-checked">
+      <Check size={14} aria-hidden />
+      директор проверил {timeOf(report.checked_at)}
+    </span>
+  );
+}
+
+/**
+ * «просмотрено 17:41» — quiet: an eye and the time the director first had it whole on screen; to
+ * a reader who is not the director it says whose look it was — «директор просмотрел 17:41» (Q6b).
+ */
+export function SeenLine({ report, byDirector = false }: { report: Pick<DailyReport, "seen_at">; byDirector?: boolean }) {
   if (!report.seen_at) return null;
   return (
-    <span className="rep-feed-seen nums" title={`Просмотрено в ${timeOf(report.seen_at)}`} data-testid="desk-feed-seen">
+    <span className="rep-feed-seen nums" title={`${byDirector ? "Директор просмотрел" : "Просмотрено"} в ${timeOf(report.seen_at)}`} data-testid="desk-feed-seen">
       <Eye size={14} aria-hidden />
-      просмотрено {timeOf(report.seen_at)}
+      {byDirector ? "директор просмотрел" : "просмотрено"} {timeOf(report.seen_at)}
     </span>
   );
 }
@@ -280,12 +294,13 @@ export function LedgerEntry({ report, now, query, director, selected, opened, fo
   }
 
   const face = <Face person={{ id: report.user_id, full_name: report.full_name, avatar_url: report.avatar_url }} size={words ? 32 : 24} />;
+  // the director marks; a head reads the marks as they stand, with no button (Q6b)
   const marks: ReactNode = (
     <div className="rep-feed-marks">
       <Stamp report={report} now={now} />
-      {director && !checked ? <SeenLine report={report} /> : null}
-      {director ? <ChangedLine report={report} /> : null}
-      {director ? <CheckButton report={report} checker={checker} onCheck={(on) => onCheck([report.id], on)} /> : null}
+      {!checked ? <SeenLine report={report} byDirector={!director} /> : null}
+      <ChangedLine report={report} />
+      {director ? <CheckButton report={report} checker={checker} onCheck={(on) => onCheck([report.id], on)} /> : <CheckedMark report={report} />}
     </div>
   );
   return (

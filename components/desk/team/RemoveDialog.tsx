@@ -9,7 +9,7 @@ import { SegmentTabs, Select } from "@/components/desk/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { reassignTask, revokeTask, setWorking as writeWorking, useDeletePerson, useSetWorking, useStanding } from "@/lib/people/card-queries";
-import { heirOf, passAll, passNotes, type Failed, type OpenTask, type OpenWork, type PassNote } from "@/lib/people/handover";
+import { heirOf, passAll, passNotes, takeOverOf, takeOverWords, tookOverWords, type Failed, type OpenTask, type OpenWork, type PassNote, type TakeOver } from "@/lib/people/handover";
 import { historyWords } from "@/lib/people/history";
 import { shortName } from "@/lib/people/names";
 import { headedBy, successorOptions, type Department } from "@/lib/people/org";
@@ -143,6 +143,8 @@ export function RemoveDialog({
   const receiver = to ? (roster.find((p) => p.id === to) ?? null) : null;
   // where the department's tasks go with the person chosen (R1), said before «Передать»
   const notes = handing && how === "pass" && receiver ? passNotes(movable, receiver.department_id, known) : [];
+  // what the person passed down goes over to the new head chosen (D-236)
+  const takesOver = led && nextHead ? takeOverWords(takeOverOf(open), person.full_name, roster.find((p) => p.id === nextHead)?.full_name) : null;
   // who decides the department's waiting work once the head is gone (A-6)
   const heir = led && departments ? heirOf(led, person.id, nextHead || null, roster, departments) : null;
 
@@ -167,18 +169,23 @@ export function RemoveDialog({
 
   /**
    * The department the person headed gets its new head — after the person is out: leaving took them
-   * off the head's place already (the trigger on profiles, D-221), so the new one is never «занят».
+   * off the head's place already (the trigger on profiles, D-221), so the new one is never «занят»;
+   * what they passed down goes over to the new head in the same call (D-236, `save_department`).
+   * What went over — the base's own count (`moved`; absent before its migration: nothing is said);
+   * null — no new head.
    */
-  const handDepartment = async () => {
-    if (!led || !nextHead) return;
-    await saveDepartment
-      .mutateAsync({ id: led.id, name: led.name, head_id: nextHead, parent_id: led.parent_id, client_request_id: headRequest })
-      .catch((error: unknown) => {
+  const handDepartment = async (): Promise<TakeOver | null> => {
+    if (!led || !nextHead) return null;
+    return saveDepartment.mutateAsync({ id: led.id, name: led.name, head_id: nextHead, parent_id: led.parent_id, client_request_id: headRequest }).then(
+      (saved) => ({ count: typeof saved?.moved === "number" ? saved.moved : 0, director: takeOverOf(open).director }),
+      (error: unknown) => {
         toast(error instanceof Error ? `${error.message}. Руководителя отдела «${led.name}» назначьте в «Структуре»` : `Руководителя отдела «${led.name}» назначьте в «Структуре»`);
-      });
+        return null;
+      },
+    );
   };
 
-  /** Out of the team: the login closes by itself (`trg_profiles_deactivated`), then the department gets its head. */
+  /** Out of the team: the login closes by itself (`trg_profiles_deactivated`), then the department gets its head (D-236). */
   const takeOut = async () => {
     if (mode === "pass") {
       toast(`${how === "pass" ? "Передано" : "Отозвано"} ${done.current} из ${total.current}`);
@@ -193,8 +200,12 @@ export function RemoveDialog({
       setBusy(false);
       return;
     }
-    await handDepartment();
-    toast(goneWords(person, done.current, total.current, how), { lifetimeMs: 10_000, action: { label: kiosk ? "Включить" : "Вернуть", onClick: revive } });
+    const handed = await handDepartment();
+    const tookOver = handed ? tookOverWords(handed, roster.find((p) => p.id === nextHead)?.full_name) : null;
+    toast([goneWords(person, done.current, total.current, how), tookOver].filter(Boolean).join(" · "), {
+      lifetimeMs: 10_000,
+      action: { label: kiosk ? "Включить" : "Вернуть", onClick: revive },
+    });
     onClose();
     onDone?.("removed");
   };
@@ -431,6 +442,11 @@ export function RemoveDialog({
         </Select>
         {nextHead && roster.find((p) => p.id === nextHead)?.role === "employee" ? (
           <span className="text-[12px] leading-4 text-muted">Станет руководителем: роль сменится сама</span>
+        ) : null}
+        {takesOver ? (
+          <span className="text-[12px] leading-4 text-muted" data-testid="remove-takes-over">
+            {takesOver}
+          </span>
         ) : null}
       </label>
     ) : null;

@@ -167,8 +167,9 @@ const SECTIONS: Record<TabRole, Record<string, string>> = {
     "/confirm": "/pulse",
   },
   // the daily report (D-152) is a tab of its own (D-219); with the reports off the bar has none,
-  // and the past reports open from «Профиль → Мои отчёты»
-  employee: { "/ether": "/feed", "/shop": "/rating", "/report": "/profile" },
+  // and the past reports open from «Профиль → Мои отчёты»; a head's branch's reports (`/reports`,
+  // Q6b) open from his own «Отчёты» and light it
+  employee: { "/ether": "/feed", "/shop": "/rating", "/report": "/profile", "/reports": "/report" },
   // the secretary's requests are her Лента's ball «Заявки» (D-79, D-87): their list — where a push
   // about a request lands — lights Лента and «Назад» leads there, not to the admin screens of «Профиль»
   secretary: {

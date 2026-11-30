@@ -11,7 +11,7 @@ import { HeadButton } from "@/components/ui/HeadButton";
 import { PageHead } from "@/components/ui/PageHead";
 import { Sheet, SHEET_CLOSE_MS } from "@/components/ui/Sheet";
 import { shortName } from "@/lib/people/names";
-import { useReactionPrices, useTaskReactions } from "@/lib/points/game";
+import { usePassedReactions, useReactionPrices, useTaskReactions } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { isReactable, showsReactionBar } from "@/lib/points/reactions";
 import { useRecurrenceRules } from "@/lib/recurrence/queries";
@@ -136,7 +136,9 @@ export function TaskDetail({
   const reactions = useTaskReactions();
   const prices = useReactionPrices();
   const reaction = reactions.data?.[task.id] ?? null;
-  const canReact = model.isDirector && isReactable(task, me.userId) && showsReactionBar(task.status, Boolean(reaction));
+  // put on this task passed down: the doer's, said quietly to its holder (D-237)
+  const passed = usePassedReactions(!model.isDirector).data?.[task.id] ?? null;
+  const canReact = model.isDirector && isReactable(task, me.userId, Boolean(reaction)) && showsReactionBar(task.status, Boolean(reaction));
 
   // the head holding the task: «Передать», «Уточнить» and «Забрать себе» a step away (D-223, D-226, principle 2)
   const [holderMore, setHolderMore] = useState(false);
@@ -176,6 +178,7 @@ export function TaskDetail({
         reach={firstMove}
         reaction={reaction}
         reactionPoints={reaction && pointsEnabled ? prices[reaction] : null}
+        passed={passed}
         canReact={canReact}
         pointsEnabled={pointsEnabled}
         onAnswer={(text, deadlineIso) => director.answer(task, text, deadlineIso)}

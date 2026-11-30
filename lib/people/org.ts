@@ -31,6 +31,26 @@ export type OrgTree<P extends OrgPerson = OrgPerson> = {
 const byName = (a: { full_name: string }, b: { full_name: string }) => a.full_name.localeCompare(b.full_name, "ru");
 const byTitle = (a: Department, b: Department) => a.name.localeCompare(b.name, "ru");
 
+/**
+ * The roles that stand outside every department (D-221, D-236): the director at the top, the secretary
+ * beside him — she keeps the cards of the heads too — and the wall. The database clears a department
+ * from them (`profiles_department_fit`); screens neither offer them one nor put them in one.
+ * The shopkeeper may sit in a department.
+ */
+const OUTSIDE: ReadonlySet<string> = new Set(["director", "secretary", "tv"]);
+
+/** A person of this role belongs to a department (the card's «Отдел»). */
+export function hasDepartment(role: string): boolean {
+  return !OUTSIDE.has(role);
+}
+
+/** The refusal of a department given to a role that has none (D-236), in the words of the card. */
+export function noDepartmentWords(role: string): string {
+  if (role === "secretary") return "Секретарь не состоит в отделе";
+  if (role === "director") return "Директор не состоит в отделе";
+  return "Экран не состоит в отделе";
+}
+
 function index(departments: readonly Department[]): Map<string, Department> {
   return new Map(departments.map((d) => [d.id, d]));
 }
@@ -51,10 +71,13 @@ function parentOf(department: Department, all: Map<string, Department>): Departm
   return parent;
 }
 
-/** The picture of the company: departments under departments, people inside, the rest loose. */
+/**
+ * The picture of the company: departments under departments, people inside, the rest loose. The
+ * director and the secretary are not in it (`hasDepartment`): the screens draw them at its top.
+ */
 export function orgTree<P extends OrgPerson>(people: readonly P[], departments: readonly Department[]): OrgTree<P> {
   const all = index(departments);
-  const working = people.filter((p) => p.is_active && p.role !== "tv" && p.role !== "director");
+  const working = people.filter((p) => p.is_active && hasDepartment(p.role));
   const personById = new Map(working.map((p) => [p.id, p]));
 
   const nodes = new Map<string, OrgNode<P>>();
@@ -207,7 +230,7 @@ export function deleteOutcome<P extends OrgPerson>(departmentId: string, people:
   const all = index(departments);
   const own = all.get(departmentId);
   return {
-    people: people.filter((p) => p.is_active && p.role !== "tv" && p.department_id === departmentId).sort(byName),
+    people: people.filter((p) => p.is_active && hasDepartment(p.role) && p.department_id === departmentId).sort(byName),
     children: departments.filter((d) => d.parent_id === departmentId && d.id !== departmentId).sort(byTitle),
     parent: own ? parentOf(own, all) : null,
   };
@@ -218,14 +241,15 @@ export type JoinOption<P extends OrgPerson = OrgPerson> = { person: P; from: Dep
 
 /**
  * Who may be added to a department from its node: the working people outside it, those with no
- * department first, then by the department they leave. A head is offered but locked — a head
- * leaves their department only when it gets another head (`head_stays`).
+ * department first, then by the department they leave — never the director, the secretary or the
+ * wall (`hasDepartment`, D-236). A head is offered but locked — a head leaves their department only
+ * when it gets another head (`head_stays`).
  */
 export function joinOptions<P extends OrgPerson>(departmentId: string, people: readonly P[], departments: readonly Department[]): JoinOption<P>[] {
   const all = index(departments);
   const path = (d: Department | null) => (d ? departmentPath(d, departments) : "");
   return people
-    .filter((p) => p.is_active && p.role !== "tv" && p.role !== "director" && p.department_id !== departmentId)
+    .filter((p) => p.is_active && hasDepartment(p.role) && p.department_id !== departmentId)
     .map((person) => ({ person, from: person.department_id ? (all.get(person.department_id) ?? null) : null, locked: headedBy(person.id, departments) }))
     .sort((a, b) => Number(Boolean(a.from)) - Number(Boolean(b.from)) || path(a.from).localeCompare(path(b.from), "ru") || byName(a.person, b.person));
 }

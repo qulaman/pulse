@@ -16,7 +16,7 @@ import { toast } from "@/components/ui/Toast";
 import { assignableRoles } from "@/lib/people/access";
 import { addInTurn, BULK_MAX, matchRows, parseBulk, personBody, rowsToAdd, type BulkItem, type BulkOutcome, type RosterPerson } from "@/lib/people/bulk";
 import { shortName } from "@/lib/people/names";
-import { bossOf, departmentOptions, type Department } from "@/lib/people/org";
+import { bossOf, departmentOptions, hasDepartment, type Department } from "@/lib/people/org";
 import { useDepartments } from "@/lib/people/org-queries";
 import { peopleKeys, peopleQuery, ROLE_ABOUT, ROLE_LABEL, type Person, type Role } from "@/lib/people/queries";
 import { rosterKey } from "@/lib/people/roster";
@@ -98,8 +98,9 @@ export function BulkPeople({ editor, people, onBusy }: { editor: Role; people: r
   // the whole list joins one department (A-10, D-221) — twenty people are not moved one by one later
   const departments = useDepartments().data ?? NO_DEPARTMENTS;
   const [chosenDepartment, setDepartment] = useState<string | null>(null);
-  // a department deleted while the list lay here is no choice: the list goes without one
-  const department = chosenDepartment && departments.some((d) => d.id === chosenDepartment) ? chosenDepartment : null;
+  // a department deleted while the list lay here is no choice: the list goes without one; a list of
+  // secretaries joins none — the secretary stands outside the departments (D-236)
+  const department = hasDepartment(role) && chosenDepartment && departments.some((d) => d.id === chosenDepartment) ? chosenDepartment : null;
   const bossName = department ? (bossOf({ id: "", department_id: department }, people, departments)?.full_name ?? null) : null;
   const [forced, setForced] = useState<ReadonlySet<number>>(new Set());
   const [phase, setPhase] = useState<Phase>("edit");
@@ -299,8 +300,8 @@ export function BulkPeople({ editor, people, onBusy }: { editor: Role; people: r
         <span className="min-w-0 truncate text-[12px] leading-4 text-muted">{ROLE_ABOUT[role]}</span>
       </section>
 
-      {/* a company without departments has nothing to choose: the row is not there */}
-      {departments.length > 0 ? (
+      {/* a company without departments has nothing to choose, nor a list of secretaries (D-236): the row is not there */}
+      {departments.length > 0 && hasDepartment(role) ? (
         <section className="bulk-role flex items-center gap-3">
           <label htmlFor="bulk-department" className="text-[13px] font-medium leading-5 text-muted">
             Отдел всего списка

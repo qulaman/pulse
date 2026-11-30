@@ -246,6 +246,16 @@ export function missedMove(report: Pick<PersonDailyReport, "status" | "excused_a
   return "excuse";
 }
 
+/**
+ * A dispute of a minus as a reader who does not settle it says it (a head, Q6b): it waits for the
+ * director — «Оспаривает минус — решает директор», or it is over — «Спор о минусе решён директором».
+ * Never the person's words: they are between the person and the director. null — no dispute.
+ */
+export function disputeLine(dispute: Pick<NonNullable<PersonDailyReport["dispute"]>, "resolved"> | null | undefined): string | null {
+  if (!dispute) return null;
+  return dispute.resolved ? "Спор о минусе решён директором" : "Оспаривает минус — решает директор";
+}
+
 /** «Не сдан · −10»: the minus only where the points game is on and the minus still stands. */
 export function missedLine(report: Pick<DailyReport, "points">, pointsOn: boolean): string {
   const minus = pointsOn && report.points < 0 ? pointsText(report.points) : "";

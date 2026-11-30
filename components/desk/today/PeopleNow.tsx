@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from "react";
 
+import { LoadNote } from "@/components/desk/tasks/LoadState";
 import { PersonMovesBar, usePersonMoves } from "@/components/desk/team/PersonMoves";
 import { EmptyState } from "@/components/desk/ui/EmptyState";
 import type { MenuItem } from "@/components/desk/ui/Menu";
@@ -14,16 +15,20 @@ import { CrewCircle, IdleCircle } from "@/components/pulse/CrewCircle";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { humanAqtobe } from "@/lib/ai/time";
-import { DESK_STATUS_LABEL } from "@/lib/desk/tasks";
+import { busyFirst, crewLanes } from "@/lib/desk/crew-lanes";
+import { DESK_STATUS_LABEL, loadStateOf } from "@/lib/desk/tasks";
 import type { Look } from "@/lib/idle/look";
 import { initialsOf, RING_OUT } from "@/lib/idle/people";
 import { shortName } from "@/lib/people/names";
-import { AVAILABILITY_LABEL, ROLE_LABEL, type Person } from "@/lib/people/queries";
+import type { Department, OrgPerson } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
+import { AVAILABILITY_LABEL, ROLE_LABEL, usePeople, type Person } from "@/lib/people/queries";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { deadlineLabel, isOverdue } from "@/lib/tasks/status-text";
 import { useDeepRest } from "@/lib/useDeepRest";
 
 import { BlockLink } from "./home/parts";
+import { PeopleLanes } from "./PeopleLanes";
 import { WorkList, WorkRow } from "./TodayParts";
 
 /** A person of «Люди»: what they are at now, in the words of «Команда сейчас» (`personNow`). */
@@ -79,24 +84,7 @@ export function PeopleBone({ count = 8 }: { count?: number }) {
   );
 }
 
-/**
- * «Люди» on the desk's home (D-164, circles since D-168) — the phone's circles of people as tiles:
- * those with work first, lit in the colour of the stage with the ring that says whether the work is
- * moving (the phone's `CrewCircle`), then the free ones, grey (`IdleCircle`); by name inside each,
- * so a place stands still while the tasks move. A click chooses the person: the ring of the chosen
- * one breathes round the circle, as on the phone, and their card opens right under the tiles —
- * a click on the same circle, × or Esc puts it away. The right button — the same moves at the cursor.
- */
-export function PeopleNow({
-  rows,
-  loading,
-  chosenId,
-  onOpen,
-  onMenu,
-  note,
-  failed,
-  card,
-}: {
+type PeopleNowProps = {
   rows: readonly PersonRow[];
   loading: boolean;
   chosenId: string | null;
@@ -108,9 +96,82 @@ export function PeopleNow({
   failed: boolean;
   /** the chosen person's card, drawn under the tiles */
   card: ReactNode;
+};
+
+const NO_PEOPLE: Person[] = [];
+
+/**
+ * «Люди» of «Сегодня» as the screen puts it (D-239): the block reads the company's departments and
+ * the people's cards itself — the same live reads as the screen's own (`useDepartments` is the
+ * director's alarm rule's too, `usePeople` the rows'), no new request. While the departments are on
+ * their way the block keeps its frame; when they fail, the people stand flat with a note.
+ */
+export function PeopleNow(props: PeopleNowProps) {
+  const people = usePeople();
+  const departments = useDepartments();
+  const state = loadStateOf(departments);
+  const note =
+    state.kind === "failed" ? (
+      <>
+        {props.note}
+        <LoadNote state={state} failed="Отделы не загрузились — люди показаны без них" onRetry={() => void departments.refetch()} />
+      </>
+    ) : (
+      props.note
+    );
+  return (
+    <PeopleNowView
+      {...props}
+      loading={props.loading || state.kind === "loading"}
+      note={note}
+      people={people.data ?? NO_PEOPLE}
+      departments={departments.data ?? null}
+    />
+  );
+}
+
+/** The busy ones first in the block (D-168): lit by work, or holding any. */
+const isBusy = (row: PersonRow) => row.look.busy || row.active > 0;
+const crewOrder = busyFirst(isBusy);
+
+/**
+ * The red of a lane's head line (D-239): the person's line is red only for the viewer's own late
+ * tasks (`personNow` over `alarmLoad`, D-234) and then starts with their count — the very number the
+ * circle's line paints red (`Line`). Nothing else is counted, so the head line never says more than
+ * the circles under it.
+ */
+const lateOf = (row: PersonRow) => (row.ring === "danger" ? Number.parseInt(row.line, 10) || 0 : 0);
+
+/**
+ * «Люди» on the desk's home (D-164, circles since D-168) — the phone's circles of people as tiles:
+ * those with work first, lit in the colour of the stage with the ring that says whether the work is
+ * moving (the phone's `CrewCircle`), then the free ones, grey (`IdleCircle`); by name inside each,
+ * so a place stands still while the tasks move. A company with departments sees them as lanes in the
+ * order of «Структура», each head first and the people of no department last (D-239, `PeopleLanes`);
+ * one without stays the two groups. A click chooses the person: the ring of the chosen one breathes
+ * round the circle, as on the phone, and their card opens right under the tiles (under their lane) —
+ * a click on the same circle, × or Esc puts it away. The right button — the same moves at the cursor.
+ */
+export function PeopleNowView({
+  rows,
+  loading,
+  chosenId,
+  onOpen,
+  onMenu,
+  note,
+  failed,
+  card,
+  people,
+  departments,
+}: PeopleNowProps & {
+  /** the cards behind the rows: who sits in which department; the director and the wall are no rows */
+  people: readonly OrgPerson[];
+  /** the company's departments; null or none — the flat block */
+  departments: readonly Department[] | null;
 }) {
-  const busy = rows.filter((row) => row.look.busy || row.active > 0).sort((a, b) => a.name.localeCompare(b.name, "ru"));
-  const free = rows.filter((row) => !row.look.busy && row.active === 0).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const lanes = useMemo(() => crewLanes(rows, people, departments, { order: crewOrder, lateOf }), [rows, people, departments]);
+  const busy = rows.filter(isBusy).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const free = rows.filter((row) => !isBusy(row)).sort((a, b) => a.name.localeCompare(b.name, "ru"));
   // a board left open stops its rings (lib/useDeepRest.ts), as the phone's does
   const asleep = useDeepRest();
   const sheet = useRef<HTMLDivElement | null>(null);
@@ -132,6 +193,14 @@ export function PeopleNow({
       ))}
     </div>
   );
+  const sheetNode = open ? (
+    <div ref={sheet} className="desk-crew-card mt-2" data-testid="today-person-card">
+      {/* keyed by person: another one chosen, the card's words change over in place */}
+      <div key={chosenId} className="desk-crew-card-body">
+        {card}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <section className="desk-crew @container flex flex-col gap-1" data-testid="today-team" data-asleep={asleep ? "" : undefined}>
@@ -145,6 +214,8 @@ export function PeopleNow({
         </SkeletonGroup>
       ) : rows.length === 0 ? (
         <EmptyState title="В команде пока никого" hint="Сотрудники появятся здесь со своими делами — добавить можно в «Команде» (N)" />
+      ) : lanes ? (
+        <PeopleLanes lanes={lanes} tiles={tiles} chosenId={chosenId} card={sheetNode} />
       ) : (
         <>
           {busy.length > 0 ? (
@@ -159,14 +230,7 @@ export function PeopleNow({
               {tiles(free)}
             </div>
           ) : null}
-          {open ? (
-            <div ref={sheet} className="desk-crew-card mt-2" data-testid="today-person-card">
-              {/* keyed by person: another one chosen, the card's words change over in place */}
-              <div key={chosenId} className="desk-crew-card-body">
-                {card}
-              </div>
-            </div>
-          ) : null}
+          {sheetNode}
         </>
       )}
     </section>

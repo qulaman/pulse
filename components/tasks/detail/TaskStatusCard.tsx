@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 
-import { ReactionBadge, ReactionBar } from "@/components/points/ReactionBar";
+import { PassedReactionNote, ReactionBadge, ReactionBar } from "@/components/points/ReactionBar";
 import { DeliveryStatus } from "@/components/tasks/DeliveryStatus";
 import { QuickAnswers } from "@/components/tasks/director/QuickAnswers";
 import { Icon } from "@/components/tasks/icons";
@@ -14,6 +14,7 @@ import { Face } from "@/components/tasks/list/TaskList";
 import { Note, RevokedNote, TimeRequestNote } from "@/components/tasks/TaskNotes";
 import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
+import type { PassedReaction } from "@/lib/points/doer";
 import type { ReactionCode } from "@/lib/points/reactions";
 import type { Doing, TaskDetailModel } from "@/lib/tasks/detail-model";
 import { bossLead, bossText } from "@/lib/tasks/issued";
@@ -42,6 +43,7 @@ export function TaskStatusCard({
   reach = null,
   reaction,
   reactionPoints,
+  passed = null,
   canReact,
   pointsEnabled,
   onAnswer,
@@ -60,6 +62,8 @@ export function TaskStatusCard({
   /** D-133: the director's reaction — a gold badge for the assignee. */
   reaction: ReactionCode | null;
   reactionPoints: number | null;
+  /** The director's reaction on this task passed down (D-237): the doer's, said quietly to its holder. */
+  passed?: PassedReaction | null;
   /** The director's row of seven reactions under the keys. */
   canReact: boolean;
   pointsEnabled: boolean;
@@ -130,7 +134,11 @@ export function TaskStatusCard({
         ) : null}
       </div>
 
-      {!isDirector && reaction ? <ReactionBadge code={reaction} points={reactionPoints} className="mt-3" /> : null}
+      {!isDirector && reaction ? (
+        <ReactionBadge code={reaction} points={reactionPoints} className="mt-3" />
+      ) : !isDirector && passed ? (
+        <PassedReactionNote passed={passed} className="mt-3" />
+      ) : null}
 
       <div className="mt-4">
         {/* the date is the capsule's; the path says how much of the time is gone (D-187). The holder

@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactionBadge } from "@/components/points/ReactionBar";
+import { PassedReactionNote, ReactionBadge } from "@/components/points/ReactionBar";
 import { AudioOriginal } from "@/components/tasks/AudioOriginal";
 import { WordBubble } from "@/components/tasks/detail/WordBubble";
 import { Note, RevokedNote, TimeRequestNote, TranscriptSpoiler } from "@/components/tasks/TaskNotes";
@@ -10,6 +10,7 @@ import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { bossText, delegateStage, holderByline, type Delegate } from "@/lib/tasks/issued";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { statusWord } from "@/lib/tasks/overview";
+import type { PassedReaction } from "@/lib/points/doer";
 import type { ReactionCode } from "@/lib/points/reactions";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { TEXT, wordText } from "@/lib/tasks/status-text";
@@ -36,6 +37,7 @@ export function EmployeeTaskCard({
   onAction,
   reaction = null,
   reactionPoints = null,
+  passed = null,
   delegable = false,
   delegate = null,
 }: {
@@ -50,6 +52,8 @@ export function EmployeeTaskCard({
   reaction?: ReactionCode | null;
   /** What it brought, when points are on. */
   reactionPoints?: number | null;
+  /** The director's reaction on this task passed down (D-237): the doer's, said quietly — never the holder's badge. */
+  passed?: PassedReaction | null;
   /** A head holding the task may delegate it (D-223, D-226): «Делегировать» in place of «Уточнить». */
   delegable?: boolean;
   /** The head passed it down: «делает Ерлан · в работе» in place of the keys (D-223). */
@@ -101,7 +105,7 @@ export function EmployeeTaskCard({
       <div className="pl-[34px]">
         {task.body ? <p className="whitespace-pre-line text-[15px] leading-[21px] text-text/85">{task.body}</p> : null}
 
-        {reaction ? <ReactionBadge code={reaction} points={reactionPoints} className="mt-2" /> : null}
+        {reaction ? <ReactionBadge code={reaction} points={reactionPoints} className="mt-2" /> : passed ? <PassedReactionNote passed={passed} className="mt-2" /> : null}
 
         {/* the head says «на доработке»; the note points to the director's comment only
             while that comment is not the last word shown right under it (D-173: said once) */}

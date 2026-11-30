@@ -13,9 +13,11 @@ import {
   departmentOptions,
   departmentPath,
   findNode,
+  hasDepartment,
   headedBy,
   headOptions,
   joinOptions,
+  noDepartmentWords,
   looseManager,
   nodeSize,
   openTasksLink,
@@ -270,6 +272,19 @@ describe("pickers of the structure", () => {
     expect(looseManager(person("dina", null, { role: "manager" }), departments)).toBe(false);
     expect(looseManager(person("free", null), departments)).toBe(false);
     expect(looseManager(person("old", null, { role: "manager", is_active: false }), departments)).toBe(false);
+  });
+
+  it("the secretary stands outside the departments, as the director and the wall; the shopkeeper may sit in one (D-236)", () => {
+    expect(["director", "secretary", "tv"].map(hasDepartment)).toEqual([false, false, false]);
+    expect(["employee", "manager", "shopkeeper"].map(hasDepartment)).toEqual([true, true, true]);
+    expect(noDepartmentWords("secretary")).toBe("Секретарь не состоит в отделе");
+    // a secretary left in a department by old rows is neither in it nor loose; never offered to join
+    const withSecretary = [...people, person("sec", "sales", { role: "secretary" }), person("sec2", null, { role: "secretary" }), person("shop", "store", { role: "shopkeeper" })];
+    const tree = orgTree(withSecretary, departments);
+    expect(JSON.stringify(tree)).not.toContain('"id":"sec');
+    expect(tree.roots[1].members.map((p) => p.id)).toContain("shop");
+    expect(joinOptions("store", withSecretary, departments).map((o) => o.person.id)).not.toContain("sec2");
+    expect(deleteOutcome("sales", withSecretary, departments).people.map((p) => p.id)).not.toContain("sec");
   });
 
   it("says the refusal of a department with open work in the words of who asked (E-4)", () => {

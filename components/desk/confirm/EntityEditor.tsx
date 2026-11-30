@@ -13,7 +13,7 @@ import { Select } from "@/components/desk/ui/Toolbar";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import type { PostprocessedEntity } from "@/lib/ai/postprocess";
 import { shortName } from "@/lib/people/names";
-import { departmentChoices, departmentStatus, headLabel } from "@/lib/confirm/department";
+import { departmentStatus, headLabel, shortlistOf } from "@/lib/confirm/department";
 import { chosenId, describeParticipants, hasAssignee, mainField } from "@/lib/confirm/entities";
 import type { EntityPatch } from "@/lib/store/ingest";
 
@@ -128,7 +128,9 @@ export function EntityEditor({
   // the words named a department (D-225): the same words as the phone's card
   const headOf = hasAssignee(entity) ? headLabel(entity.assignee, assigneeId) : null;
   const askDepartment = hasAssignee(entity) ? departmentStatus(entity.assignee) : null;
-  const departmentNames = new Map(hasAssignee(entity) ? departmentChoices(entity.assignee).map((pick) => [pick.user_id, pick.label]) : []);
+  // the buttons under an ambiguous card: a department each when the words fit several — one head may
+  // stand behind two of them (D-236) — else the matcher's people; keys 1–4 read the same list
+  const shortlist = hasAssignee(entity) ? shortlistOf(entity.assignee) : [];
   const n = index + 1;
   // «Убрать» under the mouse or the caret: the row shows what the press will do
   const [removing, setRemoving] = useState(false);
@@ -214,21 +216,21 @@ export function EntityEditor({
                 {headOf}
               </p>
             ) : null}
-            {ambiguous && candidates.length > 0 ? (
+            {ambiguous && shortlist.length > 0 ? (
               <div className="tasks-candidates mt-1.5 flex flex-wrap items-center gap-1">
-                {candidates.slice(0, 4).map((candidate, at) => (
+                {shortlist.slice(0, 4).map((pick, at) => (
                   <button
-                    key={candidate.user_id}
+                    key={pick.key}
                     type="button"
-                    onClick={() => ctx.onPickAssignee(index, { id: candidate.user_id, full_name: candidate.full_name })}
+                    onClick={() => ctx.onPickAssignee(index, { id: pick.user_id, full_name: pick.full_name, department_id: pick.department_id })}
                     className="desk-focus flex h-7 items-center gap-1.5 rounded-[2px] border border-border px-2 text-[13px] font-medium leading-4 transition-colors duration-[140ms] hover:bg-surface-2"
                   >
                     {ctx.digitsFor === index ? <Kbd>{at + 1}</Kbd> : null}
                     <span aria-hidden className="tasks-ico tasks-candidate-face">
-                      <TileFace person={{ id: candidate.user_id, full_name: candidate.full_name, avatar_url: null }} size={20} />
+                      <TileFace person={{ id: pick.user_id, full_name: pick.full_name, avatar_url: null }} size={20} />
                     </span>
                     {/* several departments fit: the button is the department, its face is the head who gets it */}
-                    {departmentNames.get(candidate.user_id) ?? shortName(candidate.full_name)}
+                    {pick.label ?? shortName(pick.full_name)}
                   </button>
                 ))}
               </div>

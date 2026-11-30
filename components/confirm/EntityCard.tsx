@@ -86,8 +86,11 @@ type Props = {
   onPatch: (patch: EntityPatch) => void;
   onRemove: () => void;
   onOpenAssignee: () => void;
-  /** Inline pick of a matcher candidate — the shortlist under the card. */
-  onPickAssignee: (user: { user_id: string; full_name: string }) => void;
+  /**
+   * Inline pick of a matcher candidate — the shortlist under the card. `department_id` — a department
+   * chip was tapped (D-225): the card stands on that department, one head may head two of them (D-236).
+   */
+  onPickAssignee: (user: { user_id: string; full_name: string; department_id?: string }) => void;
   /** Active people of the company — shown inline when the matcher found nobody. */
   people: { user_id: string; full_name: string }[];
   /** Company setting (D-48): off → the points card is dimmed and not sent. */
@@ -442,10 +445,10 @@ export function EntityCard({
                 {departmentPicks.length > 0
                   ? departmentPicks.slice(0, 4).map((pick) => (
                       <Chip
-                        key={pick.user_id}
+                        key={pick.department_id}
                         tone="accent"
                         className="!whitespace-normal text-left"
-                        onClick={() => onPickAssignee({ user_id: pick.user_id, full_name: pick.full_name })}
+                        onClick={() => onPickAssignee({ user_id: pick.user_id, full_name: pick.full_name, department_id: pick.department_id })}
                       >
                         {pick.label}
                       </Chip>

@@ -53,7 +53,8 @@ export function ConfirmList({
 
   const learnName = useLearnName();
 
-  const pickAssignee = (index: number, user: { user_id: string; full_name: string }) => {
+  // `department_id` — a department chip: the card stands on that department (D-236)
+  const pickAssignee = (index: number, user: { user_id: string; full_name: string; department_id?: string }) => {
     // a name the AI could not place, now placed by hand: remembered at once, «Отменить» 5 s (D-192)
     const before = entities[index];
     if (before) learnName(before, user);

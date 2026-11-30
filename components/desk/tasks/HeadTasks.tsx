@@ -28,7 +28,7 @@ import { useGoneIds, usePeople } from "@/lib/people/queries";
 import { useDelegatingStore } from "@/lib/tasks/delegating";
 import { delegatesByParent } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
-import { decisionsOf, defaultHeadView, departmentLane, HEAD_TAB_LABEL, headViewOf, type HeadView } from "@/lib/tasks/head-view";
+import { awayNotice, decisionsOf, defaultHeadView, departmentLane, HEAD_TAB_LABEL, headViewOf, standInsOf, type HeadView } from "@/lib/tasks/head-view";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { employeeTabOf, statusWord, type DirectorTab } from "@/lib/tasks/overview";
@@ -493,6 +493,10 @@ function HeadDepartment({
   const who = useMemo(() => ({ userId: me.userId, role: me.role }), [me.userId, me.role]);
   // «Ждут меня» — where he is the nearest head (R14); a group's work stands «У отдела», his to decide still
   const reasons = useMemo(() => headReasons(all, who, reach, now, tree), [all, who, reach, now, tree]);
+  // a head away (D-236): the head above decides for him — «за Ерлана: в отпуске» in the issuer's place;
+  // the away head's own «Отдел» says who decides meanwhile, in one line over the table
+  const standIns = useMemo(() => standInsOf(all, who, tree), [all, who, tree]);
+  const notice = useMemo(() => awayNotice(who, tree), [who, tree]);
   const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const tabOf = useCallback((task: TaskWithPeople) => headTabOf(task, reasons.get(task.id) ?? null), [reasons]);
 
@@ -557,7 +561,7 @@ function HeadDepartment({
   const menuOf = (task: TaskWithPeople): MenuItem[] => acts.menu(task, { onOpenRow: () => openTask(task.id) });
 
   // who issued: the head himself, a head above, the director (seen, not run)
-  const issuerOf = (task: TaskWithPeople) => (task.author_id === me.userId ? "Вы" : shortName(task.author?.full_name) || "—");
+  const issuerOf = (task: TaskWithPeople) => standIns.get(task.id) ?? (task.author_id === me.userId ? "Вы" : shortName(task.author?.full_name) || "—");
   const onMove = (move: Move, task: TaskWithPeople, target?: HTMLElement) => {
     if (move.held) return;
     setSelected(task.id);
@@ -627,6 +631,11 @@ function HeadDepartment({
 
   return (
     <>
+      {notice ? (
+        <p className="px-1 pb-2 text-[13px] leading-5 text-muted" data-testid="desk-head-away-notice">
+          {notice}
+        </p>
+      ) : null}
       <Toolbar>
         <SegmentTabs<DirectorTab>
           aria-label="Отдел"

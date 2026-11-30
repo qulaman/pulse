@@ -7,14 +7,19 @@ import { useState, type CSSProperties, type MouseEvent, type ReactNode } from "r
 import { Face } from "@/components/desk/ui/Face";
 import { useRemindDailyReport } from "@/lib/daily-report/actions";
 import { pointsText, shortHm, timeOf } from "@/lib/daily-report/format";
+import { reminderWho } from "@/lib/daily-report/hand";
+import { useReportSettings } from "@/lib/daily-report/queries";
 import type { DailyReportReminder, TeamDay, TeamDayRow } from "@/lib/daily-report/types";
 import { nowHm } from "@/lib/datetime/calendar";
-import { useCompanySettings } from "@/lib/dictionary-queries";
 
 
 /** The company's delivery window (`settings.delivery_window`, principle 8): a push queued outside it waits. */
 export type Window = { from: string; to: string };
 const DEFAULT_WINDOW: Window = { from: "08:00", to: "21:00" };
+
+/** Who reads the receipt: the words of another's reminder name the role (`reminderWho`). */
+export type ReminderReader = Parameters<typeof reminderWho>[1];
+const DIRECTOR_READER: ReminderReader = { role: "director" };
 
 export function beforeWindow(now: Date, window: Window = DEFAULT_WINDOW): boolean {
   return nowHm(now) < window.from;
@@ -25,9 +30,12 @@ export function afterWindow(now: Date, window: Window = DEFAULT_WINDOW): boolean
   return nowHm(now) >= window.to;
 }
 
-/** «напомнил 17:32 · увидел» / «· не открывал» / «авто 18:00 · уйдёт в 8:00» — principle 8, never «не получил». */
-export function receiptText(reminder: DailyReportReminder, now: Date, window: Window = DEFAULT_WINDOW): string {
-  const who = reminder.by === "director" ? `напомнил ${timeOf(reminder.at)}` : `авто ${timeOf(reminder.at)}`;
+/**
+ * «напомнил 17:32 · увидел» / «· не открывал» / «авто 18:00 · уйдёт в 8:00» — principle 8, never «не
+ * получил»; another's reminder by the role who sent it, «руководитель напомнил 17:32» (`reminderWho`).
+ */
+export function receiptText(reminder: DailyReportReminder, now: Date, window: Window = DEFAULT_WINDOW, reader: ReminderReader = DIRECTOR_READER): string {
+  const who = `${reminderWho(reminder, reader)} ${timeOf(reminder.at)}`;
   const state = reminder.seen_at ? "увидел" : reminder.sent_at ? "не открывал" : beforeWindow(now, window) ? `уйдёт в ${shortHm(window.from)}` : "в очереди";
   return `${who} · ${state}`;
 }
@@ -173,6 +181,7 @@ export function RollCall({
   openId,
   onSelect,
   onOpen,
+  reader = DIRECTOR_READER,
 }: {
   day: TeamDay;
   /** The day's people the search lets through. */
@@ -185,9 +194,11 @@ export function RollCall({
   offWord: "выходной" | "праздник" | null;
   pointsOn: boolean;
   now: Date;
+  /** who reads it: the receipts of another's reminder name the role (a head reads the director's, Q6b) */
+  reader?: ReminderReader;
 } & RowProps) {
   const remind = useRemindDailyReport();
-  const settings = useCompanySettings();
+  const settings = useReportSettings();
   const [sending, setSending] = useState<ReadonlySet<string>>(() => new Set());
   // reminded from here, the day's rows not back yet: no second button meanwhile (the hook says it in a toast)
   const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set());
@@ -258,7 +269,7 @@ export function RollCall({
                 key={row.user_id}
                 row={row}
                 select={select}
-                note={reminder ? <span title={reminder.seen_at ? `Увидел в ${timeOf(reminder.seen_at)}` : undefined}>{receiptText(reminder, now, window)}</span> : null}
+                note={reminder ? <span title={reminder.seen_at ? `Увидел в ${timeOf(reminder.seen_at)}` : undefined}>{receiptText(reminder, now, window, reader)}</span> : null}
                 end={
                   askable(row) ? (
                     <button
@@ -267,7 +278,13 @@ export function RollCall({
                       data-testid="desk-remind"
                       disabled={busy}
                       aria-busy={busy || undefined}
-                      title={late ? "Уже тихие часы — напоминание дошло бы завтра, не шлю" : early ? `Пуш уйдёт в ${shortHm(window.from)} — ночью не будим` : "Один пуш: «Директор ждёт отчёт за день»"}
+                      title={
+                        late
+                          ? "Уже тихие часы — напоминание дошло бы завтра, не шлю"
+                          : early
+                            ? `Пуш уйдёт в ${shortHm(window.from)} — ночью не будим`
+                            : `Один пуш: «${reader.role === "manager" ? "Руководитель" : "Директор"} ждёт отчёт за день»`
+                      }
                       onClick={() => send([row.user_id])}
                     >
                       Напомнить

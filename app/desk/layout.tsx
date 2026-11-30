@@ -45,6 +45,7 @@ import "./today.css";
 import "./today-pult.css";
 import "./today-ether.css";
 import "./today-feed.css";
+import "./today-people.css";
 // the transitions of the screen and of «Команда» (D-184): last, they style only ::view-transition-*
 import "./transitions.css";
 

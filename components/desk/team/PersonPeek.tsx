@@ -14,6 +14,7 @@ import type { TeamDayRow } from "@/lib/daily-report/types";
 import { formatNum } from "@/lib/desk/format";
 import { usePhones } from "@/lib/people/card-queries";
 import { inHand, type Load, type WorkRow } from "@/lib/people/loads";
+import { hasDepartment } from "@/lib/people/org";
 import { phoneHref } from "@/lib/people/phone";
 import { AVAILABILITY_LABEL, ROLE_LABEL, type Person } from "@/lib/people/queries";
 import type { Health } from "@/lib/push/health";
@@ -235,7 +236,8 @@ export function PersonPeek({
           ) : null}
           {person.role !== "tv" ? <FactRow label="В речи">{person.aliases.length ? person.aliases.join(", ") : <span className="text-muted">—</span>}</FactRow> : null}
           <FactRow label="Роль">{ROLE_LABEL[person.role]}</FactRow>
-          {person.role !== "director" && person.role !== "tv" ? (
+          {/* the director, the secretary and the wall stand outside the departments (D-236) */}
+          {hasDepartment(person.role) ? (
             <>
               <FactRow label="Отдел">{department ?? <span className="text-muted">без отдела</span>}</FactRow>
               <FactRow label="Подчиняется">{boss?.full_name ?? <span className="text-muted">директору</span>}</FactRow>

@@ -3,9 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@/components/ui/Toast";
+import { peopleKeys, type Person } from "@/lib/people/queries";
 import { DEFAULT_REACTION_PRICES, REACTION_GLYPH, reactionPricesOf, type ReactionCode, type ReactionPrices } from "@/lib/points/reactions";
 import { useRealtimeInvalidate } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import { dativeName } from "@/lib/tasks/issued";
+
+import { reactionsByTask, type ReactionRead } from "./doer";
 
 /**
  * Game feel of points (D-133): the director's reactions to tasks, «Оспорить» a minus, the price
@@ -52,28 +56,49 @@ export function useMascotTelegraph(): boolean {
 
 export const reactionKeys = { all: ["reactions"] as const };
 
+/** The reactions as the reader sees them (`reactionsByTask`): what is his, and what is somebody's below. */
+export type ReactionsView = ReturnType<typeof reactionsByTask>;
+
+/**
+ * The reader's question can not be read yet: a column or a link the reaction's doer brings with its
+ * migration (D-237) — undefined column, a relationship PostgREST does not know. The read then goes
+ * without it, as it did before.
+ */
+const NOT_THERE: ReadonlySet<string> = new Set(["42703", "PGRST200", "PGRST100"]);
+
+const WITH_DOER = "task_id, code, author_id, doer_task_id, doer:tasks!task_reactions_doer_task_id_fkey(assignee:profiles!tasks_assignee_id_fkey(full_name))";
+
+async function readReactions(): Promise<ReactionsView> {
+  const supabase = createBrowserSupabase();
+  const read = (columns: string) => supabase.from("task_reactions").select(columns).order("updated_at", { ascending: false }).limit(500);
+  let answer = await read(WITH_DOER);
+  if (answer.error && NOT_THERE.has(answer.error.code)) answer = await read("task_id, code, author_id, doer_task_id");
+  if (answer.error && NOT_THERE.has(answer.error.code)) answer = await read("task_id, code, author_id");
+  if (answer.error) throw new Error(answer.error.message);
+  // who reads: the session already in hand, no request
+  const me = (await supabase.auth.getSession()).data.session?.user.id ?? null;
+  return reactionsByTask((answer.data ?? []) as unknown as ReactionRead[], me);
+}
+
+const reactionsQuery = { queryKey: reactionKeys.all, queryFn: readReactions, staleTime: 60_000 };
+
 /**
  * The reactions this person may see, by task: the director's own, or the ones on the employee's
- * tasks (RLS). One read for every card of a list; a reaction anywhere refreshes it live.
+ * tasks — their own, and those on a task passed down that they did (RLS, D-237). One read for every
+ * card of a list; a reaction anywhere refreshes it live.
  */
 export function useTaskReactions(enabled = true) {
-  const query = useQuery({
-    queryKey: reactionKeys.all,
-    enabled,
-    staleTime: 60_000,
-    queryFn: async (): Promise<Record<string, ReactionCode>> => {
-      const supabase = createBrowserSupabase();
-      const { data, error } = await supabase
-        .from("task_reactions")
-        .select("task_id, code")
-        .order("updated_at", { ascending: false })
-        .limit(500);
-      if (error) throw new Error(error.message);
-      const byTask: Record<string, ReactionCode> = {};
-      for (const row of data ?? []) byTask[row.task_id] ??= row.code as ReactionCode;
-      return byTask;
-    },
-  });
+  const query = useQuery({ ...reactionsQuery, enabled, select: (view: ReactionsView) => view.byTask });
+  useRealtimeInvalidate({ table: "task_reactions" }, reactionKeys.all, enabled);
+  return query;
+}
+
+/**
+ * The director's reactions on the tasks the reader holds and passed down (D-237): the work's doer's,
+ * by the task they were put on — a head sees them quietly, «❤️ Ерлану», never as his own.
+ */
+export function usePassedReactions(enabled = true) {
+  const query = useQuery({ ...reactionsQuery, enabled, select: (view: ReactionsView) => view.passed });
   useRealtimeInvalidate({ table: "task_reactions" }, reactionKeys.all, enabled);
   return query;
 }
@@ -90,17 +115,18 @@ export function useReactToTask() {
         client_request_id: crypto.randomUUID(),
       });
       if (error) throw new Error(error.message);
-      return data as { points?: number };
+      // `doer_id` — on a task passed down, whom the reaction went to (D-237); absent before its migration
+      return data as { points?: number; doer_id?: string | null; doer_task_id?: string | null };
     },
     // the chip lights at the tap; a refusal puts the old reaction back
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: reactionKeys.all });
-      const before = queryClient.getQueryData<Record<string, ReactionCode>>(reactionKeys.all);
-      queryClient.setQueryData<Record<string, ReactionCode>>(reactionKeys.all, (map) => {
-        const next = { ...(map ?? {}) };
-        if (input.code) next[input.taskId] = input.code;
-        else delete next[input.taskId];
-        return next;
+      const before = queryClient.getQueryData<ReactionsView>(reactionKeys.all);
+      queryClient.setQueryData<ReactionsView>(reactionKeys.all, (view) => {
+        const byTask = { ...(view?.byTask ?? {}) };
+        if (input.code) byTask[input.taskId] = input.code;
+        else delete byTask[input.taskId];
+        return { byTask, passed: view?.passed ?? {} };
       });
       return { before };
     },
@@ -111,7 +137,11 @@ export function useReactToTask() {
     onSuccess: (data, input) => {
       const points = Number(data?.points ?? 0);
       if (points !== 0) void queryClient.invalidateQueries({ queryKey: ["points"] });
-      if (input.code && points > 0) toast(`${REACTION_GLYPH[input.code]} +${points}`);
+      if (!input.code) return;
+      // a task passed down: said whom it went to — the one who did the work (D-237), «🔥 +10 · Ерлану»
+      const doer = data?.doer_task_id && data.doer_id ? queryClient.getQueryData<Person[]>(peopleKeys.all)?.find((p) => p.id === data.doer_id) : undefined;
+      const to = doer ? ` · ${dativeName(doer.full_name)}` : "";
+      if (points > 0 || to) toast(`${REACTION_GLYPH[input.code]}${points > 0 ? ` +${points}` : ""}${to}`);
     },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: reactionKeys.all }),
   });

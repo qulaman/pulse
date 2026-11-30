@@ -35,6 +35,17 @@ describe("reactions of the director (D-133, И-68)", () => {
     expect(isReactable({ status: "done", assignee_id: null }, "d")).toBe(false);
   });
 
+  it("never on a subtask: one work, one reaction — on the task at the top, it goes to whoever did it (D-237)", () => {
+    expect(isReactable({ status: "done", assignee_id: "u", delegated_from: "parent" }, "d")).toBe(false);
+    expect(isReactable({ status: "done", assignee_id: "u", delegated_from: null }, "d")).toBe(true);
+  });
+
+  it("a subtask that already carries the director's reaction keeps its row, to change or take it off", () => {
+    expect(isReactable({ status: "done", assignee_id: "u", delegated_from: "parent" }, "d", true)).toBe(true);
+    // the rest of the rule still holds
+    expect(isReactable({ status: "revoked", assignee_id: "u", delegated_from: "parent" }, "d", true)).toBe(false);
+  });
+
   it("the row of seven shows on handed-in and accepted work, or where a reaction already is", () => {
     expect(showsReactionBar("pending_review", false)).toBe(true);
     expect(showsReactionBar("done", false)).toBe(true);

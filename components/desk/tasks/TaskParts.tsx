@@ -18,6 +18,7 @@ import { PhotoMessage } from "@/components/tasks/PhotoMessage";
 import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { useGoneIds } from "@/lib/people/queries";
+import { reactionGoesTo, useWorkDoer } from "@/lib/points/doer";
 import { useReactionPrices, useReactToTask, useTaskReactions } from "@/lib/points/game";
 import { isReactable, priceLabel, REACTION_CODES, REACTION_GLYPH, REACTION_LABEL, showsReactionBar } from "@/lib/points/reactions";
 import { answersFor, wantsWords } from "@/lib/tasks/answers";
@@ -585,28 +586,37 @@ export function DeskReactions({ taskId, pointsEnabled }: { taskId: string; point
   const prices = useReactionPrices();
   const react = useReactToTask();
   const current = reactions.data?.[taskId] ?? null;
+  // a task passed down: the reaction goes to whoever did the work (D-237) — said beside the row
+  const goesTo = reactionGoesTo(useWorkDoer(taskId).data, pointsEnabled);
   return (
-    <div role="group" aria-label="Реакция на задачу" className="flex items-center gap-1" data-testid="reaction-bar">
-      <span className="mr-1 text-[12px] leading-4 text-muted">Реакция</span>
-      {REACTION_CODES.map((code) => {
-        const lit = current === code;
-        const price = pointsEnabled ? priceLabel(prices[code]) : null;
-        return (
-          <Tooltip key={code} label={`${REACTION_LABEL[code]}${price ? ` · ${price}` : ""}`}>
-            <button
-              type="button"
-              aria-pressed={lit}
-              aria-label={`${REACTION_LABEL[code]}${price ? `, ${price}` : ""}`}
-              data-reaction={code}
-              onClick={() => react.mutate({ taskId, code: lit ? null : code })}
-              className="flex h-7 w-8 items-center justify-center rounded-[8px] border text-[14px] transition-colors duration-[140ms] hover:bg-surface-2"
-              style={{ borderColor: lit ? "var(--gold)" : "transparent", background: lit ? "color-mix(in srgb, var(--gold) 14%, transparent)" : undefined }}
-            >
-              <span aria-hidden>{REACTION_GLYPH[code]}</span>
-            </button>
-          </Tooltip>
-        );
-      })}
+    <div className="flex flex-col gap-1">
+      <div role="group" aria-label="Реакция на задачу" className="flex items-center gap-1" data-testid="reaction-bar">
+        <span className="mr-1 text-[12px] leading-4 text-muted">Реакция</span>
+        {REACTION_CODES.map((code) => {
+          const lit = current === code;
+          const price = pointsEnabled ? priceLabel(prices[code]) : null;
+          return (
+            <Tooltip key={code} label={`${REACTION_LABEL[code]}${price ? ` · ${price}` : ""}`}>
+              <button
+                type="button"
+                aria-pressed={lit}
+                aria-label={`${REACTION_LABEL[code]}${price ? `, ${price}` : ""}`}
+                data-reaction={code}
+                onClick={() => react.mutate({ taskId, code: lit ? null : code })}
+                className="flex h-7 w-8 items-center justify-center rounded-[8px] border text-[14px] transition-colors duration-[140ms] hover:bg-surface-2"
+                style={{ borderColor: lit ? "var(--gold)" : "transparent", background: lit ? "color-mix(in srgb, var(--gold) 14%, transparent)" : undefined }}
+              >
+                <span aria-hidden>{REACTION_GLYPH[code]}</span>
+              </button>
+            </Tooltip>
+          );
+        })}
+      </div>
+      {goesTo ? (
+        <p className="text-[12px] leading-4 text-muted" data-testid="reaction-goes-to">
+          {goesTo}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -625,7 +635,7 @@ export function TaskKeys({ desk, me, now, pointsEnabled, scope }: { desk: DeskTa
   const reactions = useTaskReactions();
   const reacted = Boolean(reactions.data?.[task.id]);
   // reactions carry points: the director's alone, never a head's (D-229, D-30)
-  const canReact = !desk.head && isReactable(task, me.userId) && showsReactionBar(task.status, reacted);
+  const canReact = !desk.head && isReactable(task, me.userId, reacted) && showsReactionBar(task.status, reacted);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   // a holder whose pushes do not reach: «Позвонить» first, the number copied (owner, 2026-11-25)
   const reach = useCallFirst();

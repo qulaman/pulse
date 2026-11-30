@@ -20,6 +20,8 @@ import { outboxSize, subscribeOutbox } from "@/lib/outbox";
 import type { ReportPerson, ReportRules } from "@/lib/people/stats";
 import { useRealtimeListener, useRealtimeQuery, type RealtimeEvent } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import { parseCompanySettings, type CompanySettings } from "@/lib/settings";
+import { fetchSettings, settingsKey } from "@/lib/settings-query";
 import { rpcJson } from "@/lib/supabase/rpc";
 import { useMe } from "@/lib/tasks/queries";
 
@@ -59,6 +61,8 @@ export const dailyReportKeys = {
   historyMonth: (from: Ymd) => ["daily-report", "history", "month", from] as const,
   /** The company's report rules and the person's own profile — what a day's state is read with (D-219). */
   tabelContext: () => ["daily-report", "tabel-context"] as const,
+  /** The module's rules and the delivery window as a head's report screens read them (Q6b). */
+  settings: () => ["daily-report", "settings"] as const,
   team: ["daily-report", "team"] as const,
   teamDay: (date: Ymd) => ["daily-report", "team", "day", date] as const,
   teamPeriod: (from: Ymd, to: Ymd) => ["daily-report", "team", "period", from, to] as const,
@@ -290,6 +294,39 @@ async function readTabelContext(): Promise<TabelContext> {
 /** The rules and the person for the «Табель» (D-219); a settings save reads them again (the module's key). */
 export function useTabelContext(enabled = true) {
   return useQuery({ queryKey: dailyReportKeys.tabelContext(), enabled, staleTime: 60_000, queryFn: readTabelContext });
+}
+
+/** What the team's report screens read of the company's settings: the module's rules and the delivery window. */
+export type ReportSettings = Pick<CompanySettings, "daily_report" | "delivery_window">;
+
+/**
+ * The two sections of the settings a head's report screens read, straight under RLS (the company
+ * row is its members', `companies_select`): `/api/settings` is the director's and the secretary's.
+ */
+async function readReportSettings(): Promise<ReportSettings> {
+  const { data, error } = await createBrowserSupabase()
+    .from("companies")
+    .select("daily_report:settings->daily_report, delivery_window:settings->delivery_window")
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const raw = (data ?? {}) as { daily_report?: unknown; delivery_window?: unknown };
+  const parsed = parseCompanySettings({ daily_report: raw.daily_report ?? {}, delivery_window: raw.delivery_window ?? {} });
+  return { daily_report: parsed.daily_report, delivery_window: parsed.delivery_window };
+}
+
+/**
+ * The settings of the team's report screens (Q6b): the director's — the settings' own cache
+ * (`/api/settings`, as «Настройки» read it, a save is seen at once); a head's — the company row
+ * under RLS, under the module's key. `data` undefined — not read yet.
+ */
+export function useReportSettings(): { data: ReportSettings | undefined; isError: boolean; refetch: () => Promise<unknown> } {
+  const role = useMe().data?.role;
+  const head = role === "manager";
+  const full = useQuery({ queryKey: settingsKey, queryFn: fetchSettings, enabled: role !== undefined && !head });
+  const own = useQuery({ queryKey: dailyReportKeys.settings(), queryFn: readReportSettings, enabled: head, staleTime: 60_000 });
+  const query = head ? own : full;
+  return { data: query.data, isError: query.isError, refetch: query.refetch };
 }
 
 /**

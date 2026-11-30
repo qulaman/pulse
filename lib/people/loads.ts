@@ -145,11 +145,13 @@ const NOTHING = () => false;
 
 /**
  * Which tasks are the viewer's own (R17): the director — his lane (`isDirectorTask`) and a
- * department's work handed in where nobody heads the branch (`awaitsDirector`, D-224: it waits for
- * him as his own does; until the departments are read — the lane alone); a head — what he runs (`runsTask`) and is the nearest head of
- * (`isNearestHead`, R14): a group with a head of its own is that head's alarm, not the one above; a
- * group with nobody at its head is his. Until the tree is read (`tree` undefined) a head keeps the
- * wider rule — the screen does not blink. Anybody else — none.
+ * department's work handed in where nobody heads the branch at work (`awaitsDirector`, D-224: it
+ * waits for him as his own does; a head away counts as none, D-236 — `tree.people` carries who is
+ * away; until the departments are read — the lane alone); a head — what he runs (`runsTask`) and is
+ * the nearest head of (`isNearestHead`, R14): a group with a head of its own at work is that head's
+ * alarm, not the one above; a group with nobody at its head, or with its head away, is his. Until the
+ * tree is read (`tree` undefined) a head keeps the wider rule — the screen does not blink. Anybody
+ * else — none.
  */
 export function ownRule(viewer: LoadViewer | null | undefined, departments: readonly Department[] | undefined, tree?: HeadTree): (row: WorkRow) => boolean {
   if (!viewer) return NOTHING;
@@ -157,7 +159,9 @@ export function ownRule(viewer: LoadViewer | null | undefined, departments: read
     // departments not read yet (or failed): his lane only — with no tree every department's handed-in
     // task would look vacant to the top and flash amber until the read lands
     if (!departments) return isDirectorTask;
-    return (row) => isDirectorTask(row) || awaitsDirector(row, departments);
+    // the people say who has left and who is away (D-236): a branch whose heads are all away waits for him too
+    const people = tree?.people ?? [];
+    return (row) => isDirectorTask(row) || awaitsDirector(row, departments, people);
   }
   if (viewer.role === "manager" && departments) {
     const own = headedBy(viewer.userId, departments);
@@ -216,7 +220,8 @@ export function useTeamWork(enabled = true) {
 export function useOwnRule(): (row: WorkRow) => boolean {
   const me = useMe().data;
   const departments = useDepartments(me?.role === "director" || me?.role === "manager").data;
-  const tree = useHeadTree(me?.role === "manager");
+  // the director reads it too: who is away decides which branch's work waits for him (D-236)
+  const tree = useHeadTree(me?.role === "manager" || me?.role === "director");
   return useMemo(() => ownRule(me ? { userId: me.userId, role: me.role } : null, departments, tree), [me, departments, tree]);
 }
 

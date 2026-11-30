@@ -7,6 +7,7 @@ import {
   cellMark,
   cellTitle,
   diaryCalendar,
+  disputeLine,
   entryDay,
   excuseHint,
   missedLine,
@@ -194,6 +195,15 @@ describe("an entry", () => {
     expect(missedMove(missed("2026-11-10", { dispute }))).toBe("dispute");
     expect(missedMove(missed("2026-11-10", { dispute: { ...dispute, resolved: true } }))).toBe("excuse");
     expect(missedMove(missed("2026-11-10", { excused_at: "2026-11-11T05:00:00Z", excused_reason: "Больница" }))).toBe("excused");
+  });
+
+  it("says a dispute to a head without the person's words: waiting for the director, or settled by him (Q6b)", () => {
+    // a head's answer carries the dispute without its text
+    const dispute = { id: "d1", transaction_id: "t1", text: null, created_at: "2026-11-11T05:00:00Z", resolved: false };
+    expect(missedMove(missed("2026-11-10", { dispute }))).toBe("dispute");
+    expect(disputeLine(dispute)).toBe("Оспаривает минус — решает директор");
+    expect(disputeLine({ ...dispute, resolved: true })).toBe("Спор о минусе решён директором");
+    expect(disputeLine(null)).toBeNull();
   });
 
   it("shows the minus only where the game is on and it still stands", () => {

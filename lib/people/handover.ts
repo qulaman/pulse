@@ -1,6 +1,9 @@
+import { shortName } from "@/lib/people/names";
 import { bossOf, departmentBranch, type Department, type OrgPerson } from "@/lib/people/org";
 import type { Database } from "@/lib/supabase/types";
+import { dativeName, fromName } from "@/lib/tasks/issued";
 import { WORKING } from "@/lib/tasks/lifecycle";
+import { pluralRu } from "@/lib/tasks/status-text";
 
 type TaskStatus = Database["public"]["Enums"]["task_status"];
 
@@ -10,6 +13,8 @@ export const MOVABLE: readonly TaskStatus[] = WORKING;
 export const OPEN: readonly TaskStatus[] = [...MOVABLE, "pending_review", "scheduled"];
 /** A subtask still being done (R3, D-223): its parent is not its holder's to pass while it lives. */
 export const LIVE_SUBTASK: readonly TaskStatus[] = ["sent", "accepted", "in_progress", "rework", "pending_review", "scheduled"];
+/** A task passed down still in work: what goes over to a new head (D-236, the base's own rule); handed in stays. */
+const GOING_ON: readonly TaskStatus[] = ["sent", "accepted", "in_progress"];
 
 /**
  * One open task of the person. `department_id` and `author_name` say whose it is — a department's is
@@ -39,6 +44,13 @@ export type OpenWork = {
   review: number;
   scheduled: number;
   delegated: number;
+  /**
+   * Of `delegated`, the work still going on (`sent`, `accepted`, `in_progress`): what a new head of
+   * the person's department takes over (D-236; handed in stays with who handed it in), and how many
+   * of those are the director's own (no department).
+   */
+  moving?: number;
+  movingDirector?: number;
   tasks: OpenTask[];
   doing: OpenTask[];
   decisions: number;
@@ -49,17 +61,58 @@ export type OpenWork = {
 export function openWork(rows: readonly OpenTask[], withTasks: boolean, extra: { decisions?: number; morning?: number } = {}): OpenWork {
   const doing = rows.filter((task) => Boolean(task.doer));
   const movable = rows.filter((task) => MOVABLE.includes(task.status) && !task.doer);
+  const moving = doing.filter((task) => GOING_ON.includes(task.status));
   return {
     total: rows.length,
     movable: movable.length,
     review: rows.filter((task) => task.status === "pending_review" && !task.doer).length,
     scheduled: rows.filter((task) => task.status === "scheduled" && !task.doer).length,
     delegated: doing.length,
+    moving: moving.length,
+    movingDirector: moving.filter((task) => !task.department_id).length,
     tasks: withTasks ? movable : [],
     doing: withTasks ? doing : [],
     decisions: extra.decisions ?? 0,
     morning: extra.morning ?? 0,
   };
+}
+
+/** What goes over to a new head: so many tasks, all of them the director's or not. */
+export type TakeOver = { count: number; director: boolean };
+
+/** The take-over a person's open work says before the change: the passed-down work still going on. */
+export function takeOverOf(work: Pick<OpenWork, "moving" | "movingDirector"> | null | undefined): TakeOver {
+  const count = work?.moving ?? 0;
+  return { count, director: count > 0 && (work?.movingDirector ?? 0) === count };
+}
+
+/**
+ * What a new head takes over (D-236, D-221): the tasks the former head passed down to the people of his
+ * department, still in work — the same tasks, the same people at work on them — said before the
+ * change. «задачи директора» when all of them are the director's; names by `shortName`, declined.
+ * Null — nothing goes over, or nobody new comes.
+ */
+export function takeOverWords(take: TakeOver | null | undefined, former: string, next: string | null | undefined): string | null {
+  const n = take?.count ?? 0;
+  if (n === 0 || !next) return null;
+  const what = take?.director
+    ? pluralRu(n, ["задача директора, делегированная людям отдела, перейдёт", "задачи директора, делегированные людям отдела, перейдут", "задач директора, делегированных людям отдела, перейдут"])
+    : pluralRu(n, ["делегированная людям отдела задача перейдёт", "делегированные людям отдела задачи перейдут", "делегированных людям отдела задач перейдут"]);
+  return `${n} ${what} ${fromName(former)} к ${dativeName(next)}: работу по ${n === 1 ? "ней" : "ним"} продолжают те же люди`;
+}
+
+/**
+ * The toast after the change (D-236), from the base's own count — said whether the department had a
+ * head before or not: «Данияр теперь ведёт 2 задачи директора, делегированные людям отдела». Null —
+ * nothing went over.
+ */
+export function tookOverWords(take: TakeOver | null | undefined, next: string | null | undefined): string | null {
+  const n = take?.count ?? 0;
+  if (n === 0 || !next) return null;
+  const what = take?.director
+    ? pluralRu(n, ["задачу директора, делегированную людям отдела", "задачи директора, делегированные людям отдела", "задач директора, делегированных людям отдела"])
+    : pluralRu(n, ["делегированную людям отдела задачу", "делегированные людям отдела задачи", "делегированных людям отдела задач"]);
+  return `${shortName(next)} теперь ведёт ${n} ${what}`;
 }
 
 /**

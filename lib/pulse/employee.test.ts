@@ -45,6 +45,7 @@ function row(status: TaskStatus, extra: Partial<BoardTask> = {}): BoardTask {
     delegated_from: null,
     department_id: null,
     passed_by: null,
+    late_fine: null,
     passed_to: null,
     priority: "normal",
     recurrence_rule_id: null,

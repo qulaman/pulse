@@ -393,7 +393,7 @@ function StackKeys({
   const task = desk.task as TaskWithPeople;
   const reactions = useTaskReactions();
   const reacted = Boolean(reactions.data?.[task.id]);
-  const canReact = isReactable(task, me.userId) && showsReactionBar(task.status, reacted);
+  const canReact = isReactable(task, me.userId, reacted) && showsReactionBar(task.status, reacted);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   return (
     <div data-testid="desk-task-keys">

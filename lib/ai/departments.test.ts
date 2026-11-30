@@ -153,7 +153,7 @@ describe("routeToDepartment — the head gets the department's task", () => {
   it("the department the model copied → its head, no yellow chip", () => {
     const match = route({ name: "Продажи", query: "отделу продаж" });
     expect(match).toMatchObject({ status: "matched", user_id: "u-dinara", flag: "ok" });
-    expect(match?.department).toEqual({ said: "отделу продаж", options: [{ id: "d-sales", name: "Продажи", head_id: "u-dinara" }] });
+    expect(match?.department).toEqual({ said: "отделу продаж", options: [{ id: "d-sales", name: "Продажи", head_id: "u-dinara" }], chosen: "d-sales" });
   });
 
   it("the model named nobody, the words fit a department → its head", () => {
@@ -213,5 +213,51 @@ describe("routeToDepartment — the head gets the department's task", () => {
     expect(route({ name: "Продажи", query: "продажам" }, [])).toBeNull();
     expect(route({ query: "юридическому отделу" })).toBeNull();
     expect(route({ query: "всему отделу" })).toBeNull();
+  });
+});
+
+describe("routeToDepartment — a head away is stood in for (D-236)", () => {
+  const away = (id: string, availability: string) => ROSTER.map((u) => (u.id === id ? { ...u, availability } : { ...u, availability: "active" }));
+
+  it("the group's head on vacation → the head above at work takes it, the route says whom for", () => {
+    const match = route({ query: "отделу опта" }, DEPARTMENTS, away("u-timur", "vacation"));
+    expect(match).toMatchObject({ status: "matched", user_id: "u-dinara" });
+    expect(match?.candidates).toEqual([{ user_id: "u-dinara", full_name: "Динара Ахметова", score: 1 }]);
+    expect(match?.department?.options).toEqual([
+      { id: "d-opt", name: "Опт", head_id: "u-dinara", away: { id: "u-timur", full_name: "Тимур Салимов", availability: "vacation" } },
+    ]);
+  });
+
+  it("a top department's head on sick leave, nobody above → nobody: the card asks, saying the head is away", () => {
+    const match = route({ name: "Продажи", query: "продажам" }, DEPARTMENTS, away("u-dinara", "sick"));
+    expect(match).toMatchObject({ status: "unmatched", user_id: null, candidates: [] });
+    expect(match?.department?.options[0]).toEqual({ id: "d-sales", name: "Продажи", head_id: null, away: { id: "u-dinara", full_name: "Динара Ахметова", availability: "sick" } });
+  });
+
+  it("the head above away too → passed over as well; «не на месте до …» is not away", () => {
+    const both = ROSTER.map((u) => ({ ...u, availability: u.id === "u-timur" || u.id === "u-dinara" ? "vacation" : "active" }));
+    expect(route({ query: "отделу опта" }, DEPARTMENTS, both)).toMatchObject({ status: "unmatched", user_id: null });
+    // the roster without presence — as before: the head himself
+    expect(route({ query: "отделу опта" })).toMatchObject({ status: "matched", user_id: "u-timur" });
+    expect(route({ query: "отделу опта" })?.department?.options[0]).toEqual({ id: "d-opt", name: "Опт", head_id: "u-timur" });
+  });
+});
+
+describe("routeToDepartment — one person heading two of the departments said (D-236)", () => {
+  it("two departments alike, the head of the inner one away: both offered, the stand-in head once among the candidates", () => {
+    const two: DepartmentRef[] = [
+      { id: "a", name: "Снабжение строительных объектов", head_id: "u-bauyr", parent_id: null },
+      { id: "b", name: "Снабжение офиса", head_id: "u-zhandos", parent_id: "a" },
+    ];
+    const roster = ROSTER.map((u) => ({ ...u, availability: u.id === "u-zhandos" ? "vacation" : "active" }));
+    const match = route({ query: "снабжению" }, two, roster);
+    expect(match).toMatchObject({ status: "ambiguous", user_id: null });
+    expect(match?.candidates).toEqual([{ user_id: "u-bauyr", full_name: "Бауыржан Кайратов", score: 1 }]);
+    // in the order of the fit: the shorter name first
+    expect(match?.department?.options.map((o) => [o.id, o.head_id, o.away?.id ?? null])).toEqual([
+      ["b", "u-bauyr", "u-zhandos"],
+      ["a", "u-bauyr", null],
+    ]);
+    expect(match?.department?.chosen).toBeUndefined();
   });
 });
