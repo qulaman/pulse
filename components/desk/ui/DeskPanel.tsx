@@ -1,11 +1,11 @@
 "use client";
 
 import { X } from "lucide-react";
-import { createContext, startTransition, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from "react";
+import { createContext, startTransition, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { Tooltip } from "@/components/desk/ui/Tooltip";
-import { clampDock, clampPanel, DOCK_DEFAULT, DOCK_MAX, DOCK_MIN, dockDefault, dockHeightCss, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "@/lib/desk/frame";
+import { clampDock, clampPanel, DOCK_AUTO_MIN, DOCK_MAX, DOCK_MIN, dockAutoMaxCss, dockHeightCss, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "@/lib/desk/frame";
 import { PANEL_PICK } from "@/lib/desk/motion";
 
 /**
@@ -204,17 +204,31 @@ export function InPanel({ panelKey, onClose, side = "right", children }: { panel
  * click — back to the default. The right-hand panel's is its left edge and changes the width; the
  * panel under the screen has it on top and changes the height (D-233).
  */
-function PanelEdge({ side, size, onResize }: { side: PanelSide; size: number; onResize: (size: number, phase: "move" | "end") => void }) {
+function PanelEdge({
+  side,
+  size,
+  measure,
+  onResize,
+}: {
+  side: PanelSide;
+  /** the kept size; null — the panel under the screen is as tall as its task (D-240) */
+  size: number | null;
+  /** the size as it is drawn now */
+  measure?: () => number;
+  /** null — back to the size it has before anybody drags it; «cancel» — the drag was taken away */
+  onResize: (size: number | null, phase: "move" | "end" | "cancel") => void;
+}) {
   const drag = useRef<{ at: number; size: number; last: number } | null>(null);
   const [active, setActive] = useState(false);
   const under = side === "bottom";
   const clamp = (value: number) => (under ? clampDock(value, window.innerHeight) : clampPanel(value));
   const [least, most] = under ? [DOCK_MIN, DOCK_MAX] : [PANEL_MIN, PANEL_MAX];
-  // the size it opens at before anybody drags it
-  const usual = () => (under ? dockDefault(window.innerHeight) : PANEL_DEFAULT);
+  // the size it has before anybody drags it: the right-hand panel's width, the task's own height under the screen
+  const usual = () => (under ? null : PANEL_DEFAULT);
   // the size as it is drawn: a height kept on a tall monitor is held down by a smaller window
-  // (`dockHeightCss`), and a move starts from what the eye sees — not from the kept number
-  const drawn = () => clamp(size);
+  // (`dockHeightCss`), and a panel as tall as its task has no kept number at all — a move starts
+  // from what the eye sees
+  const drawn = () => clamp(measure ? measure() : (size ?? PANEL_DEFAULT));
   const step = (delta: number) => onResize(clamp(drawn() + delta), "end");
   const place = (event: { clientX: number; clientY: number }) => (under ? event.clientY : event.clientX);
   const release = () => {
@@ -229,7 +243,8 @@ function PanelEdge({ side, size, onResize }: { side: PanelSide; size: number; on
       aria-label={under ? "Высота панели" : "Ширина панели"}
       aria-valuemin={least}
       aria-valuemax={most}
-      aria-valuenow={size}
+      aria-valuenow={size ?? least}
+      aria-valuetext={under && size === null ? "по высоте задачи" : undefined}
       tabIndex={0}
       title={under ? "Потяните, чтобы изменить высоту" : "Потяните, чтобы изменить ширину"}
       data-testid="desk-panel-edge"
@@ -264,7 +279,7 @@ function PanelEdge({ side, size, onResize }: { side: PanelSide; size: number; on
         // the drag was taken away: what the mouse had moved goes back to where it started
         const start = drag.current;
         release();
-        if (start && start.last !== start.size) onResize(start.size, "move");
+        if (start && start.last !== start.size) onResize(start.size, "cancel");
       }}
       onDoubleClick={() => onResize(usual(), "end")}
       onKeyDown={(event) => {
@@ -300,7 +315,8 @@ export function PanelHeader({ children, className = "" }: { children: ReactNode;
  * The panel (master–detail, D-153 §3): a part of the frame, not an overlay; its own scroll, × and
  * Esc close it. The content comes either from `open(node)` or through `InPanel`. On the right it is
  * a column of the grid; `side="bottom"` — a strip under the screen, as wide as the screen, whose
- * content lays itself out and scrolls by its own parts (D-233). `onResize` — the shell lets the
+ * content lays itself out and scrolls by its own parts (D-233); until its edge is dragged it is as
+ * tall as what it shows (D-240). `onResize` — the shell lets the
  * edge towards the screen be dragged (D-154 wave 3): «move» while the mouse drags (the shell moves
  * the frame without a render), «end» once it lets go.
  */
@@ -309,27 +325,88 @@ export function DeskPanelColumn({
   onClose,
   attachHost,
   side = "right",
-  size,
+  size = null,
   onResize,
 }: {
   node: ReactNode;
   onClose: () => void;
   attachHost: (el: HTMLElement | null) => void;
   side?: PanelSide;
-  /** the width on the right, the height under the screen */
-  size?: number;
-  onResize?: (size: number, phase: "move" | "end") => void;
+  /** the width on the right; under the screen the kept height, or null — as tall as its task (D-240) */
+  size?: number | null;
+  /** «end» with null — the kept size is let go */
+  onResize?: (size: number | null, phase: "move" | "end") => void;
 }) {
   const under = side === "bottom";
+  const frame = useRef<HTMLElement>(null);
+  // under the screen with no kept height the panel is as tall as the task in it, up to a little
+  // under half the window; and it only grows while it is open — walking from a long task to a short
+  // one never makes the cards above jump (D-240)
+  const [floor, setFloor] = useState(0);
+  // the edge is under the mouse: the strip's height is the hand's, the floor does not follow it
+  const dragging = useRef(false);
+  const auto = under && size === null;
+  useLayoutEffect(() => {
+    const node = frame.current;
+    if (!under || !node) return;
+    const root = document.documentElement.style;
+    const mark = () => {
+      // its box, not its picture: the panel comes in a little smaller than it stands
+      const height = node.offsetHeight;
+      // the toasts at the foot stand above the panel, whatever its height
+      root.setProperty("--desk-dock-h", `${height}px`);
+      if (!dragging.current) setFloor((was) => (height > was ? height : was));
+    };
+    mark();
+    const watch = new ResizeObserver(mark);
+    watch.observe(node);
+    return () => {
+      watch.disconnect();
+      root.removeProperty("--desk-dock-h");
+    };
+  }, [under]);
+  const style: CSSProperties | undefined = !under
+    ? undefined
+    : auto
+      ? { maxHeight: dockAutoMaxCss(), minHeight: `min(max(${DOCK_AUTO_MIN}px, ${floor}px), ${dockAutoMaxCss()})` }
+      : { height: dockHeightCss(size ?? DOCK_MIN) };
+  // the edge under the mouse moves the strip itself, without a render; the height is kept once it lets go
+  const resize = (next: number | null, phase: "move" | "end" | "cancel") => {
+    const node = frame.current;
+    if (!under || !node) {
+      if (phase !== "cancel") onResize?.(next, phase);
+      else if (next !== null) onResize?.(next, "move");
+      return;
+    }
+    dragging.current = phase === "move";
+    if (phase === "cancel") {
+      // back to what React drew
+      node.style.height = auto ? "" : dockHeightCss(size ?? DOCK_MIN);
+      node.style.maxHeight = auto ? (style?.maxHeight as string) : "";
+      node.style.minHeight = auto ? (style?.minHeight as string) : "";
+      return;
+    }
+    if (next !== null) {
+      node.style.height = dockHeightCss(next);
+      node.style.maxHeight = "none";
+      node.style.minHeight = "0px";
+    }
+    if (phase === "end") {
+      if (next === null) setFloor(0);
+      onResize?.(next, "end");
+    }
+  };
   return (
     <aside
+      ref={frame}
       aria-label="Панель"
       data-testid="desk-panel"
       data-side={side}
+      data-auto={auto ? "" : undefined}
       className={`relative z-10 flex min-h-0 flex-col bg-surface ${under ? "shrink-0 border-t border-border" : "border-l border-border"}`}
-      style={under ? { height: dockHeightCss(size ?? DOCK_DEFAULT) } : undefined}
+      style={style}
     >
-      {onResize ? <PanelEdge side={side} size={size ?? (under ? DOCK_DEFAULT : PANEL_DEFAULT)} onResize={onResize} /> : null}
+      {onResize ? <PanelEdge side={side} size={under ? size : (size ?? PANEL_DEFAULT)} measure={under ? () => frame.current?.offsetHeight ?? DOCK_MIN : undefined} onResize={resize} /> : null}
       {/* on the middle of the content's first line: 16 px from the top, as the content starts */}
       <div className="desk-panel-close absolute right-3 top-4 z-10">
         <Tooltip label="Закрыть" keys={["Esc"]} side="left">

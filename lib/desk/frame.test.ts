@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clampDock, clampPanel, DOCK_DEFAULT, DOCK_MAX, DOCK_MIN, DOCK_ROOM, dockDefault, dockHeightCss, navFoldedFromCookie, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "./frame";
+import { clampDock, clampPanel, DOCK_DEFAULT, DOCK_MAX, DOCK_MIN, DOCK_ROOM, dockAutoMaxCss, dockDefault, dockHeightCss, navFoldedFromCookie, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "./frame";
 
 describe("the desk's frame (D-154 wave 3)", () => {
   it("keeps the panel between its bounds", () => {
@@ -22,6 +22,8 @@ describe("the desk's frame (D-154 wave 3)", () => {
     // until its edge is dragged it opens a little under half the window
     expect(dockDefault(900)).toBe(414);
     expect(dockDefault(500)).toBe(DOCK_MIN);
+    // the same bound as a style, for a panel as tall as its task (D-240)
+    expect(dockAutoMaxCss()).toBe(`min(max(${DOCK_MIN}px, min(${DOCK_MAX}px, calc(100dvh - ${DOCK_ROOM}px))), max(${DOCK_MIN}px, 46dvh))`);
     expect(dockHeightCss(500)).toBe(`min(500px, max(${DOCK_MIN}px, calc(100dvh - ${DOCK_ROOM}px)))`);
   });
 

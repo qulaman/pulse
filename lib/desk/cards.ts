@@ -65,3 +65,68 @@ export function placeCards(groups: readonly PlacedGroup[], cols: number): Map<st
   }
   return places;
 }
+
+/** The card's deadline as a figure (D-240): what is read from across the room, and the small word over it. */
+export type DueFigure = { figure: string; word: string };
+
+/**
+ * «сегодня 18:00» → the hour large, the day over it; a date further than a week («12.12 18:00») —
+ * the date large, the hour over it. `label` is `humanAqtobe`'s wording; anything else (no deadline,
+ * «срочно») has no figure — null, and the card says it in a word.
+ */
+export function dueFigure(label: string | null | undefined): DueFigure | null {
+  if (!label) return null;
+  const match = /^(.+) (\d{1,2}:\d{2})$/.exec(label.trim());
+  if (!match) return null;
+  const [, day, time] = match;
+  return /^\d{2}\.\d{2}/.test(day) ? { figure: day, word: time } : { figure: time, word: day };
+}
+
+export type CardWords = {
+  /** the line under the title, beside the stage's ring: the newest fact about the task */
+  fact: string;
+  /** the quiet line under it: somebody's words, when there are any */
+  said: string | null;
+};
+
+/**
+ * What a card says under its title (D-240). Not the stage's word once more — the group's head and
+ * the ring already say it — but what is new: how late («на 3 ч 27 мин»), how it was handed in
+ * («сдано · позже на 17 ч»), why it was refused, what the push receipt knows («не открывал с 9:14»).
+ * `byReason` — the cards stand under their reason's head («Просрочено», «Отказы»): the head's own
+ * word is left out. Words in quotes (a question, the hand-in's note) go to the quiet line.
+ */
+export function cardWords(input: {
+  /** the stage in a word — «в работе», «просрочена» */
+  stage: string;
+  /** why the task waits for the director, if it does */
+  reason: string | null;
+  /** `latestLine`: the question, the request for time, the refusal, the hand-in */
+  waits: string | null;
+  /** how long past the deadline («3 ч 27 мин»), when it is */
+  late: string | null;
+  /** `deliveryLine`, until the task is taken */
+  delivery: string | null;
+  /** the thread's newest word (`underTitle`) */
+  thread: string | null;
+  byReason: boolean;
+}): CardWords {
+  const { stage, reason, waits, late, delivery, thread, byReason } = input;
+  const lateWords = late ? (byReason && reason === "overdue" ? `на ${late}` : `просрочена на ${late}`) : null;
+  if (reason === "overdue" && lateWords) return { fact: lateWords, said: waits?.startsWith("«") ? waits : thread };
+  if (waits) {
+    // a question: its words are the quiet line; the fact is that there is one
+    if (waits.startsWith("«")) return { fact: byReason ? stage : "вопрос", said: waits };
+    if (waits.startsWith("отказ")) {
+      const why = waits.startsWith("отказ: ") ? waits.slice("отказ: ".length) : null;
+      if (byReason) return { fact: why ? "с причиной" : "без причины", said: why ? `«${why}»` : thread };
+      return { fact: why ? "отказ" : waits, said: why ? `«${why}»` : thread };
+    }
+    // «сдано с фото · позже на 17 ч · «Сделал, всё в файле»»: the note goes to the quiet line
+    const quote = waits.indexOf(" · «");
+    return quote > 0 ? { fact: waits.slice(0, quote), said: waits.slice(quote + 3) } : { fact: waits, said: thread };
+  }
+  if (lateWords) return { fact: lateWords, said: thread };
+  if (delivery) return { fact: delivery, said: thread };
+  return { fact: stage, said: thread };
+}

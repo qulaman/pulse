@@ -25,9 +25,7 @@ import { useNow } from "@/lib/pulse/queries";
 import { useVisits } from "@/lib/visits/queries";
 import { useDeskLook, useDeskTheme } from "@/lib/desk/theme";
 import {
-  DOCK_DEFAULT,
-  dockDefault,
-  dockHeightCss,
+  clearDockHeight,
   LIST_MIN,
   NAV_ICONS,
   NAV_WIDE,
@@ -530,10 +528,10 @@ export function DeskShell({
   const narrow = useMediaQuery("(max-width: 959px)");
   const folded = useSyncExternalStore(subscribeFrame, () => readNavFolded() ?? navFolded, () => navFolded);
   const panelWidth = useSyncExternalStore(subscribeFrame, () => readPanelWidth() ?? PANEL_DEFAULT, () => PANEL_DEFAULT);
-  const dockHeight = useSyncExternalStore(subscribeFrame, () => readDockHeight() ?? dockDefault(window.innerHeight), () => DOCK_DEFAULT);
+  // null — nobody has dragged the edge: the panel under the screen is as tall as its task (D-240)
+  const dockHeight = useSyncExternalStore(subscribeFrame, readDockHeight, () => null);
   const [chord, setChord] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
-  const dock = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
   const [move, played] = useScreenMove(pathname, role);
   useScreenEdge(main);
@@ -571,28 +569,26 @@ export function DeskShell({
       root.style.removeProperty("--desk-panel-w");
     };
   }, [panelBeside, panelWidth]);
-  // and above the panel under the screen: never over its answer field
+  // and above the panel under the screen, never over its answer field: the panel says its height
+  // itself (`--desk-dock-h`, DeskPanelColumn)
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (!panelUnder) return;
     root.setAttribute("data-desk-dock", "");
-    root.style.setProperty("--desk-dock-h", dockHeightCss(dockHeight));
-    return () => {
-      root.removeAttribute("data-desk-dock");
-      root.style.removeProperty("--desk-dock-h");
-    };
-  }, [panelUnder, dockHeight]);
+    return () => root.removeAttribute("data-desk-dock");
+  }, [panelUnder]);
 
   // the list keeps its room: in a small window a panel dragged wide gives way, down to its minimum
   const columns = (width: number) =>
     panelBeside ? `${navWidth}px minmax(0,1fr) min(${width}px, max(${PANEL_MIN}px, calc(100vw - ${navWidth + LIST_MIN}px)))` : `${navWidth}px minmax(0,1fr)`;
-  const resizeDock = (height: number, phase: "move" | "end") => {
-    // while the mouse drags, the strip moves without a render; the height is kept once it lets go
-    const strip = dock.current?.querySelector<HTMLElement>('[data-testid="desk-panel"]');
-    if (strip) strip.style.height = dockHeightCss(height);
-    if (phase === "end") writeDockHeight(height);
+  // the strip moves itself while the mouse drags; here its height is kept — or let go (null)
+  const resizeDock = (height: number | null, phase: "move" | "end") => {
+    if (phase !== "end") return;
+    if (height === null) clearDockHeight();
+    else writeDockHeight(height);
   };
-  const resizePanel = (width: number, phase: "move" | "end") => {
+  const resizePanel = (width: number | null, phase: "move" | "end") => {
+    if (width === null) return;
     // while the mouse drags, the column moves without a render; the width is kept once it lets go
     if (phase === "move") {
       if (grid.current) grid.current.style.gridTemplateColumns = columns(width);
@@ -629,7 +625,7 @@ export function DeskShell({
               {/* the panel under the screen (D-233): it rises from the foot of the window and goes back
                   there; the screen above keeps its width and its own scroll. The wrapper stays, as the
                   right-hand panel's does, so React sees the strip come */}
-              <div ref={dock} className="contents">
+              <div className="contents">
                 <DeskLinks className="contents">
                   {panelUnder ? (
                     <ViewTransition enter="desk-dock-in" exit="desk-dock-out" default="none">

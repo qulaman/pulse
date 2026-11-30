@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CARD_GAP, CARD_MIN, cardColumns, placeCards } from "./cards";
+import { CARD_GAP, CARD_MIN, cardColumns, cardWords, dueFigure, placeCards } from "./cards";
 
 const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${index + 1}`);
 
@@ -90,5 +90,51 @@ describe("the cards of «Задачи» (D-233)", () => {
 
   it("places nothing until the columns are counted", () => {
     expect(placeCards([{ key: "a", ids: ids("a", 2) }], 0).size).toBe(0);
+  });
+});
+
+describe("what a card says (D-240)", () => {
+  it("reads the deadline as a figure and a word", () => {
+    expect(dueFigure("сегодня 18:00")).toEqual({ figure: "18:00", word: "сегодня" });
+    expect(dueFigure("завтра 01:19")).toEqual({ figure: "01:19", word: "завтра" });
+    expect(dueFigure("чт 9:05")).toEqual({ figure: "9:05", word: "чт" });
+    // further than a week the day matters more than the hour
+    expect(dueFigure("12.12 18:00")).toEqual({ figure: "12.12", word: "18:00" });
+    expect(dueFigure("12.12.2027 18:00")).toEqual({ figure: "12.12.2027", word: "18:00" });
+    expect(dueFigure("без срока")).toBeNull();
+    expect(dueFigure(null)).toBeNull();
+  });
+
+  const base = { stage: "в работе", reason: null, waits: null, late: null, delivery: null, thread: null, byReason: false };
+
+  it("says how late, without the group's own word under «Просрочено»", () => {
+    expect(cardWords({ ...base, stage: "просрочена", reason: "overdue", late: "3 ч 27 мин", byReason: true })).toEqual({ fact: "на 3 ч 27 мин", said: null });
+    expect(cardWords({ ...base, stage: "просрочена", reason: "overdue", late: "3 ч 27 мин", thread: "Вы: когда?" })).toEqual({ fact: "просрочена на 3 ч 27 мин", said: "Вы: когда?" });
+  });
+
+  it("puts the hand-in's verdict first and its note on the quiet line", () => {
+    expect(cardWords({ ...base, stage: "на проверке", reason: "review", waits: "сдано с фото · позже на 17 ч · «Сделал, всё в файле»", byReason: true })).toEqual({
+      fact: "сдано с фото · позже на 17 ч",
+      said: "«Сделал, всё в файле»",
+    });
+    expect(cardWords({ ...base, stage: "на проверке", reason: "review", waits: "сдано · в срок", thread: "ок" })).toEqual({ fact: "сдано · в срок", said: "ок" });
+  });
+
+  it("says why it was refused", () => {
+    expect(cardWords({ ...base, stage: "отказ", reason: "declined", waits: "отказ: занят срочным", byReason: true })).toEqual({ fact: "с причиной", said: "«занят срочным»" });
+    expect(cardWords({ ...base, stage: "отказ", reason: "declined", waits: "отказ без причины", byReason: true })).toEqual({ fact: "без причины", said: null });
+    expect(cardWords({ ...base, stage: "отказ", reason: "declined", waits: "отказ: занят срочным" })).toEqual({ fact: "отказ", said: "«занят срочным»" });
+    expect(cardWords({ ...base, stage: "отказ", reason: "declined", waits: "отказ без причины" })).toEqual({ fact: "отказ без причины", said: null });
+  });
+
+  it("keeps a question's words on the quiet line", () => {
+    expect(cardWords({ ...base, reason: "question", waits: "«Какой объект?»" })).toEqual({ fact: "вопрос", said: "«Какой объект?»" });
+    expect(cardWords({ ...base, reason: "question", waits: "«Какой объект?»", byReason: true })).toEqual({ fact: "в работе", said: "«Какой объект?»" });
+  });
+
+  it("falls back to the receipt, then to the stage", () => {
+    expect(cardWords({ ...base, stage: "не принята", delivery: "не открывал с 9:14" })).toEqual({ fact: "не открывал с 9:14", said: null });
+    expect(cardWords({ ...base, late: "2 ч" })).toEqual({ fact: "просрочена на 2 ч", said: null });
+    expect(cardWords({ ...base, thread: "Айгуль: еду" })).toEqual({ fact: "в работе", said: "Айгуль: еду" });
   });
 });

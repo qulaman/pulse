@@ -7,16 +7,15 @@ import type { Group } from "@/components/desk/ui/DataGrid";
 import type { MenuItem } from "@/components/desk/ui/Menu";
 import { Morph } from "@/components/desk/ui/Morph";
 import { TONE_VAR } from "@/components/desk/ui/tone";
-import { When } from "@/components/desk/ui/When";
 import { Icon } from "@/components/tasks/desk/icons";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { humanAqtobe } from "@/lib/ai/time";
-import { cardColumns, placeCards } from "@/lib/desk/cards";
+import { cardColumns, cardWords, dueFigure, placeCards } from "@/lib/desk/cards";
 import { stepSpatial, type Box, type Way } from "@/lib/desk/spatial";
 import { deliveryLine, latestLine, stageOf, underTitle, type Move } from "@/lib/desk/tasks";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import type { DeskReason } from "@/lib/tasks/desk";
-import { closedAtOf } from "@/lib/tasks/overview";
+import { closedAtOf, spanRu } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import type { DeliveryRow } from "@/lib/tasks/receipts";
 import { deadlineLabel, isOverdue, TEXT } from "@/lib/tasks/status-text";
@@ -41,6 +40,23 @@ export type TaskCardsInput = {
   drafts: ReadonlySet<string>;
   /** «Выдал» (D-224): who issued the task, in the lanes where a department's stands beside the director's */
   issuer?: ((task: TaskWithPeople) => string) | null;
+  /** the cards stand under their reason's head («Просрочено», «Отказы»): a card does not say that word again */
+  byReason?: boolean;
+  /** no marks: a head's «Отдел» has no bulk moves (D-229) */
+  pickable?: boolean;
+  /** tasks seen and not run — the director's orders to a head's people (D-229): quiet ink */
+  quietIds?: ReadonlySet<string>;
+  /**
+   * Whose face stands on the card; the holder's unless said. A head's own orders («Мои дела») are all
+   * held by him — there the card shows who issued each.
+   */
+  faceOf?: (task: TaskWithPeople) => { id: string; name: string | null | undefined };
+  /** the stage in a word, when it is not the director's reading of it (a holder's own: «новая», «в работе») */
+  stageWordOf?: (task: TaskWithPeople) => string;
+  /** a word more for the quiet line — «делает Стас» */
+  noteOf?: (task: TaskWithPeople) => string | null;
+  /** the card's own buttons in place of `movesOf` — a holder's «Принял», «Выполнено»; always in sight */
+  ownMoves?: (task: TaskWithPeople) => ReactNode;
   /** the mark's checkbox: the card is marked (or not) and becomes the chosen one */
   onPick: (id: string) => void;
   movesOf: (task: TaskWithPeople) => Move[];
@@ -90,11 +106,13 @@ function Cell({ rowKey, testId, ...rest }: HTMLMotionProps<"div"> & { rowKey?: s
 type Line = { kind: "group"; key: string; group: Group<TaskWithPeople> } | { kind: "card"; key: string; task: TaskWithPeople; index: number };
 
 /**
- * The open tasks of «Задачи» as square cards (D-233): each card is one task — its stage, its title,
- * what waits in its words, who holds it and by when — in a grid that takes the screen's width,
- * the groups' heads running across it. A click opens the task in the panel under the cards; the
- * arrows walk the grid as the eye does (`stepSpatial`), Enter opens. The card's two moves stand at
- * its foot under the hand and on the chosen card, never over the person or the deadline (D-194).
+ * The open tasks of «Задачи» as square cards (D-233, D-240): each card is one task — who holds it,
+ * its title, what is new about it beside the stage's ring, and its deadline as a large figure — in
+ * a grid that takes the screen's width, the groups' heads running across it. A click opens the task
+ * in the panel under the cards; the arrows walk the grid as the eye does (`stepSpatial`), Enter
+ * opens. The moves stand beside the deadline: the reason's own always on a card that waits for the
+ * director, the rest under the hand and on the chosen card — never over the person or the deadline
+ * (D-194).
  * Everything the table's rows carry is here under the same names (`desk-row`, `data-row-key`,
  * `data-act-for`), so the screen's marks, keys, menus and checks work on a card as on a row.
  */
@@ -118,6 +136,13 @@ export function TaskCards({
   goneIds,
   drafts,
   issuer = null,
+  byReason = false,
+  pickable = true,
+  quietIds,
+  faceOf,
+  stageWordOf,
+  noteOf,
+  ownMoves,
   onPick,
   movesOf,
   onMove,
@@ -191,15 +216,23 @@ export function TaskCards({
     };
   }, [highlightKey]);
 
-  // the chosen card stays in sight: when the keys move it, and when the panel comes under the
-  // cards and the screen above it gets shorter
+  // the chosen card stays in sight: when the keys move it, and whenever the screen over the panel
+  // gets shorter — the panel comes under the cards, or grows with a taller task (D-240)
   useEffect(() => {
     if (!selectedKey) return;
     const show = () => box.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(selectedKey)}"]`)?.scrollIntoView({ block: "nearest" });
     show();
-    const frame = requestAnimationFrame(show);
-    return () => cancelAnimationFrame(frame);
-  }, [selectedKey, panelOpen]);
+    const screen = box.current?.closest("main");
+    if (!screen) return;
+    let height = screen.clientHeight;
+    const watch = new ResizeObserver(() => {
+      if (screen.clientHeight === height) return;
+      height = screen.clientHeight;
+      show();
+    });
+    watch.observe(screen);
+    return () => watch.disconnect();
+  }, [selectedKey]);
 
   const boxes = (): Box[] => {
     const cells = box.current?.querySelectorAll<HTMLElement>("[data-row-key]") ?? [];
@@ -294,18 +327,31 @@ export function TaskCards({
           const selected = key === selectedKey;
           const on = picked.has(task.id);
           const closed = task.status === "done" || task.status === "revoked" || archivedIds.has(task.id);
-          const stage = stageOf(task, reason, now);
+          const stage = stageWordOf ? { text: stageWordOf(task) } : stageOf(task, reason, now);
           const overdue = isOverdue(task, now);
           const unread = row ? hasUnread(row, meId) : false;
-          const moves = movesOf(task);
-          // what waits in the task's words; else the thread's newest word; else, until it is taken, the receipt
-          const said =
-            latestLine(task, row, now)?.text ??
-            underTitle(task, row, meId, now) ??
-            (task.status === "sent" || task.status === "scheduled" ? (deliveryLine(task, receipts?.[task.id] ?? null, now)?.text ?? null) : null);
+          const own = ownMoves ? ownMoves(task) : null;
+          const moves = ownMoves ? [] : movesOf(task);
+          const face = faceOf ? faceOf(task) : { id: task.assignee_id, name: task.assignee?.full_name };
+          const quiet = closed || Boolean(quietIds?.has(task.id));
+          // under the title — what is new about the task, not its stage once more (`cardWords`)
+          const words = cardWords({
+            stage: stage.text,
+            reason,
+            waits: latestLine(task, row, now)?.text ?? null,
+            late: overdue && task.deadline ? spanRu(now.getTime() - new Date(task.deadline).getTime()) : null,
+            delivery: task.status === "sent" || task.status === "scheduled" ? (deliveryLine(task, receipts?.[task.id] ?? null, now)?.text ?? null) : null,
+            thread: underTitle(task, row, meId, now),
+            byReason,
+          });
           const issued = issuer ? issuer(task) : null;
+          // «за Ерлана: в отпуске» (D-236) is a sentence of its own; a name is «Выдал: Марат»
+          const issuedWords = issued && issued !== "Вы" ? (issued.startsWith("за ") ? issued : `Выдал: ${issued}`) : null;
+          const said = [issuedWords, noteOf?.(task) ?? null, words.said].filter(Boolean).join(" · ") || null;
           const due = deadlineLabel(task, now);
           const urgent = !task.deadline && task.priority === "high";
+          // the deadline as a figure (D-240); a closed card of «В архиве» says when it closed
+          const when = closed ? dueFigure(humanAqtobe(new Date(closedAtOf(task)), now)) : dueFigure(due.none ? null : due.text);
           return (
             <Cell
               key={key}
@@ -315,7 +361,7 @@ export function TaskCards({
               testId="desk-row"
               data-glow={glow === key ? "" : undefined}
               data-picked={on ? "" : undefined}
-              data-quiet={closed ? "" : undefined}
+              data-quiet={quiet ? "" : undefined}
               layout={moving ? "position" : false}
               layoutDependency={layoutKey}
               transition={MOVE}
@@ -324,7 +370,8 @@ export function TaskCards({
               variants={LINE}
               custom={moving}
               exit="gone"
-              className="tasks-card"
+              // `tasks-tile`, not `tasks-card`: that one is the card in hand of «Разобрать»
+              className="tasks-tile"
               // `--i`: the card's place in its group, for a grid that rises into place in order
               style={{ ...placeOf(key), "--i": Math.min(index, 14) } as CSSProperties}
               onClick={(event) => {
@@ -333,12 +380,10 @@ export function TaskCards({
                 if (!(event.target as Element).closest("button, a, input, select, textarea, label")) onOpen(task);
               }}
             >
+              {/* who holds it — first, as on the tiles of «Сегодня» (D-232); the mark and «⋯» come under the hand */}
               <div className="tasks-card-top">
-                <span className="shrink-0" data-testid="desk-glyph" data-status={task.status}>
-                  <StatusGlyph status={task.status} overdue={overdue} size={16} />
-                </span>
-                <span className="tasks-card-stage" data-testid="desk-stage">
-                  {stage.text}
+                <span className="min-w-0 flex-1" data-act-for={task.id} data-act="reassign handoff reissue">
+                  <FaceName id={face.id} name={face.name} avatar={avatars.get(face.id)} size={20} muted={quiet} gone={!closed && !faceOf && goneIds.has(task.assignee_id)} />
                 </span>
                 {task.recurrence_rule_id ? (
                   <span className="shrink-0 text-muted" title="Повторяется">
@@ -352,27 +397,29 @@ export function TaskCards({
                   </span>
                 ) : null}
                 <span className="tasks-card-tools">
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={on}
-                    aria-label={on ? "Снять отметку" : "Отметить"}
-                    title={`${on ? "Снять отметку" : "Отметить"} · X`}
-                    data-testid="desk-row-pick"
-                    data-on={on ? "" : undefined}
-                    data-shown={on || anyPicked ? "" : undefined}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onPick(task.id);
-                    }}
-                    className={`tasks-pick relative flex h-4 w-4 items-center justify-center rounded-[2px] border after:absolute after:-inset-2 ${on ? "border-accent bg-accent text-bg" : "border-muted/60"}`}
-                  >
-                    {on ? (
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                        <path d="m5 12.5 4.5 4.5L19 7.5" />
-                      </svg>
-                    ) : null}
-                  </button>
+                  {pickable ? (
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={on}
+                      aria-label={on ? "Снять отметку" : "Отметить"}
+                      title={`${on ? "Снять отметку" : "Отметить"} · X`}
+                      data-testid="desk-row-pick"
+                      data-on={on ? "" : undefined}
+                      data-shown={on || anyPicked ? "" : undefined}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onPick(task.id);
+                      }}
+                      className={`tasks-pick relative flex h-4 w-4 items-center justify-center rounded-[2px] border after:absolute after:-inset-2 ${on ? "border-accent bg-accent text-bg" : "border-muted/60"}`}
+                    >
+                      {on ? (
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                          <path d="m5 12.5 4.5 4.5L19 7.5" />
+                        </svg>
+                      ) : null}
+                    </button>
+                  ) : null}
                   <MoreButton taskId={task.id} items={() => menuOf(task)} />
                 </span>
               </div>
@@ -383,37 +430,58 @@ export function TaskCards({
                   {task.title}
                 </p>
               </Morph>
-              <div className="tasks-card-said">
-                {said ? <p title={said}>{said}</p> : null}
-                {issued && issued !== "Вы" ? (
-                  <p className="tasks-card-issuer" title={task.author?.full_name ?? issued} data-testid="desk-row-issuer">
-                    Выдал: {issued}
-                  </p>
-                ) : null}
-              </div>
 
-              {moves.length > 0 ? (
-                // the card's two moves: under the hand, and on the chosen card while the panel is shut
-                // (open, the panel holds them) — a line of their own over the foot: the person and the
-                // deadline stay where they are (D-194)
-                <div className="tasks-card-moves" data-chosen={selected && !panelOpen ? "" : undefined}>
-                  <MoveRow moves={moves} onPress={(move, target) => onMove(move, task, target)} />
-                </div>
+              {/* the stage by its ring, and beside it what is new — never the group's own word again */}
+              <p className="tasks-card-fact" title={`${stage.text}${words.fact !== stage.text ? ` · ${words.fact}` : ""}`}>
+                <span className="shrink-0" data-testid="desk-glyph" data-status={task.status}>
+                  <StatusGlyph status={task.status} overdue={overdue} size={14} />
+                </span>
+                <span className="truncate" data-testid="desk-stage" data-late={overdue ? "" : undefined}>
+                  {words.fact}
+                </span>
+              </p>
+              {said ? (
+                <p className="tasks-card-said" title={said} data-testid={issuedWords ? "desk-row-issuer" : undefined}>
+                  {said}
+                </p>
               ) : null}
 
               <div className="tasks-card-foot">
-                <span className="min-w-0" data-act-for={task.id} data-act="reassign handoff reissue">
-                  <FaceName id={task.assignee_id} name={task.assignee?.full_name} avatar={avatars.get(task.assignee_id)} muted={closed} gone={!closed && goneIds.has(task.assignee_id)} />
+                {/* the deadline as a figure: the hour large, the day over it (D-240) */}
+                <span
+                  className="tasks-card-when"
+                  data-overdue={overdue ? "" : undefined}
+                  data-quiet={closed ? "" : undefined}
+                  data-testid={closed ? "desk-row-closed" : undefined}
+                  {...(closed ? {} : { "data-act-for": task.id, "data-act": "extend retime" })}
+                  title={closed ? `закрыта ${humanAqtobe(new Date(closedAtOf(task)), now)}` : urgent ? TEXT.urgent : due.text}
+                >
+                  {when ? (
+                    <>
+                      <span className="tasks-card-day">{closed ? `закрыта ${when.word}` : when.word}</span>
+                      <span className="tasks-card-figure nums">{when.figure}</span>
+                    </>
+                  ) : (
+                    <span className="tasks-card-nodue" data-urgent={urgent && !closed ? "" : undefined}>
+                      {closed ? `закрыта ${humanAqtobe(new Date(closedAtOf(task)), now)}` : urgent ? TEXT.urgent : due.text}
+                    </span>
+                  )}
                 </span>
-                {closed ? (
-                  <span className="tasks-card-due text-muted" data-testid="desk-row-closed">
-                    <When>{humanAqtobe(new Date(closedAtOf(task)), now)}</When>
-                  </span>
-                ) : (
-                  <span className={`tasks-card-due ${due.none && !urgent ? "text-muted" : ""}`} data-act-for={task.id} data-act="extend retime">
-                    {urgent ? TEXT.urgent : <When overdue={due.overdue}>{due.text}</When>}
-                  </span>
-                )}
+                {own ? (
+                  <div className="tasks-card-moves" data-waits="">
+                    <span className="flex" data-testid="desk-moves">
+                      {own}
+                    </span>
+                  </div>
+                ) : moves.length > 0 ? (
+                  // the card's moves stand one over another beside the deadline: the reason's own —
+                  // always there on a card that waits for the director, one press without opening
+                  // anything; the second one, and both on a card that does not wait, under the hand
+                  // and on the chosen card (with the panel open the panel holds them)
+                  <div className="tasks-card-moves" data-waits={reason ? "" : undefined} data-chosen={selected && !panelOpen ? "" : undefined}>
+                    <MoveRow moves={moves} onPress={(move, target) => onMove(move, task, target)} />
+                  </div>
+                ) : null}
               </div>
             </Cell>
           );

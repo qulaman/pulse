@@ -12,5 +12,5 @@ import { TasksScreen, TasksSkeleton } from "@/components/desk/tasks/TasksScreen"
  */
 export default function Page() {
   const { role } = useDeskScope();
-  return <Suspense fallback={<TasksSkeleton moment={role === "director"} />}>{role === "manager" ? <HeadTasksScreen /> : <TasksScreen />}</Suspense>;
+  return <Suspense fallback={<TasksSkeleton moment={role === "director"} cards lanes={role === "manager"} />}>{role === "manager" ? <HeadTasksScreen /> : <TasksScreen />}</Suspense>;
 }

@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef, useState, ViewTransition, type KeyboardEv
 import { useDeskParams } from "@/components/desk/DeskAddress";
 import { useScreenKeys } from "@/components/desk/team/keys";
 import { DataGrid, type Column, type Group } from "@/components/desk/ui/DataGrid";
+import { DeskIcon } from "@/components/desk/ui/icons";
 import { InPanel, useDeskPanel } from "@/components/desk/ui/DeskPanel";
 import { useAvatars } from "@/components/desk/ui/Face";
 import type { MenuItem } from "@/components/desk/ui/Menu";
@@ -38,6 +39,7 @@ import { useHydrated } from "@/lib/useHydrated";
 import { useNow } from "@/lib/useNow";
 
 import type { BoardTask } from "@/lib/pulse/board";
+import type { DeskReason } from "@/lib/tasks/desk";
 import type { Department } from "@/lib/people/org";
 import type { HeadTree, Reach } from "@/lib/tasks/department";
 import type { EmployeeTab } from "@/lib/tasks/overview";
@@ -47,6 +49,7 @@ import { HeadOwnPanel, ownMenu, type OwnDoing } from "./HeadOwnPanel";
 import { FailedScreen, LoadFailure } from "./LoadState";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { MiniButton, MoreButton } from "./RowMoves";
+import { TaskCards } from "./TaskCards";
 import { TasksSkeleton } from "./TasksScreen";
 import { taskColumns } from "./taskColumns";
 import { pressTaskKey } from "./taskKeys";
@@ -57,12 +60,14 @@ const NO_ROWS: BoardTask[] = [];
 const NO_TASKS: TaskWithPeople[] = [];
 const NONE: ReadonlySet<string> = new Set();
 const NO_LIMIT_ACTIONS = ["remove"] as const;
+const NO_BOARD: ReadonlyMap<string, BoardTask> = new Map();
+const NO_REASONS: ReadonlyMap<string, DeskReason> = new Map();
 
 /**
  * «Задачи» of a head of a department on the desk (D-229) — his phone's «Дела» at a computer: «Мои
  * дела» (his own orders, as their holder: «Принял», «Выполнено» with a report, «Не могу», «Уточнить»,
  * «Делегировать» to his people, «Передать» to anybody) and «Отдел» (his department's work, as the one
- * who runs it: «Ждут меня · У отдела · Закрытые», the director's table and panel in his hand — no
+ * who runs it: «Ждут меня · У отдела · Закрытые», the director's cards and panel in his hand (D-240) — no
  * «Удалить», no repeats, no reactions with points; the director's orders to his people quiet, to be
  * read). «Новая задача» gives by hand: voice and the parser are the director's (the owner, 2026-11-30).
  */
@@ -75,7 +80,7 @@ export function HeadTasksScreen() {
   // «у руководителя» or «у директора» follows the department tree on every word of a card (D-222)
   useBossWords(true);
   const hydrated = useHydrated();
-  if (!hydrated || !me.data || me.isPending || isLoading || (own.isPending && !own.isError)) return <TasksSkeleton moment={false} />;
+  if (!hydrated || !me.data || me.isPending || isLoading || (own.isPending && !own.isError)) return <TasksSkeleton moment={false} cards lanes />;
   const ownLoad = loadStateOf(own);
   if (ownLoad.kind === "failed") return <FailedScreen title="Задачи" what="задачи" offline={ownLoad.offline} busy={own.isFetching} onRetry={() => void own.refetch()} />;
   return (
@@ -163,35 +168,42 @@ export function HeadTasksView({
   });
   useShortcuts("Задачи", [
     { keys: ["N"], label: "Новая задача (в «Моих делах»)" },
-    { keys: ["↑", "↓"], label: "Выбрать строку" },
-    { keys: ["Enter"], label: "Открыть в панели" },
+    { keys: ["←", "→", "↑", "↓"], label: "Выбрать карточку" },
+    { keys: ["Enter"], label: "Открыть в панели под карточками" },
   ]);
 
   return (
     <DeskPage width="full">
-      <PageTitle
-        title="Задачи"
-        actions={
-          department ? (
-            <>
-              <SegmentTabs<HeadView>
-                aria-label="Мои дела или отдел"
-                value={view}
-                onChange={setView}
-                items={[
-                  { value: "mine", label: "Мои дела", count: mineWaiting },
-                  { value: "department", label: "Отдел", count: decisions },
-                ]}
-              />
+      <div className="flex flex-col gap-3">
+        <PageTitle
+          title="Задачи"
+          actions={
+            department ? (
               <Tooltip label="Новая задача — своим людям" keys={view === "mine" ? ["N"] : undefined} side="bottom">
                 <Button size="sm" icon={<Plus size={16} />} onClick={openGive} data-testid="desk-new-task-open">
                   Новая задача
                 </Button>
               </Tooltip>
-            </>
-          ) : undefined
-        }
-      />
+            ) : undefined
+          }
+        />
+        {/* his own orders or his department's work: the screen's own switch, right under the title —
+            the director's «Мои · Отделы · Все» in his hand (D-233, D-240) */}
+        {department ? (
+          <div className="flex">
+            <SegmentTabs<HeadView>
+              aria-label="Мои дела или отдел"
+              size="lg"
+              value={view}
+              onChange={setView}
+              items={[
+                { value: "mine", label: "Мои дела", count: mineWaiting, icon: <DeskIcon name="mine" size={18} /> },
+                { value: "department", label: "Отдел", count: decisions, icon: <DeskIcon name="departments" size={18} /> },
+              ]}
+            />
+          </div>
+        ) : null}
+      </div>
 
       {view === "department" && department ? (
         rowsFailed && !lane ? (
@@ -350,6 +362,10 @@ function HeadMine({
     },
   ];
   const groups: Group<TaskWithPeople>[] = sections.map((section) => ({ key: section.key, title: section.title, tone: section.tone, rows: section.tasks }));
+  const avatars = useAvatars();
+  const emptyWords = (
+    <p className="px-1 py-6 text-[14px] leading-5 text-muted">{tab === "new" ? "Новых поручений нет" : tab === "working" ? "В работе ничего нет" : "Закрытых пока нет"}</p>
+  );
 
   return (
     <>
@@ -363,28 +379,66 @@ function HeadMine({
       </Toolbar>
       <ViewTransition update={SWITCH_SWAP} default="none">
         <div data-desk-tasks="" data-testid="desk-head-mine">
-          <DataGrid<TaskWithPeople>
-            aria-label="Мои дела"
-            columns={columns}
-            groups={groups}
-            rowKey={(task) => task.id}
-            selectedKey={openId ?? selected}
-            onSelect={(task) => setSelected(task.id)}
-            onActivate={(task) => openTask(task.id)}
-            onRowClick={(task) => openTask(task.id)}
-            empty={
-              <p className="px-1 py-6 text-[14px] leading-5 text-muted">
-                {tab === "new" ? "Новых поручений нет" : tab === "working" ? "В работе ничего нет" : "Закрытых пока нет"}
-              </p>
-            }
-          />
+          {tab === "closed" ? (
+            <DataGrid<TaskWithPeople>
+              aria-label="Мои дела"
+              columns={columns}
+              groups={groups}
+              rowKey={(task) => task.id}
+              selectedKey={openId ?? selected}
+              onSelect={(task) => setSelected(task.id)}
+              onActivate={(task) => openTask(task.id)}
+              onRowClick={(task) => openTask(task.id)}
+              empty={emptyWords}
+            />
+          ) : (
+            // his open orders as the director's cards (D-240): who issued it in the face's place — they
+            // are all his own — and his move at the foot, always in sight
+            <TaskCards
+              aria-label="Мои дела"
+              groups={groups}
+              selectedKey={openId ?? selected}
+              onSelect={(task) => setSelected(task.id)}
+              onOpen={(task) => openTask(task.id)}
+              highlightKey={null}
+              empty={emptyWords}
+              rows={NO_BOARD}
+              reasons={NO_REASONS}
+              receipts={undefined}
+              now={now}
+              meId={me.userId}
+              archivedIds={NONE}
+              panelOpen={Boolean(openId)}
+              picked={NONE}
+              avatars={avatars}
+              goneIds={NONE}
+              drafts={NONE}
+              pickable={false}
+              faceOf={(task) => ({ id: task.author_id, name: task.author?.full_name })}
+              stageWordOf={(task) => statusWord(task, "employee", now)}
+              noteOf={(task) => {
+                const doer = delegates.get(task.id);
+                return doer ? `делает ${shortName(doer.assignee?.full_name)}` : null;
+              }}
+              ownMoves={(task) => {
+                const move = ownMainMove(task, doingOf(task.id) !== null);
+                return move ? <MiniButton label={move === "accept" ? "Принял" : "Выполнено"} main onPress={() => controls.press(move, task)} testId={`desk-own-${move}`} /> : null;
+              }}
+              onPick={() => undefined}
+              movesOf={() => []}
+              onMove={() => undefined}
+              menuOf={menuOf}
+            />
+          )}
         </div>
       </ViewTransition>
       {controls.sheets}
       {openId && own.some((task) => task.id === openId) ? (
-        <InPanel panelKey={`own:${openId}`} onClose={closeTask}>
+        // under the cards, as the director's (D-233)
+        <InPanel panelKey={`own:${openId}`} onClose={closeTask} side="bottom">
           <HeadOwnPanel
             key={openId}
+            wide
             taskId={openId}
             me={me}
             actions={actions}
@@ -502,6 +556,21 @@ function HeadDepartment({
   const keysOf = (task: TaskWithPeople) => (quiet.has(task.id) ? [] : rowKeys(task, { request: Boolean(byId.get(task.id)?.time_request) }));
   const menuOf = (task: TaskWithPeople): MenuItem[] => acts.menu(task, { onOpenRow: () => openTask(task.id) });
 
+  // who issued: the head himself, a head above, the director (seen, not run)
+  const issuerOf = (task: TaskWithPeople) => (task.author_id === me.userId ? "Вы" : shortName(task.author?.full_name) || "—");
+  const onMove = (move: Move, task: TaskWithPeople, target?: HTMLElement) => {
+    if (move.held) return;
+    setSelected(task.id);
+    acts.press(move.action, task, target ? { at: target } : undefined);
+  };
+  const emptyWords = !lane ? (
+    <p className="px-1 py-6 text-[14px] leading-5 text-muted">Загружаю задачи отдела…</p>
+  ) : (
+    <p className="px-1 py-6 text-[14px] leading-5 text-muted">
+      {tab === "yours" ? "Ваших решений ничего не ждёт" : tab === "working" ? "У отдела нет открытых задач — «Новая задача» сверху" : "Закрытых пока нет"}
+    </p>
+  );
+
   const { columns, tight } = taskColumns({
     shown,
     archived: NO_TASKS,
@@ -520,17 +589,12 @@ function HeadDepartment({
     avatars,
     goneIds,
     drafts: NONE,
-    // who issued: the head himself, a head above, the director (seen, not run)
-    issuer: (task) => (task.author_id === me.userId ? "Вы" : shortName(task.author?.full_name) || "—"),
+    issuer: issuerOf,
     pickable: false,
     quietIds: quiet,
     onPick: () => undefined,
     movesOf,
-    onMove: (move, task, target) => {
-      if (move.held) return;
-      setSelected(task.id);
-      acts.press(move.action, task, target ? { at: target } : undefined);
-    },
+    onMove,
     menuOf: (task) => {
       setSelected(task.id);
       return menuOf(task);
@@ -591,33 +655,64 @@ function HeadDepartment({
       </Toolbar>
       <ViewTransition update={SWITCH_SWAP} default="none">
         <div ref={gridBox} data-desk-tasks="" data-testid="desk-head-department">
-          <DataGrid<TaskWithPeople>
-            aria-label="Отдел"
-            columns={columns}
-            groups={groups}
-            rowKey={(task) => task.id}
-            selectedKey={openId ?? selected}
-            onSelect={(task) => setSelected(task.id)}
-            onActivate={(task) => openTask(task.id)}
-            onRowClick={(task) => openTask(task.id)}
-            onKey={onKey}
-            empty={
-              !lane ? (
-                <p className="px-1 py-6 text-[14px] leading-5 text-muted">Загружаю задачи отдела…</p>
-              ) : (
-                <p className="px-1 py-6 text-[14px] leading-5 text-muted">
-                  {tab === "yours" ? "Ваших решений ничего не ждёт" : tab === "working" ? "У отдела нет открытых задач — «Новая задача» сверху" : "Закрытых пока нет"}
-                </p>
-              )
-            }
-          />
+          {tab === "closed" ? (
+            <DataGrid<TaskWithPeople>
+              aria-label="Отдел"
+              columns={columns}
+              groups={groups}
+              rowKey={(task) => task.id}
+              selectedKey={openId ?? selected}
+              onSelect={(task) => setSelected(task.id)}
+              onActivate={(task) => openTask(task.id)}
+              onRowClick={(task) => openTask(task.id)}
+              onKey={onKey}
+              empty={emptyWords}
+            />
+          ) : (
+            // the department's open work as the director's cards (D-240), in the head's hand: no marks,
+            // the director's orders to his people quiet
+            <TaskCards
+              aria-label="Отдел"
+              groups={groups}
+              selectedKey={openId ?? selected}
+              onSelect={(task) => setSelected(task.id)}
+              onOpen={(task) => openTask(task.id)}
+              highlightKey={null}
+              empty={emptyWords}
+              onKey={onKey}
+              rows={byId}
+              reasons={reasons}
+              receipts={receipts.data}
+              now={now}
+              meId={me.userId}
+              archivedIds={NONE}
+              panelOpen={panel.isOpen}
+              picked={NONE}
+              avatars={avatars}
+              goneIds={goneIds}
+              drafts={NONE}
+              issuer={issuerOf}
+              byReason={group === "reason"}
+              pickable={false}
+              quietIds={quiet}
+              onPick={() => undefined}
+              movesOf={movesOf}
+              onMove={onMove}
+              menuOf={(task) => {
+                setSelected(task.id);
+                return menuOf(task);
+              }}
+            />
+          )}
         </div>
       </ViewTransition>
       {acts.node}
       {openId && byId.has(openId) ? (
-        <InPanel panelKey={`task:${openId}`} onClose={closeTask}>
+        // under the cards, as the director's (D-233)
+        <InPanel panelKey={`task:${openId}`} onClose={closeTask} side="bottom">
           <TaskPanel
             key={openId}
+            wide
             taskId={openId}
             me={me}
             row={row}

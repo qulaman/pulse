@@ -91,9 +91,11 @@ const OWN_GROUP = "own";
  * The screen's frame while the lists land: the head, the moment (the archive has none), the tool
  * bar, then the open tasks' cards — or the archive's rows (`cards={false}`).
  */
-export function TasksSkeleton({ moment = true, cards = moment }: { moment?: boolean; cards?: boolean }) {
-  // a company with departments has «Мои · Отделы · Все» under the title: the line keeps its room (D-233)
-  const lanes = useSyncExternalStore(subscribeFrame, readLanes, () => false);
+export function TasksSkeleton({ moment = true, cards = moment, lanes: always = false }: { moment?: boolean; cards?: boolean; lanes?: boolean }) {
+  // a company with departments has «Мои · Отделы · Все» under the title: the line keeps its room
+  // (D-233); a head's screen always has its «Мои дела · Отдел» there (`lanes`, D-240)
+  const remembered = useSyncExternalStore(subscribeFrame, readLanes, () => false);
+  const lanes = always || remembered;
   return (
     <DeskPage width="full">
       <div className="flex flex-col gap-3">
@@ -659,14 +661,16 @@ function TasksView({
     };
     return { active, onClick: press };
   };
+  // zero is no news, so no counter (D-240) — «В работе 0 · Сегодня 0» only made the line longer;
+  // the one whose filter is on stays, so that it can be taken off
   const counters: MomentCounter[] = [
     { key: "working", label: "В работе", value: counts.working, ...tile("working") },
-    // the untaken apart from the taken, in plain ink; zero is no news, so no counter
-    ...(counts.untaken > 0 ? [{ key: "untaken", label: "Не приняты", value: counts.untaken, ...tile("untaken") }] : []),
+    // the untaken apart from the taken, in plain ink
+    { key: "untaken", label: "Не приняты", value: counts.untaken, ...tile("untaken") },
     { key: "today", label: "Сегодня", value: counts.today, ...tile("today") },
     { key: "overdue", label: "Просрочено", value: counts.overdue, ...tile("overdue") },
     { key: "held", label: "Отложены", value: counts.held, ...tile("held") },
-  ];
+  ].filter((counter) => counter.value > 0 || counter.active);
 
   const closedLoaded = all.filter((task) => task.status === "done" || task.status === "revoked" || task.status === "declined").length;
   const declinedLoaded = all.filter((task) => task.status === "declined").length;
@@ -935,6 +939,8 @@ function TasksView({
               goneIds={goneIds}
               drafts={drafts}
               issuer={whose === "mine" ? null : (task) => issuerWord(task, me.userId)}
+              // under «Просрочено» or «Отказы» a card does not say that word again (D-240)
+              byReason={group === "reason"}
               onPick={(id) => {
                 pickOne(id);
                 setSelected(id);

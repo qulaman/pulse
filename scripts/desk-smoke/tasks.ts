@@ -325,17 +325,23 @@ export async function checkTasks(ctx: Ctx) {
   const hero = await page.getByTestId("desk-moment").count();
   record("задачи: «Момент» вместо плиток — один итог", hero === 1 && tiles === 0, `героев ${hero}, плиток ${tiles}`);
   const counters = await page.getByTestId("desk-moment-counters").locator("button").count();
-  record("задачи: вторичные счётчики героя — фильтры", counters === 4, `счётчиков ${counters}`);
+  // a counter with nothing to count is not drawn (D-240): from none to all five
+  record("задачи: вторичные счётчики героя — фильтры, нули не рисуются", counters <= 5 && (await page.getByTestId("desk-moment-counters").locator("button").allInnerTexts()).every((text) => !/\s0$/.test(text.trim())), `счётчиков ${counters}`);
   await ctx.shot("tasks");
 
   // a counter is a filter: «Просрочено» writes ?due=overdue, again — takes it off; the tab comes back
   const firstTab = await page.locator('[role="tab"][aria-selected="true"]').first().getAttribute("data-testid");
-  await page.getByTestId("moment-overdue").click();
-  await page.waitForTimeout(400);
-  const dueOn = new URL(page.url()).searchParams.get("due");
-  await page.getByTestId("moment-overdue").click();
-  await page.waitForTimeout(400);
-  record("задачи: счётчик героя ставит и снимает фильтр", dueOn === "overdue" && !new URL(page.url()).searchParams.get("due"), `?due=${dueOn}`);
+  // nothing overdue — no «Просрочено» to press (D-240)
+  if ((await page.getByTestId("moment-overdue").count()) > 0) {
+    await page.getByTestId("moment-overdue").click();
+    await page.waitForTimeout(400);
+    const dueOn = new URL(page.url()).searchParams.get("due");
+    await page.getByTestId("moment-overdue").click();
+    await page.waitForTimeout(400);
+    record("задачи: счётчик героя ставит и снимает фильтр", dueOn === "overdue" && !new URL(page.url()).searchParams.get("due"), `?due=${dueOn}`);
+  } else {
+    skip("задачи: счётчик героя ставит и снимает фильтр", "просроченных нет — счётчика нет");
+  }
   if (firstTab) await page.getByTestId(firstTab).click();
   await page.waitForTimeout(400);
 

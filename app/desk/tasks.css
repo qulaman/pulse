@@ -305,7 +305,7 @@
       }
     }
 
-    .tasks-card {
+    .tasks-tile {
       position: relative;
       display: flex;
       flex-direction: column;
@@ -313,7 +313,7 @@
       min-width: 0;
       min-height: 0;
       overflow: clip;
-      padding: 12px 14px 14px;
+      padding: 12px 14px 12px;
       border-radius: 12px;
       background: var(--raise);
       box-shadow: var(--shadow-card);
@@ -357,22 +357,19 @@
       }
     }
 
-    /* the stage by its ring and its word; the mark and «⋯» come under the hand */
+    /* who holds it, first; the marks; the tick and «⋯» come under the hand */
     .tasks-card-top {
       display: flex;
       align-items: center;
       gap: 6px;
       min-height: 24px;
-    }
-    .tasks-card-stage {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: var(--ink-2);
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 16px;
+
+      .tasks-face-name {
+        color: var(--ink-2);
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 18px;
+      }
     }
     .tasks-card-tools {
       display: flex;
@@ -395,13 +392,13 @@
         opacity: 1;
       }
     }
-    .tasks-card:is(:hover, [aria-selected="true"]) .tasks-card-tools :is(.tasks-pick, [data-testid="desk-row-more"]) {
+    .tasks-tile:is(:hover, [aria-selected="true"]) .tasks-card-tools :is(.tasks-pick, [data-testid="desk-row-more"]) {
       opacity: 1;
     }
 
     .tasks-card-title {
       display: -webkit-box;
-      margin-top: 8px;
+      margin-top: 6px;
       overflow: hidden;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 3;
@@ -412,76 +409,128 @@
       letter-spacing: -0.01em;
       overflow-wrap: anywhere;
     }
-    .tasks-card[data-quiet] .tasks-card-title {
+    .tasks-tile[data-quiet] .tasks-card-title {
       color: color-mix(in srgb, var(--ink) 70%, transparent);
     }
-    /* what waits in the task's words: it takes what is left of the square and gives way first */
-    .tasks-card-said {
-      flex: 1 1 0;
-      min-height: 0;
+    /* the stage by its ring, and beside it what is new about the task (`cardWords`) */
+    .tasks-card-fact {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
       margin-top: 6px;
-      overflow: hidden;
       color: var(--ink-2);
-      font-size: 13px;
+      font-size: 12px;
+      font-weight: 500;
       line-height: 18px;
 
-      p {
-        display: -webkit-box;
-        overflow: hidden;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 2;
-        overflow-wrap: anywhere;
-      }
-      .tasks-card-issuer {
-        -webkit-line-clamp: 1;
-        color: var(--ink-3);
-        font-size: 12px;
+      [data-late] {
+        color: var(--pencil);
       }
     }
+    /* somebody's words about it: one quiet line */
+    .tasks-card-said {
+      overflow: hidden;
+      color: var(--ink-3);
+      font-size: 12px;
+      line-height: 18px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* the foot: the deadline as a figure, and beside it the moves, one over another */
     .tasks-card-foot {
       display: flex;
       flex: none;
-      align-items: center;
+      align-items: flex-end;
       justify-content: space-between;
       gap: 8px;
-      min-height: 24px;
-      margin-top: 8px;
-
-      .tasks-face-name {
-        font-size: 13px;
-        font-weight: 500;
-        line-height: 18px;
-      }
+      min-height: 52px;
+      margin-top: auto;
+      padding-top: 6px;
     }
-    .tasks-card-due {
-      flex: none;
-      max-width: 60%;
+    .tasks-card-when {
+      display: flex;
+      min-width: 0;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .tasks-card-day {
       overflow: hidden;
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 16px;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-size: 12px;
-      line-height: 16px;
     }
-    /* the card's two moves: a line of their own over its foot, under the hand and on the chosen
-       card — the words above give way, the person and the deadline stay put (D-194) */
+    /* the hour, read from across the room — as on the tiles of «Сегодня» (D-232) */
+    .tasks-card-figure {
+      color: var(--ink);
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 30px;
+      letter-spacing: -0.04em;
+      white-space: nowrap;
+    }
+    /* a missed deadline is the one colour a card may carry (D-158) */
+    .tasks-card-when[data-overdue] :is(.tasks-card-figure, .tasks-card-day) {
+      color: var(--pencil);
+    }
+    .tasks-card-when[data-quiet] .tasks-card-figure {
+      color: var(--ink-3);
+    }
+    .tasks-card-nodue {
+      color: var(--ink-3);
+      font-size: 13px;
+      line-height: 24px;
+
+      &[data-urgent] {
+        color: var(--ink);
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 30px;
+        letter-spacing: -0.03em;
+      }
+    }
+
+    /* the moves: the reason's own stands at the foot of a card that waits for the director, always;
+       the second one — and both on a card that does not wait — come under the hand and on the chosen
+       card. They stand beside the deadline, never over it or the person (D-194) */
     .tasks-card-moves {
-      display: none;
+      display: flex;
       flex: none;
-      margin: 6px -4px 0;
+      max-width: 62%;
+      margin: 0 -4px -2px 0;
 
       [data-testid="desk-moves"] {
+        flex-direction: column-reverse;
+        align-items: flex-end;
         gap: 4px;
+        min-width: 0;
+        max-width: 100%;
       }
-      .desk-mini {
-        height: 28px;
+      .desk-mini,
+      [data-testid^="move-"] {
+        display: none;
+        max-width: 100%;
+        height: 24px;
         padding: 0 10px;
+        overflow: hidden;
         border-radius: 6px;
         font-size: 12px;
+        text-overflow: ellipsis;
+      }
+      &[data-waits] [data-testid="desk-moves"] > :first-child {
+        display: inline-flex;
       }
     }
-    .tasks-card:hover .tasks-card-moves,
-    .tasks-card-moves[data-chosen] {
-      display: block;
+    .tasks-tile:hover .tasks-card-moves [data-testid="desk-moves"] > *,
+    .tasks-card-moves[data-chosen] [data-testid="desk-moves"] > * {
+      display: inline-flex;
+    }
+    .tasks-tile:hover .tasks-card-moves:not([data-waits]) [data-testid="desk-moves"] > *,
+    .tasks-tile:hover .tasks-card-moves[data-waits] [data-testid="desk-moves"] > :not(:first-child) {
       animation: tasks-card-moves-in 140ms var(--ease-snap) both;
     }
   }
@@ -514,6 +563,8 @@
     flex: 1;
     /* the task keeps a column as wide as it reads (760 px of words); the thread takes the rest */
     grid-template-columns: minmax(0, min(50%, calc(var(--gutter) + 760px + var(--wide-in)))) minmax(0, 1fr);
+    /* one line as tall as the panel: each half scrolls inside it, never the panel under them */
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
 
     /* each half scrolls by itself: what sticks in the panel beside the screen (the answer field,
@@ -555,6 +606,11 @@
     .tasks-topbar {
       padding-right: 0;
     }
+  }
+  /* until its edge is dragged the panel is as tall as the task (D-240): the thread's half asks for
+     no height of its own — it takes the task's and scrolls inside it */
+  [data-testid="desk-panel"][data-auto] .tasks-wide > .tasks-wide-thread {
+    contain: size;
   }
   /* the marked rows' bar: glass that floats over the table's foot */
   .tasks-bulk {

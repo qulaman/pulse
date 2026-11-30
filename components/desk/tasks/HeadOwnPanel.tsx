@@ -154,6 +154,7 @@ export function HeadOwnPanel({
   branch,
   controls,
   onOpenTask,
+  wide = false,
 }: {
   taskId: string;
   me: Me;
@@ -164,6 +165,8 @@ export function HeadOwnPanel({
   branch: ReadonlySet<string>;
   controls: Controls;
   onOpenTask: (id: string) => void;
+  /** the panel under the cards (D-233, D-240): the task on the left, its thread on the right */
+  wide?: boolean;
 }) {
   const { task, messages } = useTaskThread(taskId);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
@@ -171,12 +174,14 @@ export function HeadOwnPanel({
   const data = task.data;
   if (!data) {
     const load = loadStateOf(task);
+    // under the cards the sheet has no margins of its own: the words bring them
+    const edge = wide ? "px-7 pt-4" : "";
     return load.kind === "failed" ? (
-      <div className="pr-9" data-testid="desk-own-panel">
+      <div className={`pr-9 ${edge}`} data-testid="desk-own-panel">
         <LoadFailure what="задачу" offline={load.offline} busy={task.isFetching} onRetry={() => void task.refetch()} />
       </div>
     ) : (
-      <SkeletonGroup className="flex flex-col gap-3 pr-9">
+      <SkeletonGroup className={`flex flex-col gap-3 pr-9 ${edge} ${wide ? "max-w-[640px]" : ""}`}>
         <Bone h={28} w="60%" />
         <Bone h={24} />
         <Bone h={48} />
@@ -188,8 +193,9 @@ export function HeadOwnPanel({
   const menu = ownMenu(data, { me, branch, doing, press: controls.press, canPass: controls.canPass(data), onTakeBack: (id) => actions.revoke(id) });
   const said = (messages.data ?? []).filter((message) => message.type === "text" || message.type === "voice" || message.type === "photo").length;
 
-  return (
-    <div className="flex flex-col" data-testid="desk-own-panel" data-task-id={taskId}>
+  // the task itself: its head, the holder's keys, what it is about
+  const about = (
+    <>
       <header className="tasks-head">
         <div className="tasks-topbar flex min-h-8 items-center gap-3 pr-11">
           <span className="tasks-stage desk-label min-w-0 truncate uppercase text-muted" data-testid="desk-own-stage">
@@ -251,7 +257,11 @@ export function HeadOwnPanel({
           ) : null}
         </div>
       ) : null}
-
+    </>
+  );
+  // the thread and the answer field
+  const thread = (
+    <>
       <h3 className="tasks-thread-head desk-label flex items-center gap-2 uppercase">
         <MessagesSquare aria-hidden size={14} className="tasks-ico" />
         Переписка
@@ -267,6 +277,22 @@ export function HeadOwnPanel({
           <DeskComposer taskId={data.id} me={me} actions={actions} placeholder="Написать…" />
         )}
       </div>
+    </>
+  );
+
+  if (wide) {
+    return (
+      // under the cards (D-233): two halves, each with its own scroll — as the director's panel
+      <div className="tasks-wide" data-testid="desk-own-panel" data-task-id={taskId}>
+        <div className="tasks-wide-main">{about}</div>
+        <div className="tasks-wide-thread">{thread}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col" data-testid="desk-own-panel" data-task-id={taskId}>
+      {about}
+      {thread}
     </div>
   );
 }
