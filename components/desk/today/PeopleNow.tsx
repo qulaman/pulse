@@ -239,6 +239,7 @@ export function PersonHome({
   person,
   row,
   tasks,
+  theirs = [],
   now,
   onGive,
   onOpenTask,
@@ -250,6 +251,11 @@ export function PersonHome({
   /** what the tile says about them; none while the team's load is unknown */
   row: PersonRow | null;
   tasks: readonly TaskWithPeople[];
+  /**
+   * The person's open tasks from their department (D-222): under the director's own, a quiet group
+   * per issuer — the circles show all the work, the director's lists stay his own (CONTRACT §4).
+   */
+  theirs?: readonly TaskWithPeople[];
   now: Date;
   onGive: (() => void) | null;
   onOpenTask: (id: string) => void;
@@ -260,6 +266,63 @@ export function PersonHome({
   const moves = usePersonMoves("today");
   const away = person.availability !== "active";
   const extra = row ? [row.report, row.push ? `${row.push} — задачи увидит, только открыв Pulse` : null].filter(Boolean).join(" · ") : "";
+  // a group per issuer, the most first: «Выдал: Марат»
+  const issued = new Map<string, { name: string; tasks: TaskWithPeople[] }>();
+  for (const task of theirs) {
+    const pile = issued.get(task.author_id) ?? { name: task.author?.full_name ?? "", tasks: [] };
+    pile.tasks.push(task);
+    issued.set(task.author_id, pile);
+  }
+  const issuers = [...issued.entries()].sort((a, b) => b[1].tasks.length - a[1].tasks.length || a[1].name.localeCompare(b[1].name, "ru"));
+  const taskList = (list: readonly TaskWithPeople[], quiet: boolean, testId: string) => (
+    <ul className="desk-list" data-testid={testId}>
+      {list.map((task) => {
+        const late = isOverdue(task, now);
+        const due = deadlineLabel(task, now);
+        return (
+          <li key={task.id}>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={(event) => {
+                if ((event.target as Element).closest("button, a")) return;
+                onOpenTask(task.id);
+              }}
+              onKeyDown={(event) => {
+                if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  onOpenTask(task.id);
+                }
+              }}
+              onContextMenu={(event) => onMenu(task, event)}
+              className="desk-row grid min-h-[46px] cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1"
+              data-testid="today-person-task"
+            >
+              <StatusGlyph status={task.status} overdue={late} size={16} />
+              <span className="min-w-0">
+                <span className={`block truncate text-[14px] leading-5 ${quiet ? "text-text/75" : ""}`} title={task.title}>
+                  {task.title}
+                </span>
+                <span className="block truncate text-[12px] leading-4 text-muted">
+                  {DESK_STATUS_LABEL[task.status].toLowerCase()}
+                  {" · "}
+                  <When overdue={late}>{due.text}</When>
+                  {` · дана ${humanAqtobe(new Date(task.created_at), now)}`}
+                </span>
+              </span>
+              <MenuButton
+                items={menuOf(task)}
+                label="Все действия"
+                className="flex h-8 w-8 items-center justify-center rounded-[2px] text-[16px] leading-none text-muted hover:bg-surface-2 hover:text-text"
+              >
+                ⋯
+              </MenuButton>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
     <div className="flex flex-col gap-3" data-testid="today-person-panel">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -285,55 +348,17 @@ export function PersonHome({
         {tasks.length === 0 ? (
           <p className="py-[7px] text-[13px] leading-5 text-muted">{onGive ? "Открытых задач нет — «Дать задачу» или T" : "Открытых задач нет"}</p>
         ) : (
-          <ul className="desk-list" data-testid="today-person-tasks">
-            {tasks.map((task) => {
-              const late = isOverdue(task, now);
-              const due = deadlineLabel(task, now);
-              return (
-                <li key={task.id}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={(event) => {
-                      if ((event.target as Element).closest("button, a")) return;
-                      onOpenTask(task.id);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-                        event.preventDefault();
-                        onOpenTask(task.id);
-                      }
-                    }}
-                    onContextMenu={(event) => onMenu(task, event)}
-                    className="desk-row grid min-h-[46px] cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1"
-                    data-testid="today-person-task"
-                  >
-                    <StatusGlyph status={task.status} overdue={late} size={16} />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[14px] leading-5" title={task.title}>
-                        {task.title}
-                      </span>
-                      <span className="block truncate text-[12px] leading-4 text-muted">
-                        {DESK_STATUS_LABEL[task.status].toLowerCase()}
-                        {" · "}
-                        <When overdue={late}>{due.text}</When>
-                        {` · дана ${humanAqtobe(new Date(task.created_at), now)}`}
-                      </span>
-                    </span>
-                    <MenuButton
-                      items={menuOf(task)}
-                      label="Все действия"
-                      className="flex h-8 w-8 items-center justify-center rounded-[2px] text-[16px] leading-none text-muted hover:bg-surface-2 hover:text-text"
-                    >
-                      ⋯
-                    </MenuButton>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          taskList(tasks, false, "today-person-tasks")
         )}
       </section>
+      {issuers.map(([authorId, pile]) => (
+        <section key={authorId} className="flex flex-col gap-1" data-testid="today-person-theirs">
+          <SectionLabel count={pile.tasks.length}>
+            <span className="font-normal text-muted">Выдал: {shortName(pile.name) || "руководитель"}</span>
+          </SectionLabel>
+          {taskList(pile.tasks, true, "today-person-theirs-list")}
+        </section>
+      ))}
       {moves.node}
     </div>
   );

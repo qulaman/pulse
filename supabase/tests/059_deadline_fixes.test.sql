@@ -7,7 +7,7 @@
 -- Own fixtures: company A — director DA, manager MA, employee EA; company B — director DB.
 -- Counts are scoped to this file's tasks: dev holds other people's tasks and queues.
 begin;
-select plan(31);
+select plan(32);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures
@@ -271,11 +271,18 @@ select throws_ok(
   'P0001', 'forbidden_field_update',
   'the manager who gave the task does not rewrite its deadline'
 );
-select lives_ok(
+-- the words belong to whoever runs the task (D-222): the manager who gave a task of the
+-- director's lane does not run it
+select throws_ok(
   $$ update tasks set title = 'pgtap-059 От руководителя, уточнено' where id = '05900000-0000-0000-0000-000000000005' $$,
-  'the author still edits the words'
+  'P0001', 'forbidden_field_update',
+  'the manager who gave a task he does not run does not rewrite its words'
 );
 set local request.jwt.claims = '{"sub":"05900000-0000-0000-0000-0000000000a1","role":"authenticated"}';
+select lives_ok(
+  $$ update tasks set title = 'pgtap-059 От руководителя, уточнено' where id = '05900000-0000-0000-0000-000000000005' $$,
+  'the director, who runs it, does'
+);
 select throws_ok(
   $$ update tasks set deadline = now() + interval '5 day' where id = '05900000-0000-0000-0000-000000000006' $$,
   'P0001', 'forbidden_field_update',

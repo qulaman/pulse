@@ -220,6 +220,15 @@ describe("grouping", () => {
     expect(groupOf("working", "person")).toBe("person");
   });
 
+  it("the departments' lane opens by the department, «Все» offers it last, «Мои» never (D-224)", () => {
+    expect(groupChoices("working", "departments").map((c) => c.value)).toEqual(["department", "due", "reason", "person"]);
+    expect(groupOf("working", null, "departments")).toBe("department");
+    expect(groupChoices("closed", "all").map((c) => c.value)).toEqual(["due", "person", "department"]);
+    expect(groupOf("working", "department", "all")).toBe("department");
+    expect(groupOf("working", "department", "mine")).toBe("due");
+    expect(groupChoices("working").some((c) => c.value === "department")).toBe(false);
+  });
+
   it("«Ждут вас» by the reason keeps the queue's order; by the person the loudest person first", () => {
     const review = row("r", { status: "pending_review", assignee_id: "p2", assignee: { full_name: "Ерлан Сапаров" } });
     const late = row("o", { deadline: at("2026-11-01T10:00:00Z") });

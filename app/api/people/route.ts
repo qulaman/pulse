@@ -19,7 +19,8 @@ const BodySchema = z.strictObject({
   position: z.string().trim().max(120).optional(),
   phone: z.string().trim().refine(phoneLooksRight).optional(),
   aliases: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
-  manager_id: z.guid().nullable().optional(), // guid: seed ids are not RFC-4122
+  /** the department the person joins (D-221); whom they answer to follows from it */
+  department_id: z.guid().nullable().optional(), // guid: seed ids are not RFC-4122
   /** A list repeats a row whose answer was lost: the same id gets the same card back. */
   client_request_id: z.guid().optional(),
 });
@@ -51,17 +52,17 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     const earlier = await madeBefore(service, profile.companyId, body.client_request_id);
     if (earlier) return apiOk({ id: earlier, aliases: [], namesakes: [] });
 
-    // the insert below runs under the service role: a manager id from the body must be a person
-    // of this company, or the card would point into another one (principle 6)
-    if (body.manager_id) {
-      const { data: manager, error } = await service
-        .from("profiles")
+    // the insert below runs under the service role: a department from the body must be one of
+    // this company, or the card would point into another one (principle 6)
+    if (body.department_id) {
+      const { data: department, error } = await service
+        .from("departments")
         .select("id")
-        .eq("id", body.manager_id)
+        .eq("id", body.department_id)
         .eq("company_id", profile.companyId)
         .maybeSingle();
-      if (error) throw new Error(`manager lookup failed: ${error.message}`);
-      if (!manager) return apiError(400, "validation_error", "Руководитель не найден");
+      if (error) throw new Error(`department lookup failed: ${error.message}`);
+      if (!department) return apiError(400, "validation_error", "Отдел не найден");
     }
 
     const created = await service.auth.admin.createUser({
@@ -95,7 +96,7 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
       role: body.role,
       position: body.position ?? null,
       aliases,
-      manager_id: body.manager_id ?? null,
+      ...(body.department_id ? { department_id: body.department_id } : {}),
       client_request_id: body.client_request_id ?? null,
     });
 

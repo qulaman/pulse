@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 
+import { RosterViewSwitch, StructureList, type RosterView } from "@/components/people/StructureList";
 import { Chip } from "@/components/ui/Chip";
 import { canEditPerson, type Who } from "@/lib/people/access";
+import { useDepartments } from "@/lib/people/org-queries";
 import type { Health } from "@/lib/push/health";
 import { AVAILABILITY_LABEL, ROLE_LABEL, type Person, type Role } from "@/lib/people/queries";
 import { textHas } from "@/lib/people/search";
@@ -85,6 +87,9 @@ function Line({ person, editable, me, push }: { person: Person; editable: boolea
  * person's editor directly — role, card, password. The load board stays on «Команда».
  */
 export function TeamRoster({ people, me, push }: { people: Person[]; me: Who | null; push?: Map<string, Health> }) {
+  // «Список» or «Структура» (D-221): the departments are read only when the structure is asked for
+  const [view, setView] = useState<RosterView>("list");
+  const departments = useDepartments(view === "structure");
   const [query, setQuery] = useState("");
   const searchField = useRef<HTMLInputElement>(null);
   const holdSearch = useSearchHold(searchField, query);
@@ -105,9 +110,26 @@ export function TeamRoster({ people, me, push }: { people: Person[]; me: Who | n
   const inactive = people.filter((p) => !p.is_active && matches(p, q));
   const editable = (p: Person) => (me ? canEditPerson(me, p) : false);
 
+  if (view === "structure") {
+    return (
+      <div className="mt-3">
+        <RosterViewSwitch value={view} onChange={setView} />
+        <StructureList
+          people={people}
+          departments={departments.data}
+          failed={departments.isLoadingError}
+          loading={departments.isLoading}
+          // the secretary's tap opens the editor, as on the list (D-104); a director's card is not hers to open
+          hrefOf={(person) => (editable(person) ? `/people/${person.id}/edit` : null)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="mt-3">
-      <label className="relative block">
+      <RosterViewSwitch value={view} onChange={setView} />
+      <label className="relative mt-3 block">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="7" />

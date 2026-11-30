@@ -95,6 +95,7 @@ export async function opsRpc<Name extends keyof Rpcs>(
 export const OPS_EXPORT_TABLES: readonly string[] = [
   "companies",
   "profiles",
+  "departments",
   "tasks",
   "task_messages",
   "task_reactions",

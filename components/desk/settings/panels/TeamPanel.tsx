@@ -8,6 +8,7 @@ import { RatingRules, ShopRules } from "@/components/desk/points/Rules";
 import { GroupLink, GroupNote, SettingRow, SettingsGroup, TimeInput } from "@/components/desk/settings/form";
 import { Popover } from "@/components/desk/ui/Popover";
 import { Switch } from "@/components/desk/ui/Switch";
+import { Select } from "@/components/desk/ui/Toolbar";
 import { useDraft } from "@/components/settings/draft";
 import { Button } from "@/components/ui/Button";
 import { Calendar } from "@/components/ui/datetime/Calendar";
@@ -21,6 +22,9 @@ type Report = CompanySettings["daily_report"];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"] as const;
+
+/** The departments' threshold (D-224): 0 — never said, up to two working weeks. */
+const OVERDUE_DAYS = Array.from({ length: 15 }, (_, days) => days);
 
 /** «21 мар, сб»; another year than this one is written out. */
 function holidayLabel(ymd: Ymd, thisYear: number): string {
@@ -195,6 +199,38 @@ export function TeamPanel({ director }: { director: boolean }) {
             changed={draft.morning_brief.enabled !== server.morning_brief.enabled}
           >
             <Switch id="ctl-morning-brief" label="Утренняя сводка сотрудникам" checked={draft.morning_brief.enabled} onChange={(enabled) => update({ morning_brief: { enabled } })} />
+          </SettingRow>
+        </SettingsGroup>
+      ) : null}
+
+      {director ? (
+        <SettingsGroup
+          id="departments"
+          title="Отделы"
+          about="Задачи, которые раздают руководители отделов, вас не тревожат: вы видите их, когда заходите сами. Исключение — давняя просрочка."
+          action={<GroupLink href="/desk/team?view=structure">Структура</GroupLink>}
+        >
+          <SettingRow
+            id="departments-overdue"
+            label="Просрочка в отделах"
+            hint="Одна строка в ваших сводках: «В отделах: 2 просрочены больше 2 дней». Дни — рабочие, по календарю ежедневного отчёта"
+            htmlFor="ctl-departments-overdue"
+            changed={draft.departments.overdue_days !== server.departments.overdue_days}
+          >
+            <span className="text-[13px] text-muted">показывать директору</span>
+            <Select
+              id="ctl-departments-overdue"
+              value={String(draft.departments.overdue_days)}
+              onChange={(event) => update({ departments: { overdue_days: Number(event.target.value) } })}
+              aria-label="Просрочка в отделах: показывать директору"
+              data-testid="departments-overdue"
+            >
+              {OVERDUE_DAYS.map((days) => (
+                <option key={days} value={String(days)}>
+                  {days === 0 ? "не показывать" : `через ${days} ${pluralRu(days, ["рабочий день", "рабочих дня", "рабочих дней"])}`}
+                </option>
+              ))}
+            </Select>
           </SettingRow>
         </SettingsGroup>
       ) : null}

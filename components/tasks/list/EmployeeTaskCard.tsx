@@ -7,6 +7,7 @@ import { Note, RevokedNote, TimeRequestNote, TranscriptSpoiler } from "@/compone
 import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
+import { bossText, delegateStage, holderByline, type Delegate } from "@/lib/tasks/issued";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { statusWord } from "@/lib/tasks/overview";
 import type { ReactionCode } from "@/lib/points/reactions";
@@ -35,6 +36,8 @@ export function EmployeeTaskCard({
   onAction,
   reaction = null,
   reactionPoints = null,
+  pass = false,
+  delegate = null,
 }: {
   task: TaskWithPeople;
   row: BoardTask | undefined;
@@ -47,6 +50,10 @@ export function EmployeeTaskCard({
   reaction?: ReactionCode | null;
   /** What it brought, when points are on. */
   reactionPoints?: number | null;
+  /** A head holding the task may pass it down (D-223): «Передать…» in place of «Уточнить». */
+  pass?: boolean;
+  /** The head passed it down: «делает Ерлан · в работе» in place of the keys (D-223). */
+  delegate?: Delegate | null;
 }) {
   const unread = row ? hasUnread(row, meId) : false;
   const closed = task.status === "done" || task.status === "revoked" || task.status === "declined";
@@ -78,11 +85,13 @@ export function EmployeeTaskCard({
           task={task}
           now={now}
           open={open}
-          // who gave it — the head of every card says it, as the Лента card and the task's screen do
+          // who gave it — the head of every card says it, as the Лента card and the task's screen do;
+          // a department's task says «от Марата» (D-222)
           person={task.author?.full_name ?? null}
+          byline={holderByline(task)}
           unread={unread}
           closed={closed}
-          word={statusWord(task, "employee", now)}
+          word={delegate ? (delegateStage(delegate) ?? statusWord(task, "employee", now)) : statusWord(task, "employee", now)}
           // a new task is the holder's move — amber like a return, never the brand colour (D-194)
           wordTone={task.status === "sent" || task.status === "rework" ? "warn" : undefined}
           attention={task.status === "sent"}
@@ -98,14 +107,15 @@ export function EmployeeTaskCard({
             while that comment is not the last word shown right under it (D-173: said once) */}
         {task.status === "rework" && !(last && lastText && last.sender_id !== meId) ? (
           <Note tone="warn" icon={<Icon name="rotate" size={15} />}>
-            {TEXT.reworkBanner}
+            {bossText(TEXT.reworkBanner, task)}
           </Note>
         ) : null}
-        {request ? <TimeRequestNote proposed={request.proposed} now={now} /> : null}
+        {request ? <TimeRequestNote proposed={request.proposed} now={now} boss={task} /> : null}
         {task.status === "revoked" ? <RevokedNote task={task} /> : null}
         {task.status === "declined" ? (
           <Note tone="danger" icon={<Icon name="hand" size={15} />}>
-            Отказ отправлен директору{suggested ? ` · вы предложили: ${suggested}` : ""}
+            {bossText("Отказ отправлен директору", task)}
+            {suggested ? ` · вы предложили: ${suggested}` : ""}
           </Note>
         ) : null}
 
@@ -117,7 +127,17 @@ export function EmployeeTaskCard({
 
       {/* the three buttons, the card's whole job (principle 2); handed-in work has none — its
           state word «на проверке» says it waits for the director */}
-      <EmployeeKeys status={task.status} onPress={(action) => onAction(action, task)} />
+      {delegate ? (
+        // passed down: the person doing it and the stage are the card's news; the keys step aside (D-223)
+        <p className="mt-4 flex min-h-[44px] items-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px] text-muted" data-testid="card-doing">
+          <Icon name="swap" size={16} />
+          <span className="min-w-0 truncate">
+            делает {shortName(delegate.assignee?.full_name) || "сотрудник"} · {delegateStage(delegate)}
+          </span>
+        </p>
+      ) : (
+        <EmployeeKeys status={task.status} pass={pass} onPress={(action) => onAction(action, task)} />
+      )}
 
       <CardFoot href={`/tasks/${task.id}`} />
     </CardShell>

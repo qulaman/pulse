@@ -34,6 +34,13 @@ export type CrewTask = {
   /** when a task held for the morning goes out (D-38, D-139) */
   sendAt?: string | null;
   href: string;
+  /**
+   * A department's task (D-222): the head gave it and runs it. It is the person's work — the circle
+   * is up with it — but none of the director's business: no badge, no red, no gold (D-224).
+   */
+  department?: boolean;
+  /** «от Марата» — who gave a department's task, as the person's card says it */
+  from?: string | null;
 };
 
 export type Ring = "idle" | "waiting" | "spinning" | "closed" | "broken" | "done" | "held";
@@ -86,14 +93,40 @@ export function toneFor(task: CrewTask): string {
 }
 
 /**
+ * A department's task on the director's screen (D-224): the stage it is at, never an alarm — a
+ * refusal, a deadline gone, work handed in are the head's to settle, so they colour nothing here.
+ */
+function quietRing(task: CrewTask): Ring {
+  if (task.status === "pending_review") return "closed";
+  if (task.status === "sent" || task.status === "declined") return "waiting";
+  return "spinning";
+}
+
+function quietTone(task: CrewTask): string {
+  return MOVING.includes(task.status) || task.status === "pending_review" ? "var(--ok)" : "var(--text-muted)";
+}
+
+/** Among a department's tasks: work in hand first, then handed in, then not taken up yet. */
+function quietUrgency(task: CrewTask): number {
+  if (MOVING.includes(task.status)) return 0;
+  if (task.status === "pending_review") return 1;
+  return 2;
+}
+
+/**
  * The circle of one person, from his tasks. A task that has just been accepted (`done`) is
- * passed in only for that moment — the screen decides how long the gold lasts.
+ * passed in only for that moment — the screen decides how long the gold lasts. A department's
+ * task keeps him up with work and adds to the arcs, but the colour, the ring's alarm and the badge
+ * belong to the director's own tasks; with nothing but a department's work the circle is quiet.
  */
 export function lookOf(tasks: CrewTask[]): Look {
   // on the board and still the director's business: a refusal is his to settle
   const open = tasks.filter((t) => ON_BOARD.includes(t.status));
-  const done = tasks.find((t) => t.status === "done") ?? null;
+  const own = open.filter((t) => !t.department);
+  const done = tasks.find((t) => t.status === "done" && !t.department) ?? null;
   const held = tasks.find((t) => t.status === HELD_CREW) ?? null;
+  const moving = open.filter((t) => MOVING.includes(t.status)).length;
+  const arcs = Math.max(1, Math.min(3, moving)) as 1 | 2 | 3;
   if (!open.length) {
     // the last one accepted: the ring closes in gold before the circle goes back down
     if (done) return { busy: true, ring: "done", tone: "var(--gold)", arcs: 1, badge: null, lead: done, accepted: true };
@@ -101,18 +134,21 @@ export function lookOf(tasks: CrewTask[]): Look {
     if (held) return { busy: true, ring: "held", tone: "var(--text-muted)", arcs: 1, badge: null, lead: held, accepted: false };
     return { busy: false, ring: "idle", tone: "var(--text-muted)", arcs: 1, badge: null, lead: null, accepted: false };
   }
-  const lead = [...open].sort((a, b) => urgencyOf(a) - urgencyOf(b))[0]!;
+  if (!own.length) {
+    const lead = [...open].sort((a, b) => quietUrgency(a) - quietUrgency(b))[0]!;
+    return { busy: true, ring: quietRing(lead), tone: quietTone(lead), arcs, badge: null, lead, accepted: done !== null };
+  }
+  const lead = [...own].sort((a, b) => urgencyOf(a) - urgencyOf(b))[0]!;
   const ring: Ring =
     lead.status === "declined" ? "broken" : lead.status === "pending_review" ? "closed" : lead.status === "sent" ? "waiting" : "spinning";
-  const moving = open.filter((t) => MOVING.includes(t.status)).length;
-  const badge: Badge = open.some((t) => t.status === "declined")
+  const badge: Badge = own.some((t) => t.status === "declined")
     ? "declined"
-    : open.some((t) => t.question || t.request)
+    : own.some((t) => t.question || t.request)
       ? "question"
-      : open.some((t) => t.unread)
+      : own.some((t) => t.unread)
         ? "message"
         : null;
-  return { busy: true, ring, tone: toneFor(lead), arcs: Math.max(1, Math.min(3, moving)) as 1 | 2 | 3, badge, lead, accepted: done !== null };
+  return { busy: true, ring, tone: toneFor(lead), arcs, badge, lead, accepted: done !== null };
 }
 
 /** The stage of a task in the card, in the director's words. */

@@ -6,8 +6,14 @@ import { BUTTON, type TaskStatus } from "@/lib/tasks/status-text";
 
 import { Icon } from "../icons";
 
-/** `time` — the deadline capsule of the task's screen: «Нужно больше времени» alone (D-187), no key of its own. */
-export type EmployeeAction = "accept" | "ask" | "decline" | "complete" | "time";
+/**
+ * `time` — the deadline capsule of the task's screen: «Нужно больше времени» alone (D-187), no key of its own.
+ * `pass` — a head's «Передать…» (D-223): the task stays on the head, a person of the branch does it.
+ */
+export type EmployeeAction = "accept" | "ask" | "decline" | "complete" | "time" | "pass";
+
+/** «Передать…» — the head's second key, in the place of «Уточнить» (CONTRACT §1). */
+export const PASS_KEY = "Передать…";
 
 /** A key of a new order's row: its words' width plus an equal share, as on Лента's card (D-173). */
 const KEY = "min-w-0 flex-auto !px-2 whitespace-nowrap [&>span]:gap-1";
@@ -24,11 +30,26 @@ export function EmployeeKeys({
   status,
   onPress,
   className = "",
+  pass = false,
 }: {
   status: TaskStatus;
   onPress: (action: EmployeeAction) => void;
   className?: string;
+  /**
+   * A head holding the task (D-223): «Передать…» takes the place of «Уточнить» — still three keys
+   * (principle 2); «Уточнить» lives a step away, in «⋯» of the task's screen.
+   */
+  pass?: boolean;
 }) {
+  const second = pass ? (
+    <Button data-testid="task-action-pass" variant="secondary" className={KEY} icon={<Icon name="swap" />} onClick={() => onPress("pass")}>
+      {PASS_KEY}
+    </Button>
+  ) : (
+    <Button variant="secondary" className={KEY} icon={<Icon name="question" />} onClick={() => onPress("ask")}>
+      {BUTTON.ask}
+    </Button>
+  );
   if (status === "sent") {
     // three keys in a row, each as wide as its words plus an equal share of the rest, the icon
     // close to its word: in equal thirds «Уточнить» ran its icon into the edge at 360 px (D-173)
@@ -37,9 +58,7 @@ export function EmployeeKeys({
         <Button data-testid="task-action-accept" className={KEY} icon={<Icon name="check" />} onClick={() => onPress("accept")}>
           {BUTTON.accept}
         </Button>
-        <Button variant="secondary" className={KEY} icon={<Icon name="question" />} onClick={() => onPress("ask")}>
-          {BUTTON.ask}
-        </Button>
+        {second}
         <Button variant="danger" className={KEY} icon={<Icon name="x" />} onClick={() => onPress("decline")}>
           {BUTTON.cant}
         </Button>
@@ -54,9 +73,15 @@ export function EmployeeKeys({
         <Button data-testid="task-action-complete" className="col-span-2 whitespace-nowrap" icon={<Icon name="check" />} onClick={() => onPress("complete")}>
           {BUTTON.complete}
         </Button>
-        <Button variant="secondary" className="!px-2 whitespace-nowrap" icon={<Icon name="question" />} onClick={() => onPress("ask")}>
-          {BUTTON.ask}
-        </Button>
+        {pass ? (
+          <Button data-testid="task-action-pass" variant="secondary" className="!px-2 whitespace-nowrap" icon={<Icon name="swap" />} onClick={() => onPress("pass")}>
+            {PASS_KEY}
+          </Button>
+        ) : (
+          <Button variant="secondary" className="!px-2 whitespace-nowrap" icon={<Icon name="question" />} onClick={() => onPress("ask")}>
+            {BUTTON.ask}
+          </Button>
+        )}
         <Button data-testid="task-action-cant" variant="secondary" className="!px-2 whitespace-nowrap" icon={<Icon name="clock" />} onClick={() => onPress("decline")}>
           {BUTTON.cant}
         </Button>

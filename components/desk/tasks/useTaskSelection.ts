@@ -34,6 +34,7 @@ export function useTaskSelection({
   gridBox,
   byId,
   all,
+  glowScope = "",
   rows,
   now,
 }: {
@@ -46,6 +47,8 @@ export function useTaskSelection({
   /** every row a table may show */
   byId: ReadonlyMap<string, TaskWithPeople>;
   all: readonly TaskWithPeople[];
+  /** what the rows are (the lane, D-224): when it changes, the new rows are no news and nothing glows */
+  glowScope?: string;
   /** the director's own rows of the board */
   rows: ReadonlyMap<string, BoardTask>;
   now: Date;
@@ -110,8 +113,12 @@ export function useTaskSelection({
   /* ---- a row changed under the eyes: it glows once ---- */
   const signatures = useMemo(() => new Map(all.map((task) => [task.id, rowSignature(task, rows.get(task.id))])), [all, rows]);
   const [seen, setSeen] = useState(signatures);
+  const [seenScope, setSeenScope] = useState(glowScope);
   const [glow, setGlow] = useState<string | null>(null);
-  if (seen !== signatures) {
+  if (seenScope !== glowScope) {
+    setSeenScope(glowScope);
+    setSeen(signatures);
+  } else if (seen !== signatures) {
     const changed = firstChanged(seen, signatures, (id) => all.find((task) => task.id === id)?.status);
     setSeen(signatures);
     if (changed) setGlow(changed);

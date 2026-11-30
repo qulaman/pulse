@@ -30,7 +30,7 @@ const WIDTH_STORE = "pulse:desk-data-widths:";
 const MIN_WIDTH = 56;
 
 /** Columns that hold a person's id: the grid shows the name, the id stays one hover away. */
-const PERSON_KEYS = new Set(["assignee_id", "author_id", "sender_id", "user_id", "actor_id", "manager_id"]);
+const PERSON_KEYS = new Set(["assignee_id", "author_id", "sender_id", "user_id", "actor_id"]);
 
 function defaultWidth(column: Column): number {
   if (column.width) return Math.max(column.width, 160);

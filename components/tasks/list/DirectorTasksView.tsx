@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Mascot } from "@/components/brand/Mascot";
 import { RecurrenceSection } from "@/components/recurrence/RecurrenceSection";
@@ -37,13 +37,22 @@ import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { useSearchHold } from "@/lib/ui/searchHold";
 
+import { delegatesByParent } from "@/lib/tasks/department";
+import { HEAD_TAB_LABEL, headScreen, quietWord } from "@/lib/tasks/head-view";
+import type { Me } from "@/lib/tasks/queries";
+
+import { DepartmentsBlock } from "./DepartmentsBlock";
 import { DirectorTaskCard } from "./DirectorTaskCard";
 import { PeopleStrip } from "./PeopleStrip";
 import { StatusScreen } from "./StatusScreen";
 import { TabColumnBox, Tabs } from "./Tabs";
 import { TaskColumn, useAccordion, useRevealOpen } from "./TaskList";
 import { useDirectorControls } from "./useDirectorControls";
+import type { DirectorDepartments } from "./useDirectorDepartments";
 import { dateLineRu } from "@/lib/ai/time";
+
+const NONE: ReadonlySet<string> = new Set();
+const NO_VACANT: ReadonlyMap<string, string> = new Map();
 
 
 /**
@@ -57,24 +66,42 @@ import { dateLineRu } from "@/lib/ai/time";
 export function DirectorTasksView({
   meId,
   companyId,
-  tasks: all,
+  tasks: given,
   board,
+  vacant = NO_VACANT,
   actions: base,
   now,
   onPurge,
   purging: purgePending = false,
   closedPages,
   rules,
+  departments,
+  viewer = null,
+  quiet = NONE,
+  title = "Задачи",
+  switcher,
+  onlyIds = null,
 }: {
   meId: string;
   companyId: string;
-  /** Everything this director handed out (`useSentTasks`). */
+  /**
+   * Everything this director handed out (`useSentTasks`) — the director's own lane: a task by his
+   * hand never carries a department (CONTRACT §2.2), so the status screen, the tabs and «Ждут вас»
+   * hear nothing of the departments (D-224).
+   */
   tasks: readonly TaskWithPeople[];
   /** The live board (`usePulseBoard`): questions, refusal reasons, last words, read cursors. */
   board: readonly BoardTask[];
+  /**
+   * A department's task handed in or refused where nobody heads the branch all the way up waits for
+   * the director (D-224, `useOwnBoard`): by task id, its department's name. Those rows of the board
+   * join the list — «Ждут вас», the status screen, the number — with «Склад · без руководителя».
+   */
+  vacant?: ReadonlyMap<string, string>;
   actions: TaskActions;
   now: Date;
-  onPurge: (done: () => void) => void;
+  /** «Очистить закрытые» — the director's (`purge_closed_tasks`); absent — no such button. */
+  onPurge?: (done: () => void) => void;
   purging?: boolean;
   /**
    * The closed tasks come a page at a time (D-130): how many there are on the server, and the
@@ -83,7 +110,31 @@ export function DirectorTasksView({
   closedPages?: { total: number | undefined; loading: boolean; onMore: () => void };
   /** «Повторы» (D-148) of the /dev sandbox; absent — the company's, from the server. */
   rules?: readonly Rule[];
+  /** The departments under «У команды» and their one line in «Ждут вас» (D-224); absent or empty — the screen as it was. */
+  departments?: DirectorDepartments;
+  /**
+   * A head reads the screen — «Отдел» of their «Дела» (D-222): the department's work they run, in the
+   * head's words («Ждут меня · У отдела · Закрытые»), with the director's keys but «Удалить», no
+   * «Повторы», reactions or «Очистить». Absent — the director, as always.
+   */
+  viewer?: Pick<Me, "userId" | "role"> | null;
+  /** Tasks the reader sees and does not run — what else the head's people hold: quiet, «от директора» / «от Марата», no keys. */
+  quiet?: ReadonlySet<string>;
+  title?: string;
+  /** Under the title: the head's «Мои дела · Отдел». */
+  switcher?: ReactNode;
+  /** Whom «Передать» and «Выдать снова» may give a task to — the head's branch. */
+  onlyIds?: ReadonlySet<string> | null;
 }) {
+  const head = viewer?.role === "manager";
+  const labels = head ? HEAD_TAB_LABEL : DIRECTOR_TAB_LABEL;
+  // the director's list and what of the departments waits for him — a vacant branch's hand-in (D-224)
+  const all = useMemo(() => {
+    if (vacant.size === 0) return given;
+    const listed = new Set(given.map((task) => task.id));
+    const more = board.filter((row) => vacant.has(row.id) && !listed.has(row.id));
+    return more.length > 0 ? [...given, ...more] : given;
+  }, [given, board, vacant]);
   // the director's own reactions (D-133): gold on the card, the row of seven once it is handed in
   const reactions = useTaskReactions();
   const pointsEnabled = usePointsEnabled().data === true;
@@ -97,19 +148,26 @@ export function DirectorTasksView({
   // the board holds the company; only this director's tasks — only the author's answer closes a question
   const rows = useMemo(() => {
     const map = new Map<string, BoardTask>();
-    for (const row of board) if (row.author_id === meId) map.set(row.id, row);
+    // a head's rows are the department's work they run: whoever of the branch gave it (D-222)
+    for (const row of board) if (head ? !quiet.has(row.id) : row.author_id === meId || vacant.has(row.id)) map.set(row.id, row);
     return map;
-  }, [board, meId]);
+  }, [board, meId, head, quiet, vacant]);
+  // a department's card, unfolded under «Отделы», reads the same board: its question, its refusal
+  const boardById = useMemo(() => new Map(board.map((row) => [row.id, row])), [board]);
+  // a task of his a head passed down: who does it now (D-223), from the subtask on the board
+  const delegates = useMemo(() => delegatesByParent(board), [board]);
 
   const reasons = useMemo(() => {
     const map = new Map<string, DeskReason>();
     for (const task of all) {
+      // a task the reader does not run waits for nobody's move here (D-224)
+      if (quiet.has(task.id)) continue;
       const row = rows.get(task.id);
       const reason = reasonFor(task, row?.question, now, Boolean(row?.time_request));
       if (reason) map.set(task.id, reason);
     }
     return map;
-  }, [all, rows, now]);
+  }, [all, rows, now, quiet]);
 
   // whose pushes do not reach them (D-114): an order to them needs the director at once (D-194)
   const health = usePushHealth();
@@ -118,7 +176,11 @@ export function DirectorTasksView({
 
   const people = useMemo(() => peopleLoad(all, reasons), [all, reasons]);
   const scoped = useMemo(() => (personId ? all.filter((task) => task.assignee_id === personId) : all), [all, personId]);
-  const screen = useMemo(() => directorScreen(scoped, reasons, now, { noPush }), [scoped, reasons, now, noPush]);
+  // the verdict counts only what the reader runs (D-224): the director's orders to a head's people are seen, not heard
+  const screen = useMemo(() => {
+    const said = directorScreen(quiet.size > 0 ? scoped.filter((task) => !quiet.has(task.id)) : scoped, reasons, now, { noPush });
+    return head ? headScreen(said) : said;
+  }, [scoped, reasons, now, noPush, quiet, head]);
   const found = useMemo(() => scoped.filter((task) => matchesQuery(task, query)), [scoped, query]);
 
   const piles = useMemo(() => {
@@ -130,6 +192,13 @@ export function DirectorTasksView({
   // the first look opens where the director's move is; after that the tab is theirs
   const [tab, setTab] = useState<DirectorTab>(() => (piles.yours.length > 0 ? "yours" : "working"));
   const current = tab;
+  // «В отделах: …» was tapped: «У команды» is up, and its departments are brought into view
+  const [reveal, setReveal] = useState(0);
+  useEffect(() => {
+    if (reveal === 0) return;
+    const timer = setTimeout(() => document.querySelector('[data-testid="departments"]')?.scrollIntoView({ block: "start", behavior: "smooth" }), 120);
+    return () => clearTimeout(timer);
+  }, [reveal]);
 
   const sections: Section<TaskWithPeople>[] = useMemo(() => {
     if (current === "yours") {
@@ -139,7 +208,17 @@ export function DirectorTasksView({
     return closedSections(piles.closed, now);
   }, [current, piles, reasons, now]);
 
-  const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
+  // the departments stand under «У команды» while nothing narrows the list to a person or a search
+  const showDepartments = current === "working" && !personId && !query.trim() && (departments?.lines.length ?? 0) > 0;
+  const departmentTasks = useMemo(
+    () => (showDepartments && departments ? [...(departments.tasks ?? []), ...(departments.closed ?? [])] : []),
+    [showDepartments, departments],
+  );
+  // one card open on the screen (D-83): an unfolded department's cards share the list's accordion
+  const ids = useMemo(
+    () => [...sections.flatMap((section) => section.tasks.map((task) => task.id)), ...departmentTasks.map((task) => task.id)],
+    [sections, departmentTasks],
+  );
   const accordion = useAccordion(ids, {
     scope: `${current}|${personId ?? ""}|${query.trim()}`,
     autoOpen: current === "yours" && !query.trim(),
@@ -151,14 +230,19 @@ export function DirectorTasksView({
   }, [searchOpen]);
 
   const byId = (id: string) => all.find((task) => task.id === id) ?? null;
+  // the director may move any task he opens, an unfolded department's too (CONTRACT §0.2)
+  const controlled = useMemo(() => (departmentTasks.length > 0 ? [...all, ...departmentTasks] : all), [all, departmentTasks]);
+  const rowOf = (id: string) => rows.get(id) ?? boardById.get(id);
   const controls = useDirectorControls({
     base,
     companyId,
-    tasks: all,
-    questionOf: (id) => rows.get(id)?.question ?? null,
-    requestOf: (id) => rows.get(id)?.time_request ?? null,
-    suggestionOf: (id) => rows.get(id)?.suggestion ?? null,
+    tasks: controlled,
+    questionOf: (id) => rowOf(id)?.question ?? null,
+    requestOf: (id) => rowOf(id)?.time_request ?? null,
+    suggestionOf: (id) => rowOf(id)?.suggestion ?? null,
     now,
+    viewer: head ? viewer : null,
+    onlyIds,
   });
   const { press, answer } = controls;
 
@@ -197,6 +281,7 @@ export function DirectorTasksView({
       working={piles.working.length}
       attention={screen.attention}
       onWorking={() => setTab("working")}
+      workingLabel={labels.working}
     />
   );
 
@@ -204,7 +289,7 @@ export function DirectorTasksView({
     <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-36">
       <PageHead
         eyebrow={dateLineRu(now)}
-        title="Задачи"
+        title={title}
         tone={screen.tone}
         actions={
           <HeadButton
@@ -219,14 +304,16 @@ export function DirectorTasksView({
         }
       />
 
+      {switcher}
+
       <div className="mt-3">
         <StatusScreen screen={screen} now={now} title={person ? person.name : undefined} onNearest={showNearest} action={statusAction} />
       </div>
 
       <PeopleStrip people={people} value={personId} onChange={setPersonId} />
 
-      {/* the repeating orders (D-148): one line while there are any, the list by a tap */}
-      <RecurrenceSection personId={personId} rules={rules} />
+      {/* the repeating orders (D-148): one line while there are any, the list by a tap — the director's (D-222) */}
+      {head ? null : <RecurrenceSection personId={personId} rules={rules} />}
 
       <Tabs
         className="mt-2"
@@ -234,10 +321,10 @@ export function DirectorTasksView({
         value={current}
         onChange={(next) => setTab(next)}
         items={[
-          { key: "yours", label: DIRECTOR_TAB_LABEL.yours, count: piles.yours.length, alert: screen.tone === "danger" ? "danger" : "warn" },
-          { key: "working", label: DIRECTOR_TAB_LABEL.working, count: piles.working.length },
+          { key: "yours", label: labels.yours, count: piles.yours.length, alert: screen.tone === "danger" ? "danger" : "warn" },
+          { key: "working", label: labels.working, count: piles.working.length },
           // a person or a search narrows what is loaded; the plain tab counts what the server has
-          { key: "closed", label: DIRECTOR_TAB_LABEL.closed, count: personId || query.trim() ? piles.closed.length : closedCount },
+          { key: "closed", label: labels.closed, count: personId || query.trim() ? piles.closed.length : closedCount },
         ]}
       >
         {searchOpen ? (
@@ -270,7 +357,8 @@ export function DirectorTasksView({
       <TabColumnBox columnKey={`${current}|${personId ?? ""}`}>
         <TaskColumn
           sections={sections}
-          empty={empty}
+          // an empty «У команды» of the director's own is said by the departments when there are some
+          empty={showDepartments && all.length > 0 ? null : empty}
           renderCard={(task) => (
             <DirectorTaskCard
               task={task}
@@ -281,7 +369,10 @@ export function DirectorTasksView({
               now={now}
               showPerson={!personId}
               reacted={Boolean(reactions.data?.[task.id])}
-              canReact={isReactable(task, meId) && showsReactionBar(task.status, Boolean(reactions.data?.[task.id]))}
+              // reactions are the director's (D-30): a head's «Отдел» has none
+              canReact={!head && isReactable(task, meId) && showsReactionBar(task.status, Boolean(reactions.data?.[task.id]))}
+              quiet={quiet.has(task.id) ? quietWord(task) : null}
+              canRemove={!head}
               pointsEnabled={pointsEnabled}
               noPush={noPush}
               phone={phones.data?.[task.assignee_id] ?? null}
@@ -289,9 +380,53 @@ export function DirectorTasksView({
               onAction={press}
               onAnswer={answer}
               onMore={controls.more}
+              delegate={delegates.get(task.id) ?? null}
+              vacant={vacant.get(task.id) ?? null}
             />
           )}
         />
+        {showDepartments && departments ? (
+          <DepartmentsBlock
+            departments={departments}
+            renderCard={(task, line) => {
+              const row = boardById.get(task.id);
+              return (
+                <DirectorTaskCard
+                  task={task}
+                  row={row}
+                  // the row above names the head: the head's own order says only who has it
+                  groupHead={line.head || null}
+                  reason={reasonFor(task, row?.question, now, Boolean(row?.time_request))}
+                  meId={meId}
+                  open={accordion.openId === task.id}
+                  now={now}
+                  noPush={noPush}
+                  phone={phones.data?.[task.assignee_id] ?? null}
+                  onToggle={() => accordion.toggle(task.id)}
+                  onAction={press}
+                  onAnswer={answer}
+                  onMore={controls.more}
+                />
+              );
+            }}
+          />
+        ) : null}
+        {/* the one thing of the departments «Ждут вас» says: work late there past the company's threshold (D-224) */}
+        {current === "yours" && departments?.stale && !personId && !query.trim() ? (
+          <button
+            type="button"
+            onClick={() => {
+              setTab("working");
+              setReveal((count) => count + 1);
+            }}
+            className="mt-4 flex min-h-[44px] w-full items-center gap-2 rounded-[14px] px-3 text-left text-[14px] leading-[19px] text-muted transition-colors duration-[120ms] active:bg-surface"
+            data-testid="departments-stale"
+          >
+            <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />
+            <span className="min-w-0 flex-1">{departments.stale}</span>
+            <Icon name="open" size={13} />
+          </button>
+        ) : null}
       </TabColumnBox>
 
       {current === "closed" && moreClosed ? (
@@ -303,7 +438,7 @@ export function DirectorTasksView({
       ) : null}
 
       {/* cleanup of history: wrong and test orders go for good, company-wide — so not under a person */}
-      {current === "closed" && !personId && closedCount > 0 ? (
+      {current === "closed" && !personId && closedCount > 0 && onPurge ? (
         <div className="mt-5 flex justify-center">
           <Button variant="ghost" size="sm" className="!text-danger/80" onClick={() => setPurgeAsk(true)}>
             Очистить закрытые ({closedCount})
@@ -319,7 +454,7 @@ export function DirectorTasksView({
           тоже уйдут. Начисленные очки останутся.
         </p>
         <div className="mt-4 flex gap-2">
-          <Button variant="danger" block loading={purgePending} onClick={() => onPurge(() => setPurgeAsk(false))}>
+          <Button variant="danger" block loading={purgePending} onClick={() => onPurge?.(() => setPurgeAsk(false))}>
             Удалить
           </Button>
           <Button variant="secondary" block onClick={() => setPurgeAsk(false)}>
@@ -338,7 +473,10 @@ function EmptyState({
   working,
   attention,
   onWorking,
+  workingLabel,
 }: {
+  /** «У команды», or «У отдела» on a head's «Отдел» */
+  workingLabel: string;
   tab: DirectorTab;
   query: string;
   nothingAtAll: boolean;
@@ -377,7 +515,7 @@ function EmptyState({
         </p>
         {working > 0 ? (
           <Button variant="secondary" size="sm" className="mt-4" onClick={onWorking}>
-            {DIRECTOR_TAB_LABEL.working} · {working}
+            {workingLabel} · {working}
           </Button>
         ) : null}
       </div>
@@ -385,7 +523,7 @@ function EmptyState({
   }
   return (
     <p className="rounded-[20px] border border-border/70 px-6 py-8 text-center text-[15px] text-muted">
-      {tab === "working" ? "У команды нет открытых задач" : "Закрытых пока нет"}
+      {tab === "working" ? `${workingLabel} нет открытых задач` : "Закрытых пока нет"}
     </p>
   );
 }

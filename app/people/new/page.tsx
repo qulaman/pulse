@@ -47,7 +47,6 @@ export default function NewPersonPage() {
             mode="create"
             initial={draftOf(null)}
             roles={assignableRoles(me.data.role, null)}
-            managers={(people.data ?? []).filter((p) => p.is_active && (p.role === "manager" || p.role === "director"))}
             roster={(people.data ?? []).filter((p) => p.is_active && p.role !== "tv")}
             pending={create.isPending}
             onSubmit={async (draft) => {
@@ -59,7 +58,7 @@ export default function NewPersonPage() {
                 role: draft.role,
                 position: draft.position.trim() || undefined,
                 aliases: draft.aliases.split(/[,;\n]/).map((a) => a.trim()).filter(Boolean),
-                manager_id: draft.manager_id,
+                department_id: draft.department_id,
               });
               setCreated({ id, name: draft.full_name.trim(), email, password });
             }}

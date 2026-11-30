@@ -19,7 +19,8 @@ import { guestOf } from "./state";
  *  - one task (an order on the wall, `taskId`): that task's photos at any stage, if it is the company's.
  *
  * The kiosk (role `tv`) gets a person's or an order's photos only while that person or order is the
- * one its wall row put up — it reads no task of its own choosing (G.5); the director may ask any.
+ * one its wall row put up — or the subtask carrying that order's work, which the wall shows in its
+ * place (D-223) — it reads no task of its own choosing (G.5); the director may ask any.
  * A path is signed only inside the company's own folder of the bucket (`{company_id}/…`): a message
  * row pointing elsewhere is dropped, whoever wrote it. A guest in the office gets nothing.
  */
@@ -61,7 +62,9 @@ export async function loadTvPhotos(
   const wall = await wallRow(client, companyId);
   if (guestOf(wall, false, now)) return [];
   // the kiosk asks for the person or the order its own wall shows, nothing else
-  if (role === "tv" && taskId && (wall?.mode !== "task" || wall.task_id !== taskId)) return [];
+  if (role === "tv" && taskId && !(wall?.mode === "task" && wall.task_id && (await carriesOrder(client, companyId, wall.task_id, taskId)))) {
+    return [];
+  }
   if (role === "tv" && employeeId && (wall?.mode !== "employee" || wall.employee_id !== employeeId)) return [];
   const picked = taskId
     ? await taskPhotos(client, companyId, taskId)
@@ -78,6 +81,30 @@ export async function loadTvPhotos(
 export { inCompanyFolder };
 
 const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * DAY_MS).toISOString();
+
+/** How far down an order passed on the wall follows its work: the same bound as `tv_focus`. */
+export const CHAIN_DEPTH = 8;
+
+/**
+ * The order on the wall shows its work where it is done (D-223): `tv_focus` goes down to the subtask
+ * that carries it, and the kiosk asks for that subtask's photos. The asked task is the wall's order or
+ * one below it — walked up by `delegated_from`, inside the company, a few steps at most.
+ */
+async function carriesOrder(client: Client, companyId: string, orderId: string, taskId: string): Promise<boolean> {
+  let current: string | null = taskId;
+  for (let step = 0; current && step <= CHAIN_DEPTH; step += 1) {
+    if (current === orderId) return true;
+    const { data, error }: { data: { delegated_from: string | null } | null; error: { message: string } | null } = await client
+      .from("tasks")
+      .select("delegated_from")
+      .eq("company_id", companyId)
+      .eq("id", current)
+      .maybeSingle();
+    if (error) throw new Error(`tv photos: task chain read failed: ${error.message}`);
+    current = data?.delegated_from ?? null;
+  }
+  return false;
+}
 
 /** The company's wall row: the guest rule (the kiosk's own `guestOf`) and what the wall shows. */
 async function wallRow(client: Client, companyId: string) {

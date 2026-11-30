@@ -31,6 +31,7 @@ export type SectionKey =
   | "mascot"
   | "daily_report"
   | "morning_brief"
+  | "departments"
   | "voice_retention";
 
 /** The keys of the daily report the screen edits; `started_on` and `checked_on` are the server's (D-152). */
@@ -136,6 +137,7 @@ export function SettingsDraftProvider({ children, enabled = true }: { children: 
         mascot: draft.mascot_seasons !== server.mascot_seasons || draft.mascot_telegraph !== server.mascot_telegraph,
         daily_report: !same(reportKeys(draft.daily_report), reportKeys(server.daily_report)),
         morning_brief: draft.morning_brief.enabled !== server.morning_brief.enabled,
+        departments: draft.departments.overdue_days !== server.departments.overdue_days,
         voice_retention: !same(draft.voice_retention, server.voice_retention),
       },
       save: (patch, onSaved) => {

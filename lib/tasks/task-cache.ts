@@ -33,6 +33,19 @@ export function patchCached(old: unknown, taskId: string, patch: TaskPatch): unk
   return old;
 }
 
+/** One task as any cache on the phone holds it — a list, a board, the task's own read; undefined — none does. */
+export function cachedTask(queryClient: QueryClient, taskId: string): TaskWithPeople | undefined {
+  for (const [, data] of queryClient.getQueriesData<unknown>({ queryKey: taskKeys.root })) {
+    if (Array.isArray(data)) {
+      const hit = (data as TaskWithPeople[]).find((task) => task?.id === taskId);
+      if (hit) return hit;
+    } else if (data && typeof data === "object" && (data as { id?: unknown }).id === taskId) {
+      return data as TaskWithPeople;
+    }
+  }
+  return undefined;
+}
+
 export function snapshotTasks(queryClient: QueryClient) {
   return queryClient.getQueriesData({ queryKey: taskKeys.root });
 }

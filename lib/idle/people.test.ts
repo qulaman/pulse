@@ -38,6 +38,19 @@ describe("tasksOf", () => {
     // the done one alone would still read as work: the screen keeps it only for that moment
     expect(lookOf(byPerson.b!.filter((t) => t.status === "done")).ring).toBe("done");
   });
+
+  it("puts a department's tasks under the director's, with who gave them (D-224)", () => {
+    const byPerson = tasksOf(
+      [
+        { id: "d", assignee_id: "a", status: "declined" as const, deadline: null, title: "отдела", department: true, from: "от Марата" },
+        { id: "m", assignee_id: "a", status: "accepted" as const, deadline: null, title: "директора" },
+      ],
+      NOW,
+    );
+    expect(byPerson.a!.map((t) => t.id)).toEqual(["m", "d"]);
+    expect(byPerson.a![1]).toMatchObject({ department: true, from: "от Марата" });
+    expect(byPerson.a![0]).not.toHaveProperty("department");
+  });
 });
 
 describe("names", () => {

@@ -307,6 +307,7 @@ export function PersonPicker({
   currentId,
   suggestedIds = [],
   withNote = false,
+  notice = null,
   onPick,
 }: {
   title: string;
@@ -314,6 +315,8 @@ export function PersonPicker({
   currentId: string | null;
   suggestedIds?: readonly string[];
   withNote?: boolean;
+  /** what the move does beyond the new person — a department's task becoming the director's (D-224) */
+  notice?: string | null;
   onPick: (person: Picked, note: string) => void;
 }) {
   const roster = useRoster();
@@ -373,6 +376,11 @@ export function PersonPicker({
   return (
     <div ref={box} className="flex flex-col" data-testid="desk-person-picker">
       <PickerHead title={title} hint={subject ? <span className="line-clamp-1">«{subject}»</span> : undefined} />
+      {notice ? (
+        <p className="px-3 pt-2 text-[12px] leading-4 text-muted" data-testid="person-picker-notice">
+          {notice}
+        </p>
+      ) : null}
       <div className="px-2 pt-2">
         <input
           data-autofocus

@@ -40,7 +40,7 @@ export type PersonFormProps = {
  */
 export function usePersonForm({ initial, draftKey, mode, roster, everyone, pending, onSubmit, onCancel }: PersonFormProps) {
   const uid = useId();
-  const ids = { name: `${uid}-name`, position: `${uid}-position`, phone: `${uid}-phone`, aliases: `${uid}-aliases`, role: `${uid}-role`, manager: `${uid}-manager`, email: `${uid}-email`, password: `${uid}-password` };
+  const ids = { name: `${uid}-name`, position: `${uid}-position`, phone: `${uid}-phone`, aliases: `${uid}-aliases`, role: `${uid}-role`, department: `${uid}-department`, email: `${uid}-email`, password: `${uid}-password` };
   const router = useRouter();
   const [restored] = useState(() => peekDraft<Kept>(draftKey));
   const [baseline, setBaseline] = useState<DeskDraft>(initial);

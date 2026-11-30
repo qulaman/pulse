@@ -5,6 +5,7 @@ import { greeting, quoteTitle } from "./briefing";
 import { hasUnread, isOnBoard, whoOf, type BoardTask, type Lanes, type Phrase } from "./board";
 import type { EtherPost } from "./ether";
 import { alarmOf, DEADLINE_SOON_MS } from "./mood";
+import { bossLead, bossTextOf } from "@/lib/tasks/issued";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { pluralRu } from "@/lib/tasks/status-text";
 
@@ -64,7 +65,16 @@ export function employeeOpening(
   lanes: Lanes,
   now: Date,
   name: string,
-  { reportPending = false, tasksOpen = false }: { reportPending?: boolean; tasksOpen?: boolean } = {},
+  {
+    reportPending = false,
+    tasksOpen = false,
+    decisions = 0,
+  }: {
+    reportPending?: boolean;
+    tasksOpen?: boolean;
+    /** a head's department work handed in or refused, waiting for the head's decision (D-224) */
+    decisions?: number;
+  } = {},
 ): Phrase {
   const all = [...lanes.overdue, ...lanes.declined, ...lanes.question, ...lanes.review, ...lanes.work];
   const fresh = all.filter((task) => task.status === "sent").length;
@@ -76,15 +86,19 @@ export function employeeOpening(
   // the first item carries the noun — «1 задача просрочена», not «1 просрочена»; the next ones lean
   // on it: «1 новая задача, 1 на доработке, 1 просрочена» (D-173)
   const noun = (n: number) => (parts.length === 0 ? `${pluralRu(n, ["задача", "задачи", "задач"])} ` : "");
+  // the head's decisions first: somebody of the branch waits on them (D-224) — «2 задачи ждут вашего решения»
+  if (decisions > 0) parts.push(`${decisions} ${noun(decisions)}${pluralRu(decisions, ["ждёт", "ждут", "ждут"])} вашего решения`);
   if (fresh > 0) parts.push(`${fresh} ${pluralRu(fresh, ["новая задача", "новые задачи", "новых задач"])}`);
   if (rework > 0) parts.push(`${rework} ${noun(rework)}на доработке`);
   if (overdue > 0) parts.push(`${overdue} ${noun(overdue)}${pluralRu(overdue, ["просрочена", "просрочены", "просрочено"])}`);
   if (parts.length === 0) {
     // everything handed in is not «дел нет»: the cards wait on review, and «Дела» shows them
-    const onReview = all.filter((task) => task.status === "pending_review").length;
+    const handed = all.filter((task) => task.status === "pending_review");
+    const onReview = handed.length;
     // the open «Дела» card says it itself: «Дел нет…», or «На проверке у директора · N» over the cards
     if (inWork === 0 && tasksOpen) return { text: hello, tone: "ok" };
-    if (inWork === 0 && onReview > 0) return { text: `${hello} Всё сдано, на проверке у директора — ${onReview}.`, tone: "ok" };
+    // a department's work is checked by its head (D-222)
+    if (inWork === 0 && onReview > 0) return { text: `${hello} Всё сдано, ${bossTextOf("на проверке у директора", handed)} — ${onReview}.`, tone: "ok" };
     // with the day's report still to hand in, «я позову» would argue with the next line (D-167)
     if (inWork === 0) return { text: reportPending ? `${hello} Дел нет.` : `${hello} Дел нет. Придёт задача — я позову.`, tone: "ok" };
     return { text: `${hello} ${inWork} ${pluralRu(inWork, ["задача", "задачи", "задач"])} в работе, нового нет.`, tone: "ok" };
@@ -97,6 +111,13 @@ export function employeeOpening(
  * accepted, sent back or wrote something. The person's own steps are not news to them.
  */
 export function describeForEmployee(prev: BoardTask | undefined, next: BoardTask | undefined, meId: string): Phrase | null {
+  const phrase = describeOne(prev, next, meId);
+  // a department's order is moved by its head, not the director (D-222): only the phrase's own first
+  // word turns — the title inside it is the task's words and stays as it was
+  return phrase && next ? { ...phrase, text: bossLead(phrase.text, next) } : phrase;
+}
+
+function describeOne(prev: BoardTask | undefined, next: BoardTask | undefined, meId: string): Phrase | null {
   if (!next) return null;
   const title = quoteTitle(next.title);
   if (!prev) {
@@ -183,11 +204,12 @@ function burning(task: Pick<BoardTask, "deadline">, now: Date): boolean {
  * `reportAsking` — the day's report is due and not in after `ask_from` (`ReportDue.asking`, D-167):
  * lighter than the director's word, heavier than the stack in the hands.
  */
-export function employeeLoad(tasks: readonly BoardTask[], now: Date, meId: string, worry = true, reportAsking = false): EmployeeLoad {
+export function employeeLoad(tasks: readonly BoardTask[], now: Date, meId: string, worry = true, reportAsking = false, decisions = 0): EmployeeLoad {
   const carried = tasks.filter(inHands);
   const hot = carried.some((task) => burning(task, now));
   const onBoard = tasks.filter((task) => isOnBoard(task.status));
-  const rest: EmployeeRest = worry && onBoard.some(isTodo)
+  // a head's decision waiting (D-224) calls as an order to accept does: somebody of the branch waits
+  const rest: EmployeeRest = worry && (onBoard.some(isTodo) || decisions > 0)
     ? "todo"
     : worry && alarmOf(onBoard, now, meId) === "deadline"
       ? "deadline"
@@ -240,8 +262,8 @@ export function reasonOf(rest: EmployeeRest): "tasks" | "messages" | null {
 
 /** What waits for the person's answer, as the screen counts it (D-167). */
 export type EmployeeWaiting = {
-  /** Tasks with the director's word not read yet. */
-  unread: readonly { title: string }[];
+  /** Tasks with the word of whoever runs them not read yet — the director, or a department's head (D-222). */
+  unread: readonly { title: string; department_id?: string | null; assignee_id?: string | null }[];
   /** Announcements without the person's «Ознакомился». */
   unacked: number;
   /** Meetings the person is invited to and has not answered «Буду / Не смогу». */
@@ -273,8 +295,10 @@ export function employeeWaiting(waiting: EmployeeWaiting, now: Date): Phrase | n
   const kinds = (unread.length > 0 ? 1 : 0) + (unacked > 0 ? 1 : 0) + (invites.length > 0 ? 1 : 0);
   const named = kinds === 1;
   const parts: string[] = [];
-  if (unread.length === 1) parts.push(named ? `сообщение директора по ${quoteTitle(unread[0].title)}` : "сообщение директора");
-  else if (unread.length > 1) parts.push(`${unread.length} ${pluralRu(unread.length, ["сообщение", "сообщения", "сообщений"])} директора`);
+  // a department's word is its head's: «сообщение руководителя» (D-222) — only the fixed words turn, never the title
+  const boss = bossTextOf("директора", unread.map((task) => ({ department_id: task.department_id ?? null, assignee_id: task.assignee_id })));
+  if (unread.length === 1) parts.push(named ? `сообщение ${boss} по ${quoteTitle(unread[0].title)}` : `сообщение ${boss}`);
+  else if (unread.length > 1) parts.push(`${unread.length} ${pluralRu(unread.length, ["сообщение", "сообщения", "сообщений"])} ${boss}`);
   if (unacked === 1) parts.push("новое объявление");
   else if (unacked > 1) parts.push(`${unacked} ${pluralRu(unacked, ["новое объявление", "новых объявления", "новых объявлений"])}`);
   if (invites.length === 1) {

@@ -15,6 +15,7 @@ export const SECTION_NAME: Record<SectionKey, string> = {
   points: "Очки",
   daily_report: "Ежедневный отчёт",
   morning_brief: "Утренняя сводка",
+  departments: "Просрочка в отделах",
   stt: "Распознавание речи",
   parser: "Разбор поручений",
   conventions: "Слова о сроках",
@@ -26,7 +27,7 @@ export const SECTION_NAME: Record<SectionKey, string> = {
  * live in «Рейтинг» and «Магазин» — so it is called «Отчёты» and saves no points; the secretary's
  * keeps the phone's «Очки и отчёты».
  */
-export const DIRECTOR_TEAM_TAB = { title: "Отчёты", about: "отчёт за день, утренняя сводка" } as const;
+export const DIRECTOR_TEAM_TAB = { title: "Отчёты", about: "отчёт за день, утренняя сводка, отделы" } as const;
 
 /** What a section sends — the same shape the phone's own «Сохранить» of that section sends. */
 export function patchOf(key: SectionKey, draft: CompanySettings, conventions: CompanySettings["conventions"]): SettingsPatch {
@@ -61,6 +62,8 @@ export function patchOf(key: SectionKey, draft: CompanySettings, conventions: Co
     }
     case "morning_brief":
       return { morning_brief: { enabled: draft.morning_brief.enabled } };
+    case "departments":
+      return { departments: { overdue_days: draft.departments.overdue_days } };
     case "stt":
       return { stt: draft.stt };
     case "parser":
@@ -87,6 +90,8 @@ export function resetOf(key: SectionKey, server: CompanySettings): Partial<Compa
       return { daily_report: server.daily_report };
     case "morning_brief":
       return { morning_brief: server.morning_brief };
+    case "departments":
+      return { departments: server.departments };
     case "stt":
       return { stt: server.stt };
     case "parser":

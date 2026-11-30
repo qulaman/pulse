@@ -196,6 +196,35 @@ describe("the employee's morning brief (D-191)", () => {
   });
 });
 
+describe("the departments' line in the director's digests (D-224)", () => {
+  it("is two working days for a fresh company and for settings saved before the key existed", () => {
+    expect(parseCompanySettings({}).departments).toEqual({ overdue_days: 2 });
+    expect(parseCompanySettings({ points_enabled: true, morning_brief: { enabled: false } }).departments).toEqual({ overdue_days: 2 });
+  });
+
+  it("keeps the company's threshold, 0 included (never mentioned)", () => {
+    expect(parseCompanySettings({ departments: { overdue_days: 5 } }).departments).toEqual({ overdue_days: 5 });
+    expect(parseCompanySettings({ departments: { overdue_days: 0 } }).departments).toEqual({ overdue_days: 0 });
+    expect(parseCompanySettings({ departments: { overdue_days: 14 } }).departments).toEqual({ overdue_days: 14 });
+  });
+
+  it("reads anything else as 2 — what departments_overdue_days() says — and costs no other setting", () => {
+    for (const broken of [{ overdue_days: 15 }, { overdue_days: -1 }, { overdue_days: 1.5 }, { overdue_days: "3" }, "nope"]) {
+      const settings = parseCompanySettings({ departments: broken, points_enabled: true });
+      expect(settings.departments).toEqual({ overdue_days: 2 });
+      expect(settings.points_enabled).toBe(true);
+    }
+  });
+
+  it("the patch takes the section whole, a whole number 0..14", () => {
+    expect(SettingsPatchSchema.safeParse({ departments: { overdue_days: 0 } }).success).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ departments: { overdue_days: 14 } }).success).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ departments: {} }).success).toBe(false);
+    expect(SettingsPatchSchema.safeParse({ departments: { overdue_days: 15 } }).success).toBe(false);
+    expect(SettingsPatchSchema.safeParse({ departments: { overdue_days: 2.5 } }).success).toBe(false);
+  });
+});
+
 describe("the lab for the whole team (D-150)", () => {
   it("is closed for a fresh company and keeps what the company stored", () => {
     expect(parseCompanySettings({}).lab_for_all).toBe(false);

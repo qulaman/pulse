@@ -102,18 +102,26 @@ export function CrewCard({
           {count} {count % 10 === 1 && count % 100 !== 11 ? "задача" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "задачи" : "задач"}
         </p>
         <ul className="mt-1.5 flex flex-col">
-          {shown.map((task) => (
-            <li key={task.id} className="flex items-start">
+          {shown.map((task) => {
+            // a department's task (D-224): under the director's, quieter, with who gave it — and no
+            // decision of the director's on this layer: he opens the task and decides there
+            const quiet = Boolean(task.department);
+            const more = onMore && !quiet ? onMore : null;
+            return (
+            <li key={task.id} className="flex items-start" data-department={quiet ? "1" : undefined}>
               <Link href={task.href} prefetch={false} className="flex min-w-0 flex-1 items-start gap-2.5 rounded-[14px] px-1 py-2 active:bg-surface-2" data-testid="crew-task">
-                <span className="pt-px">
-                  <StatusGlyph status={task.status} overdue={isLate(task)} size={20} />
+                <span className="pt-px" style={quiet ? { opacity: 0.6 } : undefined}>
+                  <StatusGlyph status={task.status} overdue={!quiet && isLate(task)} size={20} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] leading-5">{task.title}</span>
-                  <span className="block text-[12px] leading-4" style={{ color: task.status === "declined" || isLate(task) ? "var(--danger)" : "var(--text-muted)" }}>
-                    {wordOf(task)}
+                  <span className={`block truncate text-[15px] leading-5${quiet ? " text-text/70" : ""}`}>{task.title}</span>
+                  <span
+                    className="block truncate text-[12px] leading-4"
+                    style={{ color: !quiet && (task.status === "declined" || isLate(task)) ? "var(--danger)" : "var(--text-muted)" }}
+                  >
+                    {quiet && task.from ? `${task.from} · ${wordOf(task)}` : wordOf(task)}
                   </span>
-                  {task.question ? (
+                  {quiet ? null : task.question ? (
                     <span className="mt-0.5 block truncate text-[12px] leading-4 text-warn">вопрос: «{task.question}»</span>
                   ) : task.request ? (
                     <span className="mt-0.5 block truncate text-[12px] leading-4 text-warn">просит срок {untilWords(task.request)}</span>
@@ -121,17 +129,17 @@ export function CrewCard({
                     <span className="mt-0.5 block text-[12px] leading-4 text-accent">новое сообщение</span>
                   ) : null}
                 </span>
-                {onMore ? null : (
+                {more ? null : (
                   <span aria-hidden className="pt-0.5 text-[18px] leading-5 text-muted">
                     ›
                   </span>
                 )}
               </Link>
-              {onMore ? (
+              {more ? (
                 <button
                   type="button"
                   aria-label={`Действия: ${task.title}`}
-                  onClick={() => onMore(task.id)}
+                  onClick={() => more(task.id)}
                   className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[20px] leading-none text-muted transition-colors duration-[120ms] active:bg-surface-2"
                   data-testid="crew-task-more"
                 >
@@ -139,7 +147,8 @@ export function CrewCard({
                 </button>
               ) : null}
             </li>
-          ))}
+            );
+          })}
         </ul>
         <div className="mt-0.5 flex items-center justify-between px-1">
           <span className="text-[12px] leading-4 text-muted">{rest > 0 ? `и ещё ${rest}` : ""}</span>

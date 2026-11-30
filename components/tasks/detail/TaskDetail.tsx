@@ -1,28 +1,37 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
+import { Icon } from "@/components/tasks/icons";
 import { screenKeysFor } from "@/components/tasks/list/DirectorTaskCard";
 import { useDirectorControls } from "@/components/tasks/list/useDirectorControls";
 import { useEmployeeControls } from "@/components/tasks/list/useEmployeeControls";
 import { ThreadView } from "@/components/tasks/thread/ThreadView";
 import { HeadButton } from "@/components/ui/HeadButton";
 import { PageHead } from "@/components/ui/PageHead";
+import { Sheet, SHEET_CLOSE_MS } from "@/components/ui/Sheet";
+import { shortName } from "@/lib/people/names";
 import { useReactionPrices, useTaskReactions } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { isReactable, showsReactionBar } from "@/lib/points/reactions";
 import { useRecurrenceRules } from "@/lib/recurrence/queries";
-import { taskDetailModel } from "@/lib/tasks/detail-model";
+import { delegatesByParent, NO_REACH, type Reach } from "@/lib/tasks/department";
+import { taskDetailModel, type DetailDelegate } from "@/lib/tasks/detail-model";
 import type { TaskActions } from "@/lib/tasks/mutations";
+import { usePassing } from "@/lib/tasks/passing";
 import type { Me, TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
 import { usePhones } from "@/lib/people/card-queries";
 import { usePushHealth } from "@/lib/push/health-query";
 import { noPushIds } from "@/lib/tasks/attention";
 import { firstMoveOf, type DeskAction } from "@/lib/tasks/reasons";
+import { BUTTON } from "@/lib/tasks/status-text";
 
 import { TaskAbout } from "./TaskAbout";
 import { TaskStatusCard } from "./TaskStatusCard";
 import { useSeenAtOpen } from "./WordBubble";
+
+const NOBODY: ReadonlySet<string> = new Set();
+const NO_SUBTASKS: TaskWithPeople[] = [];
 
 /**
  * One task on its own screen (D-87), in the same language as «Задачи» (D-83): the status screen
@@ -30,6 +39,11 @@ import { useSeenAtOpen } from "./WordBubble";
  * composer at the bottom. What the screen shows is derived in one pure step (`taskDetailModel`);
  * the buttons are the same hooks as on the cards, so a button means the same thing on the list
  * and here.
+ *
+ * Whoever runs the task has the director's keys (D-222): the director on any task, a head on the
+ * department's. A head holding a task has «Принял / Передать… / Не могу» (D-223); passed down, the
+ * keys step aside for the row of the person doing it, and «Уточнить» and «Забрать себе» live a step
+ * away, in «⋯».
  */
 export function TaskDetail({
   task,
@@ -40,6 +54,9 @@ export function TaskDetail({
   now,
   onBack,
   wall,
+  branch = NOBODY,
+  reach = NO_REACH,
+  subtasks = NO_SUBTASKS,
 }: {
   task: TaskWithPeople;
   messages: TaskMessage[] | undefined;
@@ -50,14 +67,27 @@ export function TaskDetail({
   onBack: () => void;
   /** The director's «На экран» (D-123): the page passes it, the sandbox does not. */
   wall?: ReactNode;
+  /** The people under the reader, when the reader heads a department (`useMyBranch`): whom «Передать…» offers. */
+  branch?: ReadonlySet<string>;
+  /** What the reader reaches as a head (`useMyBranch`): the departments whose tasks they run (D-222). */
+  reach?: Reach;
+  /** The subtasks made of this task when it was passed down (`useSubtasks`), the newest first. */
+  subtasks?: readonly TaskWithPeople[];
 }) {
   const seenAtOpen = useSeenAtOpen(task.id, me.role !== "director" && task.assignee_id === me.userId ? me.userId : undefined);
   // whose pushes do not reach them — the director's question only (the RPC answers nobody else)
   const health = usePushHealth(me.role === "director");
   const noPush = useMemo(() => noPushIds(health.data), [health.data]);
   const phones = usePhones();
-  const model = taskDetailModel(task, messages, me, now, seenAtOpen, { noPush });
-  const { isDirector, question, request, suggestion } = model;
+  // the person doing the work of a task passed down: the live subtask, or the tap still in its window
+  const passing = usePassing(task.id);
+  const delegate = useMemo<DetailDelegate | null>(() => {
+    const live = delegatesByParent(subtasks).get(task.id);
+    if (live) return { id: live.id, status: live.status, assignee: live.assignee };
+    return passing ? { id: null, status: "sent", assignee: { full_name: passing.name } } : null;
+  }, [subtasks, task.id, passing]);
+  const model = taskDetailModel(task, messages, me, now, seenAtOpen, { noPush, reach, delegate });
+  const { runs, question, request, suggestion } = model;
 
   const director = useDirectorControls({
     base,
@@ -69,19 +99,22 @@ export function TaskDetail({
     now,
     onThread: false,
     afterRemove: onBack,
+    // a head runs the department's task with the same keys but «Удалить», and passes it in the branch (D-222)
+    viewer: me.role === "director" ? null : me,
+    onlyIds: me.role === "director" ? null : branch,
   });
-  const employee = useEmployeeControls({ actions: base, companyId: me.companyId, tasks: [task] });
+  const employee = useEmployeeControls({ actions: base, companyId: me.companyId, tasks: [task], branch: branch.size > 0 ? branch : null });
   const rules = useRecurrenceRules(Boolean(task.recurrence_rule_id));
   const rule = task.recurrence_rule_id ? (rules.data?.find((row) => row.id === task.recurrence_rule_id) ?? null) : null;
-  const actions = isDirector ? director.actions : base;
+  const actions = runs ? director.actions : base;
 
-  const keys: DeskAction[] = isDirector
+  const keys: DeskAction[] = runs
     ? screenKeysFor(task, { question: Boolean(question), request: Boolean(request), suggestion: Boolean(suggestion) }, now)
     : [];
   // a push will not reach the holder: «Позвонить» first, or an honest «Напомнить» (the owner, 2026-11-25)
-  const reach = isDirector ? firstMoveOf(task, keys, { noPush, phone: phones.data?.[task.assignee_id] ?? null }) : null;
-  // the capsule of the head (D-187): the director moves the deadline (answering a request for time,
-  // when there is one), the assignee asks for more
+  const firstMove = runs ? firstMoveOf(task, keys, { noPush, phone: phones.data?.[task.assignee_id] ?? null }) : null;
+  // the capsule of the head (D-187): the one who runs the task moves the deadline (answering a request
+  // for time, when there is one), the holder asks for more
   const move = model.deadlineMove;
   const onDeadline = move === "ask" ? () => employee.press("time", task) : move ? () => director.press(move, task) : undefined;
 
@@ -90,11 +123,18 @@ export function TaskDetail({
   const reactions = useTaskReactions();
   const prices = useReactionPrices();
   const reaction = reactions.data?.[task.id] ?? null;
-  const canReact = isDirector && isReactable(task, me.userId) && showsReactionBar(task.status, Boolean(reaction));
+  const canReact = model.isDirector && isReactable(task, me.userId) && showsReactionBar(task.status, Boolean(reaction));
+
+  // the head holding the task: «Уточнить» and «Забрать себе» a step away (D-223, principle 2)
+  const [holderMore, setHolderMore] = useState(false);
+  const doing = model.doing;
+  const holderAsks = model.mine && (task.status === "sent" || task.status === "accepted" || task.status === "rework");
+  const takeBack = model.mine && doing?.id ? doing.id : null;
+  const holderMenu = (model.holderKeys === "head" || (model.mine && doing !== null)) && (holderAsks || takeBack !== null);
 
   return (
     <main className="mx-auto w-full max-w-lg flex-1 px-4">
-      {/* the navigation bar (D-113): back, and — for the director — every move this task allows;
+      {/* the navigation bar (D-113): back, and — for whoever runs the task — every move this task allows;
           the title lives in the status screen, so the bar carries none (as a letter in Mail) */}
       <PageHead
         bare
@@ -102,11 +142,13 @@ export function TaskDetail({
         tone="muted"
         back={{ label: "Назад", onClick: onBack }}
         actions={
-          isDirector ? (
+          runs ? (
             <>
               {wall}
               <HeadButton label="Все действия" icon="more" testId="task-more" onClick={() => director.more(task, keys)} />
             </>
+          ) : holderMenu ? (
+            <HeadButton label="Ещё действия" icon="more" testId="task-holder-more" onClick={() => setHolderMore(true)} />
           ) : null
         }
       />
@@ -116,7 +158,7 @@ export function TaskDetail({
         model={model}
         now={now}
         keys={keys}
-        reach={reach}
+        reach={firstMove}
         reaction={reaction}
         reactionPoints={reaction && pointsEnabled ? prices[reaction] : null}
         canReact={canReact}
@@ -141,12 +183,63 @@ export function TaskDetail({
         loading={messagesLoading}
         userId={me.userId}
         actions={actions}
-        isDirector={isDirector}
+        isDirector={runs}
         // taken back: nobody is on the other end of this thread any more (D-142)
         closedNote={task.status === "revoked" ? "Задача отозвана — переписка закрыта" : null}
       />
 
-      {isDirector ? director.sheets : employee.sheets}
+      {runs ? director.sheets : employee.sheets}
+
+      {holderMenu ? (
+        <Sheet open={holderMore} onClose={() => setHolderMore(false)} title="Действия">
+          <p className="-mt-1 line-clamp-2 text-[14px] leading-[19px] text-muted">{task.title}</p>
+          <div className="mt-3 flex flex-col gap-1">
+            {holderAsks ? (
+              <MenuRow
+                icon="question"
+                label={BUTTON.ask}
+                testId="holder-ask"
+                onClick={() => {
+                  setHolderMore(false);
+                  setTimeout(() => employee.press("ask", task), SHEET_CLOSE_MS);
+                }}
+              />
+            ) : null}
+            {takeBack ? (
+              <MenuRow
+                icon="undo"
+                label="Забрать себе"
+                hint={`${shortName(doing?.name) || "Исполнитель"} увидит, что задача отозвана; кнопки вернутся к вам`}
+                testId="holder-take-back"
+                onClick={() => {
+                  setHolderMore(false);
+                  // the subtask is recalled like any task (D-223): the head's keys come back with it
+                  base.revoke(takeBack);
+                }}
+              />
+            ) : null}
+          </div>
+        </Sheet>
+      ) : null}
     </main>
+  );
+}
+
+function MenuRow({ icon, label, hint, testId, onClick }: { icon: "question" | "undo"; label: string; hint?: string; testId: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className="flex min-h-[52px] items-center gap-3 rounded-[14px] px-3 text-left text-[16px] font-medium text-text transition-colors duration-[120ms] active:bg-surface-2"
+    >
+      <span className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-surface-2">
+        <Icon name={icon} size={18} />
+      </span>
+      <span className="min-w-0 flex-1 py-1.5">
+        <span className="block">{label}</span>
+        {hint ? <span className="block text-[13px] font-normal leading-[17px] text-muted">{hint}</span> : null}
+      </span>
+    </button>
   );
 }

@@ -13,6 +13,7 @@ import { Select } from "@/components/desk/ui/Toolbar";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import type { PostprocessedEntity } from "@/lib/ai/postprocess";
 import { shortName } from "@/lib/people/names";
+import { departmentChoices, departmentStatus, headLabel } from "@/lib/confirm/department";
 import { chosenId, describeParticipants, hasAssignee, mainField } from "@/lib/confirm/entities";
 import type { EntityPatch } from "@/lib/store/ingest";
 
@@ -124,6 +125,10 @@ export function EntityEditor({
   const checkPerson = hasAssignee(entity) && Boolean(assigneeId) && entity.assignee?.flag === "check";
   const candidates = entity.assignee?.candidates ?? [];
   const name = assigneeId ? (ctx.nameOf(assigneeId) ?? candidates.find((c) => c.user_id === assigneeId)?.full_name ?? null) : null;
+  // the words named a department (D-225): the same words as the phone's card
+  const headOf = hasAssignee(entity) ? headLabel(entity.assignee, assigneeId) : null;
+  const askDepartment = hasAssignee(entity) ? departmentStatus(entity.assignee) : null;
+  const departmentNames = new Map(hasAssignee(entity) ? departmentChoices(entity.assignee).map((pick) => [pick.user_id, pick.label]) : []);
   const n = index + 1;
   // «Убрать» under the mouse or the caret: the row shows what the press will do
   const [removing, setRemoving] = useState(false);
@@ -133,7 +138,7 @@ export function EntityEditor({
   const status = removing
     ? { text: "эта строка не уйдёт", tone: "var(--danger)" }
     : needsPerson
-    ? { text: ambiguous ? "кому из них?" : "нет исполнителя", tone: ambiguous ? "var(--warn)" : "var(--danger)" }
+    ? { text: askDepartment ?? (ambiguous ? "кому из них?" : "нет исполнителя"), tone: ambiguous ? "var(--warn)" : "var(--danger)" }
     : entity.kind === "event" && !entity.starts_at_iso
       ? { text: "нет времени", tone: "var(--danger)" }
       : entity.blocked === "points_blocked"
@@ -192,7 +197,7 @@ export function EntityEditor({
 
       <div className="tasks-entity-body flex flex-col gap-1 transition-opacity duration-[140ms]" style={{ opacity: removing ? 0.35 : 1 }}>
         {hasAssignee(entity) ? (
-          <Field label="Кому" align={ambiguous && candidates.length > 0 ? "start" : "center"}>
+          <Field label="Кому" align={(ambiguous && candidates.length > 0) || headOf ? "start" : "center"}>
             <PersonField
               value={assigneeId}
               name={name}
@@ -204,6 +209,11 @@ export function EntityEditor({
               onPick={(person) => ctx.onPickAssignee(index, person)}
               testId="desk-entity-who"
             />
+            {headOf ? (
+              <p className="mt-1 truncate text-[12px] leading-4 text-muted" data-testid="desk-entity-head-of">
+                {headOf}
+              </p>
+            ) : null}
             {ambiguous && candidates.length > 0 ? (
               <div className="tasks-candidates mt-1.5 flex flex-wrap items-center gap-1">
                 {candidates.slice(0, 4).map((candidate, at) => (
@@ -217,7 +227,8 @@ export function EntityEditor({
                     <span aria-hidden className="tasks-ico tasks-candidate-face">
                       <TileFace person={{ id: candidate.user_id, full_name: candidate.full_name, avatar_url: null }} size={20} />
                     </span>
-                    {shortName(candidate.full_name)}
+                    {/* several departments fit: the button is the department, its face is the head who gets it */}
+                    {departmentNames.get(candidate.user_id) ?? shortName(candidate.full_name)}
                   </button>
                 ))}
               </div>

@@ -141,6 +141,8 @@ export function build(): { tasks: TaskWithPeople[]; board: BoardTask[] } {
       author_id: DIRECTOR.id,
       assignee_id: CAST[f.who].id,
       parent_task_id: null,
+      delegated_from: null,
+      department_id: null,
       passed_to: f.passedTo ? CAST[f.passedTo].id : null,
       passed: f.passedTo ? { full_name: PEOPLE[f.passedTo] } : null,
       group_id: null,
@@ -280,5 +282,146 @@ export function rules(): Rule[] {
     { ...base, id: "rule-4", target: "task", title: "Проверка склада", assignee_id: CAST.erlan.id, assignee: { full_name: CAST.erlan.full_name }, every: "week", weekdays: [2, 4], interval_n: 2, at_time: "10:00:00", is_active: false, stopped_reason: "assignee_inactive", next_on: null },
     { ...base, id: "rule-5", target: "event", title: "Планёрка", assignee_id: null, assignee: null, every: "week", weekdays: [3], at_time: "10:00:00", location: "в офисе", everyone: true, is_active: true, next_on: ymdIn(6) },
   ];
+}
+
+/* -------------------------------------------------------------------------- */
+/* Departments (D-221…D-224): three of them, one without a head, one late      */
+/* -------------------------------------------------------------------------- */
+
+type DeptKey = "sales" | "build" | "store";
+
+const DEPARTMENTS: { key: DeptKey; name: string; head: Who | null }[] = [
+  { key: "sales", name: "Продажи", head: "marat" },
+  { key: "build", name: "Стройка", head: "askhat" },
+  // nobody heads it: «Без руководителя»
+  { key: "store", name: "Склад", head: null },
+];
+
+type DeptFixture = { title: string; dept: DeptKey; by: Who; who: Who | "madi" | "timur"; status: TaskStatus; deadline?: number | null; created: number; accepted?: number; completed?: number; closed?: number; declineReason?: string; question?: string; names?: { by?: string; who?: string } };
+
+/** The departments' own work: given and run by their heads, none of it the director's to hear about. */
+const DEPT_TASKS: DeptFixture[] = [
+  // long names: the giver gives way before the holder (D-224); not the group's head, so the giver is said
+  { title: "Сварить каркас навеса у второго корпуса", dept: "build", by: "askhat", who: "erlan", status: "accepted", deadline: -30, created: -60, accepted: -58, question: "Какой профиль брать?", names: { by: "Константин Александров", who: "Динмухамед Абдрахманов" } },
+  // «Склад» has nobody heading it: what is handed in there waits for the director himself
+  { title: "Пересчитать остатки цемента на складе", dept: "store", by: "aigul", who: "dana", status: "pending_review", deadline: 8, created: -26, accepted: -25, completed: -1 },
+  { title: "Обзвонить дилеров по новому прайсу", dept: "sales", by: "marat", who: "madi", status: "accepted", deadline: 30, created: -20, accepted: -19 },
+  { title: "Собрать заявки дилеров на декабрь", dept: "sales", by: "marat", who: "madi", status: "sent", deadline: 6, created: -1 },
+  { title: "Принять бетон на объекте «Нурсая»", dept: "build", by: "askhat", who: "erlan", status: "accepted", deadline: -80, created: -120, accepted: -118, question: "Брать М300 или М350?" },
+  { title: "Отвезти арматуру на Жубанова", dept: "build", by: "askhat", who: "timur", status: "pending_review", deadline: 4, created: -30, accepted: -29, completed: -2 },
+  { title: "Замерить котлован под второй корпус", dept: "build", by: "askhat", who: "erlan", status: "declined", deadline: 20, created: -10, closed: -3, declineReason: "Нет нивелира" },
+  { title: "Разослать акт сверки дилерам", dept: "sales", by: "marat", who: "madi", status: "done", created: -70, accepted: -69, completed: -40, closed: -30 },
+  { title: "Обновить карточки товаров на сайте", dept: "sales", by: "marat", who: "madi", status: "done", created: -200, accepted: -190, completed: -150, closed: -140 },
+];
+
+const DEPT_PEOPLE: Record<Who | "madi" | "timur", string> = { ...PEOPLE, madi: CAST.madi.full_name, timur: CAST.timur.full_name };
+
+const departmentRow = (key: DeptKey, name: string, head: Who | null) => ({
+  id: `dept-${key}`,
+  company_id: "company",
+  name,
+  head_id: head ? CAST[head].id : null,
+  parent_id: null,
+  created_at: at(-2000) as string,
+  updated_at: at(-100) as string,
+});
+
+/**
+ * A company with departments, for /dev/tasks?departments=1: the director's own fixtures plus three
+ * departments and their work, and one of the director's tasks Марат passed down to Мади (D-223).
+ */
+export function buildDepartments() {
+  const base = build();
+  const departments = DEPARTMENTS.map((d) => departmentRow(d.key, d.name, d.head));
+  const people = [...Object.values(CAST)].map((p) => ({ id: p.id, full_name: p.full_name }));
+  const task = (id: string, f: DeptFixture): TaskWithPeople => ({
+    ...base.tasks[0]!,
+    id,
+    author_id: CAST[f.by].id,
+    assignee_id: CAST[f.who].id,
+    department_id: `dept-${f.dept}`,
+    delegated_from: null,
+    passed_to: null,
+    passed: null,
+    title: f.title,
+    body: null,
+    deadline: at(f.deadline),
+    priority: "normal",
+    status: f.status,
+    source: "typed",
+    source_audio_path: null,
+    source_transcript: null,
+    scheduled_send_at: null,
+    recurrence_rule_id: null,
+    accepted_at: at(f.accepted),
+    completed_at: at(f.completed),
+    closed_at: at(f.closed),
+    created_at: at(f.created) as string,
+    updated_at: at(f.closed ?? f.completed ?? f.accepted ?? f.created) as string,
+    assignee: { full_name: f.names?.who ?? DEPT_PEOPLE[f.who] },
+    author: { full_name: f.names?.by ?? DEPT_PEOPLE[f.by] },
+  });
+  const rowOf = (t: TaskWithPeople, f: Pick<DeptFixture, "question" | "declineReason">): BoardTask => ({
+    ...t,
+    question: f.question ?? null,
+    question_id: f.question ? `${t.id}-q` : null,
+    question_at: f.question ? at(-1) : null,
+    decline_reason: f.declineReason ?? null,
+    time_request: null,
+    suggestion: null,
+    nudged_at: null,
+    partial: false,
+    rework_comment: null,
+    last_message: null,
+    seen_seq: 0,
+  });
+  const deptTasks = DEPT_TASKS.map((f, i) => task(`dx-${i + 1}`, f));
+  // the director's own order to Марат, passed down to Мади: it stays on Марат, Мади does it
+  const parent: TaskWithPeople = {
+    ...base.tasks[0]!,
+    id: "dx-parent",
+    author_id: DIRECTOR.id,
+    assignee_id: CAST.marat.id,
+    department_id: null,
+    delegated_from: null,
+    title: "КП для «Казцинка» с доставкой до Риддера",
+    body: null,
+    status: "accepted",
+    deadline: at(48),
+    priority: "normal",
+    source_audio_path: null,
+    source_transcript: null,
+    recurrence_rule_id: null,
+    accepted_at: at(-3),
+    completed_at: null,
+    closed_at: null,
+    created_at: at(-4) as string,
+    updated_at: at(-3) as string,
+    assignee: { full_name: PEOPLE.marat },
+    author: { full_name: DIRECTOR.name },
+  };
+  const child = task("dx-child", { title: parent.title, dept: "sales", by: "marat", who: "madi", status: "accepted", deadline: 48, created: -2.5, accepted: -2 });
+  child.delegated_from = parent.id;
+  const open = (t: TaskWithPeople) => t.status !== "done" && t.status !== "revoked";
+  const allDept = [...deptTasks, child];
+  const board: BoardTask[] = [
+    ...base.board,
+    rowOf(parent, {}),
+    ...allDept.filter(open).map((t) => rowOf(t, DEPT_TASKS.find((f) => f.title === t.title) ?? {})),
+  ];
+  // what `departments_overview()` would count — `stale`: late past two working days, near enough here
+  const overview = departments.map((d) => {
+    const mine = allDept.filter((t) => t.department_id === d.id && open(t));
+    const late = mine.filter((t) => t.deadline && new Date(t.deadline).getTime() < Date.now() && ["sent", "accepted", "in_progress", "rework"].includes(t.status));
+    return {
+      department_id: d.id,
+      open: mine.length,
+      in_work: mine.filter((t) => ["accepted", "in_progress", "rework"].includes(t.status)).length,
+      waiting: mine.filter((t) => t.status === "pending_review" || t.status === "declined").length,
+      overdue: late.length,
+      stale: late.filter((t) => Date.now() - new Date(t.deadline as string).getTime() > 48 * HOUR).length,
+    };
+  });
+  return { tasks: [...base.tasks, parent], board, departments, people, deptTasks: allDept, overview };
 }
 

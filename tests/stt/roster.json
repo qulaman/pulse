@@ -12,5 +12,14 @@
     { "id": "u-009", "full_name": "Тимур Салимов", "aliases": ["Тимур"] },
     { "id": "u-010", "full_name": "Жандос Ермеков", "aliases": ["Жандос"] }
   ],
-  "counterparties": ["Казхром", "КазАзот", "ERG", "Полиграф", "Актобе-склад"]
+  "counterparties": ["Казхром", "КазАзот", "ERG", "Полиграф", "Актобе-склад"],
+  "departments": [
+    { "id": "d-01", "name": "Продажи", "head_id": "u-006", "parent_id": null },
+    { "id": "d-02", "name": "Опт", "head_id": "u-009", "parent_id": "d-01" },
+    { "id": "d-03", "name": "Бухгалтерия", "head_id": "u-005", "parent_id": null },
+    { "id": "d-04", "name": "Склад", "head_id": null, "parent_id": null },
+    { "id": "d-05", "name": "Маркетинг", "head_id": "u-008", "parent_id": null },
+    { "id": "d-06", "name": "Снабжение строительных объектов", "head_id": "u-007", "parent_id": null },
+    { "id": "d-07", "name": "Снабжение офиса", "head_id": "u-010", "parent_id": null }
+  ]
 }

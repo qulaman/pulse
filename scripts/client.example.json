@@ -8,9 +8,12 @@
   },
   "director": { "full_name": "Асель Нурланова", "email": "director@example.kz", "position": "Директор" },
   "tv": { "email": "tv@example.kz" },
+  "departments": [
+    { "name": "Продажи", "head_email": "erlan.b@example.kz" }
+  ],
   "employees": [
     { "full_name": "Ерлан Байжанов", "email": "erlan.b@example.kz", "role": "manager", "position": "Руководитель отдела" },
-    { "full_name": "Ерлан Досов", "email": "erlan.d@example.kz", "position": "Менеджер", "manager_email": "erlan.b@example.kz" },
+    { "full_name": "Ерлан Досов", "email": "erlan.d@example.kz", "position": "Менеджер", "department": "Продажи" },
     { "full_name": "Марат Оспанов", "email": "marat@example.kz", "position": "Снабженец", "aliases": ["Марат", "Маке"] }
   ]
 }

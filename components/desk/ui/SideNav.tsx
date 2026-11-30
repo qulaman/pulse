@@ -22,7 +22,8 @@ import { afterHydration } from "@/lib/offline/persist";
 import { useOpenDisputes } from "@/lib/points/game";
 import { ordersWaiting } from "@/lib/shop/format";
 import { useOrders } from "@/lib/shop/queries";
-import { inboxCounts, useDirectorInbox, useMe } from "@/lib/tasks/queries";
+import { useDeskOwnBoard } from "@/components/desk/tasks/useDeskDepartments";
+import { inboxCounts, inboxOf, useMe } from "@/lib/tasks/queries";
 import { useNow } from "@/lib/useNow";
 import { useVisits } from "@/lib/visits/queries";
 import { awaitingDirector } from "@/lib/visits/text";
@@ -64,7 +65,10 @@ export function useDeskBadges(role: DeskRole): DeskBadges {
   const game = director && pointsEnabled && settled;
   const disputes = useOpenDisputes(game);
   const orders = useOrders(game);
-  const inbox = useDirectorInbox(me, director && settled);
+  // the director's own lane (CONTRACT §4): a department's hand-in is its head's — but for a branch
+  // with no head all the way up, whose work waits for him (`useDeskOwnBoard`, D-224)
+  const { own } = useDeskOwnBoard(me, director && settled);
+  const inbox = useMemo(() => ({ data: own ? inboxOf(own, new Date(), me?.userId ?? "") : undefined }), [own, me?.userId]);
   const errands = useErrands(settled);
   const visits = useVisits(director && settled);
   const calendar = useCalendar(settled);

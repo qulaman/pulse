@@ -4,7 +4,7 @@
 
 ## Карта
 
-- `app/api/` — 80 роутов, папка на модуль; `app/api/ops/` — консоль. `proxy.ts` — cookie и редиректы страниц.
+- `app/api/` — 87 роутов, папка на модуль; `app/api/ops/` — консоль. `proxy.ts` — cookie и редиректы страниц.
 - `lib/auth.ts`, `lib/api/handler.ts`, `lib/api/respond.ts` — личность, обёртка роута, ответы.
 - `lib/supabase/server.ts` (cookie вызывающего), `lib/supabase/service.ts` (service role), `lib/supabase/client.ts` (браузер), `lib/supabase/types.ts` (типы); `lib/roster.ts` — ростер и настройки компании.
 - `lib/push/send.ts` — воркер, `lib/push/policy.ts` — транспорт, `lib/push/prefs.ts` — правила директора, `lib/push/client.ts` — браузерная сторона.
@@ -16,7 +16,7 @@
 
 1. **Атомарность.** Многотабличная операция — только функция `security definer` через `rpc()`: supabase-js транзакций не умеет.
 2. **Идемпотентность.** Мутация несёт `client_request_id` с клиента, повтор отдаёт первый результат (принцип 7); как — §1.
-3. **Статус задачи меняет только RPC** (`transition_task`, `revoke_task`, `send_task_now`, `reassign_task`, `edit_task`, `request_deadline`), не `update` из браузера или роута. Матрицу §7 держит триггер `trg_task_status_guard`.
+3. **Статус задачи меняет только RPC** (`transition_task`, `revoke_task`, `send_task_now`, `reassign_task`, `edit_task`, `request_deadline`, `delegate_task`), не `update` из браузера или роута. Матрицу §7 держит триггер `trg_task_status_guard`.
 4. **Формат ошибки**: `{ "error": { "code": "snake_case", "message_ru": "текст человеку" } }` (`apiError`), дополнительные поля (`audio_path`, `transcript`) — рядом с `error`.
 5. **Одна база на всех клиентов (D-134).** Граница — `company_id` и RLS; код не ветвится по клиенту и не предполагает одну компанию; настраиваемое — в `company.settings` (D-44). Service role сужена до компании вызывающего (§1).
 6. **Триггеры не зовут HTTP.** Уведомление — строка outbox, отправляет только воркер (G.20c, D-114).
@@ -38,24 +38,25 @@
 
 **Идемпотентность.** Ключ один на намерение, рождается на клиенте и живёт до ответа: TanStack Query возобновляет мутацию, `lib/outbox.ts` хранит POST и досылает при запуске (до 24 ч), фраза ждёт в IndexedDB (`lib/voice/kept.ts`, D-130). У фразы ключ один от `upload-url` до `confirm`. Повтор сервер узнаёт: RPC — по `ingest_batches` (сохранённый результат и `duplicate: true`); роуты, пишущие сами, — по уникальному индексу (`errands`, `inbox_items`, `profiles.client_request_id`); `parse` — по удачной строке `ai_logs`; проверка пушей — по `crid` в `meta`; правила парсера — по `parser_rules.request_id`; консоль — по журналу. Без ключа — мутации, повтор которых безвреден: абсолютное состояние или множество (ответ на визит, настройки, словарь, правила пушей, фото, отзыв сессий) и удаление (`delete_task`, `purge_closed_tasks`).
 
-**Роуты.** «Все» — любой работающий профиль, «Д» — директор, «Д, С» — директор и секретарь, «К» — `TEAM_ROLES`.
+**Роуты.** «Все» — любой работающий профиль, «Д» — директор, «Р» — руководитель отдела (роль `manager`), «Д, С» — директор и секретарь, «К» — `TEAM_ROLES`. У «Д, Р» роут пускает обе роли, а какую задачу можно трогать, решает RPC: директор — любую своей компании, руководитель — задачи отделов, которые ведёт (§7).
 
 | Путь | Метод | Кто | Что | Чем |
 |---|---|---|---|---|
 | `/api/voice/upload-url` | POST | все | URL загрузки записи | Storage, `inbox_items` |
-| `/api/voice/transcribe` | POST | Д | распознать фразу | `transcribe()` |
-| `/api/voice/parse` | POST | Д | разобрать фразу | `parseTranscript()` |
-| `/api/voice/confirm` | POST | Д | сохранить пачку | `confirm_voice_batch` |
+| `/api/voice/transcribe` | POST | Д, Р | распознать фразу | `transcribe()` |
+| `/api/voice/parse` | POST | Д, Р | разобрать фразу | `parseTranscript()` |
+| `/api/voice/confirm` | POST | Д, Р | сохранить пачку | `confirm_voice_batch` |
 | `/api/voice/audio-url` | GET | все | URL записи | Storage |
 | `/api/tasks/[id]/transition` | POST | все | переход статуса | `transition_task` |
-| `/api/tasks/[id]/revoke` | POST | Д | отозвать | `revoke_task` |
-| `/api/tasks/[id]/send-now` | POST | Д | отправить отложенную | `send_task_now` |
-| `/api/tasks/[id]/deadline` | POST | Д | срок; прошедшее время — 422 `deadline_in_past`, раньше отправки отложенной — 422 `deadline_before_send`, закрытая задача — 409 `invalid_transition` | `extend_task_deadline` |
-| `/api/tasks/[id]/reassign` | POST | Д | передать другому | `reassign_task` |
-| `/api/tasks/[id]/edit` | POST | Д | «Изменить задачу» (D-200): текст и подробности всегда, «срочно», срок (`change_deadline`) и человек — когда меняются; пустой текст — 422 `empty_title`, прошедшее время — 422 `deadline_in_past`, раньше отправки отложенной — 422 `deadline_before_send`, чужой или ушедший человек — 404, закрытая задача или новый человек у сданной — 409 `invalid_transition` | `edit_task` |
+| `/api/tasks/[id]/revoke` | POST | Д, Р | отозвать | `revoke_task` |
+| `/api/tasks/[id]/send-now` | POST | Д, Р | отправить отложенную | `send_task_now` |
+| `/api/tasks/[id]/deadline` | POST | Д, Р | срок; прошедшее время — 422 `deadline_in_past`, раньше отправки отложенной — 422 `deadline_before_send`, закрытая задача — 409 `invalid_transition` | `extend_task_deadline` |
+| `/api/tasks/[id]/reassign` | POST | Д, Р | передать другому; руководителю — только человеку своей ветки, иначе 403 `not_your_person` | `reassign_task` |
+| `/api/tasks/[id]/delegate` | POST | Р | «Передать…» (D-223): задача директора остаётся на руководителе, человеку ветки — подзадача; `note` — слово человеку; не из ветки — 403 `not_your_person`, ушедший или чужой — 404, открытая подзадача уже есть — 409 `already_delegated`, задача сдана или закрыта — 409 `invalid_transition` | `delegate_task` |
+| `/api/tasks/[id]/edit` | POST | Д, Р | «Изменить задачу» (D-200): текст и подробности всегда, «срочно», срок (`change_deadline`) и человек — когда меняются; пустой текст — 422 `empty_title`, прошедшее время — 422 `deadline_in_past`, раньше отправки отложенной — 422 `deadline_before_send`, чужой или ушедший человек — 404, человек не из ветки руководителя — 403 `not_your_person`, закрытая задача или новый человек у сданной — 409 `invalid_transition` | `edit_task` |
 | `/api/tasks/[id]/deadline-request` | POST | исполнитель | просить срок | `request_deadline` |
-| `/api/tasks/[id]/deadline-answer` | POST | Д | ответ на просьбу | `answer_deadline_request` |
-| `/api/tasks/[id]/nudge` | POST | Д | напомнить | `nudge_task` |
+| `/api/tasks/[id]/deadline-answer` | POST | Д, Р | ответ на просьбу | `answer_deadline_request` |
+| `/api/tasks/[id]/nudge` | POST | Д, Р | напомнить | `nudge_task` |
 | `/api/tasks/[id]/delete` | POST | Д | удалить | `delete_task` |
 | `/api/tasks/purge` | POST | Д | удалить закрытые | `purge_closed_tasks` |
 | `/api/errands` | POST | Д | заявка секретарю | `errands` |
@@ -70,13 +71,15 @@
 | `/api/push/devices` | GET, PATCH, DELETE | Д | свои устройства | `push_subscriptions` |
 | `/api/push/test` | POST, GET | все; другому — Д, С | проверка пушей; `url: "/setup"` — тап по пушу возвращает в «Подключение» (D-190), иначе `/profile` | outbox |
 | `/api/push/kick` | POST | все | пинок воркера | `kickDeliveries()` |
-| `/api/push/badge` | GET | все | число на иконке | `tasks` |
+| `/api/push/badge` | GET | все | число на иконке: директору — сданное и «Не может» его полосы; остальным — «ждут вас» (D-173); руководителю ещё сданное и «Не может» по задачам отделов, которые он ведёт (`my_departments`) | `tasks` |
 | `/api/push/seen` | POST | все | «увидел» | outbox |
 | `/api/push/acted` | POST | все | «Прочитал» из шторки | `mark_thread_read` |
 | `/api/push/sweep` | GET, POST | cron | тик | §10 |
 | `/api/me` | GET | сессия | свой профиль | `getSessionProfile` |
 | `/api/me/notifications` | GET, PUT | Д | правила пушей | `set_notify_prefs` |
-| `/api/people` | POST | Д, С | новый человек | `auth.admin` |
+| `/api/people` | POST | Д, С | новый человек; `department_id` — его отдел | `auth.admin` |
+| `/api/departments` | POST | Д, С | отдел создать (`id: null`) или записать целиком: название, руководитель, отдел выше (D-221); то же название — 409 `name_taken`, человек уже ведёт другой отдел — 409 `head_taken`, руководитель не сотрудник и не руководитель — 422 `head_role`, отдел внутри себя — 422 `cycle`, название не 1–60 знаков — 422 `invalid_name` | `save_department` |
+| `/api/departments/[id]` | DELETE | Д, С | удалить отдел: люди остаются без отдела, отделы под ним переходят к его родителю; есть незакрытые задачи отдела — 409 `has_open_tasks` | `delete_department` |
 | `/api/people/[id]` | GET, DELETE | Д, С | удалима ли карточка, открытые задачи (`?history=1` — история по видам для диалога «Удалить…», D-160); удалить карточку без истории | `auth.admin` |
 | `/api/people/[id]/avatar` | PUT, DELETE | Д, С | фото | `profiles` |
 | `/api/people/[id]/login-code` | POST, GET | себе — все; другому — Д, С | код входа | `issue_login_code` |
@@ -103,7 +106,8 @@
 Неочевидное:
 
 - `/api/errands`: надпись — из каталога `settings.secretary.actions`, у `kind: free` — первые слова фразы; тревогу (`urgent`) сервер ставит сам по сцене `security`.
-- `POST /api/people`: секретарь не создаёт директора; без почты — служебный адрес `.invalid` и вход по коду; провал профиля удаляет созданный вход.
+- `POST /api/people`: секретарь не создаёт директора; без почты — служебный адрес `.invalid` и вход по коду; провал профиля удаляет созданный вход. Вставка идёт под service role, поэтому `department_id` из тела сверяется с отделами своей компании: чужой — `400` «Отдел не найден». Кому человек подчиняется, следует из отдела; `manager_id` роут не принимает.
+- `/api/departments` зовут `save_department` и `delete_department` под личностью вызывающего: кто может, руководитель своей компании и отсутствие круга проверяет SQL; сотрудник, назначенный руководителем, тем же вызовом становится руководителем (`manager`).
 - `PATCH /api/settings` дополняет секцию текущими значениями: `update_company_settings` заменяет секцию целиком.
 - `PUT /api/lab/parser` сохраняет непустые правила только с подписанным прогоном корпуса, прошедшим пороги (D-138).
 
@@ -111,23 +115,25 @@
 
 Путь фразы: `upload-url`, загрузка браузером прямо в Storage, `transcribe`, `parse`, подтверждение, `confirm`. Запись лежит в Storage раньше любого вызова AI (принцип 5). Текст одной строкой идёт сразу в `parse`.
 
-**`upload-url`**: вход `{ ext, context: director_input|task_message, client_request_id, recorded_at? }`, ответ `{ audio_path, signed_url, token, inbox_id? }`. Путь в бакете `voice` — `{company_id}/{user_id}/{client_request_id}.{ext}`, политики бакета держатся за сегменты пути. Объект уже лежит — `stored: true` с пустым URL, клиент идёт дальше (D-95). Для `director_input` вставляется строка `inbox_items`. Голосовое в треде не распознаётся (D-66): клиент сам вставляет `task_messages` с `type: voice`.
+**`upload-url`**: вход `{ ext, context: director_input|task_message, client_request_id, recorded_at? }`, ответ `{ audio_path, signed_url, token, inbox_id? }`. Путь в бакете `voice` — `{company_id}/{user_id}/{client_request_id}.{ext}`, политики бакета держатся за сегменты пути. Объект уже лежит — `stored: true` с пустым URL, клиент идёт дальше (D-95). Для `director_input` вставляется строка `inbox_items`; повтор ключа берёт только свою строку — ключ, которым уже воспользовался другой человек компании, даёт `403 forbidden` (иначе его черновик закрыл бы чужой `confirm`, D-222). Голосовое в треде не распознаётся (D-66): клиент сам вставляет `task_messages` с `type: voice`.
 
-**`transcribe`** — только директор и `director_input`; `audio_path` обязан начинаться с `{company}/{user}/` вызывающего. Провайдеры — `settings.stt` компании, подсказка — ростер до 60 человек и `settings.vocabulary` (D-55), ретраи — внутри `transcribe()` (G.18). Исходы: `502 stt_failed` с `audio_path`; не-речь по стражу `lib/ai/stt-guard.ts` — `200` с `transcript: null` и `code: "empty_transcript"`; успех — `{ transcript, audio_path, stt_provider, latency_ms, suspicious }`. Каждый вызов провайдера пишет строку `ai_logs`. С `note_id` (диктовка в «Заметках», D-81) слова пишутся в заметку, если её текст ещё пуст.
+**`transcribe`** — директор и руководитель отдела, `director_input`; `audio_path` обязан начинаться с `{company}/{user}/` вызывающего. Провайдеры — `settings.stt` компании, подсказка — ростер до 60 человек и `settings.vocabulary` (D-55), у руководителя ростер — только люди его ветки (`loadSpeakerRoster`: `subordinates` под его токеном), ретраи — внутри `transcribe()` (G.18). Текст пишется в свою строку `inbox_items` (отбор по `user_id`). Исходы: `502 stt_failed` с `audio_path`; не-речь по стражу `lib/ai/stt-guard.ts` — `200` с `transcript: null` и `code: "empty_transcript"`; успех — `{ transcript, audio_path, stt_provider, latency_ms, suspicious }`. Каждый вызов провайдера пишет строку `ai_logs`. С `note_id` (диктовка в «Заметках», D-81) слова пишутся в заметку, если её текст ещё пуст.
 
 **`parse`** `{ transcript, audio_path?, source: voice|typed|shared, client_request_id, suspicious?, assignee_id? }`:
 
-1. Удачный разбор этого ключа в `ai_logs` — возвращается он.
-2. Матчер (`lib/errands/matcher.ts`, D-79): короткая фраза без имени, совпавшая с кнопкой каталога, при секретаре на месте — `{ entities: [], errand, model: "matcher" }`.
+1. Удачный разбор этого ключа в `ai_logs` самого вызывающего (отбор по `user_id`: чужой ключ — не повтор) — возвращается он.
+2. Матчер (`lib/errands/matcher.ts`, D-79): короткая фраза без имени, совпавшая с кнопкой каталога, при секретаре на месте — `{ entities: [], errand, model: "matcher" }`. У руководителя матчера нет: заявки секретарю — директорские.
 3. Модель из `settings.parser` (`docs/AI.md`). Отказ — `422 parse_refused`, сбой — `502 parse_failed`, оба с `transcript`.
 4. `lib/ai/postprocess.ts`: модель называет исполнителя, id ставит сервер (D-56); `suspicious` снижает уверенность до 0,5; `assignee_id`, выбранный до фразы, ставит `lib/ai/pin.ts` (D-84).
 5. Строка `ai_logs`, `inbox_items` в `parsed`. Ответ `{ entities, model, escalated, latency_ms }`.
 
-**`confirm`** `{ client_request_id, source, audio_path?, transcript, parsed_entities, confirmed_entities, force_now?, inbox_id?, note_id? }`: служебные поля карточек срезаются; `editDiff` даёт `was_edited` и `edit_fields` (D-35); уволенный исполнитель — `400 assignee_inactive`; `confirm_voice_batch` под личностью директора сохраняет пачку одной транзакцией и кладёт задачи вне окна в `scheduled`; при `force_now` объявления отпускает `send_announcements_now` (D-129); `after()` шлёт пуши. Ответ `{ result, duplicate }`, в `result` — id по видам, `skipped`, `scheduled`.
+Руководителю отдела (D-222) модель слышит имена только его ветки, а ответ режет `scopeForSpeaker` (`lib/ai/manager-scope.ts`): остаются задачи (`task`, `delegation`). Фраза, в которой не нашлось ни одной задачи, — `422 manager_tasks_only` «Руководитель выдаёт задачи своим людям» с `transcript`; если задача была, а что-то ещё отброшено, ответ несёт `notice { code: "manager_tasks_only", message_ru, dropped }`. Повтор ключа отдаёт тот же урезанный ответ.
 
-**`audio-url?path=`** — путь своей компании и видимая вызывающему строка с этой записью (`tasks`, `announcements`, `notes`, `events`), иначе `403`; URL на 600 с.
+**`confirm`** `{ client_request_id, source, audio_path?, transcript, parsed_entities, confirmed_entities, force_now?, inbox_id?, note_id? }`: служебные поля карточек срезаются; `editDiff` даёт `was_edited` и `edit_fields` (D-35); уволенный исполнитель — `400 assignee_inactive`; `confirm_voice_batch` под личностью вызывающего сохраняет пачку одной транзакцией и кладёт задачи вне окна в `scheduled`; при `force_now` объявления отпускает `send_announcements_now` (D-129); `after()` шлёт пуши. Ответ `{ result, duplicate }`, в `result` — id по видам, `skipped`, `scheduled`. Руководителю пачка проверяется целиком до первой записи: карточка не задача — `403 forbidden_kind` «Руководитель выдаёт задачи своим людям», человек не из ветки — `403 not_your_person`, у руководителя нет отдела — `403 no_department`; отдел задачи ставит штамп в базе (DATABASE.md §8.2).
 
-**Пути Storage под service role.** Подписать или скачать файл голоса или фото по пути из запроса или из строки сервер может только по пути, прошедшему `inCompanyFolder` или `inOwnFolder` (`lib/files/folder.ts`): папка своей компании, ещё одна папка из букв, цифр, `-` и `_`, имя из тех же знаков и известное расширение. Проверки префикса мало: storage-js кладёт путь в адрес запроса как есть, а `fetch` сворачивает `..` и `%2e%2e`. Так проверяют `audio-url`, `files/url`, `transcribe` (папка самого директора) и фото стены. Файл подписывается только автору строки, которая на него указывает: папка владельца пути (`folderOwner`) — это автор задачи, объявления, встречи, заметки или отправитель сообщения; строка, указывающая на файл коллеги, ничего не открывает. Старый логотип `/api/company/logo` удаляет, только если он лежит в папке своей компании; SVG с скриптом, обработчиками, внешними ссылками или DTD не принимается (`lib/files/svg.ts`, `400` «сохраните его как PNG»): бакет публичный, и такой файл, открытый по ссылке, выполнился бы. `manager_id` нового человека — человек своей компании, иначе `400`.
+**`audio-url?path=`** — путь своей компании и видимая вызывающему строка с этой записью (`tasks`, `announcements`, `notes`, `events`), иначе `403`; URL на 600 с. Подзадача (D-223) несёт запись задачи, с которой её передали: исполнитель подзадачи слышит то, что сказали руководителю. Для этого роут идёт вверх по `delegated_from` (до 8 звеньев, service role, каждое звено — своей компании и с тем же путём), пока не дойдёт до строки, написанной автором записи (`heardDownTheBranch`).
+
+**Пути Storage под service role.** Подписать или скачать файл голоса или фото по пути из запроса или из строки сервер может только по пути, прошедшему `inCompanyFolder` или `inOwnFolder` (`lib/files/folder.ts`): папка своей компании, ещё одна папка из букв, цифр, `-` и `_`, имя из тех же знаков и известное расширение. Проверки префикса мало: storage-js кладёт путь в адрес запроса как есть, а `fetch` сворачивает `..` и `%2e%2e`. Так проверяют `audio-url`, `files/url`, `transcribe` (папка самого директора) и фото стены. Файл подписывается только автору строки, которая на него указывает: папка владельца пути (`folderOwner`) — это автор задачи, объявления, встречи, заметки или отправитель сообщения; строка, указывающая на файл коллеги, ничего не открывает. Старый логотип `/api/company/logo` удаляет, только если он лежит в папке своей компании; SVG с скриптом, обработчиками, внешними ссылками или DTD не принимается (`lib/files/svg.ts`, `400` «сохраните его как PNG»): бакет публичный, и такой файл, открытый по ссылке, выполнился бы. `department_id` нового человека — отдел своей компании, иначе `400`.
 
 **Чужой адрес пушей.** `/api/push/subscribe` передаёт адрес, записанный за другим человеком, только вызывающему с теми же ключами — тот же браузер, на котором вошёл другой человек. Иначе `409 endpoint_taken`, и чужая строка не трогается; «Включить» говорит, что не получилось, фоновая синхронизация молчит и пробует при следующем запуске. Ключи подписок браузеру не читаются (гранты столбцов `push_subscriptions`); их читают отправитель и роуты под service role.
 
@@ -150,11 +156,13 @@
 
 В нагрузке (`pushPayload()`) — слова, `url`, `tag` (одна задача — один пузырь), `delivery_id`, `task_id`; строка директора с `private` уходит без слов.
 
-**Пинок** — `kickDeliveries()` через `after()`, отправляет весь готовый хвост очереди. Зовут: `/api/voice/confirm`, `/api/tasks/[id]/transition`, `send-now`, `deadline`, `reassign`, `edit`, `deadline-request`, `deadline-answer`, `nudge`, `/api/errands`, `/api/visits`, `/api/visits/[id]/answer`, `/api/push/test`. Записи мимо роутов (тред, кнопки секретаря, встречи, магазин, Эфир, досылка из офлайна) зовут `/api/push/kick` через `kickPush()`. Страховка — тик.
+**Пинок** — `kickDeliveries()` через `after()`, отправляет весь готовый хвост очереди. Зовут: `/api/voice/confirm`, `/api/tasks/[id]/transition`, `send-now`, `deadline`, `reassign`, `delegate`, `edit`, `deadline-request`, `deadline-answer`, `nudge`, `/api/errands`, `/api/visits`, `/api/visits/[id]/answer`, `/api/push/test`. Записи мимо роутов (тред, кнопки секретаря, встречи, магазин, Эфир, досылка из офлайна) зовут `/api/push/kick` через `kickPush()`. Страховка — тик.
 
 **Транспорт** — `RULES` в `lib/push/policy.ts`: по виду события срок жизни у push-сервиса и срочность. Работа (новая задача, доработка, отзыв, сообщение, на приёмку, отказ, «Задача изменена» `task_edited` — D-200) — 24 ч, громко; хорошие новости (принято, срок продлён, реакция, готовый заказ) — тихо; «скоро срок» и «скоро встреча» — 1 ч; утренняя сводка `morning_brief` — 4 ч, `normal` (D-191); заявки и визиты секретаря — 20–30 мин; тревога (`meta.urgent`) — 5 мин, громко всегда; вид вне таблицы — 12 ч.
 
 **Окно и тихие часы.** Когда строка может уйти, решает база при вставке, триггером `trg_notification_deliveries_deliver_after`. Всем, кроме директора, — окно компании `settings.delivery_window` (по умолчанию 08:00–21:00 Asia/Aqtobe, D-38): что может подождать (отклик на задачу, сообщения исполнителю, Эфир, календарь, магазин), получает `deliver_after = next_delivery_slot(...)`; новая задача, напоминания о встречах и заметках, заявки и визиты идут сразу. Задача вне окна пуша не рождает: она лежит `scheduled`, тик выпускает её при открытии окна. Директору — его правила «Уведомления» в профиле (`lib/push/prefs.ts`, D-114): режим по категории («Сразу», «Тихо», «Сводкой», «Не присылать»), своя тишина, встречи, важные люди; тревога и системные не настраиваются; `set_notify_prefs` перестраивает ждущую очередь.
+
+**Задачи отделов (D-222, D-224).** «На приёмку», «Не может», «Задача не принята», «Просрочено» и слова треда — вопрос, «Просит срок», любое сообщение исполнителя — получает тот, кто ведёт задачу, — `task_owner()` (DATABASE.md §7.1); после смены руководителя их слышит новый руководитель, а не тот, кто задачу выдал: по задаче директора — директор, по задаче отдела — ближайший работающий руководитель вверх по дереву, но не сам исполнитель; дальше — директор; никого нет — пуш не ставится, переход проходит. Своих правил пушей у руководителя нет: сигналы идут по умолчаниям (`notify_prefs_defaults()`), а «Просрочено» ему ждёт окна доставки компании, как любое слово команде. Директора задачи отделов не тревожат: в его сводки (`director_digests_due` — раз в местные сутки, в первую сводку, где есть что сказать; «Итог дня» — всегда) добавляется одна строка «В отделах: 2 просрочены больше 2 дней», когда в отделах есть просроченное дольше `settings.departments.overdue_days` рабочих дней. «Передать…» директору пуша не даёт.
 
 **Квитанции** директору (принцип 8): «отправлено» — `sent_at`; «увидел» — `seen_at`; «принял» — `acted_at`. `POST /api/push/seen` шлёт service worker с `delivery_id` при показе уведомления и открытое приложение без id (закрывает все строки человека). «Принял» задачи ставит `/api/tasks/[id]/transition` при переходе в `accepted` строкам `task_sent`; «принял» сообщения — `mark_thread_read`, в том числе из шторки через `/api/push/acted`. Web Push не подтверждает доставку, поэтому индикатор говорит «не открывал с 9:14», а не «не получил» (D-32).
 
@@ -174,16 +182,20 @@
 
 | Переход | Кто |
 |---|---|
-| `scheduled → sent` | тик; директор — `send_task_now` |
+| `scheduled → sent` | тик; кто ведёт задачу — `send_task_now` |
 | `sent → accepted`, `rework → accepted` | исполнитель |
 | `sent`, `accepted → declined` | исполнитель |
 | `accepted → pending_review` | исполнитель, отчёт — в той же транзакции |
 | `rework → pending_review`, `rework → declined` | исполнитель через `transition_task`, шагами через `accepted` (D-128, D-130) |
-| `pending_review → done`, `rework` | директор |
-| `declined → sent` | директор («Настоять», G.20) |
-| любой, кроме `done` и `revoked`, в `revoked` | директор; `scheduled` при отзыве удаляется |
+| `pending_review → done`, `rework` | кто ведёт задачу |
+| `declined → sent` | кто ведёт задачу («Настоять», G.20) |
+| любой, кроме `done` и `revoked`, в `revoked` | кто ведёт задачу; `scheduled` при отзыве удаляется |
 
 Остальное — `invalid_transition`, роут отвечает `409`.
+
+**Кто ведёт задачу** (принцип 3, D-222) — `can_run_task()` в базе (DATABASE.md §7.1): директор — любую задачу своей компании; руководитель — задачи отделов, которые он ведёт (свой отдел и все под ним), кроме тех, где исполнитель он сам: свою работу он сдаёт выше. Задачу директора, данную человеку отдела напрямую, руководитель видит, но не ведёт. Поэтому `revoke`, `reassign`, `edit`, `deadline`, `deadline-answer`, `nudge`, `send-now` пускают директора и руководителя, а отказ чужой задаче своей компании — `403` (`forbidden`), задаче чужой компании — `404`. `reassign` и `edit` руководителю дают нового человека только из его ветки. Напоминание руководителя говорит «Руководитель напоминает», «Руководитель ждёт: примите задачу», в треде — «Руководитель напомнил»; у директора — «Директор напоминает». `transition` открыт всем: что можно, решает матрица.
+
+**«Передать…»** (D-223) — `POST /api/tasks/[id]/delegate`, только исполнитель задачи с ролью `manager`: его задача переходит в `accepted` (на квитанции директора — «принял»), человеку ветки уходит подзадача с теми же словами, сроком, срочностью и записью (`tasks.delegated_from`); вне окна доставки она ждёт утра. Открытая подзадача у задачи одна. Когда руководитель принимает подзадачу (`transition` в `done`), его задача сама уходит на приёмку выше с последним отчётом исполнителя, а ответ `transition` несёт `parent_task_id` и `parent_status`. Закрыл подзадачу директор — задача руководителя не трогается. Отзыв или приёмка задачи закрывает её открытые подзадачи; новые слова, срок и срочность задачи доходят до подзадачи с одним пушем «Задача изменена».
 
 ## 8. Стена (ТВ)
 
@@ -202,6 +214,9 @@
 | заявка | 200 | `errand`, `model: "matcher"` |
 | отказ модели, сбой разбора | 422, 502 | `parse_refused`, `parse_failed` + `transcript` |
 | подтверждение с ошибкой | 400 | `assignee_required`, `assignee_inactive`, `event_time_required` |
+| руководителю: во фразе нет задачи | 422 | `manager_tasks_only` + `transcript`; задача была, остальное отброшено — `200` с `notice` |
+| руководителю: в пачке не задача, человек не из ветки, нет отдела | 403 | `forbidden_kind`, `not_your_person`, `no_department` |
+| ключ уже занят другим человеком компании | 403 | `forbidden` (`upload-url`, `confirm`) |
 | повтор подтверждения | 200 | `duplicate: true`, те же id |
 
 `ai_timeout` и `rate_limited` сервер не формирует: так `lib/voice/api.ts` называет ответы `504` и `429` платформы.

@@ -412,6 +412,9 @@ export function describeChange(prev: BoardTask | undefined, next: BoardTask | un
   if (!prev && !next) return null;
   if (!prev && next) {
     if (!isOnBoard(next.status)) return null;
+    // a row that comes in already handed in or refused — a department's task whose branch has nobody
+    // heading it reaches the director at that moment (D-224) — is news of that, not of a new order
+    if (next.status === "pending_review" || next.status === "declined") return describeChange({ ...next, status: "accepted" }, next, now, meId);
     return { text: `${whoOf(next)}: новая задача ${quoteTitle(next.title)}`, tone: "muted", kind: "new" };
   }
   if (prev && !next) return null; // pruned after its goodbye — the goodbye was said on the status change

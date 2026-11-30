@@ -37,6 +37,13 @@ insert into profiles (id, company_id, full_name, role, is_active) values
 update profiles set manager_id = 'e5ec0000-0000-0000-0000-000000000011'
  where id = 'e5ec0000-0000-0000-0000-000000000013';
 
+-- A's manager leads a department with A's employee in it: subordinates reads departments (D-221)
+insert into departments (id, company_id, name, head_id) values
+  ('e5ec0000-0000-0000-0000-0000000000d1', 'e5ec0000-0000-0000-0000-00000000000a', 'pgtap-sec Отдел A',
+   'e5ec0000-0000-0000-0000-000000000002');
+update profiles set department_id = 'e5ec0000-0000-0000-0000-0000000000d1'
+ where id in ('e5ec0000-0000-0000-0000-000000000002', 'e5ec0000-0000-0000-0000-000000000003');
+
 insert into tasks (id, company_id, author_id, assignee_id, title, status) values
   ('e5ec0000-0000-0000-0000-0000000000f1', 'e5ec0000-0000-0000-0000-00000000000a',
    'e5ec0000-0000-0000-0000-000000000001', 'e5ec0000-0000-0000-0000-000000000003', 'pgtap-sec задача A', 'sent');

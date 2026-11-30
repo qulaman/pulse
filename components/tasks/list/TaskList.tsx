@@ -10,6 +10,7 @@ import { useNow } from "@/lib/useNow";
 import { haptic } from "@/lib/haptics";
 import { shortName, initialsOf } from "@/lib/people/names";
 
+import type { BylineParts } from "@/lib/tasks/issued";
 import type { Section } from "@/lib/tasks/overview";
 import { isOverdue, SHORT_STATUS, TEXT, type TaskStatus } from "@/lib/tasks/status-text";
 import { deadlineToneOf, TONE_VAR, type Tone } from "@/lib/tasks/tone";
@@ -378,6 +379,7 @@ export function CardHead({
   unread = false,
   closed = false,
   attention = false,
+  byline = null,
 }: {
   task: {
     title: string;
@@ -402,6 +404,12 @@ export function CardHead({
   closed?: boolean;
   /** A new task that needs its reader now — the glyph turns amber (`toneOf`). */
   attention?: boolean;
+  /**
+   * The words in place of the person's name, when there is more to say (lib/tasks/issued.ts):
+   * «Асхат → Ерлан», «Марат · делает Мади», «от Марата». The face stays the person's. In parts
+   * (`BylineParts`) a narrow row cuts the giver first, then the tail, and the holder last.
+   */
+  byline?: string | BylineParts | null;
 }) {
   const overdue = isOverdue(task, now);
   const urgentNow = !task.deadline && task.priority === "high" && !closed;
@@ -448,7 +456,20 @@ export function CardHead({
           {person ? (
             <>
               <Face name={person} />
-              <span className="min-w-0 truncate">{shortName(person)}</span>
+              {byline && typeof byline === "object" ? (
+                // the giver («Асхат →») and the tail («· Склад · без руководителя») give way first; the holder
+                // does not shrink with them — a share of their shrink put «…» on a four-letter name — and is
+                // cut only when the row has no room for the name itself (never wider than the box)
+                <span className="flex min-w-0 items-center gap-1" data-testid="card-byline">
+                  {byline.before ? <span className="min-w-0 truncate">{byline.before}</span> : null}
+                  <span className="max-w-[min(10rem,100%)] shrink-0 truncate">{byline.holder}</span>
+                  {byline.after ? <span className="min-w-0 truncate">{byline.after}</span> : null}
+                </span>
+              ) : (
+                <span className="min-w-0 truncate" data-testid={byline ? "card-byline" : undefined}>
+                  {byline ?? shortName(person)}
+                </span>
+              )}
               <Sep />
             </>
           ) : null}

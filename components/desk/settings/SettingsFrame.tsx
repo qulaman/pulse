@@ -169,7 +169,7 @@ function SettingsNav({ searchRef }: { searchRef: RefObject<HTMLInputElement | nu
     company: brand.dirty || !!sections.window,
     app: !!sections.mascot,
     // the director's tab holds no points (D-215)
-    team: !!((!director && sections.points) || sections.daily_report || sections.morning_brief),
+    team: !!((!director && sections.points) || sections.daily_report || sections.morning_brief || sections.departments),
     ai: !!(sections.stt || sections.parser || sections.conventions || sections.voice_retention),
   };
   const onTabs = pathname === "/desk/settings";

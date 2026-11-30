@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { RosterViewSwitch, StructureList, type RosterView } from "@/components/people/StructureList";
 import { Chip } from "@/components/ui/Chip";
 import { formatNum } from "@/lib/desk/format";
+import { useDepartments } from "@/lib/people/org-queries";
 import { AVAILABILITY_LABEL, ROLE_LABEL, type Person } from "@/lib/people/queries";
 import { absenceOf, isGoneMember, isTeamMember } from "@/lib/people/team";
 import { textHas } from "@/lib/people/search";
@@ -116,6 +118,9 @@ function Row({ person, load, balance, pointsOn }: { person: Person; load: Load |
  */
 export function TeamList({ people, loads, pointsOn }: { people: Person[]; loads: Record<string, Load> | undefined; pointsOn: boolean }) {
   const balances = useTeamBalances(pointsOn);
+  // «Список» or «Структура» (D-221): the departments are read only when the structure is asked for
+  const [view, setView] = useState<RosterView>("list");
+  const departments = useDepartments(view === "structure");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("name");
@@ -165,9 +170,25 @@ export function TeamList({ people, loads, pointsOn }: { people: Person[]; loads:
       ? (["lead", "staff", "director"] as const).map((key) => ({ key, items: visible.filter((p) => groupOf(p) === key) })).filter((g) => g.items.length > 0)
       : [{ key: "all", items: visible }];
 
+  if (view === "structure") {
+    return (
+      <div className="mt-4">
+        <RosterViewSwitch value={view} onChange={setView} />
+        <StructureList
+          people={people}
+          departments={departments.data}
+          failed={departments.isLoadingError}
+          loading={departments.isLoading}
+          hrefOf={(person) => `/people/${person.id}`}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="mt-4">
-      <label className="relative block">
+      <RosterViewSwitch value={view} onChange={setView} />
+      <label className="relative mt-3 block">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="7" />

@@ -1,0 +1,217 @@
+import { closedAtOf, directorTabOf, type DirectorTab } from "@/lib/tasks/overview";
+import { departmentPath, type Department } from "@/lib/people/org";
+import { shortName } from "@/lib/people/names";
+import { isDepartmentTask, isDirectorTask } from "@/lib/tasks/department";
+import { figuresWords, headWord } from "@/lib/tasks/department-lines";
+import type { DepartmentOverview } from "@/lib/tasks/department-queries";
+import type { DeskReason } from "@/lib/tasks/desk";
+import { compareTasks, type Groupable } from "@/lib/tasks/grouping";
+import type { TaskStatus } from "@/lib/tasks/status-text";
+import type { Tone } from "@/lib/tasks/tone";
+
+/**
+ * The departments on the director's desk (D-222, D-224): whose tasks a list shows — the
+ * director's own, the departments', all of them — the departments' tasks folded under one line
+ * each, who issued a task, what a move on many rows reaches. Pure: the screens read the queries
+ * and only draw these. How a department is said is the phone's too (lib/tasks/department-lines.ts).
+ */
+
+/** «Мои · Отделы · Все» — the lane of «Задачи» (`?whose=`; the word «lane» is the board's columns). */
+export type Whose = "mine" | "departments" | "all";
+
+export const WHOSE: readonly Whose[] = ["mine", "departments", "all"];
+
+export const WHOSE_LABEL: Record<Whose, string> = { mine: "Мои", departments: "Отделы", all: "Все" };
+
+/** The address's lane; «Мои» by default and always in a company with no departments — there the table is as it was. */
+export function parseWhose(value: string | null | undefined, hasDepartments: boolean): Whose {
+  if (!hasDepartments) return "mine";
+  return WHOSE.includes(value as Whose) ? (value as Whose) : "mine";
+}
+
+type Laned = { id: string; department_id: string | null };
+
+/** Does the task belong to the lane: the director's (no department), a department's, or any. */
+export function fitsWhose(task: Pick<Laned, "department_id">, whose: Whose): boolean {
+  if (whose === "mine") return isDirectorTask(task);
+  if (whose === "departments") return isDepartmentTask(task);
+  return true;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * The lane's rows: the director's list and the departments' list, each kept to its own, once each.
+ * `waiting` — the departments' tasks that wait for the director himself (`awaitsDirector`: handed in
+ * in a branch with no head all the way up): they stand among his own in «Мои».
+ */
+export function whoseRows<T extends Laned>(whose: Whose, mine: readonly T[], departments: readonly T[], waiting: ReadonlySet<string> = NONE): T[] {
+  const own = mine.filter((task) => isDirectorTask(task) || waiting.has(task.id));
+  if (whose === "mine") return own;
+  const theirs = departments.filter(isDepartmentTask);
+  if (whose === "departments") return theirs;
+  const seen = new Set(own.map((task) => task.id));
+  return [...own, ...theirs.filter((task) => !seen.has(task.id))];
+}
+
+/**
+ * The tab of «Задачи» a row stands in. A department's task never waits for the director — its
+ * decisions are the head's (D-222) — so it is never «Ждут вас»: open (a refusal included, the head
+ * decides it) — «У команды», done or recalled — «Закрытые». The director's own keep their rule.
+ */
+export function deskTabOf(task: { status: TaskStatus; department_id: string | null }, reason: DeskReason | null): DirectorTab {
+  if (!isDepartmentTask(task)) return directorTabOf(task, reason);
+  return task.status === "done" || task.status === "revoked" ? "closed" : "working";
+}
+
+/* -------------------------------------------------------------------------- */
+/* A department's line                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * «Продажи › Опт · Марат · 7 в работе · 1 просрочена» — the name and the rest apart: the name heads
+ * the table's group, the rest follows in plain words. The words are the phone's too
+ * (lib/tasks/department-lines.ts).
+ */
+export function departmentLine(
+  department: Department,
+  departments: readonly Department[],
+  head: { full_name: string } | null | undefined,
+  figures: DepartmentOverview | undefined,
+): { name: string; rest: string } {
+  const words = figuresWords(figures);
+  return { name: departmentPath(department, departments), rest: [headWord(head), words].filter(Boolean).join(" · ") };
+}
+
+/** A department's dot: red while something there is late, quiet otherwise — the director came to look, nothing calls him. */
+export function departmentTone(figures: Pick<DepartmentOverview, "overdue"> | undefined): Tone {
+  return figures && figures.overdue > 0 ? "danger" : "muted";
+}
+
+/* -------------------------------------------------------------------------- */
+/* The departments' tasks, a group each                                        */
+/* -------------------------------------------------------------------------- */
+
+type Grouped = Laned & Groupable & { closed_at: string | null; updated_at: string };
+
+export type DepartmentGroup<T> = { key: string; department: Department | null; tasks: T[] };
+
+/** A department's group key in the table. */
+export const departmentKey = (id: string | null) => `dept:${id ?? "none"}`;
+
+const closedFirst = (a: Grouped, b: Grouped) => closedAtOf(b).localeCompare(closedAtOf(a));
+
+/**
+ * The departments' tasks a group per department, in the order of the structure — a department and
+ * then the ones under it (`departmentPath` sorts so), the tasks inside as the tab sorts them. A task
+ * of a department the list does not know yet stands in a group of its own at the end, never lost.
+ */
+export function departmentGroups<T extends Grouped>(tasks: readonly T[], departments: readonly Department[], { closed = false }: { closed?: boolean } = {}): DepartmentGroup<T>[] {
+  const known = new Map(departments.map((department) => [department.id, department]));
+  const piles = new Map<string | null, T[]>();
+  for (const task of tasks) {
+    if (!isDepartmentTask(task)) continue;
+    const id = task.department_id && known.has(task.department_id) ? task.department_id : null;
+    const pile = piles.get(id);
+    if (pile) pile.push(task);
+    else piles.set(id, [task]);
+  }
+  const path = (department: Department) => departmentPath(department, departments);
+  const order = [...piles.keys()]
+    .filter((id): id is string => id !== null)
+    .map((id) => known.get(id) as Department)
+    .sort((a, b) => path(a).localeCompare(path(b), "ru"));
+  const groups: DepartmentGroup<T>[] = order.map((department) => ({
+    key: departmentKey(department.id),
+    department,
+    tasks: [...(piles.get(department.id) ?? [])].sort(closed ? closedFirst : compareTasks),
+  }));
+  const stray = piles.get(null);
+  if (stray?.length) groups.push({ key: departmentKey(null), department: null, tasks: [...stray].sort(closed ? closedFirst : compareTasks) });
+  return groups;
+}
+
+/**
+ * Whether a department's group stands folded: folded by default — the director sees the departments
+ * as their lines and opens one when he wants it (CONTRACT §0.5) — open once he opened it, under a
+ * filter or a search (each line would hide what was asked for), or while it holds the task in the panel.
+ */
+export function departmentFolded(key: string, { opened, narrowed, holdsOpen }: { opened: ReadonlySet<string>; narrowed: boolean; holdsOpen: boolean }): boolean {
+  return !opened.has(key) && !narrowed && !holdsOpen;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Who issued a task                                                           */
+/* -------------------------------------------------------------------------- */
+
+/** «Выдал»: «Вы» for the director's own, the issuer's short name for a department's (D-222). */
+export function issuerWord(task: { author_id: string; author: { full_name: string } | null }, meId: string): string {
+  if (task.author_id === meId) return "Вы";
+  return shortName(task.author?.full_name) || "—";
+}
+
+/** «Марат → Ерлан» — a department task as the director reads it (CONTRACT §1). */
+export function handWords(task: { author: { full_name: string } | null; assignee: { full_name: string } | null }): string {
+  return [shortName(task.author?.full_name), shortName(task.assignee?.full_name)].filter(Boolean).join(" → ");
+}
+
+/**
+ * The form «Изменить задачу» of the director's task its head passed down (D-223), in one line: another
+ * person — a plain «Передать», the server recalls the subtask; any other change — the cascade carries
+ * it to the subtask's doer. Names in the nominative only (CONTRACT §1: «Марат → Ерлан»). Null — nothing
+ * changed yet.
+ */
+export function delegateWords(
+  task: { assignee: { full_name: string } | null },
+  subtask: { assignee: { full_name: string } | null },
+  { moving, changed }: { moving: boolean; changed: boolean },
+): string | null {
+  const doer = shortName(subtask.assignee?.full_name) || "исполнитель";
+  if (moving) return `Задача передана вниз: ${shortName(task.assignee?.full_name) || "руководитель"} → ${doer}. Подзадача будет отозвана`;
+  return changed ? `${doer} получит ту же правку в своей подзадаче` : `Задача передана вниз: ${shortName(task.assignee?.full_name) || "руководитель"} → ${doer}`;
+}
+
+/**
+ * «Передать» by the director on a department's task, or another person in its form (D-224): the
+ * new task is his — the database stamps no department on what the director issues — and the head no
+ * longer runs it. Said before the press; null on the director's own tasks.
+ */
+export function takeOverWords(task: Pick<Laned, "department_id">): string | null {
+  return isDepartmentTask(task) ? "Задача станет вашей — руководитель отдела её больше не ведёт" : null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Many rows of several departments at once                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * What a move on many rows reaches beyond the director's own (D-156): the departments' tasks among
+ * them, by department, so the bar and the «sure?» say it before the press. Null — only the
+ * director's own tasks.
+ */
+export function departmentsReached(tasks: readonly Pick<Laned, "department_id">[], departments: readonly Department[]): string | null {
+  const counts = new Map<string, number>();
+  for (const task of tasks) {
+    if (!isDepartmentTask(task)) continue;
+    const name = departments.find((department) => department.id === task.department_id)?.name ?? "отдел";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  if (counts.size === 0) return null;
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  const named = [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ru"))
+    .map(([name, count]) => `${name} · ${count}`)
+    .join(", ");
+  const own = tasks.length - total;
+  return own > 0 ? `из них задачи отделов: ${named}` : `задачи отделов: ${named}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* The one line that reaches the director unasked                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Where «В отделах: 2 просрочены больше 2 дней» leads on the desk (the words — `staleLine` in
+ * lib/tasks/department-lines.ts, the phone's too): the departments' tasks in «Задачи», late first.
+ */
+export const STALE_HREF = "/desk/tasks?whose=departments&tab=working&due=overdue";

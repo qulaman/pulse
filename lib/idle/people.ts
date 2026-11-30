@@ -45,10 +45,15 @@ export type BoardRow = {
   unread?: boolean;
   /** a task held for the morning: when it goes out (D-139) */
   scheduled_send_at?: string | null;
+  /** a department's task (D-222): the person's work, not the director's business (D-224) */
+  department?: boolean;
+  /** «от Марата» — who gave it, for the person's card */
+  from?: string | null;
 };
 
 /**
- * Everybody's tasks, loudest first. A task just accepted (`done`) is kept too — a closed task
+ * Everybody's tasks, loudest first — the director's own before a department's, which the card
+ * shows under them, quieter (D-224). A task just accepted (`done`) is kept too — a closed task
  * stays on the board's cache until the next fetch, and the screen needs it for the moment the
  * ring closes in gold; the screen decides how long that moment lasts.
  */
@@ -69,9 +74,10 @@ export function tasksOf(rows: BoardRow[], now: number): Record<string, CrewTask[
       reason: row.decline_reason ?? null,
       sendAt: row.status === HELD_CREW ? (row.scheduled_send_at ?? null) : null,
       href: `/tasks/${row.id}`,
+      ...(row.department ? { department: true, from: row.from ?? null } : {}),
     });
   }
-  for (const tasks of Object.values(byPerson)) tasks.sort((a, b) => urgencyOf(a) - urgencyOf(b));
+  for (const tasks of Object.values(byPerson)) tasks.sort((a, b) => Number(Boolean(a.department)) - Number(Boolean(b.department)) || urgencyOf(a) - urgencyOf(b));
   return byPerson;
 }
 

@@ -15,6 +15,8 @@ import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { BUTTON, deadlineLabel, reworkBannerText, STATUS_LABEL, TEXT } from "@/lib/tasks/status-text";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
+import { bossLead, delegateStage, directorByline, holderByline, type Delegate } from "@/lib/tasks/issued";
+import { shortName } from "@/lib/people/names";
 import { statusWord } from "@/lib/tasks/overview";
 import { toneOf } from "@/lib/tasks/tone";
 import { AudioOriginal } from "./AudioOriginal";
@@ -45,6 +47,15 @@ export type TaskCardProps = {
   href?: string;
   /** The director's card: the assignee's pushes do not reach them, so an untaken task is amber at once (D-195). */
   unreachable?: boolean;
+  /**
+   * A task its head passed down (D-223): the subtask — for the director «Марат · делает Ерлан», for the
+   * head holding it «делает Ерлан · в работе» in the place of the keys.
+   */
+  delegate?: Delegate | null;
+  /** The employee's card of a head (D-223): «Передать…» in the place of «Уточнить», to these people. */
+  passTo?: ReadonlySet<string> | null;
+  /** The director's card of a department's task waiting for him — nobody heads its branch (D-224): the department's name. */
+  vacant?: string | null;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -55,8 +66,13 @@ export type TaskCardProps = {
  * every screen: the employee's «Не могу» asks for time or names a colleague here too, the
  * director answers a request for time and hands a task to the suggested person in one tap.
  */
-export function TaskCard({ task, variant, actions, companyId, declineReason, question, href, unreachable = false }: TaskCardProps) {
+export function TaskCard({ task, variant, actions, companyId, declineReason, question, href, unreachable = false, delegate = null, passTo = null, vacant = null }: TaskCardProps) {
   const router = useRouter();
+  // who gave it and who does it (D-222, D-223, D-224): «Марат → Ерлан», «Марат · делает Ерлан · в работе»,
+  // «Ерлан · Склад · без руководителя» to the director, «от Марата» to the holder of a department's task;
+  // null — the name as always
+  const passed = variant === "director" ? directorByline(task, delegate, vacant) : holderByline(task);
+  const byline = passed && variant === "director" && delegate ? `${passed} · ${delegateStage(delegate)}` : passed;
 
   // the clock is read once per mount: the pill needs no live tick on a card
   const [now] = useState(() => new Date());
@@ -81,7 +97,7 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
     // on the task's own page there is nothing left to look at
     afterRemove: href ? undefined : () => router.back(),
   });
-  const employee = useEmployeeControls({ actions, companyId, tasks: [task] });
+  const employee = useEmployeeControls({ actions, companyId, tasks: [task], branch: passTo });
   // the card itself: on Лента a press answers by sending a copy of it flying (D-167)
   const card = useRef<HTMLElement>(null);
 
@@ -128,8 +144,8 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
           gave it to the employee (the list and the task's screen say the same, D-194) */}
       {(variant === "director" ? task.assignee : task.author) || (task.priority === "high" && !isUrgentNow(task)) ? (
         <div className="relative mt-3 flex flex-wrap items-center gap-2">
-          {variant === "director" && task.assignee ? <PersonChip fullName={task.assignee.full_name} /> : null}
-          {variant === "employee" && task.author ? <PersonChip fullName={task.author.full_name} /> : null}
+          {variant === "director" && task.assignee ? <PersonChip fullName={task.assignee.full_name} label={byline ?? undefined} /> : null}
+          {variant === "employee" && task.author ? <PersonChip fullName={task.author.full_name} label={byline ?? undefined} /> : null}
           {task.priority === "high" && !isUrgentNow(task) ? urgent : null}
         </div>
       ) : null}
@@ -152,7 +168,7 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
 
       <StatusNote task={task} declineReason={declineReason} />
 
-      {variant === "employee" && request ? <TimeRequestNote proposed={request.proposed} now={now} className="relative" /> : null}
+      {variant === "employee" && request ? <TimeRequestNote proposed={request.proposed} now={now} className="relative" boss={task} /> : null}
       {variant === "director" ? (
         <div className="relative">
           <LifecycleNotes task={task} request={request} suggestion={suggestion} partial={Boolean(task.partial)} nudgedAt={task.nudged_at ?? null} now={now} />
@@ -172,8 +188,16 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
         />
       ) : null}
 
-      {variant === "employee" ? (
-        <EmployeeKeys status={task.status} className="relative" onPress={(action) => employee.press(action, task, card.current)} />
+      {variant === "employee" && delegate ? (
+        // passed down (D-223): who does it and where it is, in the place of the head's keys
+        <p className="relative mt-4 flex min-h-[44px] items-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px] text-muted" data-testid="card-doing">
+          <Icon name="swap" size={16} />
+          <span className="min-w-0 truncate">
+            делает {shortName(delegate.assignee?.full_name) || "сотрудник"} · {delegateStage(delegate)}
+          </span>
+        </p>
+      ) : variant === "employee" ? (
+        <EmployeeKeys status={task.status} className="relative" pass={Boolean(passTo)} onPress={(action) => employee.press(action, task, card.current)} />
       ) : (
         <div className="relative mt-4 flex flex-wrap gap-2">
           <DirectorButtons
@@ -221,7 +245,7 @@ function StatusNote({ task, declineReason }: { task: CardTask; declineReason?: s
     // «комментарий внутри» behind a link nobody sees as one (D-173)
     return (
       <Note tone="warn" icon={<Icon name="rotate" size={15} />} className="relative">
-        <span className="line-clamp-3">{task.rework_comment ? reworkBannerText(task.rework_comment) : TEXT.reworkBanner}</span>
+        <span className="line-clamp-3">{bossLead(task.rework_comment ? reworkBannerText(task.rework_comment) : TEXT.reworkBanner, task)}</span>
       </Note>
     );
   }

@@ -12,12 +12,17 @@ export { searchPeople } from "@/lib/people/search";
 
 export type PaletteSection = { href: string; label: string; key?: string };
 export type PalettePerson = { id: string; full_name: string; position?: string | null; aliases?: string[] | null };
-export type PaletteTask = { id: string; title: string; status: string; assignee: string | null; deadline: string | null; created_at: string };
+/** `department` — a department's task carries its department's name (D-224): the palette marks it and finds it by it. */
+export type PaletteTask = { id: string; title: string; status: string; assignee: string | null; deadline: string | null; created_at: string; department?: string | null };
+
+/** «Задачи → Отделы» — the departments' lane of «Задачи» (D-224), offered as a section of its own. */
+export const DEPARTMENTS_SECTION: PaletteSection = { href: "/desk/tasks?whose=departments", label: "Задачи → Отделы" };
 
 /** Words a section is also looked for by: «тв» finds «Экран», «пароль» — «Профиль». */
 const SECTION_WORDS: Record<string, string> = {
   "/desk/today": "главная пульс день дом",
   "/desk/tasks": "поручения приёмка",
+  [DEPARTMENTS_SECTION.href]: "отдел отделы руководитель руководители подразделение",
   // the sections' former names still find them: «разобрать» → «Ждут вас», «объявления» → «Эфир»
   "/desk/inbox": "решения входящие разобрать",
   "/desk/team": "люди сотрудники",
@@ -55,7 +60,7 @@ export function matchTasks<T extends PaletteTask>(query: string, tasks: readonly
   const head = foldRu(query.trim());
   if (head.length < 2) return [];
   const typed = searchWords(query);
-  const hits = tasks.filter((task) => found.has(task.id) || allFit(typed, [...searchWords(task.title), ...searchWords(task.assignee)]));
+  const hits = tasks.filter((task) => found.has(task.id) || allFit(typed, [...searchWords(task.title), ...searchWords(task.assignee), ...searchWords(task.department)]));
   const rank = (task: T) => (CLOSED.has(task.status) ? 2 : 0) + (foldRu(task.title).startsWith(head) ? 0 : 1);
   hits.sort((a, b) => rank(a) - rank(b) || b.created_at.localeCompare(a.created_at));
   return hits.slice(0, limit);

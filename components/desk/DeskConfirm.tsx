@@ -25,6 +25,7 @@ import { useRoster } from "@/lib/people/roster";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { answer, answerInput, closedOf } from "@/lib/pulse/answers";
 import { lanesOf } from "@/lib/pulse/board";
+import { pickedMatch } from "@/lib/confirm/department";
 import { chosenId, hasAssignee, isSendable, mainField, whyNothingToSend } from "@/lib/confirm/entities";
 import { useIngestStore, type IngestErrorCode } from "@/lib/store/ingest";
 import { useMe, usePulseBoard, useSentTasks } from "@/lib/tasks/queries";
@@ -193,7 +194,8 @@ export function DeskConfirm() {
     editEntity(index, {
       assignee_id: person.id,
       assignee_name: null,
-      assignee: { status: "matched", user_id: person.id, candidates: [{ user_id: person.id, full_name: person.full_name, score: 1 }], flag: "ok" },
+      // a department named in the words stays with the match: «руководитель · Продажи» beside its head (D-225)
+      assignee: pickedMatch(before?.assignee, { user_id: person.id, full_name: person.full_name }),
       blocked: undefined,
     });
   };

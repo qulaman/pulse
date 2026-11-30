@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { CSSProperties } from "react";
 
 import { ReactionBadge, ReactionBar } from "@/components/points/ReactionBar";
@@ -14,7 +15,8 @@ import { Note, RevokedNote, TimeRequestNote } from "@/components/tasks/TaskNotes
 import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import type { ReactionCode } from "@/lib/points/reactions";
-import type { TaskDetailModel } from "@/lib/tasks/detail-model";
+import type { Doing, TaskDetailModel } from "@/lib/tasks/detail-model";
+import { bossLead, bossText } from "@/lib/tasks/issued";
 import { closedAtOf, stepsOf } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import type { DeskAction, FirstMove } from "@/lib/tasks/reasons";
@@ -66,7 +68,8 @@ export function TaskStatusCard({
   /** A tap on the deadline capsule (D-187): the director moves it, the assignee asks for time. */
   onDeadline?: () => void;
 }) {
-  const { isDirector, mine, question, request, suggestion, waiting, tone, from, to } = model;
+  // the keys and notes of whoever runs the task — the director, or a head on the department's (D-222)
+  const { isDirector, runs, mine, question, request, suggestion, waiting, tone, from, to, doing } = model;
 
   return (
     <article
@@ -94,13 +97,15 @@ export function TaskStatusCard({
             side is left out — the director's own order shows its assignee, the assignee's its author */}
         {from || to ? (
           <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="task-people">
-            {from ? <Person name={from} short={Boolean(to)} /> : null}
+            {/* a department's task tells its holder who gave it, «от Марата», one quiet line (D-222) */}
+            {from ? <Person name={from} short={Boolean(to)} words={model.fromWords} /> : null}
             {from && to ? (
               <span className="text-muted/80" aria-label="поручил">
                 <Icon name="right" size={13} />
               </span>
             ) : null}
-            {to ? <Person name={to} short={false} /> : null}
+            {/* a task passed down: «Марат · делает Ерлан» (D-223) */}
+            {to ? <Person name={to} short={Boolean(doing)} words={doing ? `${shortName(to)} · делает ${shortName(doing.name) || "сотрудник"}` : null} /> : null}
           </span>
         ) : null}
         {/* when it was handed out is the first step below; only «уйдёт» is news here */}
@@ -124,7 +129,7 @@ export function TaskStatusCard({
       </div>
 
       {/* what waits on this task: the employee's question, a refusal, a return, a recall */}
-      {isDirector && question ? (
+      {runs && question ? (
         <div className="mt-1">
           <Note tone="warn" icon={<Icon name="question" size={15} />}>
             «{question}»
@@ -140,25 +145,25 @@ export function TaskStatusCard({
       ) : null}
       {model.myQuestion ? (
         <Note tone="warn" icon={<Icon name="question" size={15} />}>
-          Вопрос директору: «{model.myQuestion}» · ждёт ответа
+          {bossText("Вопрос директору", task)}: «{model.myQuestion}» · ждёт ответа
         </Note>
       ) : null}
-      {!isDirector && request ? <TimeRequestNote proposed={request.proposed} now={now} /> : null}
+      {!runs && request ? <TimeRequestNote proposed={request.proposed} now={now} boss={task} /> : null}
       {task.status === "declined" ? (
         <Note tone="danger" icon={<Icon name="hand" size={15} />}>
-          {isDirector
+          {runs
             ? `Отказ${model.declineReason ? `: ${model.declineReason}` : ""}`
-            : `Отказ отправлен директору${suggestion ? ` · вы предложили: ${shortName(suggestion.name)}` : ""}`}
+            : `${bossText("Отказ отправлен директору", task)}${suggestion ? ` · вы предложили: ${shortName(suggestion.name)}` : ""}`}
         </Note>
       ) : null}
       {task.status === "rework" ? (
         <Note tone="warn" icon={<Icon name="rotate" size={15} />}>
-          {isDirector ? (
+          {runs ? (
             "На доработке — ждём новый отчёт"
           ) : (
-            // what to fix, in the director's words, up to three lines; the whole of it stays in the thread
+            // what to fix, in the words of whoever runs it, up to three lines; the whole of it stays in the thread
             <span className="line-clamp-3" data-testid="rework-reason">
-              {reworkBannerText(model.reworkComment)}
+              {bossLead(reworkBannerText(model.reworkComment), task)}
             </span>
           )}
         </Note>
@@ -174,31 +179,46 @@ export function TaskStatusCard({
           testId="task-word"
         />
       ) : null}
-      {isDirector ? (
+      {runs ? (
         <LifecycleNotes task={task} request={request} suggestion={suggestion} partial={model.partial} nudgedAt={model.nudgedAt} now={now} />
       ) : null}
 
-      {/* the buttons of this role — the same as on the card */}
-      {isDirector ? (
+      {/* the work passed down (D-223): who does it now, at which stage — a tap opens the subtask */}
+      {doing ? <DoingRow doing={doing} /> : null}
+
+      {/* what the person who did it handed in, under their own name, over «Принять» (D-223) */}
+      {model.upReport ? (
+        <WordBubble
+          name={model.upReport.sender?.full_name ?? model.doing?.name ?? "Исполнитель"}
+          text={wordText(model.upReport)}
+          at={model.upReport.created_at}
+          now={now}
+          unread={false}
+          testId="task-up-report"
+        />
+      ) : null}
+
+      {/* the buttons of whoever runs it — the same as on the card */}
+      {runs ? (
         <DirectorKeys keys={keys} reason={model.reason} request={request} suggestion={suggestion} now={now} onPress={onDirectorKey} labels={SCREEN_LABEL} reach={reach} />
       ) : null}
       {canReact ? <ReactionBar taskId={task.id} pointsEnabled={pointsEnabled} className="mt-3" /> : null}
-      {/* only the assignee answers: a manager opening a subordinate's task reads it, no more */}
-      {mine ? (
+      {/* only the holder answers: a head opening the director's order to their person reads it, no more */}
+      {mine && !doing ? (
         task.status === "pending_review" ? (
           // one line: when it was handed in is the station «Сдана» and the foot below — said a third
           // time here it wraps into two broken columns (D-173)
           <p className="mt-4 flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px] text-muted">
             <Icon name="clock" size={16} />
-            <span>{TEXT.underReview}</span>
+            <span>{bossText(TEXT.underReview, task)}</span>
           </p>
-        ) : (
-          <EmployeeKeys status={task.status} onPress={onEmployeeKey} />
-        )
+        ) : model.holderKeys ? (
+          <EmployeeKeys status={task.status} onPress={onEmployeeKey} pass={model.holderKeys === "head"} />
+        ) : null
       ) : null}
 
-      {/* the foot — for the director, whether the push was seen (принцип 8): «не открывал с 9:14» */}
-      {isDirector && task.status !== "scheduled" && task.status !== "revoked" ? (
+      {/* the foot — for whoever runs it, whether the push was seen (принцип 8): «не открывал с 9:14» */}
+      {runs && task.status !== "scheduled" && task.status !== "revoked" ? (
         <div className="mt-3 border-t border-border/60 pt-1">
           <DeliveryStatus taskId={task.id} status={task.status} assigneeId={task.assignee_id} onSendNow={() => onDirectorKey("sendNow")} />
         </div>
@@ -207,13 +227,49 @@ export function TaskStatusCard({
   );
 }
 
-/** A face and a name; the giver is shortened when the doer stands next to him. */
-function Person({ name, short }: { name: string; short: boolean }) {
+/**
+ * A face and a name; the giver is shortened when the doer stands next to him. `words` — what is said
+ * in place of the name when there is more to say: «от Марата», «Марат · делает Ерлан» (D-222, D-223).
+ */
+function Person({ name, short, words = null }: { name: string; short: boolean; words?: string | null }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <Face name={name} size={22} />
-      <span className="truncate text-text/90">{short ? shortName(name) : name}</span>
+      <span className="truncate text-text/90" data-testid={words ? "task-byline" : undefined}>
+        {words ?? (short ? shortName(name) : name)}
+      </span>
     </span>
+  );
+}
+
+/**
+ * The person doing the work of a task passed down (D-223), in the place of the head's keys: «делает
+ * Ерлан · в работе», the subtask's stage on the one ladder (D-194); a refusal is the head's move — in
+ * red; a tap opens the subtask, where the head decides. While the tap is in its «Отменить» window the
+ * subtask is not made yet: the row stands, quiet, with nothing to open.
+ */
+function DoingRow({ doing }: { doing: Doing }) {
+  const refused = doing.status === "declined";
+  const color = refused ? "var(--danger)" : doing.status === "pending_review" ? "var(--warn)" : "var(--text-muted)";
+  const inner = (
+    <>
+      <Icon name="swap" size={16} />
+      <span className="min-w-0 flex-1 truncate text-left">
+        делает {shortName(doing.name) || "сотрудник"} · {refused ? "не может" : doing.stage}
+      </span>
+      {doing.id ? <Icon name="open" size={14} /> : null}
+    </>
+  );
+  const box = "mt-4 flex min-h-[44px] w-full items-center gap-2 rounded-[12px] border px-3 text-[14px] font-medium";
+  const style = { color, borderColor: `color-mix(in srgb, ${color} 32%, transparent)`, background: `color-mix(in srgb, ${color} 7%, transparent)` };
+  return doing.id ? (
+    <Link href={`/tasks/${doing.id}`} className={`${box} transition-colors duration-[120ms] active:bg-surface-2`} style={style} data-testid="task-doing" data-stage={doing.status}>
+      {inner}
+    </Link>
+  ) : (
+    <p className={box} style={style} data-testid="task-doing" data-stage="pending">
+      {inner}
+    </p>
   );
 }
 

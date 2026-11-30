@@ -1,0 +1,289 @@
+import type { Database } from "@/lib/supabase/types";
+
+/**
+ * The company's structure (D-221): departments form a tree, a person belongs to one department,
+ * a department has one head. Whom a person answers to is never stored — it follows from the
+ * department, so a new head or a moved department changes it for everybody at once. The SQL twin
+ * of `branchOf` is `subordinates()`: the rule of who a head may give work to lives in the database.
+ */
+export type Department = Database["public"]["Tables"]["departments"]["Row"];
+
+/** What the tree needs of a person; the roster's rows fit. */
+export type OrgPerson = { id: string; department_id: string | null; is_active: boolean; role: string; full_name: string };
+
+export type OrgNode<P extends OrgPerson = OrgPerson> = {
+  department: Department;
+  /** The head, when the department has one who still works here. */
+  head: P | null;
+  /** Everybody in the department but the head, by name. */
+  members: P[];
+  children: OrgNode<P>[];
+};
+
+export type OrgTree<P extends OrgPerson = OrgPerson> = {
+  /** Departments at the top of the company, by name. */
+  roots: OrgNode<P>[];
+  /** Working people with no department: they answer to the director. */
+  loose: P[];
+};
+
+const byName = (a: { full_name: string }, b: { full_name: string }) => a.full_name.localeCompare(b.full_name, "ru");
+const byTitle = (a: Department, b: Department) => a.name.localeCompare(b.name, "ru");
+
+function index(departments: readonly Department[]): Map<string, Department> {
+  return new Map(departments.map((d) => [d.id, d]));
+}
+
+/**
+ * The parent that counts: a parent that is gone, or one that would close a loop, is no parent —
+ * the department then stands at the top instead of vanishing from the picture. The database
+ * refuses a loop (`cycle`), this only keeps a screen whole on rows it did not expect.
+ */
+function parentOf(department: Department, all: Map<string, Department>): Department | null {
+  const parent = department.parent_id ? all.get(department.parent_id) : undefined;
+  if (!parent) return null;
+  const seen = new Set<string>([department.id]);
+  for (let up: Department | undefined = parent; up; up = up.parent_id ? all.get(up.parent_id) : undefined) {
+    if (seen.has(up.id)) return null;
+    seen.add(up.id);
+  }
+  return parent;
+}
+
+/** The picture of the company: departments under departments, people inside, the rest loose. */
+export function orgTree<P extends OrgPerson>(people: readonly P[], departments: readonly Department[]): OrgTree<P> {
+  const all = index(departments);
+  const working = people.filter((p) => p.is_active && p.role !== "tv" && p.role !== "director");
+  const personById = new Map(working.map((p) => [p.id, p]));
+
+  const nodes = new Map<string, OrgNode<P>>();
+  for (const department of departments) {
+    const head = department.head_id ? (personById.get(department.head_id) ?? null) : null;
+    const members = working.filter((p) => p.department_id === department.id && p.id !== head?.id).sort(byName);
+    nodes.set(department.id, { department, head, members, children: [] });
+  }
+
+  const roots: OrgNode<P>[] = [];
+  for (const node of nodes.values()) {
+    const parent = parentOf(node.department, all);
+    const above = parent ? nodes.get(parent.id) : undefined;
+    if (above) above.children.push(node);
+    else roots.push(node);
+  }
+  const sort = (list: OrgNode<P>[]) => {
+    list.sort((a, b) => byTitle(a.department, b.department));
+    for (const node of list) sort(node.children);
+  };
+  sort(roots);
+
+  const loose = working.filter((p) => !p.department_id || !all.has(p.department_id)).sort(byName);
+  return { roots, loose };
+}
+
+/** The department a person heads, if any (one person heads one department). */
+export function headedBy(personId: string, departments: readonly Department[]): Department | null {
+  return departments.find((d) => d.head_id === personId) ?? null;
+}
+
+/** The department a person belongs to. */
+export function departmentOf(person: Pick<OrgPerson, "department_id">, departments: readonly Department[]): Department | null {
+  return person.department_id ? (departments.find((d) => d.id === person.department_id) ?? null) : null;
+}
+
+/** A department and every department under it. */
+export function departmentBranch(rootId: string, departments: readonly Department[]): Set<string> {
+  const all = index(departments);
+  const branch = new Set<string>();
+  if (!all.has(rootId)) return branch;
+  branch.add(rootId);
+  // a tree is shallow: sweep until nothing new joins — a loop in the rows cannot spin it
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const department of departments) {
+      if (!branch.has(department.id) && parentOf(department, all) && branch.has(department.parent_id as string)) {
+        branch.add(department.id);
+        grew = true;
+      }
+    }
+  }
+  return branch;
+}
+
+/**
+ * Everybody under a head: the people of the department they head and of every department below,
+ * never the head themselves. People who left are in — their tasks stay the head's to see.
+ */
+export function branchOf(headId: string, people: readonly Pick<OrgPerson, "id" | "department_id">[], departments: readonly Department[]): Set<string> {
+  const own = headedBy(headId, departments);
+  if (!own) return new Set();
+  const branch = departmentBranch(own.id, departments);
+  return new Set(people.filter((p) => p.id !== headId && p.department_id && branch.has(p.department_id)).map((p) => p.id));
+}
+
+/**
+ * Whom a person answers to: the head of their department; a head — and a department without
+ * one — the nearest head above. `null` is the director.
+ */
+export function bossOf<P extends OrgPerson>(person: Pick<OrgPerson, "id" | "department_id">, people: readonly P[], departments: readonly Department[]): P | null {
+  const all = index(departments);
+  const working = new Map(people.filter((p) => p.is_active).map((p) => [p.id, p]));
+  let department = person.department_id ? (all.get(person.department_id) ?? null) : null;
+  const seen = new Set<string>();
+  while (department && !seen.has(department.id)) {
+    seen.add(department.id);
+    const head = department.head_id && department.head_id !== person.id ? working.get(department.head_id) : undefined;
+    if (head) return head;
+    department = parentOf(department, all);
+  }
+  return null;
+}
+
+/** «Продажи › Опт»: where a department stands, for a picker with nested departments. */
+export function departmentPath(department: Department, departments: readonly Department[]): string {
+  const all = index(departments);
+  const names: string[] = [];
+  for (let at: Department | null = department; at; at = parentOf(at, all)) names.unshift(at.name);
+  return names.join(" › ");
+}
+
+/** A department in a picker: its place said by the path, the list in the order of the tree. */
+export type DepartmentOption = { id: string; label: string; depth: number };
+
+/** Every department for a picker («Отдел», «Входит в»), depth first, by name; `exclude` stays out. */
+export function departmentOptions(departments: readonly Department[], exclude: ReadonlySet<string> = new Set()): DepartmentOption[] {
+  const out: DepartmentOption[] = [];
+  const walk = (nodes: OrgNode[], depth: number) => {
+    for (const node of nodes) {
+      if (!exclude.has(node.department.id)) out.push({ id: node.department.id, label: departmentPath(node.department, departments), depth });
+      walk(node.children, depth + 1);
+    }
+  };
+  walk(orgTree([], departments).roots, 0);
+  return out;
+}
+
+/** Where a department may stand: under any department but itself and its own branch — the database says `cycle` to those. */
+export function parentOptions(departmentId: string | null, departments: readonly Department[]): DepartmentOption[] {
+  return departmentOptions(departments, departmentId ? departmentBranch(departmentId, departments) : new Set());
+}
+
+/** The roles a head may have (`save_department`'s `head_role`): an employee becomes a manager on the way in. */
+const HEAD_ROLES: ReadonlySet<string> = new Set(["employee", "manager"]);
+
+/** A person offered as a head: `heads` — the other department they head already (the database refuses them, `head_taken`). */
+export type HeadOption<P extends OrgPerson = OrgPerson> = { person: P; heads: Department | null; inside: boolean };
+
+/**
+ * Who may head a department: a working employee or manager of the company. The department's own
+ * people first — the usual pick — then everybody else, by name; whoever heads another one already
+ * is said, so the picker can show why they are not taken.
+ */
+export function headOptions<P extends OrgPerson>(departmentId: string | null, people: readonly P[], departments: readonly Department[]): HeadOption<P>[] {
+  return people
+    .filter((p) => p.is_active && HEAD_ROLES.has(p.role))
+    .map((person) => {
+      const led = headedBy(person.id, departments);
+      return { person, heads: led && led.id !== departmentId ? led : null, inside: departmentId !== null && person.department_id === departmentId };
+    })
+    .sort((a, b) => Number(b.inside) - Number(a.inside) || byName(a.person, b.person));
+}
+
+/**
+ * Who may take a department over when its head leaves the team (D-160): its own people, and the
+ * managers who belong to no department and head none — the ones the director would think of.
+ */
+export function successorOptions<P extends OrgPerson>(department: Department, leavingId: string, people: readonly P[], departments: readonly Department[]): P[] {
+  return people
+    .filter((p) => p.is_active && p.id !== leavingId && HEAD_ROLES.has(p.role))
+    .filter((p) => p.department_id === department.id || (p.role === "manager" && !p.department_id && !headedBy(p.id, departments)))
+    .sort((a, b) => Number(b.department_id === department.id) - Number(a.department_id === department.id) || byName(a, b));
+}
+
+/** What deleting a department does (`delete_department`): its people stay without one, the departments under it go to its parent. */
+export type DeleteOutcome<P extends OrgPerson = OrgPerson> = { people: P[]; children: Department[]; parent: Department | null };
+
+export function deleteOutcome<P extends OrgPerson>(departmentId: string, people: readonly P[], departments: readonly Department[]): DeleteOutcome<P> {
+  const all = index(departments);
+  const own = all.get(departmentId);
+  return {
+    people: people.filter((p) => p.is_active && p.role !== "tv" && p.department_id === departmentId).sort(byName),
+    children: departments.filter((d) => d.parent_id === departmentId && d.id !== departmentId).sort(byTitle),
+    parent: own ? parentOf(own, all) : null,
+  };
+}
+
+/** A person offered to join a department from its node: where they are now; a head stays with the department they head. */
+export type JoinOption<P extends OrgPerson = OrgPerson> = { person: P; from: Department | null; locked: Department | null };
+
+/**
+ * Who may be added to a department from its node: the working people outside it, those with no
+ * department first, then by the department they leave. A head is offered but locked — a head
+ * leaves their department only when it gets another head (`head_stays`).
+ */
+export function joinOptions<P extends OrgPerson>(departmentId: string, people: readonly P[], departments: readonly Department[]): JoinOption<P>[] {
+  const all = index(departments);
+  const path = (d: Department | null) => (d ? departmentPath(d, departments) : "");
+  return people
+    .filter((p) => p.is_active && p.role !== "tv" && p.role !== "director" && p.department_id !== departmentId)
+    .map((person) => ({ person, from: person.department_id ? (all.get(person.department_id) ?? null) : null, locked: headedBy(person.id, departments) }))
+    .sort((a, b) => Number(Boolean(a.from)) - Number(Boolean(b.from)) || path(a.from).localeCompare(path(b.from), "ru") || byName(a.person, b.person));
+}
+
+/** A department as the form writes it whole (`save_department`); `id: null` — a new one. */
+export type DepartmentDraft = { id: string | null; name: string; head_id: string | null; parent_id: string | null };
+
+/**
+ * The structure as it will be once `save_department` has run — what the screen shows at the tap,
+ * before the answer (principle 1a). The new head moves into the department and an employee becomes
+ * a manager, as the SQL does; a new department stands under `pendingId` until the list is read again.
+ */
+export function applySave<P extends OrgPerson>(departments: readonly Department[], people: readonly P[], draft: DepartmentDraft, pendingId: string, now: string): { departments: Department[]; people: P[] } {
+  const id = draft.id ?? pendingId;
+  const was = departments.find((d) => d.id === id);
+  const row: Department = {
+    ...(was ?? { id, company_id: departments[0]?.company_id ?? "", created_at: now }),
+    name: draft.name.trim(),
+    head_id: draft.head_id,
+    parent_id: draft.parent_id,
+    updated_at: now,
+  };
+  return {
+    departments: was ? departments.map((d) => (d.id === id ? row : d)) : [...departments, row],
+    people: people.map((p) => (p.id === draft.head_id ? { ...p, department_id: id, role: p.role === "employee" ? "manager" : p.role } : p)),
+  };
+}
+
+/** The structure once `delete_department` has run: its people without a department, the departments under it one step up. */
+export function applyDelete<P extends OrgPerson>(departments: readonly Department[], people: readonly P[], departmentId: string): { departments: Department[]; people: P[] } {
+  const gone = departments.find((d) => d.id === departmentId);
+  if (!gone) return { departments: [...departments], people: [...people] };
+  return {
+    departments: departments.filter((d) => d.id !== departmentId).map((d) => (d.parent_id === departmentId ? { ...d, parent_id: gone.parent_id } : d)),
+    people: people.map((p) => (p.department_id === departmentId ? { ...p, department_id: null } : p)),
+  };
+}
+
+/** The people once they are moved into a department (or out of any, `null`). */
+export function applyJoin<P extends OrgPerson>(people: readonly P[], ids: readonly string[], departmentId: string | null): P[] {
+  const moving = new Set(ids);
+  return people.map((p) => (moving.has(p.id) ? { ...p, department_id: departmentId } : p));
+}
+
+/**
+ * A manager who heads no department and belongs to none — his department was deleted, or he came
+ * so from the old `manager_id`: the card says «Руководитель · без отдела», quietly, so the director
+ * sees the role holds nothing.
+ */
+export function looseManager(person: Pick<OrgPerson, "id" | "role" | "is_active" | "department_id">, departments: readonly Department[]): boolean {
+  return person.is_active && person.role === "manager" && !departmentOf(person, departments) && !headedBy(person.id, departments);
+}
+
+/** People of a node: the head and the members. */
+export function nodeSize(node: OrgNode): number {
+  return (node.head ? 1 : 0) + node.members.length;
+}
+
+/** People of a node and of every node under it. */
+export function branchSize(node: OrgNode): number {
+  return node.children.reduce((sum, child) => sum + branchSize(child), nodeSize(node));
+}

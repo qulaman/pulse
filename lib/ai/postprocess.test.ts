@@ -264,3 +264,49 @@ describe("a repeating order (D-148): the model names the rule, code fixes the ho
     expect(nobody.blocked).toBe("assignee_unmatched");
   });
 });
+
+describe("postprocess — a task said to a department goes to its head (D-225)", () => {
+  const DEPARTMENTS = [
+    { id: "d-acc", name: "Бухгалтерия", head_id: "u-005", parent_id: null },
+    { id: "d-store", name: "Склад", head_id: null, parent_id: null },
+  ];
+  const toDepartment = (name: string | null, query: string) =>
+    task({ assignee_id: null, assignee_name: name, assignee_queries: [query], assignee_confidence: 0.9 });
+
+  it("the head is the assignee, sendable, and the match says which department", () => {
+    const [entity] = postprocess([toDepartment("Бухгалтерия", "бухгалтерии")], ROSTER, "voice", undefined, DEPARTMENTS);
+    expect(entity).toMatchObject({ assignee_id: "u-005", assignee: { status: "matched", user_id: "u-005", flag: "ok" } });
+    expect(entity.assignee?.department?.options[0]?.name).toBe("Бухгалтерия");
+    expect(entity.blocked).toBeUndefined();
+  });
+
+  it("a department without a head: nobody, blocked until the director picks", () => {
+    const [entity] = postprocess([toDepartment("Склад", "складу")], ROSTER, "voice", undefined, DEPARTMENTS);
+    expect(entity).toMatchObject({ assignee_id: null, blocked: "assignee_unmatched", assignee: { status: "unmatched" } });
+    expect(entity.assignee?.department?.options).toEqual([{ id: "d-store", name: "Склад", head_id: null }]);
+  });
+
+  it("without departments the same words stay a name nobody was found for", () => {
+    const [entity] = postprocess([toDepartment(null, "бухгалтерии")], ROSTER, "voice");
+    expect(entity).toMatchObject({ assignee_id: null, blocked: "assignee_unmatched" });
+    expect(entity.assignee?.department).toBeUndefined();
+  });
+
+  it("points name people only — a department is no address for them", () => {
+    const [entity] = postprocess(
+      [points({ assignee_id: null, assignee_name: "Бухгалтерия", assignee_queries: ["бухгалтерии"] })],
+      ROSTER,
+      "voice",
+      undefined,
+      DEPARTMENTS,
+    );
+    expect(entity).toMatchObject({ assignee_id: null, blocked: "assignee_unmatched" });
+    expect(entity.assignee?.department).toBeUndefined();
+  });
+
+  it("a person named stays the person, departments or not", () => {
+    const [entity] = postprocess([task()], ROSTER, "voice", undefined, DEPARTMENTS);
+    expect(entity).toMatchObject({ assignee_id: "u-003" });
+    expect(entity.assignee?.department).toBeUndefined();
+  });
+});

@@ -25,10 +25,13 @@ export function parserSystemPrompt(
   conventions: Convention[] = DEFAULT_CONVENTIONS,
   rules = "",
   kinds: readonly ParserKind[] = PARSER_KINDS,
+  departments: readonly string[] = [],
 ): string {
   const core = [
     PREAMBLE,
     ROSTER_SECTION,
+    // only a company with departments has the section: without them the prompt is the core byte for byte (D-225)
+    ...(departments.length ? [departmentsSection(departments)] : []),
     TIME_SECTION.replace("{TIME_PARTS}", renderConventionPhrases(conventions)),
     ...kindModules(kinds).map((module) => module.section),
     SAFETY_SECTION,
@@ -72,6 +75,24 @@ const ROSTER_SECTION = `## Сотрудники компании (ростер)
 поддерживающем контексте восстанови с confidence ≤ 0.5. Нет уверенного кандидата —
 assignee_name: null и confidence ≤ 0.3. Никогда не назначай id «наугад». Человек не
 назван — assignee_name: null, assignee_queries: [], assignee_confidence: 0.`;
+
+/**
+ * Orders to a department (D-225). The model gets the names only — no ids, no heads: it names the
+ * department as it names a person (D-56), and the server decides who gets the task (its head).
+ * The names are a company's constant, sorted, so the cached prefix holds (§9).
+ */
+function departmentsSection(names: readonly string[]): string {
+  return `## Отделы компании
+Отделы этой компании: ${names.map((name) => `«${escapeInput(name)}»`).join(", ")}.
+Поручение бывает адресовано отделу, а не человеку: «отделу продаж — подготовить отчёт»,
+«продажам: обзвонить дилеров», «бухгалтерии сдать акты до среды», «в бухгалтерию передай…».
+Это task: в assignee_queries — упоминание отдела дословно, как в речи («отделу продаж»), в
+assignee_name — название отдела из списка выше, СКОПИРОВАННОЕ ДОСЛОВНО («Продажи»); кому в
+отделе оно уйдёт, решит система. Два отдела в одном поручении — как два человека: две сущности
+task с одинаковым group_id. Отдел, названный только в содержании, — не адресат: «Марату —
+подготовить отчёт по отделу продаж» — исполнитель Марат. Отдела нет в списке — assignee_name:
+null, упоминание — в assignee_queries.`;
+}
 
 const TIME_SECTION = `## Время
 Даты и время ты НЕ вычисляешь: записываешь, ЧТО сказано, ссылкой на время (TimeRef),
@@ -135,9 +156,10 @@ export function buildSystemBlocks(
   conventions: Convention[] = DEFAULT_CONVENTIONS,
   rules = "",
   kinds: readonly ParserKind[] = PARSER_KINDS,
+  departments: readonly string[] = [],
 ): Anthropic.TextBlockParam[] {
   return [
-    { type: "text", text: parserSystemPrompt(conventions, rules, kinds) },
+    { type: "text", text: parserSystemPrompt(conventions, rules, kinds, departments) },
     {
       type: "text",
       text: rosterJson(roster),

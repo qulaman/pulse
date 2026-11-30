@@ -68,7 +68,7 @@ export default function EditPersonPage({ searchParams }: { searchParams: Promise
                     ? "Свою роль и доступ здесь не меняют — иначе можно закрыть себе вход в настройки"
                     : "Роль директора меняет только директор"
               }
-              managers={(people.data ?? []).filter((m) => m.id !== id && m.is_active && (m.role === "manager" || m.role === "director"))}
+              personId={p.id}
               roster={(people.data ?? []).filter((m) => m.id !== id && m.is_active && m.role !== "tv")}
               pending={update.isPending}
               onSubmit={(draft) => update.mutateAsync({ id, patch: patchOf(draft, canChangeAccess(editor, p)) })}

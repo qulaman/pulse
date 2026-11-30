@@ -8,9 +8,12 @@ import { Dialog } from "@/components/desk/ui/Dialog";
 import { SegmentTabs, Select } from "@/components/desk/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
-import { reassignTask, revokeTask, setWorking as writeWorking, useDeletePerson, useSetManager, useSetWorking, useStanding } from "@/lib/people/card-queries";
+import { reassignTask, revokeTask, setWorking as writeWorking, useDeletePerson, useSetWorking, useStanding } from "@/lib/people/card-queries";
 import { passAll, type Failed, type OpenTask, type OpenWork } from "@/lib/people/handover";
 import { historyWords } from "@/lib/people/history";
+import { headedBy, successorOptions } from "@/lib/people/org";
+import { useSaveDepartment } from "@/lib/people/org-mutations";
+import { useDepartments } from "@/lib/people/org-queries";
 import { AVAILABILITY_LABEL, peopleKeys, type Person } from "@/lib/people/queries";
 import { taskKeys } from "@/lib/tasks/queries";
 
@@ -51,7 +54,8 @@ function goneWords(person: Person, done: number, total: number, how: "pass" | "r
  *   parser's names and the rating forget them, «Ушедшие» in «Команда» keep them; their tasks,
  *   points and reports stay theirs (принцип 4), «Вернуть в команду» brings them back.
  * Open work is handed to one person or taken back — nothing is left hanging on someone who left;
- * the people who answered to them get another manager. Each task goes with its own
+ * a department the person headed gets another head in the same dialog, or stands without one
+ * (D-221: the database takes the leaver off the head's place by itself). Each task goes with its own
  * `client_request_id`, kept for the life of the dialog: a retry cannot give anybody a task twice;
  * a task that did not go stops the removal and is named, the choice is the director's. The
  * secretary sees the numbers (she reads nobody's tasks, D-104) and may still remove — the handover
@@ -79,16 +83,17 @@ export function RemoveDialog({
   // the history by kind: the dialog says why a card is not erased
   const standing = useStanding(person.id, !kiosk || mode === "erase", true);
   const setWorking = useSetWorking();
-  const setManager = useSetManager();
+  const saveDepartment = useSaveDepartment();
   const erase = useDeletePerson();
   const [how, setHow] = useState<"pass" | "revoke">("pass");
   const [to, setTo] = useState("");
-  const subordinates = roster.filter((p) => p.is_active && p.manager_id === person.id && p.id !== person.id);
-  const heads = roster
-    .filter((p) => p.is_active && p.id !== person.id && (p.role === "manager" || p.role === "director"))
-    .sort((a, b) => a.full_name.localeCompare(b.full_name, "ru"));
-  const ownHead = heads.find((p) => p.id === person.manager_id)?.id ?? "";
-  const [nextHead, setNextHead] = useState(ownHead);
+  // the department the person heads, and who may take it over (D-221)
+  const departments = useDepartments().data;
+  const led = departments && mode === "remove" ? headedBy(person.id, departments) : null;
+  const successors = led && departments ? successorOptions(led, person.id, roster, departments) : [];
+  const [nextHead, setNextHead] = useState("");
+  // one request for the dialog's life: a second press gives the department its head once (principle 7)
+  const [headRequest] = useState(() => crypto.randomUUID());
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState<{ failed: Failed<OpenTask>[]; done: number; total: number } | null>(null);
@@ -129,7 +134,20 @@ export function RemoveDialog({
       (error: unknown) => toast(error instanceof Error ? error.message : "Не получилось вернуть"),
     );
 
-  /** Out of the team: the login closes by itself (`trg_profiles_deactivated`), then the subordinates move. */
+  /**
+   * The department the person headed gets its new head — after the person is out: leaving took them
+   * off the head's place already (the trigger on profiles, D-221), so the new one is never «занят».
+   */
+  const handDepartment = async () => {
+    if (!led || !nextHead) return;
+    await saveDepartment
+      .mutateAsync({ id: led.id, name: led.name, head_id: nextHead, parent_id: led.parent_id, client_request_id: headRequest })
+      .catch((error: unknown) => {
+        toast(error instanceof Error ? `${error.message}. Руководителя отдела «${led.name}» назначьте в «Структуре»` : `Руководителя отдела «${led.name}» назначьте в «Структуре»`);
+      });
+  };
+
+  /** Out of the team: the login closes by itself (`trg_profiles_deactivated`), then the department gets its head. */
   const takeOut = async () => {
     if (mode === "pass") {
       toast(`${how === "pass" ? "Передано" : "Отозвано"} ${done.current} из ${total.current}`);
@@ -144,11 +162,7 @@ export function RemoveDialog({
       setBusy(false);
       return;
     }
-    if (subordinates.length > 0) {
-      await setManager.mutateAsync({ ids: subordinates.map((p) => p.id), managerId: nextHead || null }).catch((error: unknown) => {
-        toast(error instanceof Error ? error.message : "Руководителя у подчинённых сменить не получилось");
-      });
-    }
+    await handDepartment();
     toast(goneWords(person, done.current, total.current, how), { lifetimeMs: 10_000, action: { label: kiosk ? "Включить" : "Вернуть", onClick: revive } });
     onClose();
     onDone?.("removed");
@@ -157,7 +171,9 @@ export function RemoveDialog({
   const eraseNow = () => {
     setBusy(true);
     erase.mutate(person.id, {
-      onSuccess: () => {
+      onSuccess: async () => {
+        // the card is gone, its place at the head of the department with it (`on delete set null`)
+        await handDepartment();
         toast(`Карточка «${person.full_name}» удалена`);
         onClose();
         onDone?.("erased");
@@ -242,7 +258,7 @@ export function RemoveDialog({
         </p>
       );
     }
-    // the subordinates are this dialog's own question below, not the past
+    // the old `manager_id` rows are no past of the person's (deprecated by departments, D-221)
     const kept = (history ?? []).filter((line) => line.label !== "подчинённые");
     const past = kept.length > 0 ? historyWords(kept) : null;
     if (mode === "erase") {
@@ -326,21 +342,25 @@ export function RemoveDialog({
       </div>
     );
 
-  // who answered to the person: another manager, or none (only when the person leaves for real)
+  // the department the person heads: another head from its people, or none (D-221)
   const team =
-    mode === "remove" && !erasable && !reading && subordinates.length > 0 ? (
-      <label className="flex flex-col gap-1.5" data-testid="remove-subordinates">
+    led && !reading ? (
+      <label className="flex flex-col gap-1.5" data-testid="remove-department">
         <span className="text-[13px] font-medium leading-5 text-muted">
-          Подчиняются ему: {subordinates.map((p) => p.full_name).join(", ")}. Их руководитель теперь
+          Отдел «{led.name}» остаётся без руководителя. Руководитель теперь
         </span>
         <Select value={nextHead} onChange={(event) => setNextHead(event.target.value)} className="w-full" data-testid="remove-next-head">
           <option value="">Без руководителя</option>
-          {heads.map((p) => (
+          {successors.map((p) => (
             <option key={p.id} value={p.id}>
               {p.full_name}
+              {p.department_id === led.id ? "" : " · без отдела"}
             </option>
           ))}
         </Select>
+        {nextHead && roster.find((p) => p.id === nextHead)?.role === "employee" ? (
+          <span className="text-[12px] leading-4 text-muted">Станет руководителем: роль сменится сама</span>
+        ) : null}
       </label>
     ) : null;
 

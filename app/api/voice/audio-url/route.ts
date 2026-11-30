@@ -1,9 +1,67 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { userSupabase, withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { folderOwner } from "@/lib/files/folder";
 import { createServiceSupabase } from "@/lib/supabase/service";
+import type { Database } from "@/lib/supabase/types";
 
 const TTL_SECONDS = 600;
+
+/** Links followed up from a task that carries somebody else's recording: a head under a head under the director. */
+const MAX_HANDOFFS = 8;
+
+type HandoffLink = { author_id: string; delegated_from: string | null; parent_task_id: string | null; source_audio_path: string | null };
+
+/**
+ * A task that came from another one carries its recording, so the person it went to hears what
+ * was said: a subtask a head passed down (`delegated_from`, D-223) and the copy «Передать» makes
+ * for a new person (`parent_task_id`, D-128) — written by whoever moved the task, who need not be
+ * the one who spoke. The caller must see such a row (RLS, the caller's own client); each link up
+ * is of the caller's company and holds the same path, and the link at the top was written by the
+ * recording's author. Both links are made only by somebody who runs or holds the task above
+ * (20261129110000_department_tasks.sql) — somebody who may hear the recording himself — and a row
+ * pointing at a colleague's file still opens nothing.
+ */
+async function heardDownTheBranch(
+  caller: SupabaseClient<Database>,
+  path: string,
+  owner: string,
+  companyId: string,
+): Promise<boolean> {
+  const { data: rows, error } = await caller
+    .from("tasks")
+    .select("delegated_from, parent_task_id")
+    .eq("source_audio_path", path)
+    .or("delegated_from.not.is.null,parent_task_id.not.is.null")
+    .limit(5);
+  if (error) throw new Error(`audio-url handed task lookup failed: ${error.message}`);
+  if (!rows || rows.length === 0) return false;
+
+  const service = createServiceSupabase();
+  // the service client reads past RLS: every link is asked by id and the caller's company (principle 6)
+  const linkOf = async (id: string): Promise<HandoffLink | null> => {
+    const { data, error: linkError } = await service
+      .from("tasks")
+      .select("author_id, delegated_from, parent_task_id, source_audio_path")
+      .eq("id", id)
+      .eq("company_id", companyId)
+      .maybeSingle();
+    if (linkError) throw new Error(`audio-url parent lookup failed: ${linkError.message}`);
+    return data;
+  };
+
+  for (const row of rows) {
+    let up: string | null = row.delegated_from ?? row.parent_task_id;
+    for (let link = 0; up && link < MAX_HANDOFFS; link += 1) {
+      const above = await linkOf(up);
+      if (!above || above.source_audio_path !== path) break;
+      if (above.author_id === owner) return true;
+      up = above.delegated_from ?? above.parent_task_id;
+    }
+  }
+  return false;
+}
 
 /**
  * Signed URL for the original recording behind a row (принцип 5: the audio is reachable
@@ -45,6 +103,7 @@ export const GET = withAuth("any", async ({ req, profile }) => {
       break;
     }
   }
+  if (!seen) seen = await heardDownTheBranch(supabase, path, owner, profile.companyId);
   if (!seen) return apiError(403, "forbidden", "Нет доступа");
 
   const service = createServiceSupabase();

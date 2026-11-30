@@ -45,6 +45,11 @@ export type TaskColumnsInput = {
   avatars: ReadonlyMap<string, string | null>;
   goneIds: ReadonlySet<string>;
   drafts: ReadonlySet<string>;
+  /**
+   * «Выдал» (D-224): who issued the row — «Вы», «Марат». Null — the lane holds only the director's
+   * own, and the column would say «Вы» on every row.
+   */
+  issuer?: ((task: TaskWithPeople) => string) | null;
   /** the mark's checkbox: the row is marked (or not) and becomes the chosen one */
   onPick: (id: string) => void;
   movesOf: (task: TaskWithPeople) => Move[];
@@ -77,6 +82,7 @@ export function taskColumns({
   avatars,
   goneIds,
   drafts,
+  issuer = null,
   onPick,
   movesOf,
   onMove,
@@ -92,6 +98,8 @@ export function taskColumns({
   // grouped by the reason or the stage, the group's head already says it
   const showStage = group !== "reason" && columnFits("stage", bucket);
   const showWho = !byPerson && columnFits("who", bucket);
+  // who issued gives way with the stage: on a narrow list the panel says it (D-224)
+  const showIssuer = Boolean(issuer) && columnFits("stage", bucket);
   const showDue = columnFits("due", bucket);
   // the verdict leaves with the tick: on the narrowest list «Закрыта» says the most
   // the archive's own column: the panel says the same, so it leaves as early as the stage does
@@ -117,6 +125,7 @@ export function taskColumns({
     closed: fitColumn(shown.map(closedText), { min: 116, max: snug ? 136 : 172 }),
     verdict: fitColumn(shown.map((task) => handInVerdict(task)?.text ?? ""), { min: 84, max: snug ? 148 : 180, perChar: 8 }),
     stage: fitColumn(shown.map((task) => stageOf(task, reasons.get(task.id) ?? null, now).text), { min: 88, max: snug ? 110 : 150, extra: 34 }),
+    issuer: fitColumn(issuer ? shown.map(issuer) : [], { min: 84, max: snug ? 110 : 140 }),
     // never narrower than its own head («ДОСТАВКА» in capitals)
     delivery: fitColumn(
       shown.map((task) => (task.status === "sent" ? (deliveryLine(task, receipts?.[task.id] ?? null, now)?.text ?? "") : "—")),
@@ -182,6 +191,24 @@ export function taskColumns({
             ),
           },
         ] satisfies Column<TaskWithPeople>[])),
+    ...(showIssuer && issuer
+      ? ([
+          {
+            key: "issuer",
+            title: "Выдал",
+            width: widths.issuer,
+            sort: (a, b) => issuer(a).localeCompare(issuer(b), "ru"),
+            render: (task) => {
+              const word = issuer(task);
+              return (
+                <span className={`block truncate text-[13px] ${word === "Вы" ? "text-muted" : "text-text/80"}`} title={task.author?.full_name ?? word} data-testid="desk-row-issuer">
+                  {word}
+                </span>
+              );
+            },
+          },
+        ] satisfies Column<TaskWithPeople>[])
+      : []),
     {
       key: "what",
       title: "Что",

@@ -10,6 +10,7 @@ import { SHEET_CLOSE_MS } from "@/components/ui/Sheet";
 import { toast } from "@/components/ui/Toast";
 import { haptic } from "@/lib/haptics";
 import { shortName } from "@/lib/people/names";
+import { bossText } from "@/lib/tasks/issued";
 import { NOT_MINE, requestToast } from "@/lib/tasks/lifecycle";
 import { showHandedIn, type TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
@@ -18,8 +19,11 @@ import { flyAway, flyInto } from "@/lib/ui/flyAway";
 
 import type { EmployeeAction } from "./EmployeeKeys";
 
-/** `timeOnly` — «Не могу» opened from the deadline capsule: only its «Нужно больше времени» (D-187). */
-type SheetState = { name: "ask" | "cant" | "report" | "pass"; taskId: string; words?: string; timeOnly?: boolean } | null;
+/**
+ * `timeOnly` — «Не могу» opened from the deadline capsule: only its «Нужно больше времени» (D-187).
+ * `delegate` — a head's «Передать…» (D-223): the people of the branch, a word to them.
+ */
+type SheetState = { name: "ask" | "cant" | "report" | "pass" | "delegate"; taskId: string; words?: string; timeOnly?: boolean } | null;
 
 /**
  * What the employee's three buttons do, wherever a task shows them — a card of «Мои дела»
@@ -38,14 +42,19 @@ export function useEmployeeControls({
   actions,
   companyId,
   tasks,
+  branch = null,
 }: {
   actions: TaskActions;
   companyId: string;
   tasks: readonly TaskWithPeople[];
+  /** The people under the reader, when the reader heads a department: whom «Передать…» offers (D-223). */
+  branch?: ReadonlySet<string> | null;
 }): { press: (action: EmployeeAction, task: TaskWithPeople, card?: HTMLElement | null) => void; sheets: ReactNode } {
   const queryClient = useQueryClient();
   const flight = useFlightTarget();
   const [sheet, setSheet] = useState<SheetState>(null);
+  // the head's word to the person a task is passed to (D-223), kept while the picker is up
+  const [passNote, setPassNote] = useState("");
   // the card «Выполнено» was pressed on: its copy goes up from there once the report is handed in
   const reportCard = useRef<{ taskId: string; node: HTMLElement } | null>(null);
   // the task the sheets were last opened for: they stay mounted while they slide away
@@ -86,6 +95,11 @@ export function useEmployeeControls({
       open({ name: "cant", taskId: task.id, timeOnly: true });
       return;
     }
+    if (action === "pass") {
+      setPassNote("");
+      open({ name: "delegate", taskId: task.id });
+      return;
+    }
     reportCard.current = action === "complete" && card ? { taskId: task.id, node: card } : null;
     open({ name: action === "complete" ? "report" : action === "decline" ? "cant" : action, taskId: task.id });
   };
@@ -99,24 +113,54 @@ export function useEmployeeControls({
         onSubmit={(text) => {
           if (!sheetTask) return;
           actions.sendMessage({ taskId: sheetTask.id, companyId, text, meta: { is_question: true } });
-          toast(TEXT.askedToast);
+          toast(bossText(TEXT.askedToast, sheetTask));
         }}
       />
+      {sheetTask && branch && actions.delegate ? (
+        // «Передать…» (D-223): the one people picker (D-108), the branch only; a tap on a name passes it
+        <PeoplePicker
+          open={sheet?.name === "delegate"}
+          onClose={() => setSheet((was) => (was?.name === "delegate" ? null : was))}
+          title="Кому передать?"
+          subject={sheetTask.title}
+          hint="Задача останется на вас, человек получит её с вашими словами и голосом"
+          onlyIds={branch}
+          hideIds={[sheetTask.assignee_id]}
+          footer={
+            <input
+              type="text"
+              value={passNote}
+              onChange={(event) => setPassNote(event.target.value)}
+              maxLength={500}
+              placeholder="Пару слов — по желанию"
+              aria-label="Слова тому, кому передаёте"
+              data-testid="delegate-note"
+              className="field min-h-[44px] w-full px-3 text-[16px] outline-none placeholder:text-muted focus:border-accent"
+            />
+          }
+          onPick={(person) => {
+            haptic(12);
+            actions.delegate?.({ taskId: sheetTask.id, assigneeId: person.id, assigneeName: person.full_name, note: passNote.trim() || undefined });
+            setPassNote("");
+          }}
+        />
+      ) : null}
       {sheetTask ? (
         <CantSheet
           open={sheet?.name === "cant"}
           onClose={() => setSheet((was) => (was?.name === "cant" ? null : was))}
           status={sheetTask.status}
           deadline={sheetTask.deadline}
+          boss={sheetTask}
           timeOnly={sheet?.name === "cant" ? Boolean(sheet.timeOnly) : heldTimeOnly}
           onTime={(iso, words) => {
             haptic(12);
             actions.requestTime({ taskId: sheetTask.id, fromStatus: sheetTask.status, proposedIso: iso, words: words || undefined });
-            toast(requestToast(sheetTask.status, iso));
+            toast(bossText(requestToast(sheetTask.status, iso), sheetTask));
           }}
           onDecline={(reason) => {
             actions.transition({ taskId: sheetTask.id, toStatus: "declined", reason });
-            toast(reason.startsWith(NOT_MINE) ? "Вернул директору" : "Сообщил директору");
+            toast(bossText(reason.startsWith(NOT_MINE) ? "Вернул директору" : "Сообщил директору", sheetTask));
           }}
           onPass={(words) => {
             // the sheet leaves first, the picker slides in after it (as «Все действия» does)
@@ -132,7 +176,7 @@ export function useEmployeeControls({
           onClose={() => setSheet((was) => (was?.name === "pass" ? null : was))}
           title={TEXT.passTitle}
           subject={sheetTask.title}
-          hint={TEXT.passHint}
+          hint={bossText(TEXT.passHint, sheetTask)}
           hideIds={[sheetTask.assignee_id, sheetTask.author_id]}
           onPick={(person) => {
             const words = sheet?.words?.trim();
@@ -142,7 +186,7 @@ export function useEmployeeControls({
               reason: words ? `${NOT_MINE}. ${words}` : NOT_MINE,
               suggestAssigneeId: person.id,
             });
-            toast(`Вернул директору · предложил: ${shortName(person.full_name)}`);
+            toast(bossText(`Вернул директору · предложил: ${shortName(person.full_name)}`, sheetTask));
           }}
         />
       ) : null}
@@ -178,7 +222,7 @@ export function useEmployeeControls({
           handedIn(sheetTask.id);
           haptic(15);
           // on Лента the copy rising to the director says it (D-167); elsewhere the toast does
-          if (!flight) toast(partial ? "Сдано на проверку · не всё" : "Сдано на проверку директору");
+          if (!flight) toast(partial ? "Сдано на проверку · не всё" : bossText("Сдано на проверку директору", sheetTask));
         }}
       />
     </>

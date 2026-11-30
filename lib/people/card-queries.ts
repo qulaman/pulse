@@ -124,26 +124,6 @@ export async function revokeTask(taskId: string, requestId: string): Promise<voi
   if (!res.ok) throw await failure(res, "Не получилось отозвать");
 }
 
-/**
- * The people who answered to someone leaving get another manager, or none (D-160): one update for
- * all of them under RLS, as any edit of a card. Saying it twice changes nothing.
- */
-export function useSetManager() {
-  const refresh = useRosterRefresh();
-  return useMutation({
-    mutationFn: async ({ ids, managerId }: { ids: string[]; managerId: string | null }) => {
-      if (ids.length === 0) return;
-      const { data, error } = await createBrowserSupabase().from("profiles").update({ manager_id: managerId }).in("id", ids).select("id");
-      if (error) {
-        console.error("manager update failed:", error.message);
-        throw new Error("Руководителя у подчинённых сменить не получилось — поправьте в их карточках");
-      }
-      if ((data?.length ?? 0) < ids.length) throw new Error("Не у всех подчинённых получилось сменить руководителя — поправьте в их карточках");
-    },
-    onSuccess: refresh,
-  });
-}
-
 /** A card without history goes. A repeat answers success: the card is gone either way. */
 export function useDeletePerson() {
   const queryClient = useQueryClient();

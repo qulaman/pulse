@@ -8,6 +8,9 @@ import { RolePicker } from "@/components/people/RolePicker";
 import { SwitchPill } from "@/components/people/SwitchPill";
 import { Button } from "@/components/ui/Button";
 import { initialAlias, suggestAliases } from "@/lib/people/aliases";
+import { shortName } from "@/lib/people/names";
+import { bossOf, departmentOptions, departmentPath, headedBy } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
 import { generatePassword } from "@/lib/people/password";
 import {
   AVAILABILITY_LABEL,
@@ -34,7 +37,8 @@ export type PersonDraft = {
   position: string;
   role: Role;
   aliases: string;
-  manager_id: string | null;
+  /** whom the person answers to follows from it (D-221) */
+  department_id: string | null;
   availability: Availability;
   is_active: boolean;
   email?: string;
@@ -47,7 +51,7 @@ export function draftOf(person?: Person | null): PersonDraft {
     position: person?.position ?? "",
     role: person?.role ?? "employee",
     aliases: (person?.aliases ?? []).join(", "),
-    manager_id: person?.manager_id ?? null,
+    department_id: person?.department_id ?? null,
     availability: person?.availability ?? "active",
     is_active: person?.is_active ?? true,
     email: "",
@@ -56,7 +60,7 @@ export function draftOf(person?: Person | null): PersonDraft {
   };
 }
 
-/** Role, manager and activity go out only when the editor may change them (D-104). */
+/** Role, department and activity go out only when the editor may change them (D-104, D-221). */
 export function patchOf(draft: PersonDraft, access = true): PersonPatch {
   const patch: PersonPatch = {
     full_name: draft.full_name.trim(),
@@ -65,12 +69,71 @@ export function patchOf(draft: PersonDraft, access = true): PersonPatch {
     availability: draft.availability,
   };
   if (!access) return patch;
-  return { ...patch, role: draft.role, manager_id: draft.manager_id, is_active: draft.is_active };
+  return { ...patch, role: draft.role, department_id: draft.department_id, is_active: draft.is_active };
 }
 
-/** A person who works with the team, not the director at the top or the wall. */
-function hasManager(role: Role): boolean {
+/** A person who works in a department, not the director at the top or the wall. */
+export function hasDepartment(role: Role): boolean {
   return role !== "director" && role !== "tv";
+}
+
+/**
+ * The card's «Отдел» on the phone (D-221): the department is chosen, whom the person answers to is
+ * read from it — the head of the department, or the director. A head keeps the department they
+ * head: another head is set in «Структура» on the computer, and the card says so.
+ */
+function DepartmentField({
+  personId,
+  value,
+  role,
+  roster,
+  onChange,
+}: {
+  personId: string | undefined;
+  value: string | null;
+  role: Role;
+  roster: Person[];
+  onChange: (departmentId: string | null) => void;
+}) {
+  const departments = useDepartments();
+  const list = departments.data;
+  if (!list) {
+    return (
+      <p className="text-[14px] leading-[18px] text-muted" data-testid="person-department-wait">
+        {departments.isError ? "Отделы не загрузились — поле «Отдел» появится, когда связь вернётся" : "Отделы загружаются…"}
+      </p>
+    );
+  }
+  const led = personId ? headedBy(personId, list) : null;
+  if (led) {
+    return (
+      <Field
+        label="Отдел"
+        hint={
+          role === "manager"
+            ? "Руководителя отдела меняют в «Команде → Структура» на компьютере"
+            : `После сохранения отдел «${led.name}» останется без руководителя`
+        }
+      >
+        <span className="text-[16px] leading-[22px]" data-testid="person-department-head">
+          Ведёт отдел «{departmentPath(led, list)}»
+        </span>
+      </Field>
+    );
+  }
+  const boss = bossOf({ id: personId ?? "", department_id: value }, roster, list);
+  return (
+    <Field label="Отдел" hint={<span data-testid="person-boss">Подчиняется: {boss ? shortName(boss.full_name) : "директору"}</span>}>
+      <select className={FIELD} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} data-testid="person-department">
+        <option value="">Без отдела</option>
+        {departmentOptions(list).map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
 }
 
 function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
@@ -147,7 +210,7 @@ function Switch({ on, onToggle, title, hint }: { on: boolean; onToggle: () => vo
  */
 export function PersonForm({
   initial,
-  managers,
+  personId,
   roster = [],
   mode,
   roles,
@@ -157,8 +220,9 @@ export function PersonForm({
   footer,
 }: {
   initial: PersonDraft;
-  managers: Person[];
-  /** Everyone else on the roster — spoken forms are suggested against it (D-54). */
+  /** Whose card: a head of a department keeps it here (D-221); undefined — a new person. */
+  personId?: string;
+  /** Everyone else on the roster — spoken forms are suggested against it (D-54), the head is read from it. */
   roster?: Person[];
   mode: "create" | "edit";
   /** What the editor may hand out, from `assignableRoles`. */
@@ -280,20 +344,12 @@ export function PersonForm({
           value={draft.role}
           options={roles}
           locked={lockedRole}
-          onChange={(role) => set({ role, manager_id: hasManager(role) ? draft.manager_id : null })}
+          // a director and the wall belong to no department (a head made director is refused: `head_stays`)
+          onChange={(role) => set({ role, department_id: hasDepartment(role) ? draft.department_id : null })}
         />
-        {hasManager(draft.role) && !lockedRole ? (
+        {hasDepartment(draft.role) && !lockedRole ? (
           <div className="card mt-2 p-4">
-            <Field label="Руководитель" hint="Руководитель видит задачи своих людей">
-              <select className={FIELD} value={draft.manager_id ?? ""} onChange={(e) => set({ manager_id: e.target.value || null })}>
-                <option value="">Нет</option>
-                {managers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.full_name}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <DepartmentField personId={personId} value={draft.department_id} role={draft.role} roster={roster} onChange={(department_id) => set({ department_id })} />
           </div>
         ) : null}
       </Section>

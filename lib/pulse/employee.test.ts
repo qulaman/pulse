@@ -42,6 +42,8 @@ function row(status: TaskStatus, extra: Partial<BoardTask> = {}): BoardTask {
     deadline: null,
     group_id: null,
     parent_task_id: null,
+    delegated_from: null,
+    department_id: null,
     passed_to: null,
     priority: "normal",
     recurrence_rule_id: null,
@@ -427,5 +429,31 @@ describe("describeForEmployee", () => {
     const task = row("accepted", { last_message: word("m1", 3), seen_seq: 3 });
     const phrase = describeForEmployee(task, { ...task, last_message: word("m2", 4) }, ME);
     expect(phrase?.message).toBe(true);
+  });
+});
+
+describe("a head's Лента (D-222, D-224)", () => {
+  const lanesWith = (rows: BoardTask[]) => ({ ...emptyLanes(), work: rows });
+
+  it("the decisions waiting for the head come first in the greeting", () => {
+    expect(employeeOpening(lanesWith([]), NOW, "Марат", { decisions: 2 }).text).toMatch(/Марат\. 2 задачи ждут вашего решения\.$/);
+    expect(employeeOpening(lanesWith([row("sent")]), NOW, "Марат", { decisions: 1 }).text).toMatch(/1 задача ждёт вашего решения, 1 новая задача\.$/);
+  });
+
+  it("a decision waiting makes the face call, as an order to accept does", () => {
+    expect(employeeLoad([], NOW, ME, true, false, 1).rest).toBe("todo");
+    expect(employeeLoad([], NOW, ME, false, false, 1).rest).toBe("free");
+  });
+
+  it("a department's order is moved by its head: the phrase says so, the title stays as it was", () => {
+    const task = row("pending_review", { department_id: "sales", title: "Письмо директору" });
+    expect(describeForEmployee(task, { ...task, status: "rework" }, ME)?.text).toBe("Руководитель вернул «Письмо директору» на доработку");
+    const own = row("pending_review", { department_id: null, title: "Письмо" });
+    expect(describeForEmployee(own, { ...own, status: "done" }, ME)?.text).toBe("Директор принял «Письмо»");
+  });
+
+  it("all handed in to the head: «на проверке у руководителя»", () => {
+    const handed = row("pending_review", { department_id: "sales" });
+    expect(employeeOpening(lanesWith([handed]), NOW, "Ерлан").text).toMatch(/на проверке у руководителя — 1\.$/);
   });
 });

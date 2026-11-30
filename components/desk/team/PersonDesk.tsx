@@ -31,6 +31,8 @@ import { useCompanySettings } from "@/lib/dictionary-queries";
 import { assignableRoles, canChangeAccess, canEditPerson, canResetLogin, type Who } from "@/lib/people/access";
 import { usePhones, useSavePhone, useSavePhoto, useSetWorking, useStanding } from "@/lib/people/card-queries";
 import { useTeamLoads } from "@/lib/people/loads";
+import { bossOf, branchOf, departmentOf, departmentPath, headedBy, looseManager, type Department } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
 import { cleanPhone, phoneHref } from "@/lib/people/phone";
 import {
   AVAILABILITY_LABEL,
@@ -65,6 +67,7 @@ import { stateTone, TileFace, tileState } from "./TeamGrid";
 
 const OPEN: TaskStatus[] = ["scheduled", "sent", "accepted", "in_progress", "rework"];
 const CLOSED: TaskStatus[] = ["done", "declined", "revoked"];
+const NO_DEPARTMENTS: Department[] = [];
 
 /** A message in one line: the new state, the photo's caption or the words; empty — nothing to show. */
 function messageLine(m: PersonMessage): string {
@@ -136,7 +139,9 @@ function PersonHero({
 }) {
   const works = person.is_active && person.role !== "tv";
   const away = works && person.availability !== "active";
-  const line = [roleLine(person), person.is_active ? null : "не в команде"].filter(Boolean).join(" · ");
+  // a manager who heads nothing and belongs nowhere: the role is said with it (D-221)
+  const loose = looseManager(person, useDepartments().data ?? NO_DEPARTMENTS);
+  const line = [roleLine(person), loose ? "без отдела" : null, person.is_active ? null : "не в команде"].filter(Boolean).join(" · ");
   return (
     <section className="person-hero" data-testid="desk-person-identity" data-gone={person.is_active ? undefined : ""}>
       <div className="person-hero-top">
@@ -374,11 +379,18 @@ function DirectorLists({ person, meId, now }: { person: Person; meId: string; no
   );
 }
 
+/** Under a head on the card: so many names, then «и ещё N» — the whole branch is in «Структура». */
+const TEAM_NAMES = 8;
+
 /** The card read as facts — the same rows the editor turns into fields (a double click edits). */
 export function CardFacts({ person, phone, people, onEdit }: { person: Person; phone: string | null; people: Person[]; onEdit?: () => void }) {
-  const manager = person.manager_id ? people.find((p) => p.id === person.manager_id) : null;
-  // who answers to this person — the other side of «Подчиняется»
-  const team = people.filter((p) => p.is_active && p.manager_id === person.id && p.id !== person.id);
+  // the structure (D-221): the department, whom the person answers to (from it), the branch they head
+  const departments = useDepartments().data ?? NO_DEPARTMENTS;
+  const department = departmentOf(person, departments);
+  const led = headedBy(person.id, departments);
+  const boss = bossOf(person, people, departments);
+  const branch = led ? branchOf(person.id, people, departments) : null;
+  const team = branch ? people.filter((p) => p.is_active && branch.has(p.id)).sort((a, b) => a.full_name.localeCompare(b.full_name, "ru")) : [];
   const muted = (text: string) => <span className="text-muted">{text}</span>;
   return (
     <div
@@ -413,14 +425,21 @@ export function CardFacts({ person, phone, people, onEdit }: { person: Person; p
         {ROLE_LABEL[person.role]}
       </FormRow>
       {person.role !== "director" && person.role !== "tv" ? (
-        <FormRow label="Подчиняется" align="text">
-          {manager?.full_name ?? muted("никому")}
-        </FormRow>
+        <>
+          <FormRow label="Отдел" align="text">
+            <span data-testid="desk-person-department">
+              {led ? `Ведёт отдел «${departmentPath(led, departments)}»` : department ? departmentPath(department, departments) : muted("без отдела")}
+            </span>
+          </FormRow>
+          <FormRow label="Подчиняется" align="text">
+            <span data-testid="desk-person-boss">{boss ? boss.full_name : muted("директору")}</span>
+          </FormRow>
+        </>
       ) : null}
       {team.length > 0 ? (
         <FormRow label="Подчинённые" align="text">
           <span data-testid="desk-person-team">
-            {team.map((p, index) => (
+            {team.slice(0, TEAM_NAMES).map((p, index) => (
               <span key={p.id}>
                 {index > 0 ? ", " : null}
                 <Link href={`/desk/team/${p.id}`} className="hover:underline">
@@ -428,6 +447,14 @@ export function CardFacts({ person, phone, people, onEdit }: { person: Person; p
                 </Link>
               </span>
             ))}
+            {team.length > TEAM_NAMES ? (
+              <>
+                {" "}
+                <Link href="/desk/team?view=structure" className="text-muted hover:text-text hover:underline">
+                  и ещё {team.length - TEAM_NAMES}
+                </Link>
+              </>
+            ) : null}
           </span>
         </FormRow>
       ) : null}
@@ -709,6 +736,7 @@ export function PersonDesk({ id }: { id: string }) {
             key={p.id}
             mode="edit"
             draftKey={p.id}
+            personId={p.id}
             photoUrl={p.avatar_url}
             initial={deskDraftOf(p, phone)}
             roles={assignableRoles(editor.role, p.role)}
@@ -719,7 +747,6 @@ export function PersonDesk({ id }: { id: string }) {
                   ? "Свою роль и доступ здесь не меняют — иначе можно закрыть себе вход в настройки"
                   : "Роль директора меняет только директор"
             }
-            managers={roster.filter((m) => m.id !== id && m.is_active && (m.role === "manager" || m.role === "director"))}
             roster={roster.filter((m) => m.id !== id && m.is_active && m.role !== "tv")}
             pending={update.isPending || savePhoto.isPending || savePhone.isPending}
             onSubmit={async (draft, photo, { leaving }) => {

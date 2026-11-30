@@ -24,7 +24,7 @@ import { useTvControl } from "@/lib/tv/mutations";
 import { useTvState } from "@/lib/tv/queries";
 import { effectiveMode } from "@/lib/tv/state";
 import { useTaskActions } from "@/lib/tasks/mutations";
-import { useMe, useMyTasks, type TaskWithPeople } from "@/lib/tasks/queries";
+import { useMe, useMyTasks, useOwnBoard, type TaskWithPeople } from "@/lib/tasks/queries";
 import { STATUS_LABEL, isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
 import { initialsOf } from "@/lib/people/names";
 
@@ -58,6 +58,8 @@ export function PersonCard() {
   const me = useMe();
   const person = usePerson(id);
   const tasks = useMyTasks(id);
+  // who does a task the person passed down (D-223): the director's board holds the company and the tab bar has it read already
+  const { delegates } = useOwnBoard(me.data);
   const messages = usePersonMessages(id);
   const actions = useTaskActions(me.data);
   const compose = useComposeStore((state) => state.request);
@@ -105,7 +107,7 @@ export function PersonCard() {
     <div className="flex flex-col gap-3">
       {list.map((task) => (
         <div key={task.id} className="card-in">
-          <TaskCard task={task} variant="director" actions={actions} companyId={me.data?.companyId ?? ""} href={`/tasks/${task.id}`} />
+          <TaskCard task={task} variant="director" actions={actions} companyId={me.data?.companyId ?? ""} href={`/tasks/${task.id}`} delegate={delegates.get(task.id) ?? null} />
         </div>
       ))}
     </div>

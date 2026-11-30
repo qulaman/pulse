@@ -1,12 +1,17 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { applyMessage, applyRead, applyTaskChange, HELD_STATUS, CHAT_TYPES, isOnBoard, lanesOf, toBoardTask, withoutTask, type BoardTask } from "@/lib/pulse/board";
+import { departmentPath } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
+import { usePeople } from "@/lib/people/queries";
+import { hearsOf, sameRows } from "@/lib/pulse/own";
 import { useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
+import { delegatesByParent, isDepartmentTask } from "./department";
 import { TASK_SELECT, taskKeys, useTaskDeletes, type Me, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
 import { ON_BOARD } from "@/lib/tasks/lifecycle";
 
@@ -34,8 +39,12 @@ export const EMPTY_INBOX: DirectorInbox = { overdue: [], declined: [], questions
  * Tasks with their question and decline notes (a short list), the newest real message
  * of the thread (one row) and the caller's read cursor (their own row, by RLS).
  */
-const BOARD_SELECT =
+export const BOARD_SELECT =
   `${TASK_SELECT}, notes:task_messages(id, content, meta, created_at, sender_id), last:task_messages(id, content, type, sender_id, seq, created_at), reads:task_reads(last_seq)` as const;
+
+/** The words of the thread the board reads (see `fetchBoard`) — a head's «Отдел» reads the same ones (D-222). */
+export const BOARD_NOTES =
+  "meta->>is_question.eq.true,meta->>decline_reason.eq.true,meta->>time_request.eq.true,meta->>nudge.eq.true,meta->>partial.eq.true,meta->>rework_comment.eq.true";
 
 /**
  * Everything on the board in one request: tasks in work or waiting for the director,
@@ -56,10 +65,7 @@ async function fetchBoard(assigneeId?: string): Promise<BoardTask[]> {
   const { data, error } = await request
     // the words the board reads: questions, refusals, requests for time, reminders, «не всё» (D-128),
     // the director's words with a return for rework (D-173)
-    .or(
-      "meta->>is_question.eq.true,meta->>decline_reason.eq.true,meta->>time_request.eq.true,meta->>nudge.eq.true,meta->>partial.eq.true,meta->>rework_comment.eq.true",
-      { referencedTable: "notes" },
-    )
+    .or(BOARD_NOTES, { referencedTable: "notes" })
     .order("created_at", { referencedTable: "notes", ascending: false })
     .in("last.type", [...CHAT_TYPES])
     .order("seq", { referencedTable: "last", ascending: false })
@@ -143,6 +149,55 @@ export function usePulseBoard(me: Me | undefined, enabled = true) {
   return query;
 }
 
+const NO_ROWS: BoardTask[] = [];
+
+const NO_VACANT: ReadonlyMap<string, string> = new Map();
+
+/**
+ * The board and its split by whose it is (D-224, lib/pulse/own.ts): `all` — the whole company, for
+ * the people and for a passed-down task's subtask (`delegates`); `own` — what may count, alarm or
+ * speak on this screen: the director's own lane and a department's task handed in or refused where
+ * nobody heads the branch all the way up (`hearsOf`, `awaitsDirector`). `vacant` — those tasks, by
+ * id, with their department's name, for the cards' «Склад · без руководителя».
+ * `own` keeps its identity while it holds the same row objects, so a department's event (the
+ * director's socket has no filter) refreshes the people and leaves the verdict asleep, and the
+ * structure arriving after the board changes nothing unless a branch really is vacant. The structure
+ * is read for the director only, from the cache every director's screen shares. Undefined until the
+ * first read, like `board.data`.
+ */
+export function useOwnBoard(me: Me | undefined, enabled = true) {
+  const board = usePulseBoard(me, enabled);
+  const all = board.data;
+  const userId = me?.userId;
+  const role = me?.role;
+  const director = enabled && role === "director";
+  const departments = useDepartments(director);
+  const people = usePeople(director && Boolean(departments.data?.length));
+  const structure = useMemo(
+    () => (director && departments.data?.length ? { departments: departments.data, people: people.data ?? [] } : undefined),
+    [director, departments.data, people.data],
+  );
+  const next = useMemo(() => (all && userId && role ? hearsOf(all, { userId, role }, undefined, structure) : undefined), [all, userId, role, structure]);
+  // derived state: the previous list stays when it holds the very same rows
+  const [kept, setKept] = useState<BoardTask[] | undefined>(next);
+  const same = next !== undefined && sameRows(kept, next);
+  if (next !== kept && !same) setKept(next);
+  const own = same ? kept : next;
+  const delegates = useMemo(() => delegatesByParent(all ?? NO_ROWS), [all]);
+  const vacant = useMemo(() => {
+    const waiting = (own ?? NO_ROWS).filter(isDepartmentTask);
+    if (waiting.length === 0 || !structure) return NO_VACANT;
+    const byId = new Map(structure.departments.map((department) => [department.id, department]));
+    return new Map(
+      waiting.map((task) => {
+        const department = byId.get(task.department_id as string);
+        return [task.id, department ? departmentPath(department, structure.departments) : "Отдел"] as const;
+      }),
+    );
+  }, [own, structure]);
+  return { board, all, own, delegates, vacant };
+}
+
 /** The read cursor moved: the row's unread mark goes at once (the server row follows). */
 export function markBoardRead(queryClient: QueryClient, taskId: string, seq: number) {
   queryClient.setQueryData<BoardTask[]>(taskKeys.board(), (old) => (old ? (applyRead(old, taskId, seq) ?? old) : old));
@@ -168,9 +223,9 @@ export function inboxOf(rows: readonly BoardTask[], now: Date, meId: string): Di
   };
 }
 
+/** The tab bar's and the desk's number: the director's own lane only — a department's work never counts there (D-224). */
 export function useDirectorInbox(me: Me | undefined, enabled = true) {
-  const board = usePulseBoard(me, enabled);
-  const rows = board.data;
+  const { board, own: rows } = useOwnBoard(me, enabled);
   const meId = me?.userId ?? "";
   const data = useMemo(() => (rows ? inboxOf(rows, new Date(), meId) : undefined), [rows, meId]);
   return { data, isLoading: board.isLoading, isError: board.isError };

@@ -25,6 +25,11 @@ export interface ExpectedEntity {
   due_time?: string;
   /** A meeting series (D-148): "none" for a single meeting. */
   repeat?: string;
+  /**
+   * The department the words named (D-225): its name; the names joined by « | » in the order of
+   * the card when several fit; null — the order is not a department's.
+   */
+  department?: string | null;
 }
 
 export interface EvalCase {
@@ -121,6 +126,12 @@ function ruleFailures(exp: ExpectedEntity, pred: PostprocessedEntity): string[] 
   return out;
 }
 
+/** The department the card says the order went through (D-225), in the form `ExpectedEntity.department` is written in. */
+function departmentOf(entity: PostprocessedEntity): string | null {
+  const options = entity.assignee?.department?.options ?? [];
+  return options.length ? options.map((d) => d.name).join(" | ") : null;
+}
+
 function within30Min(a: string, b: string): boolean {
   return Math.abs(Date.parse(a) - Date.parse(b)) <= 30 * 60 * 1000;
 }
@@ -173,6 +184,10 @@ export function scoreCase(c: EvalCase, predicted: PostprocessedEntity[], fixture
     if (exp.amount !== undefined) {
       const actual = pred.kind === "points" ? pred.amount : null;
       if (actual !== exp.amount) failures.push(`points: amount ожидался ${exp.amount}, получен ${actual}`);
+    }
+
+    if (exp.department !== undefined && departmentOf(pred) !== exp.department) {
+      failures.push(`${exp.kind}: отдел ожидался ${exp.department}, получен ${departmentOf(pred)}`);
     }
 
     failures.push(...ruleFailures(exp, pred));

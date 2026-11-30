@@ -38,6 +38,11 @@ type Base = {
   suggestedIds?: readonly string[];
   /** Never in the list: the author of a meeting, who is in anyway. */
   hideIds?: readonly string[];
+  /**
+   * Only these people may be picked — a head gives and passes work to the branch alone (D-222,
+   * `subordinates()` in SQL is the rule). Absent — the whole company, as always.
+   */
+  onlyIds?: ReadonlySet<string> | null;
   /** Marked «сейчас»: the one who holds the task being passed on. */
   currentId?: string | null;
   /** Under the list: the quiet-hours promise or anything else the caller needs said. */
@@ -86,7 +91,8 @@ function PickerBody(props: PeoplePickerProps) {
   const [all, setAll] = useState(() => (props.mode === "many" ? Boolean(props.everyone) : false));
 
   const hidden = useMemo(() => new Set(props.hideIds ?? []), [props.hideIds]);
-  const people = useMemo(() => (roster.data ?? []).filter((person) => !hidden.has(person.id)), [roster.data, hidden]);
+  const only = props.onlyIds ?? null;
+  const people = useMemo(() => (roster.data ?? []).filter((person) => !hidden.has(person.id) && (!only || only.has(person.id))), [roster.data, hidden, only]);
   const found = useMemo(() => searchPeople(people, query), [people, query]);
 
   // the shortlist keeps its own order (the matcher's), and the same people leave «Все»

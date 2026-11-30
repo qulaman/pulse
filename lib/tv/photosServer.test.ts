@@ -327,6 +327,32 @@ describe("loadTvPhotos — the kiosk asks only for what its wall shows (G.5)", (
     expect(await loadTvPhotos(fakeBase(tables).client, A, { taskId: "roof", role: "tv", now: NOW })).toEqual([]);
   });
 
+  it("an order passed on: the photos of the subtask that carries it, down the chain, and nothing beside it (D-223)", async () => {
+    const order = task("order", A, { status: "pending_review", delegated_from: null });
+    const sub = task("sub", A, { delegated_from: "order" });
+    const subsub = task("subsub", A, { delegated_from: "sub" });
+    const stray = task("stray", A, { delegated_from: null });
+    // another company's row naming this order as its parent never opens it
+    const foreign = task("foreign", B, { delegated_from: "order" });
+    const { tables } = base({
+      tasks: [order, sub, subsub, stray, foreign],
+      task_messages: [photo("s1", sub, 1), photo("ss1", subsub, 1), photo("x1", stray, 1), photo("f1", foreign, 1)],
+      profiles: people(sub, subsub, stray, foreign),
+    });
+    tables.tv_state[0] = { ...tables.tv_state[0], mode: "task", task_id: "order" };
+    const ids = async (taskId: string) => {
+      const { client, calls } = fakeBase(tables);
+      const photos = await loadTvPhotos(client, A, { taskId, role: "tv", now: NOW });
+      expectCompanyOnEveryQuery(calls, A);
+      return photos.map((p) => p.id);
+    };
+    expect(await ids("sub")).toEqual(["s1"]);
+    expect(await ids("subsub")).toEqual(["ss1"]);
+    expect(await ids("stray")).toEqual([]);
+    const { client } = fakeBase(tables);
+    expect(await loadTvPhotos(client, A, { taskId: "foreign", role: "tv", now: NOW })).toEqual([]);
+  });
+
   it("a person's photos only while that person is on the wall", async () => {
     const { tables } = base();
     expect(await loadTvPhotos(fakeBase(tables).client, A, { employeeId: "north-worker", role: "tv", now: NOW })).toEqual([]);

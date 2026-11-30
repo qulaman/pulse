@@ -16,6 +16,7 @@ import { Composer } from "@/components/tasks/thread/Composer";
 import { ThreadTail } from "@/components/tasks/thread/ThreadTail";
 import { hasUnread, LANE_WORD, messageOf, whoOf, type BoardTask, type Lane } from "@/lib/pulse/board";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
+import { directorByline, type Delegate } from "@/lib/tasks/issued";
 import { untilWords } from "@/lib/tasks/lifecycle";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { BUTTON, TEXT } from "@/lib/tasks/status-text";
@@ -71,6 +72,10 @@ export type TaskTileProps = {
   anonymized?: boolean;
   /** «⋯» in the corner: every move the task allows (D-139) — the long press made visible. */
   onMore?: () => void;
+  /** The head passed this task down (D-223): who does it now, and at what stage. */
+  delegate?: Delegate | null;
+  /** A department's task waiting for the director — nobody heads its branch (D-224): the department's name. */
+  vacant?: string | null;
 };
 
 function contextOf(task: BoardTask, lane: Lane, now: Date, meId: string): string {
@@ -101,13 +106,16 @@ function contextOf(task: BoardTask, lane: Lane, now: Date, meId: string): string
  * of context the lane needs, and the director's quick actions right on the tile. A tap
  * on the text opens the full card in place; the tile never navigates on its own.
  */
-export function TaskTile({ task, lane, now, fresh, leaving, expanded, onToggle, actions, companyId, meId, onReply, showReply = false, readOnly = false, anonymized = false, onMore, unreachable = false }: TaskTileProps) {
+export function TaskTile({ task, lane, now, fresh, leaving, expanded, onToggle, actions, companyId, meId, onReply, showReply = false, readOnly = false, anonymized = false, onMore, unreachable = false, delegate = null, vacant = null }: TaskTileProps) {
   const [rework, setRework] = useState(false);
   // an order nobody has taken is not «в работе» (D-194): grey, amber after half an hour
   const untaken = lane === "work" && task.status === "sent";
   const tone: Tone = leaving ? (task.status === "done" ? "gold" : "muted") : untaken ? (isStaleUnaccepted(task, now) || unreachable ? "warn" : "muted") : LANE_TONE[lane];
   const color = TONE_VAR[tone];
-  const who = anonymized ? "Сотрудник" : whoOf(task);
+  // passed down by its head (D-223): «Марат · делает Ерлан» — the head answers for it. The tile's corner
+  // holds the lane's word, so the subtask's stage waits for the open card (a third part was cut to «в …»)
+  const passed = anonymized ? null : directorByline(task, delegate, vacant);
+  const who = anonymized ? "Сотрудник" : (passed ?? whoOf(task));
   const word = leaving ? (task.status === "done" ? "принято" : task.status === "revoked" ? "отозвана" : "закрыта") : untaken ? "не принята" : LANE_WORD[lane];
   const interactive = !readOnly && !leaving;
   const more = interactive && onMore ? onMore : null;
@@ -171,7 +179,18 @@ export function TaskTile({ task, lane, now, fresh, leaving, expanded, onToggle, 
             {header}
           </button>
           <div className="mt-2">
-            <TaskCard task={task} variant="director" actions={actions} companyId={companyId} href={`/tasks/${task.id}`} question={task.question} declineReason={task.decline_reason} unreachable={unreachable} />
+            <TaskCard
+              task={task}
+              variant="director"
+              actions={actions}
+              companyId={companyId}
+              href={`/tasks/${task.id}`}
+              question={task.question}
+              declineReason={task.decline_reason}
+              unreachable={unreachable}
+              delegate={delegate}
+              vacant={vacant}
+            />
           </div>
         </div>
       ) : (

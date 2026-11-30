@@ -1,5 +1,6 @@
 import { resolveMatchingConfig, type MatchingConfig } from "./config";
 import { conventionFor, DEFAULT_CONVENTIONS, type Convention, type TimePart } from "./conventions";
+import { routeToDepartment, type DepartmentRef } from "./departments";
 import type { ParseSource } from "./prompt";
 import type { Entity, ModelEntity } from "./schema";
 import { daytime, resolveTimeRef } from "./timeref";
@@ -100,12 +101,15 @@ function isValidIso(value: string): boolean {
 /**
  * Semantic validation on top of the schema (docs/AI.md §3). The API guarantees the
  * shape; what it cannot guarantee is that ids exist, amounts are legal and dates parse.
+ * `departments` — the ones the speaker may give a task to (`departmentsForSpeaker`): a task
+ * said to a department goes to its head (D-225).
  */
 export function postprocess(
   entities: Entity[],
   roster: RosterUser[],
   source: ParseSource,
   matching?: Partial<MatchingConfig>,
+  departments: readonly DepartmentRef[] = [],
 ): PostprocessedEntity[] {
   const activeIds = new Set(roster.filter((u) => u.is_active).map((u) => u.id));
   const matchingConfig = resolveMatchingConfig(matching);
@@ -184,7 +188,7 @@ export function postprocess(
         assignee_queries: string[];
         assignee_confidence: number;
       };
-      const assignee = matchName(
+      const person = matchName(
         {
           assignee_name: withAssignee.assignee_name,
           assignee_id: withAssignee.assignee_id,
@@ -194,6 +198,10 @@ export function postprocess(
         roster,
         matchingConfig,
       );
+      // «отделу продаж — …»: a task said to a department is its head's (D-225); points, repeats and
+      // the rest name people only
+      const assignee =
+        (entity.kind === "task" ? routeToDepartment(withAssignee, person, departments, roster, matchingConfig) : null) ?? person;
       entity.assignee = assignee;
       // The chip and the payload must agree: a matched name becomes the assignee_id here,
       // a namesake/unmatched one clears it — otherwise accepting the suggestion on /confirm

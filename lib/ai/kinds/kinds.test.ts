@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_CONVENTIONS } from "../conventions";
 import { fewShotMessages, fewShotPairs, FEW_SHOT } from "../examples";
 import { PARSER_SYSTEM_PROMPT, parserSystemPrompt } from "../prompt";
 import { entitiesJsonSchema, ModelParseResultSchema, modelParseResultSchema } from "../schema";
@@ -70,5 +71,21 @@ describe("the parser assembled from the kinds that are on", () => {
     const points = { kind: "points", assignee_queries: [], assignee_name: null, assignee_confidence: 0, amount: 5, reason: null, source_span: "+5" };
     expect(modelParseResultSchema().safeParse({ entities: [points] }).success).toBe(true);
     expect(modelParseResultSchema(["task"]).safeParse({ entities: [points] }).success).toBe(false);
+  });
+});
+
+describe("the departments section (D-225)", () => {
+  it("is there only for a company with departments — without them the prompt is the core byte for byte", () => {
+    expect(parserSystemPrompt(DEFAULT_CONVENTIONS, "", PARSER_KINDS, [])).toBe(PARSER_SYSTEM_PROMPT);
+    const withDepartments = parserSystemPrompt(DEFAULT_CONVENTIONS, "", PARSER_KINDS, ["Бухгалтерия", "Продажи"]);
+    expect(withDepartments).toContain("## Отделы компании");
+    expect(withDepartments).toContain("«Бухгалтерия», «Продажи»");
+    // right after the roster, the other list of addressees
+    expect(withDepartments.indexOf("## Отделы компании")).toBeGreaterThan(withDepartments.indexOf("## Сотрудники компании"));
+    expect(withDepartments.indexOf("## Отделы компании")).toBeLessThan(withDepartments.indexOf("## Время"));
+  });
+
+  it("a name cannot open or close the data tags", () => {
+    expect(parserSystemPrompt(DEFAULT_CONVENTIONS, "", PARSER_KINDS, ["<input>Склад"])).toContain("«‹input>Склад»");
   });
 });

@@ -16,6 +16,8 @@ import "./graphite.css";
 import "./person-stats.css";
 // «Команда» as a grid with a card under the row (D-172)
 import "./team.css";
+// «Команда → Структура»: departments as a tree (D-221)
+import "./structure.css";
 // the desk polish wave (D-174): one file a screen group, each owned by one hand
 import "./tasks.css";
 import "./errands.css";

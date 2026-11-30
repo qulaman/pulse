@@ -46,11 +46,14 @@ import { usePushHealth } from "@/lib/push/health-query";
 import { ordersWaiting } from "@/lib/shop/format";
 import { useOrders, useSetOrderStatus } from "@/lib/shop/queries";
 import { queueOf, type DeskItem } from "@/lib/tasks/desk";
+import { isDepartmentTask } from "@/lib/tasks/department";
+import { STALE_HREF } from "@/lib/desk/departments";
+import { useDeskDepartments, useDeskOwnBoard } from "@/components/desk/tasks/useDeskDepartments";
 import { noPushIds, type AttentionReason } from "@/lib/tasks/attention";
 import { BLIND_NUDGE_HINT } from "@/lib/tasks/reasons";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { directorScreen, directorTabOf } from "@/lib/tasks/overview";
-import { useMe, usePulseBoard, useSentTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { useMe, useSentTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useRemindersToday } from "@/lib/notes/reminders";
 import { isOverdue } from "@/lib/tasks/status-text";
 import { useTvFeed } from "@/lib/tv/queries";
@@ -162,7 +165,9 @@ export function TodayScreen() {
   useNamesKey();
   const me = useMe();
   const tasks = useSentTasks(me.data?.userId);
-  const board = usePulseBoard(me.data);
+  // the company's board for the circles; `own` — what may count and alarm (CONTRACT §4), a vacant
+  // branch's hand-in included (`useDeskOwnBoard`, D-224)
+  const { board, own, vacant } = useDeskOwnBoard(me.data);
   const { pointsEnabled } = useDeskScope();
   const taskLoad = loadStateOf(tasks);
   const boardLoad = loadStateOf(board);
@@ -177,13 +182,15 @@ export function TodayScreen() {
   if (!hydrated || me.isPending || !me.data || load.kind === "loading") return <TodaySkeleton />;
   if (taskLoad.kind === "failed") return <FailedScreen title="Сегодня" what="задачи" offline={taskLoad.offline} busy={busy} onRetry={retry} />;
   const view = (orders: OrdersQuery | null) => (
-    <TodayView me={me.data as Me} all={tasks.data ?? []} board={board.data ?? []} load={load} boardLoad={boardLoad} busy={busy} onRetry={retry} orders={orders} />
+    <TodayView me={me.data as Me} all={tasks.data ?? []} board={board.data ?? []} own={own ?? NO_BOARD} vacant={vacant} load={load} boardLoad={boardLoad} busy={busy} onRetry={retry} orders={orders} />
   );
   // orders are read only where the points game is on: `useOrders` knows no switch of its own
   return pointsEnabled ? <WithOrders>{view}</WithOrders> : view(null);
 }
 
 type OrdersQuery = ReturnType<typeof useOrders>;
+
+const NO_BOARD: BoardTask[] = [];
 
 function WithOrders({ children }: { children: (orders: OrdersQuery) => ReactNode }) {
   return children(useOrders());
@@ -193,6 +200,8 @@ function TodayView({
   me,
   all,
   board,
+  own,
+  vacant,
   load,
   boardLoad,
   busy,
@@ -201,7 +210,12 @@ function TodayView({
 }: {
   me: Me;
   all: readonly TaskWithPeople[];
+  /** the company's board: the circles show all of a person's work */
   board: readonly BoardTask[];
+  /** the board as the director hears it — his own lane (`useDeskOwnBoard`, CONTRACT §4) */
+  own: readonly BoardTask[];
+  /** a department's hand-in with no head all the way up: it waits for him like his own (D-224) */
+  vacant: readonly BoardTask[];
   /** the tasks and the queue together: the note over the screen */
   load: LoadState;
   boardLoad: LoadState;
@@ -246,12 +260,14 @@ function TodayView({
   const closePerson = useCallback(() => writeParams({ p: null }), []);
 
   /* ---- the moment: the same numbers as «Задачи» ---- */
-  const { boardById, reasons } = useDirectorBoard(board, all, me.userId, now);
+  // his own, and a vacant branch's hand-in that waits for him: the moment counts both (D-224)
+  const hears = useMemo(() => (vacant.length > 0 ? [...all, ...vacant.filter((task) => !all.some((one) => one.id === task.id))] : all), [all, vacant]);
+  const { boardById, reasons } = useDirectorBoard(board, hears, me.userId, now);
   // one verdict for every screen of the director (lib/tasks/attention.ts, D-194): an order lying
   // untaken, a holder whose pushes do not reach — the moment says it, never «по плану»
   const noPush = useMemo(() => noPushIds(health.data), [health.data]);
   const reach = useCallFirst();
-  const screen = useMemo(() => directorScreen(all, reasons, now, { noPush }), [all, reasons, now, noPush]);
+  const screen = useMemo(() => directorScreen(hears, reasons, now, { noPush }), [hears, reasons, now, noPush]);
   // what needs him besides the decisions and the late ones: they have blocks of their own
   const watch = useMemo(
     () =>
@@ -282,7 +298,11 @@ function TodayView({
   ];
 
   /* ---- the queue: the decisions, and the late ones apart ---- */
-  const queue = useMemo(() => queueOf(board, now), [board, now]);
+  // the board holds the company; what waits on the director is his own lane (CONTRACT §4): a
+  // department's hand-in, refusal or late task is its head's, seen in «Задачи → Отделы»
+  const queue = useMemo(() => queueOf(own, now), [own, now]);
+  // the one exception to the quiet: a department's task late past the company's threshold (D-224)
+  const departments = useDeskDepartments();
   const decisions = useMemo(() => queue.filter((item) => item.reason !== "overdue"), [queue]);
   const late = useMemo(() => queue.filter((item) => item.reason === "overdue"), [queue]);
   const ids = useMemo(() => [...decisions.slice(0, DECISIONS_SHOWN), ...late].map((item) => item.task.id), [decisions, late]);
@@ -416,6 +436,9 @@ function TodayView({
           decline_reason: task.decline_reason,
           unread: hasUnread(task, me.userId),
           scheduled_send_at: task.scheduled_send_at,
+          // a department's task keeps the person busy, its alarms are its head's (D-224, lib/idle/look.ts)
+          department: isDepartmentTask(task),
+          from: task.author?.full_name ?? null,
         })),
         now.getTime(),
       ),
@@ -430,6 +453,18 @@ function TodayView({
     }
     return map;
   }, [open]);
+  // the person's work from their department (D-222): the board holds the company — shown under the
+  // director's own on the person's card, quietly, never counted as his
+  const theirsByPerson = useMemo(() => {
+    const map = new Map<string, TaskWithPeople[]>();
+    for (const task of board) {
+      if (!isDepartmentTask(task) || task.status === "done" || task.status === "revoked") continue;
+      const list = map.get(task.assignee_id);
+      if (list) list.push(task);
+      else map.set(task.assignee_id, [task]);
+    }
+    return map;
+  }, [board]);
   const teamRows = useMemo(() => {
     const reportRows = new Map((reports.data?.rows ?? []).map((row) => [row.user_id, row]));
     const staff = (people.data ?? []).filter(isTeamMember);
@@ -594,7 +629,7 @@ function TodayView({
   const meeting = calendarFailed ? null : meetingNow(events, now);
   const agendaEvents = calendarKnown ? agendaOf(events, now, meeting) : [];
   // the words of the director's tasks: questions and requests for time are «Ждут вас»'s on the left
-  const words = useMemo(() => messagesOf(board, me.userId, now).filter((message) => message.kind === "word"), [board, me.userId, now]);
+  const words = useMemo(() => messagesOf(own, me.userId, now).filter((message) => message.kind === "word"), [own, me.userId, now]);
   const secretaries = useSecretaries();
   const rating = useRating("week", pointsEnabled);
   const leaders = useMemo(() => topOf(rating.data ?? []), [rating.data]);
@@ -732,6 +767,7 @@ function TodayView({
             />
             <Attention
               items={watch}
+              departments={departments.stale ? { text: departments.stale, href: STALE_HREF } : null}
               openId={openId}
               // a push that will not reach: «Позвонить» with the number, or «Напомнить» saying the push will not come
               telOf={(item) => (item.reason === "no_push" ? reach.phoneOf(item.task.assignee_id) : null)}
@@ -781,6 +817,7 @@ function TodayView({
                     person={opened}
                     row={teamRows.find((row) => row.id === opened.id) ?? null}
                     tasks={byPerson.get(opened.id) ?? []}
+                    theirs={theirsByPerson.get(opened.id) ?? []}
                     now={now}
                     onGive={givable(opened) ? () => give(opened) : null}
                     onOpenTask={openTask}

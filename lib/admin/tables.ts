@@ -52,7 +52,7 @@ export const ADMIN_TABLES: TableSpec[] = [
       { key: "aliases", label: "Алиасы" },
       { key: "availability", label: "Доступность" },
       { key: "is_active", label: "Активен", kind: "bool" },
-      { key: "manager_id", label: "Руководитель", kind: "id" },
+      { key: "department_id", label: "Отдел", kind: "id" },
       { key: "telegram_chat_id", label: "Telegram" },
       { key: "id", label: "id", kind: "id" },
     ],

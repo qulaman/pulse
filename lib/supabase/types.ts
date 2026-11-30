@@ -317,6 +317,58 @@ export type Database = {
           },
         ]
       }
+      departments: {
+        Row: {
+          company_id: string
+          created_at: string
+          head_id: string | null
+          id: string
+          name: string
+          parent_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          head_id?: string | null
+          id?: string
+          name: string
+          parent_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          head_id?: string | null
+          id?: string
+          name?: string
+          parent_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "departments_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "departments_head_id_fkey"
+            columns: ["head_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "departments_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "departments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       errands: {
         Row: {
           accepted_at: string | null
@@ -1440,6 +1492,7 @@ export type Database = {
           client_request_id: string | null
           company_id: string
           created_at: string
+          department_id: string | null
           full_name: string
           id: string
           is_active: boolean
@@ -1459,6 +1512,7 @@ export type Database = {
           client_request_id?: string | null
           company_id: string
           created_at?: string
+          department_id?: string | null
           full_name: string
           id: string
           is_active?: boolean
@@ -1478,6 +1532,7 @@ export type Database = {
           client_request_id?: string | null
           company_id?: string
           created_at?: string
+          department_id?: string | null
           full_name?: string
           id?: string
           is_active?: boolean
@@ -1495,6 +1550,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "departments"
             referencedColumns: ["id"]
           },
           {
@@ -1955,6 +2017,8 @@ export type Database = {
           completed_at: string | null
           created_at: string
           deadline: string | null
+          delegated_from: string | null
+          department_id: string | null
           group_id: string | null
           id: string
           parent_task_id: string | null
@@ -1980,6 +2044,8 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           deadline?: string | null
+          delegated_from?: string | null
+          department_id?: string | null
           group_id?: string | null
           id?: string
           parent_task_id?: string | null
@@ -2005,6 +2071,8 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           deadline?: string | null
+          delegated_from?: string | null
+          department_id?: string | null
           group_id?: string | null
           id?: string
           parent_task_id?: string | null
@@ -2040,6 +2108,20 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_delegated_from_fkey"
+            columns: ["delegated_from"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "departments"
             referencedColumns: ["id"]
           },
           {
@@ -2573,6 +2655,10 @@ export type Database = {
         }
         Returns: Json
       }
+      can_run_task: {
+        Args: { p_task: Database["public"]["Tables"]["tasks"]["Row"] }
+        Returns: boolean
+      }
       can_see_event: { Args: { p_event: string }; Returns: boolean }
       cancel_shop_order: {
         Args: { client_request_id?: string; p_order_id: string }
@@ -2692,10 +2778,44 @@ export type Database = {
       }
       daily_reports_due_missed: { Args: { p_now?: string }; Returns: number }
       deadline_reminders_due: { Args: { p_now?: string }; Returns: number }
+      delegate_task: {
+        Args: {
+          assignee_id: string
+          client_request_id?: string
+          note?: string
+          task_id: string
+        }
+        Returns: Json
+      }
+      delete_department: {
+        Args: { client_request_id?: string; p_id: string }
+        Returns: Json
+      }
       delete_event: { Args: { p_event: string }; Returns: undefined }
       delete_task: { Args: { task_id: string }; Returns: Json }
       delivery_category: {
         Args: { p_kind: string; p_meta: Json }
+        Returns: string
+      }
+      department_tree: { Args: { p_root: string }; Returns: string[] }
+      departments_overdue_days: { Args: { p_settings: Json }; Returns: number }
+      departments_overview: {
+        Args: { p_now?: string }
+        Returns: {
+          department_id: string
+          in_work: number
+          open: number
+          overdue: number
+          stale: number
+          waiting: number
+        }[]
+      }
+      departments_stale_before: {
+        Args: { p_now: string; p_settings: Json }
+        Returns: string
+      }
+      departments_stale_line: {
+        Args: { p_company: string; p_now: string }
         Returns: string
       }
       director_busy: {
@@ -2906,6 +3026,7 @@ export type Database = {
         Args: { p_before?: string; p_limit?: number }
         Returns: Json
       }
+      my_departments: { Args: never; Returns: string[] }
       next_delivery_slot: {
         Args: { p_company: string; p_now?: string }
         Returns: string
@@ -3214,6 +3335,16 @@ export type Database = {
         Args: { p_few: string; p_many: string; p_n: number; p_one: string }
         Returns: string
       }
+      save_department: {
+        Args: {
+          client_request_id?: string
+          p_head_id: string
+          p_id: string
+          p_name: string
+          p_parent_id: string
+        }
+        Returns: Json
+      }
       send_announcements_now: {
         Args: { announcement_ids: string[]; client_request_id?: string }
         Returns: Json
@@ -3242,6 +3373,17 @@ export type Database = {
         Returns: Json
       }
       subordinates: { Args: { mgr: string }; Returns: string[] }
+      task_echo: {
+        Args: { p_task: Database["public"]["Tables"]["tasks"]["Row"] }
+        Returns: boolean
+      }
+      task_follows_parent: {
+        Args: {
+          p_new: Database["public"]["Tables"]["tasks"]["Row"]
+          p_old: Database["public"]["Tables"]["tasks"]["Row"]
+        }
+        Returns: boolean
+      }
       task_handover: {
         Args: {
           p_assignee: string
@@ -3256,9 +3398,17 @@ export type Database = {
         Returns: string
       }
       task_of_my_company: { Args: { p_task: string }; Returns: boolean }
+      task_owner: {
+        Args: { p_task: Database["public"]["Tables"]["tasks"]["Row"] }
+        Returns: string
+      }
       task_sent_at: {
         Args: { p_fallback: string; p_task: string }
         Returns: string
+      }
+      task_signal_prefs: {
+        Args: { p_role: string; p_user: string }
+        Returns: Json
       }
       task_streak_of: {
         Args: { p_company: string; p_user: string }

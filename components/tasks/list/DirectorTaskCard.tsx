@@ -9,6 +9,7 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
+import { delegateStage, directorBylineParts, type Delegate } from "@/lib/tasks/issued";
 import { BLIND_NUDGE_HINT, firstMoveOf, isWaiting, keysBesideCall, keysFor, type DeskAction, type DeskReason, type FirstMove } from "@/lib/tasks/reasons";
 import { isWorking, untilWords, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
 import { REASON_TONE, REASON_WORD, statusWord, stepsOf } from "@/lib/tasks/overview";
@@ -323,10 +324,17 @@ export function DirectorTaskCard({
   pointsEnabled = false,
   noPush,
   phone = null,
+  delegate = null,
+  quiet = null,
+  canRemove = true,
+  vacant = null,
+  groupHead = null,
 }: {
   task: TaskWithPeople;
   /** The board row: question, refusal reason, last word, read cursor. Closed tasks have none. */
   row: BoardTask | undefined;
+  /** The head passed this task down (D-223): «Марат · делает Ерлан», and the subtask's stage for the word. */
+  delegate?: Delegate | null;
   reason: DeskReason | null;
   meId: string;
   open: boolean;
@@ -346,17 +354,28 @@ export function DirectorTaskCard({
   noPush?: ReadonlySet<string>;
   /** The holder's phone, when the company has it. */
   phone?: string | null;
+  /**
+   * The reader sees the task and does not run it — the director's order to a head's person on the
+   * head's «Отдел» (D-222): this word by the name («от директора»), no keys, no «Ещё», no door.
+   */
+  quiet?: string | null;
+  /** «Удалить» is the director's (D-222): a head's «Ещё» goes without it. */
+  canRemove?: boolean;
+  /** A department's task that waits for the director — nobody heads its branch (D-224): the department's name, said by the holder. */
+  vacant?: string | null;
+  /** The card stands under its department's row, which names the head (D-224): his own order says only the holder. */
+  groupHead?: string | null;
 }) {
   const question = row?.question ?? null;
   const request = row?.time_request && isWorking(task.status) ? row.time_request : null;
   const suggestion = task.status === "declined" ? (row?.suggestion ?? null) : null;
   const flags: CardFlags = { question: Boolean(question), request: Boolean(request), suggestion: Boolean(suggestion) };
   const unread = row ? hasUnread(row, meId) : false;
-  const keys = listKeysFor(task, flags, now);
-  const reach = firstMoveOf(task, keys, { noPush, phone });
-  const more = allActionsFor(task, flags).filter((action) => !keys.includes(action));
+  const keys = quiet ? [] : listKeysFor(task, flags, now);
+  const reach = quiet ? null : firstMoveOf(task, keys, { noPush, phone });
+  const more = quiet ? [] : allActionsFor(task, flags).filter((action) => !keys.includes(action) && (canRemove || action !== "remove"));
   const move: DeskAction = request ? "retime" : "extend";
-  const whenDoor = whenDoorOf(task)
+  const whenDoor = !quiet && whenDoorOf(task)
     ? {
         label: task.deadline ? `Сдать ${humanAqtobe(new Date(task.deadline), now)}. Изменить` : "Срочно, время не названо. Назначить",
         onPress: () => onAction(move, task),
@@ -366,14 +385,27 @@ export function DirectorTaskCard({
   const last = row?.last_message ?? null;
   const lastText = last ? wordText(last) : "";
   const lastName = last ? (last.sender_id === meId ? "Вы" : (task.assignee?.full_name ?? "Сотрудник")) : "";
+  // who gave it and who does it (D-222, D-223, D-224): «Асхат → Ерлан», «Марат · делает Мади», «Ерлан · Склад ·
+  // без руководителя» — in parts, so a narrow row cuts the giver before the holder; null — the holder as always
+  const byline = quiet ? `${shortName(task.assignee?.full_name) || "без исполнителя"} · ${quiet}` : directorBylineParts(task, delegate, vacant, groupHead);
   // the queue's own word leads the row: «на проверке», «отказ», «просрочена» say what to do;
-  // a question keeps the stage and adds its own flag
-  const word = reason && reason !== "question" ? REASON_WORD[reason] : statusWord(task, "director", now);
+  // a question keeps the stage and adds its own flag; a task passed down says where its subtask is
+  const stage = delegateStage(delegate);
+  const word = reason && reason !== "question" ? REASON_WORD[reason] : (stage ?? statusWord(task, "director", now));
   // «не принята» is grey while it is fresh and amber once nobody has taken it for half an hour —
   // never the brand colour, which a client may have green (D-194); amber at once when the holder's
   // pushes do not reach them — nobody can tell them about it
   const stale = isStaleUnaccepted(task, now) || (task.status === "sent" && Boolean(noPush?.has(task.assignee_id)));
-  const wordTone = reason && reason !== "question" ? REASON_TONE[reason] : task.status === "sent" && !isOverdue(task, now) ? (stale ? "warn" : "muted") : undefined;
+  const wordTone =
+    reason && reason !== "question"
+      ? REASON_TONE[reason]
+      : stage
+        ? "muted"
+        : task.status === "sent" && !isOverdue(task, now)
+          ? stale
+            ? "warn"
+            : "muted"
+          : undefined;
 
   return (
     <CardShell
@@ -397,6 +429,7 @@ export function DirectorTaskCard({
           unread={unread && !question}
           closed={closed}
           attention={stale}
+          byline={byline}
         />
       }
     >
@@ -440,7 +473,7 @@ export function DirectorTaskCard({
       </div>
 
       {/* D-32: until it is accepted, the push receipt in words — «не открывал с 9:14» */}
-      {task.status === "sent" ? (
+      {task.status === "sent" && !quiet ? (
         <div className="-mt-0.5 flex justify-center">
           <DeliveryStatus taskId={task.id} status={task.status} assigneeId={task.assignee_id} onSendNow={() => onAction("sendNow", task)} />
         </div>

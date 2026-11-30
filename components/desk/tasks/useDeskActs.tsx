@@ -12,6 +12,7 @@ import { allActionsFor } from "@/components/tasks/list/DirectorTaskCard";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
+import { takeOverWords } from "@/lib/desk/departments";
 import { ACT_LABEL, isDangerAction, keyOfAction, rowKeys } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
 import { peopleQuery } from "@/lib/people/queries";
@@ -78,10 +79,16 @@ export function useDeskActs({
   onOpen,
   onEdit,
   afterRemove,
+  reachOf,
 }: {
   base: TaskActions;
   /** every task these moves may be asked about */
   tasks: readonly TaskWithPeople[];
+  /**
+   * What a move on these tasks reaches beyond the director's own — «из них задачи отделов: Продажи
+   * · 2» (D-224): the «sure?» and the date for many say it before the press. None — nothing to say.
+   */
+  reachOf?: (tasks: readonly TaskWithPeople[]) => string | null;
   flagsOf?: (taskId: string) => ActFlags;
   now: Date;
   companyId: string;
@@ -295,6 +302,7 @@ export function useDeskActs({
   /* ---- what asks ---- */
   const first = ask ? byId(ask.ids[0]) : null;
   const count = ask?.ids.length ?? 0;
+  const reach = ask && reachOf ? reachOf(ask.held) : null;
   let node: ReactNode = null;
   if (ask && first) {
     if (ask.kind === "deadline") {
@@ -310,7 +318,7 @@ export function useDeskActs({
                   ? `Прежний срок прошёл: ${humanAqtobe(new Date(first.deadline), now)}`
                   : `До прежнего срока меньше часа: ${humanAqtobe(new Date(first.deadline), now)}`
                 : many
-                  ? "Каждой отмеченной задаче — один и тот же"
+                  ? `Каждой отмеченной задаче — один и тот же${reach ? ` · ${reach}` : ""}`
                   : null
             }
             currentIso={many || ask.mode !== "extend" ? null : first.deadline}
@@ -343,6 +351,8 @@ export function useDeskActs({
             currentId={ask.mode === "reassign" ? first.assignee_id : null}
             suggestedIds={suggestion ? [suggestion.id] : []}
             withNote={ask.mode === "reassign"}
+            // a department's task passed on by the director becomes his (D-224)
+            notice={ask.mode === "reassign" ? takeOverWords(first) : null}
             onPick={(person, note) => (ask.mode === "reassign" ? reassignTo(first, person, note, ask.anchor) : reissueTo(first, person, ask.anchor))}
           />
         </Popover>
@@ -357,6 +367,11 @@ export function useDeskActs({
             {remove ? TEXT.removeConfirm : count > 1 ? "Исполнители увидят, что задачи отозваны, а задачи останутся в истории. Отменить можно сразу — в уведомлении." : TEXT.revokeConfirm}
           </p>
           {count === 1 ? <p className="mt-2 line-clamp-2 text-[14px] font-medium leading-5">«{first.title}»</p> : null}
+          {!remove && reach ? (
+            <p className="mt-2 text-[13px] leading-5 text-muted" data-testid="desk-confirm-reach">
+              {reach[0].toUpperCase() + reach.slice(1)} — руководители увидят, что их отозвали вы
+            </p>
+          ) : null}
           <div className="mt-4 flex justify-end gap-2">
             <Button size="sm" variant="secondary" onClick={close}>
               Не сейчас

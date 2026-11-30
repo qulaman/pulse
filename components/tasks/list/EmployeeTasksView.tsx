@@ -12,6 +12,8 @@ import { nowHm } from "@/lib/datetime/calendar";
 import { useReactionPrices, useTaskReactions } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
 import type { BoardTask } from "@/lib/pulse/board";
+import { canDelegate } from "@/lib/tasks/department";
+import type { Delegate } from "@/lib/tasks/issued";
 import { compareTasks } from "@/lib/tasks/grouping";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { closedSections, employeeScreen, employeeTabOf, workingSections, type EmployeeTab, type Section } from "@/lib/tasks/overview";
@@ -61,6 +63,8 @@ export function EmployeeTasksView({
   actions,
   now,
   report,
+  switcher,
+  head,
 }: {
   meId: string;
   companyId: string;
@@ -72,6 +76,13 @@ export function EmployeeTasksView({
   now: Date;
   /** The «Отчёт за день» row (D-152): under the list in the day, above the tabs in the evening (D-173); the sandbox draws none. */
   report?: ReactNode;
+  /** The head's «Мои дела · Отдел» under the title (D-222); absent — the screen as it always was. */
+  switcher?: ReactNode;
+  /**
+   * The reader heads a department (D-223): their orders may be passed down to the branch — the card
+   * offers «Передать…», and an order passed down says who does it (`delegates` by the head's task).
+   */
+  head?: { branch: ReadonlySet<string>; delegates: ReadonlyMap<string, Delegate> };
 }) {
   // the director's reactions (D-133): a gold outline and a badge on the card
   const reactions = useTaskReactions();
@@ -118,7 +129,8 @@ export function EmployeeTasksView({
 
   const byId = (id: string) => all.find((task) => task.id === id) ?? null;
 
-  const { press, sheets } = useEmployeeControls({ actions, companyId, tasks: all });
+  const { press, sheets } = useEmployeeControls({ actions, companyId, tasks: all, branch: head?.branch ?? null });
+  const headMe = { userId: meId, role: "manager" as const };
 
   // D-173: a second tap right after a move is the same tap again, not a move on the card that has
   // just opened under the finger — the buttons ignore it for a moment (no visual change)
@@ -154,6 +166,7 @@ export function EmployeeTasksView({
   return (
     <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-24">
       <PageHead eyebrow={dateLineRu(now)} title="Мои дела" tone={screen.tone} />
+      {switcher}
 
       <div className="mt-3">
         <StatusScreen screen={screen} now={now} onNearest={showNearest} />
@@ -193,6 +206,8 @@ export function EmployeeTasksView({
               onAction={move}
               reaction={reactions.data?.[task.id] ?? null}
               reactionPoints={pointsEnabled && reactions.data?.[task.id] ? prices[reactions.data[task.id]] : null}
+              pass={head ? canDelegate(task, headMe, head.branch.size > 0, head.delegates.has(task.id)) : false}
+              delegate={head?.delegates.get(task.id) ?? null}
             />
           )}
         />

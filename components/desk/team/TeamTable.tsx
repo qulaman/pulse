@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutGrid, List, Monitor } from "lucide-react";
+import { LayoutGrid, List, Monitor, Network } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } from "react";
@@ -27,12 +27,15 @@ import { useTeamDailyReportDay } from "@/lib/daily-report/queries";
 import type { TeamDayRow } from "@/lib/daily-report/types";
 import { todayYmd } from "@/lib/datetime/calendar";
 import { pointsTone } from "@/lib/desk/format";
+import { stepSpatial, type Way } from "@/lib/desk/spatial";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { personFeedHref } from "@/lib/desk/reports-address";
 import { useCompanySettings } from "@/lib/dictionary-queries";
 import { canChangeAccess, canEditPerson, type Who } from "@/lib/people/access";
 import { usePhones, useSetWorking } from "@/lib/people/card-queries";
 import { useTeamLoads, type Load } from "@/lib/people/loads";
+import { bossOf, departmentOf, departmentPath, headedBy, type Department } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
 import { ROLE_LABEL, isTeamMember, usePeople, type Person, type Role } from "@/lib/people/queries";
 import { absenceOf, countTeam, isGoneMember } from "@/lib/people/team";
 import { useTeamBalances } from "@/lib/points/queries";
@@ -49,13 +52,16 @@ import { PersonMovesBar, usePersonMoves, type MoveHandlers } from "./PersonMoves
 import { PersonPeek } from "./PersonPeek";
 import { PersonStats } from "./PersonStats";
 import { RemoveDialog, type RemoveMode } from "./RemoveDialog";
+import { useLiveStructure } from "./DepartmentDialogs";
 import { TeamCard, type CardTab } from "./TeamCard";
-import { TeamGrid, TilesBone, type TileFacts } from "./TeamGrid";
+import { TeamGrid, TilesBone, tileState, type TileFacts } from "./TeamGrid";
+import { TeamStructure } from "./TeamStructure";
 import { AwayTag, GridBone, LoadTally, ROLE_ORDER, StateWord, addressOf, counted, loadWords, matchesPerson, useBoxWidth } from "./shared";
 
 const NO_LOADS: Record<string, Load> = {};
 const NO_BALANCES: Record<string, number> = {};
 const NO_TASKS: TaskWithPeople[] = [];
+const NO_DEPARTMENTS: Department[] = [];
 /** What a person is on now: handed in or not sent yet is not «now». */
 const NOW_STATUSES: TaskStatus[] = ["sent", "accepted", "in_progress", "rework"];
 /** Their open work in the peek: also what waits for the director's «Принято» and what is not sent yet. */
@@ -65,9 +71,19 @@ const ROOM: Partial<Record<string, number>> = { login: 900, report: 800, points:
 const ROWS = '[data-testid="desk-team-table"] [data-row-key]';
 /** The tiles of the grid, in the order they stand (D-172). */
 const TILES = '[data-testid="desk-team-grid"] [data-row-key]';
+/** The circles of the structure (D-221): the arrows go over them as over a picture (lib/desk/spatial.ts). */
+const CIRCLES = '[data-testid="desk-team-structure"] [data-row-key]';
+const WAY_OF: Partial<Record<string, Way>> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
-/** The two faces of «Команда» (D-172): a grid of people with a card under the row, or the table with the panel. */
-type View = "grid" | "list";
+/**
+ * The faces of «Команда»: a grid of people with a card under the row (D-172), the table with the
+ * panel, the structure — departments as a tree, the same card under the node (D-221).
+ */
+type View = "grid" | "list" | "structure";
+
+function viewOf(value: string | null): View {
+  return value === "list" || value === "structure" ? value : "grid";
+}
 
 /** Whose load counts: a person at work, not the wall or a person who left. */
 const works = (p: Person) => p.is_active && p.role !== "tv";
@@ -187,6 +203,10 @@ type ViewProps = {
   /** The viewer: what they may do to a row (lib/people/access). */
   me: Who | null;
   people: Person[] | undefined;
+  /** The company's departments (D-221): the structure and whom each person answers to. */
+  departments: Department[];
+  /** The departments did not come: the structure says so, the grid and the list stand without them. */
+  departmentsFailed: boolean;
   loading: boolean;
   /** Something the screen stands on did not come: it says so instead of drawing zeros. */
   failed: boolean;
@@ -215,17 +235,22 @@ type ViewProps = {
  * of the row; ↑/↓ choose (the panel follows), Space peeks, E edits, T gives a task, Delete
  * removes (D-160: one «Удалить…» for everybody, the dialog says what it does), N — a new person,
  * F — the search. `?p=<id>&remove=1` opens the dialog — the order line's «удалить Ерлана».
+ * `?view=structure` — the departments as a tree (D-221, `TeamStructure`): the grid's card under the
+ * node, the grid's keys, the toolbar's search and filters fading the circles they leave out.
  */
-function TeamTableView({ director, companyId, me, people, loading, failed, retrying, onRetry, loads, balances, pointsOn, push, tasks, report, now }: ViewProps) {
+function TeamTableView({ director, companyId, me, people, departments, departmentsFailed, loading, failed, retrying, onRetry, loads, balances, pointsOn, push, tasks, report, now }: ViewProps) {
   const router = useRouter();
   const setWorking = useSetWorking();
+  const structureActions = useLiveStructure();
   const [removing, setRemoving] = useState<{ person: Person; mode: RemoveMode } | null>(null);
   // whose card is open (`?p=`) and how the team is laid out (`?view=`): the desk's address (D-184),
   // written without a trip to the server and changed inside a transition — that is what opens the
   // card and swaps the view as view transitions; a link and a reload bring both back
   const params = useDeskParams();
   const openId = params.get("p");
-  const view: View = params.get("view") === "list" ? "list" : "grid";
+  const view = viewOf(params.get("view"));
+  // the grid and the structure open the person's card in place; the list — in the panel
+  const inPlace = view !== "list";
   // the card under the row: which tab, and whose data is being edited — another person opens unedited
   const [cardTab, setCardTab] = useState<CardTab>("stats");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -409,7 +434,7 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
   /* ---- the moves of a row: the peek, the card, the menu and the letters say the same ---- */
   const addressOf_ = (id: string | null, face: View = view) => {
     const next = new URLSearchParams();
-    if (face === "list") next.set("view", "list");
+    if (face !== "grid") next.set("view", face);
     if (id) next.set("p", id);
     const query = next.toString();
     return query ? `/desk/team?${query}` : "/desk/team";
@@ -457,7 +482,7 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
     const items = moves.menu(p, handlersOf(p), heldBy(p));
     const peekItem: MenuItem = {
       key: "peek",
-      label: view === "grid" ? (openId === p.id ? "Закрыть карточку" : "Раскрыть карточку") : openId === p.id ? "Закрыть панель" : "Посмотреть в панели",
+      label: inPlace ? (openId === p.id ? "Закрыть карточку" : "Раскрыть карточку") : openId === p.id ? "Закрыть панель" : "Посмотреть в панели",
       hint: "Space",
       onSelect: () => peek(openId === p.id ? null : p.id),
     };
@@ -490,10 +515,24 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
     if (ahead) router.prefetch(`/desk/team/${ahead}`);
   }, [ahead, router]);
   useScreenKeys((event) => {
-    const arrow = arrowOf(event) ?? (view === "grid" ? (event.code === "ArrowRight" ? "down" : event.code === "ArrowLeft" ? "up" : null) : null);
+    // the structure is a picture: ←/→ along the line and across the columns, ↑/↓ down and up the levels
+    const way = view === "structure" ? WAY_OF[event.code] : undefined;
+    if (way) {
+      const boxes = [...document.querySelectorAll<HTMLElement>(CIRCLES)].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { key: el.dataset.rowKey ?? "", left: r.left, top: r.top, width: r.width, height: r.height };
+      });
+      const next = stepSpatial(boxes, chosenId, way);
+      if (next) {
+        choose(next, true);
+        document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(next)}"]`)?.scrollIntoView({ block: "nearest" });
+      }
+      return Boolean(next);
+    }
+    const arrow = arrowOf(event) ?? (inPlace ? (event.code === "ArrowRight" ? "down" : event.code === "ArrowLeft" ? "up" : null) : null);
     if (arrow) {
-      // the order on screen, after the table's own sort (the grid: the tiles in reading order)
-      const keys = [...document.querySelectorAll<HTMLElement>(view === "grid" ? TILES : ROWS)].map((row) => row.dataset.rowKey ?? "");
+      // the order on screen, after the table's own sort (the grid: the tiles in reading order; the structure: the circles top down)
+      const keys = [...document.querySelectorAll<HTMLElement>(view === "grid" ? TILES : view === "structure" ? CIRCLES : ROWS)].map((row) => row.dataset.rowKey ?? "");
       const next = stepKey(keys, chosenId, arrow === "down");
       if (next) {
         choose(next, true);
@@ -502,7 +541,7 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
       return Boolean(next);
     }
     // the card under the row goes with Esc (the panel of the table closes by the frame's own Esc)
-    if (event.code === "Escape" && view === "grid" && openId && !editing) {
+    if (event.code === "Escape" && inPlace && openId && !editing) {
       peek(null, true);
       return true;
     }
@@ -547,11 +586,16 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
     if (asked) writeDeskAddress(addressOf_(asked.id));
   };
   useShortcuts("Команда", [
-    { keys: view === "grid" ? ["←", "→"] : ["↑", "↓"], label: "Выбрать человека" },
-    { keys: ["Space"], label: view === "grid" ? "Раскрыть карточку под рядом" : "Посмотреть в панели" },
+    ...(view === "structure"
+      ? [
+          { keys: ["←", "→"], label: "Соседний человек и соседняя колонка" },
+          { keys: ["↑", "↓"], label: "Уровень выше и ниже" },
+        ]
+      : [{ keys: inPlace ? ["←", "→"] : ["↑", "↓"], label: "Выбрать человека" }]),
+    { keys: ["Space"], label: view === "grid" ? "Раскрыть карточку под рядом" : view === "structure" ? "Раскрыть карточку под отделом" : "Посмотреть в панели" },
     { keys: ["Enter"], label: "Открыть полную карточку" },
-    { keys: ["E"], label: view === "grid" ? "Изменить в карточке" : "Изменить карточку" },
-    ...(view === "grid" ? [{ keys: ["Esc"], label: "Закрыть карточку" }] : []),
+    { keys: ["E"], label: inPlace ? "Изменить в карточке" : "Изменить карточку" },
+    ...(inPlace ? [{ keys: ["Esc"], label: "Закрыть карточку" }] : []),
     ...(director ? [{ keys: ["T"], label: "Дать задачу" }] : []),
     { keys: ["Del"], label: "Удалить (у ушедшего — насовсем)" },
     { keys: ["N"], label: "Новый сотрудник" },
@@ -570,21 +614,54 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
   // the card under the row comes into view when it opens below the fold
   const opening = useRef(openId);
   useEffect(() => {
-    if (view !== "grid" || opening.current === openId) return;
+    if (!inPlace || opening.current === openId) return;
     opening.current = openId;
     if (!openId) return;
     const frame = requestAnimationFrame(() =>
       document.querySelector<HTMLElement>('[data-testid="team-card"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [openId, view]);
+  }, [openId, inPlace]);
 
   const count = shown.filter((p) => p.is_active).length;
   const narrowed = Boolean(query || role || filter);
   const opened = failed ? null : byId(openId);
-  const managerOf = (p: Person) => byId(p.manager_id);
+  // where the person stands in the structure (D-221): the peek's «Отдел»
+  const departmentLine = (p: Person): string | null => {
+    const led = headedBy(p.id, departments);
+    if (led) return `ведёт «${departmentPath(led, departments)}»`;
+    const own = departmentOf(p, departments);
+    return own ? departmentPath(own, departments) : null;
+  };
+  // left out by the search, the role or a number of the hero: pale in the structure, the tree stays whole
+  const shownIds = new Set(shown.map((p) => p.id));
   const openTasksOf = (id: string) => sortByUrgency(tasks.filter((task) => task.assignee_id === id && OPEN_STATUSES.includes(task.status)), now);
   const visibleColumns = columns.filter((column) => width === 0 || width >= (ROOM[column.key] ?? 0));
+  // the card under the row of the grid and under the node of the structure: one and the same (D-172, D-221)
+  const card =
+    opened && me && inPlace ? (
+      <TeamCard
+        person={opened}
+        director={director}
+        crew={crew(opened)}
+        me={me}
+        companyId={companyId}
+        roster={all}
+        phone={phones.data?.[opened.id] ?? null}
+        phonesReady={!phones.isPending}
+        load={load(opened) ?? (opened.is_active ? undefined : loads[opened.id])}
+        stale={staleIds.has(opened.id)}
+        tasks={director ? openTasksOf(opened.id) : NO_TASKS}
+        push={push?.get(opened.id)}
+        now={now}
+        tab={cardTab}
+        onTab={setCardTab}
+        editing={editing}
+        onEditing={setEditing}
+        moves={barOf(opened, "team-card", { onClose: () => peek(null) })}
+        stats={director && crew(opened) ? statsOf(opened) : null}
+      />
+    ) : null;
 
   return (
     <DeskPage width="full">
@@ -649,6 +726,15 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
                 </span>
               ),
             },
+            {
+              value: "structure",
+              label: (
+                <span className="inline-flex items-center gap-1.5" data-testid="desk-team-view-structure">
+                  <Network size={14} aria-hidden />
+                  Структура
+                </span>
+              ),
+            },
           ]}
         />
         <SearchField ref={search} value={query} onChange={setQuery} placeholder="Имя, должность или как зовут в речи  ·  F" width={340} aria-label="Поиск по команде" />
@@ -685,14 +771,38 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
         ) : null}
       </Toolbar>}
       {failed ? null : (
-        // «Сетка» and «Список» swap as two pictures, only when the switch is pressed (D-184)
+        // «Сетка», «Список» and «Структура» swap as pictures, only when the switch is pressed (D-184)
         <ViewTransition update={SWITCH_SWAP} default="none">
           {loading ? (
-            view === "grid" ? (
-              <TilesBone />
-            ) : (
+            view === "list" ? (
               <GridBone columns={director ? 6 : 3} />
+            ) : (
+              <TilesBone />
             )
+          ) : view === "structure" ? (
+            <TeamStructure
+              people={all}
+              departments={departments}
+              failed={departmentsFailed}
+              canManage={me?.role === "director" || me?.role === "secretary"}
+              stateOf={(p) => tileState(p, factsOf(p).load, crew(p), staleIds.has(p.id))}
+              faded={(p) => !shownIds.has(p.id)}
+              chosenId={chosenId}
+              openId={opened ? opened.id : null}
+              card={card}
+              onOpen={(id) => {
+                setSelected(id);
+                peek(openId === id ? null : id);
+              }}
+              onCard={openCard}
+              onMenu={(id, event) => {
+                const person = byId(id);
+                if (!person) return;
+                choose(id);
+                menu.open(event, menuOf(person));
+              }}
+              actions={structureActions}
+            />
           ) : view === "grid" ? (
             shown.length === 0 ? (
               <EmptyState
@@ -719,31 +829,7 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
                   choose(id);
                   menu.open(event, menuOf(person));
                 }}
-                card={
-                  opened && me ? (
-                    <TeamCard
-                      person={opened}
-                      director={director}
-                      crew={crew(opened)}
-                      me={me}
-                      companyId={companyId}
-                      roster={all}
-                      phone={phones.data?.[opened.id] ?? null}
-                      phonesReady={!phones.isPending}
-                      load={load(opened) ?? (opened.is_active ? undefined : loads[opened.id])}
-                      stale={staleIds.has(opened.id)}
-                      tasks={director ? openTasksOf(opened.id) : NO_TASKS}
-                      push={push?.get(opened.id)}
-                      now={now}
-                      tab={cardTab}
-                      onTab={setCardTab}
-                      editing={editing}
-                      onEditing={setEditing}
-                      moves={barOf(opened, "team-card", { onClose: () => peek(null) })}
-                      stats={director && crew(opened) ? statsOf(opened) : null}
-                    />
-                  ) : null
-                }
+                card={card}
               />
             )
           ) : (
@@ -809,7 +895,8 @@ function TeamTableView({ director, companyId, me, people, loading, failed, retry
         <InPanel panelKey={`person:${opened.id}`} onClose={() => peek(null)}>
           <PersonPeek
             person={opened}
-            manager={managerOf(opened)}
+            boss={bossOf(opened, all, departments)}
+            department={departmentLine(opened)}
             director={director}
             load={load(opened)}
             tasks={director ? openTasksOf(opened.id) : NO_TASKS}
@@ -871,6 +958,7 @@ function DirectorTeam() {
   const now = useMinute();
   const me = useMe();
   const people = usePeople();
+  const departments = useDepartments();
   const loads = useTeamLoads();
   const balances = useTeamBalances(pointsEnabled);
   const push = usePushHealth();
@@ -888,6 +976,8 @@ function DirectorTeam() {
       companyId={me.data?.companyId}
       me={me.data ? { id: me.data.userId, role: me.data.role } : null}
       people={people.data}
+      departments={departments.data ?? NO_DEPARTMENTS}
+      departmentsFailed={departments.isLoadingError}
       loading={people.isLoading || loads.isLoading}
       failed={failed}
       retrying={people.isFetching || loads.isFetching || sent.isFetching}
@@ -913,6 +1003,7 @@ function SecretaryTeam() {
   const now = useMinute();
   const me = useMe();
   const people = usePeople();
+  const departments = useDepartments();
   const push = usePushHealth();
   return (
     <TeamTableView
@@ -920,6 +1011,8 @@ function SecretaryTeam() {
       companyId={me.data?.companyId}
       me={me.data ? { id: me.data.userId, role: me.data.role } : null}
       people={people.data}
+      departments={departments.data ?? NO_DEPARTMENTS}
+      departmentsFailed={departments.isLoadingError}
       loading={people.isLoading}
       failed={people.isLoadingError}
       retrying={people.isFetching}

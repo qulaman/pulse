@@ -14,6 +14,9 @@ import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { assignableRoles } from "@/lib/people/access";
 import { useSavePhoto } from "@/lib/people/card-queries";
+import { shortName } from "@/lib/people/names";
+import { bossOf, departmentOf, departmentPath, type Department } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
 import { cleanPhone } from "@/lib/people/phone";
 import { ROLE_LABEL, useCreatePerson, usePeople, type Person } from "@/lib/people/queries";
 import { useMe } from "@/lib/tasks/queries";
@@ -51,7 +54,7 @@ function CheckLine({ state, children }: { state: CheckState; children: ReactNode
  * circle, the name, the position, how the person will come in — and what the form still wants,
  * said line by line as it is typed. Nothing here is a control: the form is.
  */
-function CardPreview({ view, managers }: { view: EditorView; managers: Person[] }) {
+function CardPreview({ view, people, departments }: { view: EditorView; people: Person[]; departments: Department[] }) {
   const { draft, photo, withEmail, problems } = view;
   const name = draft.full_name.trim();
   const tv = draft.role === "tv";
@@ -60,7 +63,9 @@ function CardPreview({ view, managers }: { view: EditorView; managers: Person[] 
   const avatar = photo.kind === "new" ? photo.preview : null;
   const aliases = splitAliases(draft.aliases);
   const phone = cleanPhone(draft.phone);
-  const manager = draft.manager_id ? managers.find((person) => person.id === draft.manager_id) : null;
+  // the department and, from it, whom the new person will answer to (D-221)
+  const department = departmentOf(draft, departments);
+  const boss = department ? bossOf({ id: "new", department_id: draft.department_id }, people, departments) : null;
   const named = name.length >= 2 && !problems.full_name;
   return (
     <div className="newp-card" data-testid="new-person-preview">
@@ -100,7 +105,8 @@ function CardPreview({ view, managers }: { view: EditorView; managers: Person[] 
         )}
         <CheckLine state="ok">
           {ROLE_LABEL[draft.role]}
-          {manager ? ` · подчиняется: ${manager.full_name}` : ""}
+          {department ? ` · ${departmentPath(department, departments)}` : ""}
+          {boss ? ` · подчиняется: ${shortName(boss.full_name)}` : ""}
         </CheckLine>
         {tv ? null : (
           <CheckLine state={!withEmail ? "ok" : !(draft.email ?? "").trim() ? "todo" : problems.email || problems.password ? "warn" : "ok"}>
@@ -135,6 +141,7 @@ export function NewPersonDesk() {
   const params = useDeskParams();
   const me = useMe();
   const people = usePeople();
+  const departments = useDepartments();
   const create = useCreatePerson();
   const savePhoto = useSavePhoto();
   // the ready password is random: drawn in the browser only, never twice (server and client)
@@ -187,7 +194,6 @@ export function NewPersonDesk() {
               draftKey="new"
               initial={deskDraftOf(null)}
               roles={assignableRoles(me.data.role, null)}
-              managers={(people.data ?? []).filter((p) => p.is_active && (p.role === "manager" || p.role === "director"))}
               roster={(people.data ?? []).filter((p) => p.is_active && p.role !== "tv")}
               everyone={(people.data ?? []).filter((p) => p.role !== "tv")}
               pending={create.isPending || savePhoto.isPending}
@@ -202,14 +208,14 @@ export function NewPersonDesk() {
                   position: draft.position.trim() || undefined,
                   phone: cleanPhone(draft.phone) ?? undefined,
                   aliases: splitAliases(draft.aliases),
-                  manager_id: draft.manager_id,
+                  department_id: draft.department_id,
                 });
                 handOver(id, { email, password });
                 // the person exists from here on: a photo that fails says so and is added on the card
                 if (me.data) await savePhoto.mutateAsync({ id, companyId: me.data.companyId, photo }).catch(() => undefined);
                 router.replace(`/desk/team/${id}`);
               }}
-              preview={(view) => <CardPreview view={view} managers={(people.data ?? []).filter((p) => p.is_active)} />}
+              preview={(view) => <CardPreview view={view} people={people.data ?? []} departments={departments.data ?? []} />}
             />
           )}
         </ViewTransition>

@@ -344,13 +344,28 @@ export function firstChanged(
 /* How the table is grouped (D-154)                                             */
 /* -------------------------------------------------------------------------- */
 
-/** `?group=`: by the reason (a stage in «В работе»), by the person, by the deadline (a day in «Закрытые»). */
-export type GroupMode = "reason" | "person" | "due";
+/**
+ * `?group=`: by the reason (a stage in «В работе»), by the person, by the deadline (a day in
+ * «Закрытые»), by the department (D-224) — the screen draws that one itself, a folded line each.
+ */
+export type GroupMode = "reason" | "person" | "due" | "department";
 
 export type GroupChoice = { value: GroupMode; label: string };
 
-/** The groupings a tab offers; the first is the tab's own and the default. */
-export function groupChoices(tab: DirectorTab): GroupChoice[] {
+const BY_DEPARTMENT: GroupChoice = { value: "department", label: "По отделу" };
+
+/**
+ * The groupings a tab offers; the first is the tab's own and the default. The departments' lane
+ * opens grouped by the department (its lines are what the director came for); «Все» offers it last.
+ */
+export function groupChoices(tab: DirectorTab, whose: "mine" | "departments" | "all" = "mine"): GroupChoice[] {
+  const own = ownChoices(tab);
+  if (whose === "departments") return [BY_DEPARTMENT, ...own];
+  if (whose === "all") return [...own, BY_DEPARTMENT];
+  return own;
+}
+
+function ownChoices(tab: DirectorTab): GroupChoice[] {
   if (tab === "yours") {
     return [
       { value: "reason", label: "По причине" },
@@ -372,8 +387,8 @@ export function groupChoices(tab: DirectorTab): GroupChoice[] {
 }
 
 /** The address's grouping when the tab offers it, else the tab's own. */
-export function groupOf(tab: DirectorTab, value: string | null | undefined): GroupMode {
-  const choices = groupChoices(tab);
+export function groupOf(tab: DirectorTab, value: string | null | undefined, whose: "mine" | "departments" | "all" = "mine"): GroupMode {
+  const choices = groupChoices(tab, whose);
   return choices.find((choice) => choice.value === value)?.value ?? choices[0].value;
 }
 
@@ -445,6 +460,8 @@ export function tableSections<T extends Grouped>(
   now: Date = new Date(),
 ): Section<T>[] {
   if (mode === "person") return personSections(tasks, reasons, tab === "closed");
+  // by the department the screen groups itself (it knows the departments): here — the tab's own order
+  if (mode === "department") return tableSections(tab, ownChoices(tab)[0].value, tasks, reasons, now);
   if (tab === "closed") {
     // those are the last seven days, whichever week they fall in: the phone's own word stays the phone's
     return closedSections(tasks, now).map((section) => (section.key === "closed-week" ? { ...section, title: "За 7 дней" } : section));

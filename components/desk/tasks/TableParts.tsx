@@ -9,6 +9,7 @@ import { SearchField, SegmentTabs, Select, Toolbar } from "@/components/desk/ui/
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
 import { ARCHIVE_STATUSES, type DayRange } from "@/lib/desk/archive";
+import { WHOSE, WHOSE_LABEL, type Whose } from "@/lib/desk/departments";
 import { DUE_FILTERS, DUE_LABEL, parseDue, parseStatus, STATUS_FILTERS, statusFilterLabel, type BulkPlan, type DueFilter, type LoadState, type StatusFilter } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
 import { DIRECTOR_TAB_LABEL, type DirectorTab } from "@/lib/tasks/overview";
@@ -26,10 +27,16 @@ import { DESK_NEW_TASK } from "./MomentBar";
 
 export type PersonOption = { id: string; name: string; open: number };
 
-/** The tabs, the groups, the person, the status, the deadline (or the days of the archive) and the search. */
+/**
+ * The tabs, the groups, the person, the status, the deadline (or the days of the archive) and the
+ * search. In a company with departments the lane comes first — «Мои · Отделы · Все» (D-224); the
+ * departments' lane has no «Ждут вас»: nothing of theirs waits for the director.
+ */
 export function TasksToolbar({
   tab,
   onTab,
+  whose = null,
+  onWhose,
   counts,
   group,
   choices,
@@ -52,6 +59,9 @@ export function TasksToolbar({
 }: {
   tab: DirectorTab;
   onTab: (tab: DirectorTab) => void;
+  /** the lane; null — the company has no departments, and no lane is offered */
+  whose?: Whose | null;
+  onWhose?: (whose: Whose) => void;
   counts: Record<DirectorTab, number>;
   group: string;
   choices: readonly { value: string; label: string }[];
@@ -85,13 +95,14 @@ export function TasksToolbar({
         ) : undefined
       }
     >
+      {whose && onWhose ? <WhoseSegment whose={whose} onWhose={onWhose} /> : null}
       <SegmentTabs<DirectorTab>
         aria-label="Задачи"
         value={tab}
         onChange={onTab}
         items={[
           // the tabs' names are the phone's (lib/tasks/overview.ts): «У команды» holds the untaken too
-          { value: "yours", label: DIRECTOR_TAB_LABEL.yours, count: counts.yours },
+          ...(whose === "departments" ? [] : [{ value: "yours" as const, label: DIRECTOR_TAB_LABEL.yours, count: counts.yours }]),
           { value: "working", label: DIRECTOR_TAB_LABEL.working, count: counts.working },
           { value: "closed", label: DIRECTOR_TAB_LABEL.closed, count: counts.closed },
         ]}
@@ -138,11 +149,20 @@ export function TasksToolbar({
 }
 
 /**
+ * «Мои · Отделы · Все» — whose tasks the table shows (D-224). It stands on the line of the screen's
+ * title, the switch of the whole table: with it in the tool bar the bar broke into two lines at 1440.
+ */
+export function WhoseSegment({ whose, onWhose }: { whose: Whose; onWhose: (whose: Whose) => void }) {
+  return <SegmentTabs<Whose> aria-label="Чьи задачи" value={whose} onChange={onWhose} items={WHOSE.map((value) => ({ value, label: WHOSE_LABEL[value] }))} />;
+}
+
+/**
  * The marked rows' bar: it stands at the screen's foot while the table scrolls — a reminder, one
  * new deadline, a recall, each for the rows it applies to (principle 3: no «Принять» here).
  */
 export function BulkBar({
   count,
+  reach = null,
   plan,
   onNudge,
   onExtend,
@@ -150,6 +170,8 @@ export function BulkBar({
   onClear,
 }: {
   count: number;
+  /** «из них задачи отделов: Продажи · 2» — the moves reach beyond the director's own (D-224) */
+  reach?: string | null;
   plan: BulkPlan<unknown>;
   onNudge: () => void;
   onExtend: () => void;
@@ -166,6 +188,11 @@ export function BulkBar({
           </b>{" "}
           {pluralRu(count, ["отмечена", "отмечены", "отмечено"])}
         </span>
+        {reach ? (
+          <span className="tasks-bulk-reach max-w-[280px] truncate pr-2 text-[12px] leading-4 text-muted" title={reach} data-testid="desk-bulk-reach">
+            {reach}
+          </span>
+        ) : null}
         <span aria-hidden className="tasks-bulk-rule h-5 w-px bg-border" />
         <Tooltip label="Тем, кому не напоминали последние полчаса">
           <Button size="sm" variant="ghost" className="!min-h-8 !px-2.5 !text-text" disabled={plan.nudge.length === 0} onClick={onNudge} data-bulk="nudge">
@@ -199,6 +226,10 @@ export function BulkBar({
  */
 export function TasksEmpty({
   tab,
+  whose = "mine",
+  theirsLoad = null,
+  theirsBusy = false,
+  onTheirsRetry,
   looking,
   query,
   archiveLoad,
@@ -214,6 +245,12 @@ export function TasksEmpty({
   attention = null,
 }: {
   tab: DirectorTab;
+  /** the lane (D-224): the departments' own words for an empty table */
+  whose?: Whose;
+  /** the departments' list, in the lanes that read it */
+  theirsLoad?: LoadState | null;
+  theirsBusy?: boolean;
+  onTheirsRetry?: () => void;
   looking: boolean;
   query: string;
   /** the archive's own load, on its tab; null elsewhere */
@@ -233,8 +270,13 @@ export function TasksEmpty({
 }) {
   const archiveTab = tab === "closed";
   const words = query.trim();
+  const departments = whose === "departments";
   if (looking) return <EmptyState busy title={words ? `Ищу «${words}»…` : "Загружаю закрытые задачи…"} />;
+  // the departments' list on its way or lost: no verdict about them yet
+  if (whose !== "mine" && theirsLoad?.kind === "loading") return <EmptyState busy title="Загружаю задачи отделов…" />;
+  if (whose !== "mine" && theirsLoad?.kind === "failed") return <LoadFailure what="задачи отделов" offline={theirsLoad.offline} busy={theirsBusy} onRetry={() => onTheirsRetry?.()} />;
   if (archiveLoad?.kind === "failed") return <LoadFailure what="закрытые задачи" offline={archiveLoad.offline} busy={archiveBusy} onRetry={onArchiveRetry} />;
+  if (nothingSent && departments) return <EmptyState title="В отделах пока нет задач" hint="Руководители выдают их своим людям сами — голосом или строкой" />;
   if (nothingSent) return <EmptyState title="Пока ничего не отправлено" hint="Новая задача — строкой поручения сверху (Ctrl K) или голосом с телефона" />;
   if (filtered) {
     return (
@@ -282,7 +324,9 @@ export function TasksEmpty({
       />
     );
   }
+  if (tab === "working" && departments) return <EmptyState title="В отделах нет открытых задач" />;
   if (tab === "working") return <EmptyState title="У команды нет открытых задач" hint={DESK_NEW_TASK} />;
+  if (departments) return <EmptyState title="Закрытых задач отделов пока нет" hint="Принятые и отозванные лягут сюда по дням" />;
   return <EmptyState title="Закрытых пока нет" hint="Принятые и отозванные лягут сюда по дням" />;
 }
 

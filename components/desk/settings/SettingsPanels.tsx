@@ -33,7 +33,7 @@ import { SETTINGS_TABS, type SettingsTab } from "@/lib/settings-tabs";
 const TAB_SECTIONS: Record<SettingsTab, SectionKey[]> = {
   company: ["window"],
   app: ["mascot"],
-  team: ["points", "daily_report", "morning_brief"],
+  team: ["points", "daily_report", "morning_brief", "departments"],
   ai: ["stt", "parser", "conventions", "voice_retention"],
 };
 

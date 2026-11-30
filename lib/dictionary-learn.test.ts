@@ -26,6 +26,12 @@ describe("lessonOf", () => {
     expect(lessonOf({ queries: ["Жаке"], match: sure }, "u4", people)).toBeNull();
   });
 
+  it("learns nothing from a department's name — «складу» is no name of the person put on the card (D-225)", () => {
+    const store = { said: "складу", options: [{ id: "d", name: "Склад", head_id: null }] };
+    expect(lessonOf({ queries: ["складу"], match: { ...unmatched, department: store } }, "u4", people)).toBeNull();
+    expect(lessonOf({ queries: ["Складу"], match: unmatched }, "u4", people)).toBe("Складу");
+  });
+
   it("learns nothing from a bare first name two people share", () => {
     expect(lessonOf({ queries: ["Ерлану"], match: { status: "ambiguous", flag: "check" } }, "u1", people)).toBeNull();
   });

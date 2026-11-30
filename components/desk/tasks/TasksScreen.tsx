@@ -29,7 +29,23 @@ import { noPushIds } from "@/lib/tasks/attention";
 import { queueOf } from "@/lib/tasks/desk";
 import { usePurgeClosed, useTaskActions } from "@/lib/tasks/mutations";
 import { closedAtOf, directorScreen, directorTabOf, matchesQuery, peopleLoad, type DirectorTab, type Section } from "@/lib/tasks/overview";
-import { useClosedPages, useMe, usePulseBoard, useSentTasks, useTaskArchive, useTaskSearch, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { useClosedPages, useMe, useSentTasks, useTaskArchive, useTaskSearch, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { isDirectorTask } from "@/lib/tasks/department";
+import { compareTasks } from "@/lib/tasks/grouping";
+import { useDepartmentClosedPages, useEveryDepartmentTask } from "@/lib/tasks/department-queries";
+import {
+  departmentFolded,
+  departmentGroups,
+  departmentLine,
+  departmentsReached,
+  departmentTone,
+  deskTabOf,
+  fitsWhose,
+  issuerWord,
+  parseWhose,
+  whoseRows,
+  type Whose,
+} from "@/lib/desk/departments";
 import { useTaskReceipts } from "@/lib/tasks/receipts";
 import { isOverdue } from "@/lib/tasks/status-text";
 
@@ -56,13 +72,17 @@ import {
 import { taggedActions, useDirectorBoard, useWidthBucket, writeParams } from "./flow";
 import { FailedScreen, LoadFailure, LoadNote } from "./LoadState";
 import { DESK_NEW_TASK, MomentBar, momentAct, type MomentCounter } from "./MomentBar";
-import { BulkBar, PurgeDialog, TasksEmpty, TasksToolbar } from "./TableParts";
+import { BulkBar, PurgeDialog, TasksEmpty, TasksToolbar, WhoseSegment } from "./TableParts";
 import { taskColumns } from "./taskColumns";
 import { pressTaskKey } from "./taskKeys";
 import { TaskPanel } from "./TaskPanel";
 import { useCallFirst } from "./RowMoves";
 import { useRowActs } from "./useRowActs";
 import { rowsOnScreen, useTaskSelection } from "./useTaskSelection";
+import { useDeskDepartments, useDeskOwnBoard, type DeskDepartments } from "./useDeskDepartments";
+
+/** The director's own rows when «Задачи» is grouped by the department (D-224). */
+const OWN_GROUP = "own";
 
 /** The screen's frame while the lists land: the head, the moment (the archive has none), the tool bar, the rows. */
 export function TasksSkeleton({ moment = true }: { moment?: boolean }) {
@@ -111,10 +131,17 @@ export function TasksScreen() {
   useNamesKey();
   const me = useMe();
   const tasks = useSentTasks(me.data?.userId);
-  const board = usePulseBoard(me.data);
+  // the company's board for the rows' words; `own` — what may count and alarm (CONTRACT §4), a
+  // vacant branch's hand-in included (`vacant`, D-224)
+  const { board, own, vacant, vacantIds } = useDeskOwnBoard(me.data);
   // «Повторы» stand over the table: the screen comes with them, nothing lands later
   const rulesSettled = useRecurrenceRulesSettled();
-  const archiveTab = useDeskParams().get("tab") === "closed";
+  const params = useDeskParams();
+  const archiveTab = params.get("tab") === "closed";
+  // the departments (D-224): a company without them sees the table as it always was
+  const departments = useDeskDepartments(me.data?.role === "director");
+  const whose = parseWhose(params.get("whose"), departments.has);
+  const theirs = useEveryDepartmentTask(departments.has && whose !== "mine");
 
   const taskLoad = loadStateOf(tasks);
   const boardLoad = loadStateOf(board);
@@ -129,8 +156,30 @@ export function TasksScreen() {
   // a state of the query, not isLoading: one enabled in this very render has not started fetching yet
   if (!hydrated || me.isPending || !rulesSettled || !me.data || load.kind === "loading") return <TasksSkeleton moment={!archiveTab} />;
   if (taskLoad.kind === "failed") return <FailedScreen title="Задачи" what="задачи" offline={taskLoad.offline} busy={busy} onRetry={retry} />;
-  return <TasksView me={me.data} all={tasks.data ?? []} board={board.data ?? []} load={load} boardLoad={boardLoad} busy={busy} onRetry={retry} />;
+  return (
+    <TasksView
+      me={me.data}
+      all={tasks.data ?? []}
+      board={board.data ?? []}
+      own={own ?? NO_BOARD}
+      vacant={vacant}
+      vacantIds={vacantIds}
+      load={load}
+      boardLoad={boardLoad}
+      busy={busy}
+      onRetry={retry}
+      departments={departments}
+      whose={whose}
+      theirs={whose === "mine" ? NO_TASKS : (theirs.data ?? NO_TASKS)}
+      theirsLoad={whose === "mine" ? READY : loadStateOf(theirs)}
+      onTheirsRetry={() => void theirs.refetch()}
+      theirsBusy={theirs.isFetching}
+    />
+  );
 }
+
+const READY: LoadState = { kind: "ready" };
+const NO_BOARD: BoardTask[] = [];
 
 type Tile = "yours" | "working" | "untaken" | "today" | "overdue" | "held";
 
@@ -141,24 +190,47 @@ function TasksView({
   me,
   all,
   board,
+  own,
+  vacant,
+  vacantIds,
   load,
   boardLoad,
   busy,
   onRetry,
+  departments,
+  whose,
+  theirs,
+  theirsLoad,
+  onTheirsRetry,
+  theirsBusy,
 }: {
   me: Me;
   all: readonly TaskWithPeople[];
   board: readonly BoardTask[];
+  /** the board as the director hears it — his own lane (`useDeskOwnBoard`, CONTRACT §4) */
+  own: readonly BoardTask[];
+  /** a department's hand-in with no head all the way up: it waits for him like his own (D-224) */
+  vacant: readonly BoardTask[];
+  vacantIds: ReadonlySet<string>;
   /** the tasks and the board together: the note over the screen */
   load: LoadState;
   /** the board alone: without it the table stands, but no word about questions can be trusted */
   boardLoad: LoadState;
   busy: boolean;
   onRetry: () => void;
+  departments: DeskDepartments;
+  /** «Мои · Отделы · Все» (D-224) */
+  whose: Whose;
+  /** every department's tasks — read only for «Отделы» and «Все» */
+  theirs: readonly TaskWithPeople[];
+  theirsLoad: LoadState;
+  onTheirsRetry: () => void;
+  theirsBusy: boolean;
 }) {
   const actions = useTaskActions(me);
   const purge = usePurgeClosed();
   const pages = useClosedPages(me.userId);
+  const theirPages = useDepartmentClosedPages();
   const people = usePeople();
   const goneIds = useGoneIds();
   const avatars = useAvatars();
@@ -197,22 +269,32 @@ function TasksView({
   const closeTask = useCallback(() => writeParams({ id: null }), []);
 
   // the board holds the company; the table is this director's — only the author's answer closes a question
-  const { rows, boardById, reasons } = useDirectorBoard(board, all, me.userId, now);
+  // his own list and a vacant branch's hand-in: both wait for him (D-224)
+  const mine = useMemo(() => (vacant.length > 0 ? [...all, ...vacant.filter((task) => !all.some((one) => one.id === task.id))] : all), [all, vacant]);
+  const { rows, boardById, reasons } = useDirectorBoard(board, mine, me.userId, now);
+  // the lane's rows (D-224): the director's own, the departments', or both — the moment and the
+  // tab «Ждут вас» stay the director's own whatever the lane (CONTRACT §4)
+  const lane = useMemo(() => whoseRows(whose, mine, theirs, vacantIds), [whose, mine, theirs, vacantIds]);
   // «Доставка»: the push receipts of every not yet accepted task — one query, one channel
-  const sentIds = useMemo(() => all.filter((task) => task.status === "sent").map((task) => task.id), [all]);
+  const sentIds = useMemo(() => lane.filter((task) => task.status === "sent").map((task) => task.id), [lane]);
   const receipts = useTaskReceipts(sentIds);
-  const tabOf = useCallback((task: TaskWithPeople) => directorTabOf(task, reasons.get(task.id) ?? null), [reasons]);
+  // a vacant branch's hand-in waits in «Ждут вас»; in the departments' lane (no such tab) it stays with its department
+  const tabOf = useCallback(
+    (task: TaskWithPeople) => (vacantIds.has(task.id) && whose !== "departments" ? directorTabOf(task, reasons.get(task.id) ?? null) : deskTabOf(task, reasons.get(task.id) ?? null)),
+    [reasons, vacantIds, whose],
+  );
 
-  const scoped = useMemo(() => (who ? all.filter((task) => task.assignee_id === who) : all), [all, who]);
+  const scopedOwn = useMemo(() => (who ? mine.filter((task) => task.assignee_id === who) : mine), [mine, who]);
+  const scoped = useMemo(() => (who ? lane.filter((task) => task.assignee_id === who) : lane), [lane, who]);
   // one verdict for every screen of the director (lib/tasks/attention.ts, D-194): an order lying
   // untaken, a holder whose pushes do not reach — never «по плану», «решений не ждут»
   const health = usePushHealth();
   const noPush = useMemo(() => noPushIds(health.data), [health.data]);
   const reach = useCallFirst();
-  const screen = useMemo(() => directorScreen(scoped, reasons, now, { noPush }), [scoped, reasons, now, noPush]);
-  // the moment counts the person's piles before the filters of the tool bar
+  const screen = useMemo(() => directorScreen(scopedOwn, reasons, now, { noPush }), [scopedOwn, reasons, now, noPush]);
+  // the moment counts the person's piles before the filters of the tool bar — the director's own
   const counts = useMemo(() => {
-    const open = scoped.filter((task) => tabOf(task) !== "closed");
+    const open = scopedOwn.filter((task) => tabOf(task) !== "closed");
     return {
       yours: open.filter((task) => tabOf(task) === "yours").length,
       // taken work only: an order nobody has accepted is no «в работе», and never green (D-194)
@@ -220,11 +302,12 @@ function TasksView({
       untaken: open.filter((task) => tabOf(task) === "working" && task.status === "sent").length,
       today: open.filter((task) => matchesDue(task, "today", now)).length,
       overdue: open.filter((task) => isOverdue(task, now)).length,
-      held: scoped.filter((task) => task.status === HELD_STATUS).length,
+      held: scopedOwn.filter((task) => task.status === HELD_STATUS).length,
       todayYours: open.some((task) => tabOf(task) === "yours" && matchesDue(task, "today", now)),
     };
-  }, [scoped, tabOf, now]);
-  const queue = useMemo(() => queueOf(board, now).length, [board, now]);
+  }, [scopedOwn, tabOf, now]);
+  // the board holds the company: the director's move is his own lane's (CONTRACT §4)
+  const queue = useMemo(() => queueOf(own, now).length, [own, now]);
 
   const found = useMemo(
     () => scoped.filter((task) => matchesQuery(task, query) && matchesStatus(task, status) && matchesDue(task, due, now)),
@@ -236,55 +319,85 @@ function TasksView({
     return byTab;
   }, [found, tabOf]);
 
-  // the first look opens where the director's move is; after that the tab is the address's
+  // the first look opens where the director's move is; after that the tab is the address's — the
+  // departments' lane has no «Ждут вас»: nothing of theirs waits for the director (D-224)
   const [firstTab] = useState<DirectorTab>(() => (counts.yours > 0 ? "yours" : "working"));
-  const tab = parseTab(params.get("tab")) ?? firstTab;
+  const asked = parseTab(params.get("tab")) ?? firstTab;
+  const tab: DirectorTab = whose === "departments" && asked === "yours" ? "working" : asked;
   // the table swaps its rows as one picture (D-184): «desk-switch» on the grid below
   const setTab = (next: DirectorTab) => writeParams({ tab: next }, { type: "desk-switch" });
-  const group = groupOf(tab, params.get("group"));
-  const choices = groupChoices(tab);
+  const setWhose = (next: Whose) => writeParams({ whose: next === "mine" ? null : next, group: null }, { type: "desk-switch" });
+  const group = groupOf(tab, params.get("group"), whose);
+  const choices = groupChoices(tab, whose);
 
   /* ---- history from the server: the archive on its own tab, the search on the other two ---- */
   const archiveTab = tab === "closed";
   // the deadline filter speaks of work ahead, and a status that never lives here narrows nothing
   const archiveStatus = archiveStatusOf(status);
-  const archive = useTaskArchive(me.userId, { range, who, status: archiveStatus, text: query }, archiveTab);
+  // the archive is the director's own (with words typed — the company's, kept to the lane below);
+  // the departments' closed pages come with their own list
+  const archive = useTaskArchive(me.userId, { range, who, status: archiveStatus, text: query }, archiveTab && whose !== "departments");
   const search = useTaskSearch({ text: query, assignees: who ? [who] : NO_PEOPLE, closedOnly: true, enabled: !archiveTab });
-  const archiveLoad = loadStateOf(archive.query);
+  const archiveLoad = whose === "departments" ? READY : loadStateOf(archive.query);
+  const archiveRows = useMemo(() => (whose === "departments" ? NO_TASKS : archive.rows.filter((task) => fitsWhose(task, whose))), [archive.rows, whose]);
+  const searchRows = useMemo(() => search.rows.filter((task) => fitsWhose(task, whose)), [search.rows, whose]);
 
   // the server's pages, and what only this screen knows yet: a task closed a second ago, a search
   // that fits a description or a person's name (the server reads titles)
   const closedRows = useMemo(() => {
     if (!archiveTab) return NO_TASKS;
     const known = scoped.filter((task) => tabOf(task) === "closed" && matchesQuery(task, query) && matchesStatus(task, archiveStatus) && inRange(closedAtOf(task), range));
-    return appendPage(archive.rows, known);
-  }, [archiveTab, archive.rows, scoped, tabOf, query, archiveStatus, range]);
+    return appendPage(archiveRows, known);
+  }, [archiveTab, archiveRows, scoped, tabOf, query, archiveStatus, range]);
 
   // «В архиве» on the two working tabs: what the search found and neither of them holds
   const archived = useMemo(() => {
     if (archiveTab || !query.trim()) return NO_TASKS;
-    const own = new Map(all.map((task) => [task.id, task]));
-    return appendPage(search.rows.filter((task) => matchesStatus(task, status) && matchesDue(task, due, now)), piles.closed)
+    const own = new Map(lane.map((task) => [task.id, task]));
+    return appendPage(searchRows.filter((task) => matchesStatus(task, status) && matchesDue(task, due, now)), piles.closed)
       .filter((task) => {
         const row = own.get(task.id);
         return !row || tabOf(row) === "closed";
       })
       .sort((a, b) => closedAtOf(b).localeCompare(closedAtOf(a)));
-  }, [archiveTab, query, search.rows, status, due, now, piles.closed, all, tabOf]);
+  }, [archiveTab, query, searchRows, status, due, now, piles.closed, lane, tabOf]);
   const archivedIds = useMemo(() => new Set(archived.map((task) => task.id)), [archived]);
 
   const shown = archiveTab ? closedRows : piles[tab];
+  const byDepartment = group === "department";
   const sections: Section<TaskWithPeople>[] = useMemo(() => {
-    const own = tableSections(tab, group, shown, reasons, now);
+    // by the department (D-224): the director's own first, then a group a department, folded below
+    const own = byDepartment
+      ? [
+          ...(shown.some(isDirectorTask)
+            ? [
+                {
+                  key: OWN_GROUP,
+                  title: "Ваши задачи",
+                  tone: "muted" as const,
+                  tasks: shown.filter(isDirectorTask).sort(archiveTab ? (a, b) => closedAtOf(b).localeCompare(closedAtOf(a)) : compareTasks),
+                },
+              ]
+            : []),
+          ...departmentGroups(shown, departments.list, { closed: archiveTab }).map((one) => ({
+            key: one.key,
+            title: one.department?.name ?? "Отдел",
+            tone: departmentTone(one.department ? departments.figures.get(one.department.id) : undefined),
+            tasks: one.tasks,
+          })),
+        ]
+      : tableSections(tab, group, shown, reasons, now);
     return archived.length > 0 ? [...own, { key: "archive", title: "В архиве", tone: "muted", tasks: archived }] : own;
-  }, [tab, group, shown, archived, reasons, now]);
+  }, [byDepartment, shown, departments.list, departments.figures, archiveTab, tab, group, archived, reasons, now]);
   const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
   // every row a table may show; a loaded list's own copy wins
-  const byId = useMemo(() => new Map([...archive.rows, ...search.rows, ...all].map((task) => [task.id, task])), [archive.rows, search.rows, all]);
+  const byId = useMemo(() => new Map([...archiveRows, ...searchRows, ...lane].map((task) => [task.id, task])), [archiveRows, searchRows, lane]);
   const known = useMemo(() => [...byId.values()], [byId]);
 
   /* ---- groups fold away (DataGrid's own folding: ↑/↓ step over a folded group) ---- */
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  // a department's group is the other way round: folded until the director opens it (CONTRACT §0.5)
+  const [openedDepartments, setOpenedDepartments] = useState<ReadonlySet<string>>(() => new Set());
   const foldKey = (key: string) => `${tab}:${group}:${key}`;
 
   /* ---- the row in hand, the marked rows, the row that glows ---- */
@@ -295,7 +408,9 @@ function TasksView({
     openTask,
     gridBox,
     byId,
-    all,
+    all: lane,
+    // another lane, or the departments' list landing, is no news: nothing glows for it
+    glowScope: `${whose}:${theirsLoad.kind}`,
     rows,
     now,
   });
@@ -329,6 +444,7 @@ function TasksView({
       setEditFor(task.id);
       openTask(task.id);
     },
+    reachOf: departments.has ? (list) => departmentsReached(list, departments.list) : undefined,
   });
 
   const choose = (id: string) => {
@@ -366,6 +482,11 @@ function TasksView({
     acts.bulk.nudge(plan.nudge);
     unpick();
   };
+  // the marked rows may hold several departments' tasks: the bar says so before a press (D-224)
+  const bulkReach = useMemo(
+    () => (departments.has ? departmentsReached(marked.map((id) => byId.get(id)).filter((task): task is TaskWithPeople => Boolean(task)), departments.list) : null),
+    [departments.has, departments.list, marked, byId],
+  );
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>, row: TaskWithPeople | null) => {
     // Ctrl/Cmd+A — every row in sight is marked
@@ -460,27 +581,30 @@ function TasksView({
   ]);
 
   /* ---- the tool bar ---- */
-  const loads = useMemo(() => peopleLoad(all, reasons), [all, reasons]);
+  // the people of the lane: their open tasks counted as the table shows them
+  const loads = useMemo(() => peopleLoad(lane, reasons), [lane, reasons]);
   const personOptions = useMemo(() => {
     const names = new Map<string, string>();
     for (const person of people.data ?? []) if (person.is_active && person.role !== "tv") names.set(person.id, person.full_name);
-    for (const task of all) if (task.assignee?.full_name && !names.has(task.assignee_id)) names.set(task.assignee_id, task.assignee.full_name);
+    for (const task of lane) if (task.assignee?.full_name && !names.has(task.assignee_id)) names.set(task.assignee_id, task.assignee.full_name);
     const open = new Map(loads.map((load) => [load.id, load.open]));
     return [...names]
       .map(([id, name]) => ({ id, name, open: open.get(id) ?? 0 }))
       .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name, "ru"));
-  }, [people.data, all, loads]);
+  }, [people.data, lane, loads]);
   const person = who ? personOptions.find((option) => option.id === who) : undefined;
 
   const tile = (name: Tile) => {
+    // the moment's figures are the director's own: a tile leads to them, out of the departments' lane
     const active =
-      name === "yours" || name === "working"
+      whose === "mine" &&
+      (name === "yours" || name === "working"
         ? tab === name && !status && !due
         : name === "held"
           ? status === HELD_STATUS
           : name === "untaken"
             ? status === "sent"
-            : due === name;
+            : due === name);
     const press = () => {
       if (active && (name === "today" || name === "overdue" || name === "held" || name === "untaken")) {
         writeParams({ status: null, due: null });
@@ -490,6 +614,8 @@ function TasksView({
         status: name === "held" ? HELD_STATUS : name === "untaken" ? "sent" : null,
         due: name === "today" || name === "overdue" ? name : null,
         tab: name === "yours" || name === "overdue" ? "yours" : name === "today" ? (counts.todayYours ? "yours" : "working") : "working",
+        whose: null,
+        ...(whose === "mine" ? {} : { group: null }),
       });
     };
     return { active, onClick: press };
@@ -507,13 +633,29 @@ function TasksView({
   const declinedLoaded = all.filter((task) => task.status === "declined").length;
   // the server's count: the list holds the latest pages only, the purge takes all of them
   const closedCount = Math.max(closedLoaded, pages.total ?? 0);
+  // the departments' closed ones (done and recalled; a refusal waits for its head) — their own pages
+  const theirClosedLoaded = theirs.filter((task) => task.status === "done" || task.status === "revoked").length;
+  const theirClosedCount = Math.max(theirClosedLoaded, theirPages.total ?? 0);
   const narrowed = Boolean(who || query.trim() || status || due);
   const filtered = Boolean(query.trim() || (archiveTab ? archiveStatus || range : status || due));
   const resetFilters = () => {
     setQuery("");
     writeParams({ status: null, due: null, from: null, to: null });
   };
-  const leftInArchive = rowsLeft(archive.total, archive.rows.length);
+  const leftInArchive = whose === "departments" ? 0 : rowsLeft(archive.total, archive.rows.length);
+  const leftOfTheirs = whose === "mine" ? 0 : rowsLeft(theirPages.total, theirClosedLoaded);
+  const closedTabCount = archiveTab
+    ? whose === "departments"
+      ? Math.max(closedRows.length, theirClosedCount)
+      : Math.max(closedRows.length, (archive.total ?? 0) + (whose === "all" ? theirClosedCount : 0))
+    : narrowed
+      ? Math.max(piles.closed.length, search.total ?? 0)
+      : whose === "departments"
+        ? Math.max(piles.closed.length, theirClosedCount)
+        : Math.max(piles.closed.length, closedCount - declinedLoaded + (whose === "all" ? theirClosedCount : 0));
+  const showMore = async () => {
+    await Promise.all([leftInArchive > 0 ? archive.more() : null, leftOfTheirs > 0 ? theirPages.more() : null]);
+  };
 
   /* ---- the table: 34 px rows, columns as wide as their words ---- */
   const { columns, tight } = taskColumns({
@@ -534,6 +676,8 @@ function TasksView({
     avatars,
     goneIds,
     drafts,
+    // «Выдал» (D-224): who issued a row, in the lanes where a department's task stands beside the director's
+    issuer: whose === "mine" ? null : (task) => issuerWord(task, me.userId),
     onPick: (id) => {
       pickOne(id);
       setSelected(id);
@@ -569,26 +713,68 @@ function TasksView({
       </span>
     );
   };
-  const groups: Group<TaskWithPeople>[] = sections.map((section) => ({
-    key: section.key,
-    title: section.key.startsWith("person:") ? personTitle(section) : section.title,
-    tone: section.tone,
-    rows: section.tasks,
-    collapsed: folded.has(foldKey(section.key)),
-    onToggle: () => toggleFold(section),
-  }));
+  // a department's group: folded until opened (CONTRACT §0.5) — open under a filter, and while it holds the task in the panel
+  const isDepartmentGroup = (key: string) => byDepartment && key.startsWith("dept:");
+  const departmentShut = (section: Section<TaskWithPeople>) =>
+    departmentFolded(foldKey(section.key), { opened: openedDepartments, narrowed, holdsOpen: Boolean(openId && section.tasks.some((task) => task.id === openId)) });
+  const toggleDepartment = (section: Section<TaskWithPeople>) => {
+    const key = foldKey(section.key);
+    const shut = departmentShut(section);
+    setOpenedDepartments((prev) => {
+      const next = new Set(prev);
+      if (shut) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    if (!shut && selected && !openId && section.tasks.some((task) => task.id === selected)) setSelected(null);
+  };
+  // «Продажи · Марат · 7 в работе · 1 просрочена»: the name as every group's head, the rest in plain words
+  const departmentTitle = (section: Section<TaskWithPeople>) => {
+    const department = departments.byId.get(section.key.slice("dept:".length)) ?? null;
+    if (!department) return section.title;
+    const line = departmentLine(department, departments.list, departments.headOf(department), departments.figures.get(department.id));
+    return (
+      <span className="tasks-group-dept inline-flex min-w-0 items-baseline gap-1.5" data-testid="desk-department-group" data-department={department.id}>
+        <span className="truncate">{line.name}</span>
+        {line.rest ? <span className="truncate font-normal normal-case tracking-normal">· {line.rest}</span> : null}
+      </span>
+    );
+  };
+  const groups: Group<TaskWithPeople>[] = sections.map((section) =>
+    isDepartmentGroup(section.key)
+      ? {
+          key: section.key,
+          title: departmentTitle(section),
+          tone: section.tone,
+          rows: section.tasks,
+          collapsed: departmentShut(section),
+          onToggle: () => toggleDepartment(section),
+        }
+      : {
+          key: section.key,
+          title: section.key.startsWith("person:") ? personTitle(section) : section.title,
+          tone: section.tone,
+          rows: section.tasks,
+          collapsed: folded.has(foldKey(section.key)),
+          onToggle: () => toggleFold(section),
+        },
+  );
 
   const boardDown = boardLoad.kind === "failed";
   const empty = (
     <TasksEmpty
       tab={tab}
+      whose={whose}
+      theirsLoad={theirsLoad}
+      theirsBusy={theirsBusy}
+      onTheirsRetry={onTheirsRetry}
       // no verdict while the answer is on its way: an empty list says nothing yet
       looking={archiveTab ? archive.busy : search.searching}
       query={query}
       archiveLoad={archiveTab ? archiveLoad : null}
       archiveBusy={archive.query.isFetching}
       onArchiveRetry={() => void archive.query.refetch()}
-      nothingSent={all.length === 0}
+      nothingSent={whose === "departments" ? theirs.length === 0 : all.length === 0 && theirs.length === 0}
       filtered={filtered}
       range={range}
       onReset={resetFilters}
@@ -605,7 +791,15 @@ function TasksView({
     <DeskPage width="full">
       <PageTitle
         title="Задачи"
-        actions={load.kind === "stale" ? <LoadNote state={load} failed="" now={now} onRetry={onRetry} /> : undefined}
+        actions={
+          load.kind === "stale" || departments.has ? (
+            <>
+              {load.kind === "stale" ? <LoadNote state={load} failed="" now={now} onRetry={onRetry} /> : null}
+              {/* whose tasks the whole table shows (D-224): the title's line, as every screen's own switch */}
+              {departments.has ? <WhoseSegment whose={whose} onWhose={setWhose} /> : null}
+            </>
+          ) : undefined
+        }
       />
 
       {boardDown ? (
@@ -632,12 +826,13 @@ function TasksView({
       <TasksToolbar
         tab={tab}
         onTab={setTab}
+        whose={departments.has ? whose : null}
         counts={{
           yours: piles.yours.length,
           working: piles.working.length,
           // a person or a filter narrows what is loaded; the plain tab counts what the server has —
           // less the refusals, which wait in «Ждут вас»
-          closed: archiveTab ? Math.max(closedRows.length, archive.total ?? 0) : narrowed ? Math.max(piles.closed.length, search.total ?? 0) : Math.max(piles.closed.length, closedCount - declinedLoaded),
+          closed: closedTabCount,
         }}
         group={group}
         choices={choices}
@@ -656,8 +851,9 @@ function TasksView({
         query={query}
         onQuery={setQuery}
         tight={tight}
-        // the button clears all of history: with a range on, its name would promise less than it does
-        onPurge={archiveTab && !who && !range && closedCount > 0 ? () => setPurgeAsk(true) : null}
+        // the button clears all of history: with a range on, its name would promise less than it does;
+        // it is the director's own history (`purge_closed_tasks`), never a department's
+        onPurge={archiveTab && whose === "mine" && !who && !range && closedCount > 0 ? () => setPurgeAsk(true) : null}
       />
 
       <ViewTransition update={SWITCH_SWAP} default="none">
@@ -683,6 +879,7 @@ function TasksView({
       {picked.size > 0 ? (
         <BulkBar
           count={marked.length}
+          reach={bulkReach}
           plan={plan}
           onNudge={bulkNudge}
           onExtend={() => acts.bulk.extend(plan.extend, bulkAnchor("extend"), unpick)}
@@ -692,6 +889,8 @@ function TasksView({
       ) : null}
 
       {archiveTab ? <LoadNote state={archiveLoad} failed="Архив не ответил: показаны только последние закрытые" now={now} onRetry={() => void archive.query.refetch()} /> : null}
+      {/* the departments' list behind rows already on screen: a failed refresh is said, never an empty table */}
+      {theirsLoad.kind === "stale" ? <LoadNote state={theirsLoad} failed="" now={now} onRetry={onTheirsRetry} /> : null}
       {!archiveTab && query.trim() ? <LoadNote state={loadStateOf(search.query)} failed="Поиск по архиву не ответил" now={now} onRetry={() => void search.query.refetch()} /> : null}
 
       {!archiveTab && (search.total ?? 0) > search.rows.length ? (
@@ -703,16 +902,16 @@ function TasksView({
         </p>
       ) : null}
 
-      {archiveTab && leftInArchive > 0 ? (
+      {archiveTab && leftInArchive + leftOfTheirs > 0 ? (
         <div className="flex justify-center">
           <Button
             variant="secondary"
             size="sm"
-            loading={archive.loadingMore}
-            onClick={() => void archive.more().catch(() => toast("Не получилось загрузить. Попробуйте ещё раз"))}
+            loading={archive.loadingMore || (leftOfTheirs > 0 && theirsBusy)}
+            onClick={() => void showMore().catch(() => toast("Не получилось загрузить. Попробуйте ещё раз"))}
             data-testid="desk-archive-more"
           >
-            Показать ещё · {leftInArchive}
+            Показать ещё · {leftInArchive + leftOfTheirs}
           </Button>
         </div>
       ) : null}

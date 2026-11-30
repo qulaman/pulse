@@ -27,7 +27,7 @@ import { queueOf, type DeskAction, type DeskItem, type DeskReason } from "@/lib/
 import { nearestDeadline } from "@/lib/tasks/grouping";
 import { useTaskActions, type TaskActions } from "@/lib/tasks/mutations";
 import { REASON_TONE, REASON_WORD } from "@/lib/tasks/overview";
-import { useMe, usePulseBoard, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { useMe, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNow } from "@/lib/useNow";
 
@@ -37,7 +37,9 @@ import { FailedScreen, LoadFailure, LoadNote } from "./LoadState";
 import { DraftMark, MoveRow } from "./RowMoves";
 import { pressTaskKey } from "./taskKeys";
 import { TaskEditForm } from "./TaskEditForm";
+import { TaskLineage } from "./TaskLineage";
 import { DeskReactions, EditTaskButton, focusReply, MORE_WORD, TaskAbout, TaskHead, TaskWaits } from "./TaskParts";
+import { useDeskOwnBoard } from "./useDeskDepartments";
 import { useDeskTask, type DeskTask } from "./useDeskTask";
 
 /**
@@ -124,7 +126,8 @@ export function InboxSkeleton() {
 export function InboxScreen() {
   useNamesKey();
   const me = useMe();
-  const board = usePulseBoard(me.data);
+  // the queue is the director's own lane, and a vacant branch's hand-in (`useDeskOwnBoard`, CONTRACT §4)
+  const { board, own } = useDeskOwnBoard(me.data);
   const load = loadStateOf(board);
   const retry = () => void board.refetch();
   // a start with no network pauses the query before this boundary hydrates: the first render stays the server's skeleton
@@ -132,7 +135,7 @@ export function InboxScreen() {
   if (!hydrated || me.isPending || !me.data || load.kind === "loading") return <InboxSkeleton />;
   // never «Всё разобрано» over a queue that did not come
   if (load.kind === "failed") return <FailedScreen title="Ждут вас" what="очередь решений" offline={load.offline} busy={board.isFetching} onRetry={retry} />;
-  return <InboxView me={me.data} board={board.data ?? []} load={load} onRetry={retry} />;
+  return <InboxView me={me.data} board={own ?? []} load={load} onRetry={retry} />;
 }
 
 function InboxView({ me, board, load, onRetry }: { me: Me; board: readonly BoardTask[]; load: LoadState; onRetry: () => void }) {
@@ -559,7 +562,14 @@ function InboxCard({
           </>
         ) : (
           <>
-            <TaskHead desk={desk} now={now} large scope={() => card.current} />
+            <TaskHead
+              desk={desk}
+              now={now}
+              large
+              scope={() => card.current}
+              // the director's task its head passed down: who does it, a click to the subtask (D-223)
+              lineage={desk.task ? <TaskLineage task={desk.task} now={now} onOpen={(id) => router.push(`/desk/tasks?id=${encodeURIComponent(id)}`)} /> : null}
+            />
             <TaskWaits desk={desk} now={now} onWords={() => focusReply(thread.current)} />
             <div className="tasks-keys">
               <StackKeys desk={desk} me={me} moves={moves} onPress={pressMove} pointsEnabled={pointsEnabled} />

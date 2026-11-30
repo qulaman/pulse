@@ -14,7 +14,8 @@ const BodySchema = z.strictObject({
  * whatever it queued for the morning to the team leaves with it. The RPC checks the role.
  */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director"],
+  // the head of a department runs the department's tasks too (D-222): `can_run_task()` in the RPC decides
+  ["director", "manager"],
   async ({ req, body, params }) => {
     const supabase = await userSupabase(req);
     const { data, error } = await supabase.rpc("send_task_now", {

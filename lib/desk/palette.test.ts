@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { commandHint, matchCommands, matchSections, matchTasks, taskLookup } from "./palette";
+import { commandHint, DEPARTMENTS_SECTION, matchCommands, matchSections, matchTasks, taskLookup } from "./palette";
 
 const sections = [
   { href: "/desk/today", label: "Сегодня" },
@@ -50,6 +50,13 @@ describe("matchSections", () => {
     expect(matchSections("объявления", renamed).map((s) => s.href)).toEqual(["/desk/ether"]);
   });
 
+  it("offers «Задачи → Отделы» by its words (D-224)", () => {
+    const withDepartments = [...sections, DEPARTMENTS_SECTION];
+    expect(matchSections("отделы", withDepartments).map((s) => s.href)).toEqual([DEPARTMENTS_SECTION.href]);
+    expect(matchSections("руковод", withDepartments).map((s) => s.href)).toEqual([DEPARTMENTS_SECTION.href]);
+    expect(matchSections("задачи", withDepartments).map((s) => s.href)).toEqual(["/desk/tasks", DEPARTMENTS_SECTION.href]);
+  });
+
   it("finds nothing in an order", () => {
     expect(matchSections("Ерлану смета до пятницы", sections)).toEqual([]);
     expect(matchSections("  ", sections)).toEqual([]);
@@ -71,6 +78,12 @@ describe("matchTasks", () => {
 
   it("needs two letters", () => {
     expect(matchTasks("с", tasks)).toEqual([]);
+  });
+
+  it("finds a department's task by its department too (D-224)", () => {
+    const sold = { ...task("t6", "Обзвон клиентов", "accepted", "Айгуль Сапарова", "2026-11-04T10:00:00Z"), department: "Продажи" };
+    expect(matchTasks("продажи", [...tasks, sold]).map((t) => t.id)).toEqual(["t6"]);
+    expect(matchTasks("обзвон", [...tasks, sold]).map((t) => t.id)).toEqual(["t6"]);
   });
 
   it("takes the server's word for what it found, and still ranks it", () => {

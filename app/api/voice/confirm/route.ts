@@ -4,6 +4,7 @@ import { z } from "zod";
 import { userSupabase, withAuth } from "@/lib/api/handler";
 import { apiError, apiOk, NO_ACCESS, rpcFailure, rpcResult } from "@/lib/api/respond";
 import { editDiff } from "@/lib/ai/edit-diff";
+import { MANAGER_TASKS_ONLY } from "@/lib/ai/manager-scope";
 import { EntitySchema, type Entity } from "@/lib/ai/schema";
 import { kickDeliveries } from "@/lib/push/send";
 
@@ -33,15 +34,16 @@ const BodySchema = z.strictObject({
   note_id: z.uuid().optional(),
 });
 
+/** The director's batch, and a head's — tasks for the people of the branch only (D-222). */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director"],
+  ["director", "manager"],
   async ({ req, body }) => {
     const parsed = body.parsed_entities as Entity[];
     const confirmed = body.confirmed_entities as Entity[];
     // The edit ratio metric of the pilot and the evals loop (D-35, AI.md §10).
     const { was_edited, edit_fields } = editDiff(parsed, confirmed);
 
-    // User's own client: confirm_voice_batch checks the director role itself.
+    // User's own client: confirm_voice_batch checks the role, the kinds and the branch itself.
     const supabase = await userSupabase(req);
 
     // A task only for somebody who still works here (D-142): the pickers never offer a dismissed
@@ -85,6 +87,10 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
           assignee_required: [400, "Не понял, кому задача — выберите исполнителя"],
           assignee_inactive: [400, "Этот сотрудник больше не работает — выберите другого"],
           event_time_required: [400, "Не понял, когда мероприятие — выберите время"],
+          // D-222, a head's batch; `forbidden_kind` before `forbidden`: the first word found wins
+          forbidden_kind: [403, MANAGER_TASKS_ONLY],
+          not_your_person: [403, "Этот человек не в вашем отделе"],
+          no_department: [403, "У вас пока нет отдела — задачи выдаёт директор"],
           forbidden: NO_ACCESS,
         },
         "confirm_voice_batch",

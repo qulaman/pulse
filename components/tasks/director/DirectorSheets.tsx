@@ -34,6 +34,7 @@ export function DirectorSheets({
   suggestedId,
   passTo,
   onNeedsDeadline,
+  onlyIds = null,
 }: {
   task: TaskWithPeople;
   open: DirectorSheetName | null;
@@ -50,6 +51,8 @@ export function DirectorSheets({
    * reassign, or of «Выдать снова» (D-139).
    */
   onNeedsDeadline?: (pass: PassTo, then: "passDeadline" | "reissueDeadline") => void;
+  /** Whom the task may go to: a head passes and gives again only inside the branch (D-222); absent — anybody. */
+  onlyIds?: ReadonlySet<string> | null;
 }) {
   const [note, setNote] = useState("");
   const now = new Date();
@@ -77,6 +80,7 @@ export function DirectorSheets({
         open={open === "reassign"}
         onClose={onClose}
         title="Кому передать?"
+        onlyIds={onlyIds}
         subject={task.title}
         hint="Задача уйдёт этому человеку как новая; прежний увидит «передана»"
         currentId={task.assignee_id}
@@ -129,6 +133,7 @@ export function DirectorSheets({
         open={open === "reissueTo"}
         onClose={onClose}
         title="Кому выдать?"
+        onlyIds={onlyIds}
         subject={task.title}
         hint="Уйдёт как новая задача; эта останется как есть"
         currentId={null}

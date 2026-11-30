@@ -12,7 +12,9 @@ import { MicButton, RecordingHint } from "@/components/desk/voice/MicButton";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { formatWhen } from "@/lib/desk/when";
 import { COMMAND_FIELD_ID } from "@/lib/desk/keys";
-import { commandHint, matchCommands, matchSections, matchTasks, taskLookup } from "@/lib/desk/palette";
+import { commandHint, DEPARTMENTS_SECTION, matchCommands, matchSections, matchTasks, taskLookup } from "@/lib/desk/palette";
+import { useDepartments } from "@/lib/people/org-queries";
+import { useEveryDepartmentTask } from "@/lib/tasks/department-queries";
 import { DESK_NAV, DESK_PROFILE, DESK_PROFILE_KEY } from "@/lib/desk/routes";
 import { suggestPeople, wordAtCaret } from "@/lib/desk/suggest";
 import { IN_FLIGHT, VOICE_KEY } from "@/lib/desk/voice";
@@ -43,7 +45,8 @@ type Row =
   | { kind: "pin"; person: Person }
   | { kind: "section"; href: string; label: string; key?: string }
   | { kind: "person"; person: Person }
-  | { kind: "task"; task: TaskWithPeople };
+  /** `department` — a department's task, named by its department (D-224) */
+  | { kind: "task"; task: TaskWithPeople; department: string | null };
 
 const GROUP: Record<Row["kind"], string> = { command: "Действия", pin: "Поручить", section: "Разделы", person: "Люди", task: "Задачи" };
 
@@ -117,6 +120,12 @@ export function CommandLine() {
   const people = usePeople(touched);
   const me = useMe().data;
   const sent = useSentTasks(touched ? me?.userId : undefined);
+  // the departments' tasks are found too, marked with their department (D-224); a company without
+  // departments reads nothing more
+  const departments = useDepartments(touched && me?.role === "director");
+  const departmentNames = useMemo(() => new Map((departments.data ?? []).map((one) => [one.id, one.name])), [departments.data]);
+  const theirs = useEveryDepartmentTask(touched && departmentNames.size > 0);
+  const sections = useMemo(() => (departmentNames.size > 0 ? [...SECTIONS, DEPARTMENTS_SECTION] : SECTIONS), [departmentNames.size]);
 
   useShortcuts("Строка поручения", [
     { keys: ["Ctrl K"], label: "Встать в строку" },
@@ -163,15 +172,23 @@ export function CommandLine() {
   const searched = useTaskSearch({ text: lookup.text, assignees: lookup.assignees, enabled: touched && focused && !pin });
   const tasks = useMemo(() => {
     // a loaded list's own copy wins
-    const byId = new Map([...searched.rows, ...(sent.data ?? [])].map((task) => [task.id, task]));
+    const byId = new Map([...searched.rows, ...(theirs.data ?? []), ...(sent.data ?? [])].map((task) => [task.id, task]));
     return {
       byId,
-      // the palette matches the assignee's name too: «смета ерлан»
-      plain: [...byId.values()].map((task) => ({ id: task.id, title: task.title, status: task.status, assignee: task.assignee?.full_name ?? null, deadline: task.deadline, created_at: task.created_at })),
+      // the palette matches the assignee's name too: «смета ерлан», and a department's name: «продажи»
+      plain: [...byId.values()].map((task) => ({
+        id: task.id,
+        title: task.title,
+        status: task.status,
+        assignee: task.assignee?.full_name ?? null,
+        deadline: task.deadline,
+        created_at: task.created_at,
+        department: task.department_id ? (departmentNames.get(task.department_id) ?? null) : null,
+      })),
       // hits of an older text stand under the new words only in the list of known tasks, not as hits
       found: new Set(searched.stale ? [] : searched.rows.map((task) => task.id)),
     };
-  }, [sent.data, searched.rows, searched.stale]);
+  }, [sent.data, theirs.data, searched.rows, searched.stale, departmentNames]);
 
   // who the word under the caret may be — only while no one is pinned yet
   const at = pin ? null : wordAtCaret(value, caret);
@@ -180,7 +197,7 @@ export function CommandLine() {
     if (!query) return [];
     const offers = at ? suggestPeople(team, at.word) : [];
     const offered = new Set(offers.map((person) => person.id));
-    const sections = matchSections(query, SECTIONS);
+    const places = matchSections(query, sections);
     const others = searchPeople(team, query, 3).filter((person) => !offered.has(person.id));
     const found = matchTasks(query, tasks.plain, 5, tasks.found).flatMap((hit) => {
       const task = tasks.byId.get(hit.id);
@@ -198,11 +215,11 @@ export function CommandLine() {
     return [
       ...commands,
       ...(pinning ? offers : []).map((person): Row => ({ kind: "pin", person })),
-      ...sections.map((section): Row => ({ kind: "section", ...section })),
+      ...places.map((section): Row => ({ kind: "section", ...section })),
       ...others.map((person): Row => ({ kind: "person", person })),
-      ...found.map((task): Row => ({ kind: "task", task })),
+      ...found.map((task): Row => ({ kind: "task", task, department: task.department_id ? (departmentNames.get(task.department_id) ?? "Отдел") : null })),
     ];
-  }, [at, query, team, tasks]);
+  }, [at, query, team, tasks, sections, departmentNames]);
   const pins = rows.filter((row) => row.kind === "pin").length;
   const open = focused && rows.length > 0 && dismissed !== value;
   // a move named in short words is picked by itself; the arrows take over (-2: nothing, on purpose)
@@ -235,7 +252,8 @@ export function CommandLine() {
     else if (row.kind === "pin" && !alt) pinPerson(row.person);
     else if (row.kind === "pin" || row.kind === "person") go(`/desk/team/${row.person.id}`);
     else if (row.kind === "section") go(row.href);
-    else go(`/desk/tasks?id=${row.task.id}`);
+    // a department's task opens in its lane, where its row stands (its group opens for it)
+    else go(`/desk/tasks?id=${row.task.id}${row.department ? "&whose=departments" : ""}`);
   };
 
   const working = WORKING.has(stage);
@@ -490,7 +508,7 @@ function RowBody({ row }: { row: Row }) {
     // a task handed over is «передана», as in «Задачи» and on the person's card
     const closedWord = task.status === "revoked" && task.passed_to ? "передана" : "закрыта";
     const when = closed && task.closed_at ? `${closedWord} ${formatWhen(task.closed_at)}` : task.deadline ? `до ${formatWhen(task.deadline)}` : null;
-    const sub = [task.assignee?.full_name ? shortName(task.assignee.full_name) : null, when].filter(Boolean).join(" · ");
+    const sub = [row.department, task.assignee?.full_name ? shortName(task.assignee.full_name) : null, when].filter(Boolean).join(" · ");
     return (
       <>
         <StatusGlyph status={task.status} size={16} />

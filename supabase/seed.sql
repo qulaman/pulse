@@ -67,31 +67,50 @@ where u.email like '%@demo.local';
 -- Profiles: director, manager, shopkeeper, tv kiosk + 4 employees.
 -- Two "Ерлан" with colliding aliases are the name-matcher fixture.
 -- ---------------------------------------------------------------------------
-insert into profiles (id, company_id, full_name, role, "position", aliases, manager_id, availability) values
+-- profiles.manager_id is read by nobody (D-221): the seed leaves it empty
+insert into profiles (id, company_id, full_name, role, "position", aliases, availability) values
   ('10000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111',
-   'Директор Демо', 'director', 'Директор', '{"Директор"}', null, 'active'),
+   'Директор Демо', 'director', 'Директор', '{"Директор"}', 'active'),
   ('10000000-0000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111',
-   'Динара Ахметова', 'manager', 'Руководитель отдела', '{"Динара"}', null, 'active'),
+   'Динара Ахметова', 'manager', 'Руководитель отдела', '{"Динара"}', 'active'),
   ('10000000-0000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111',
-   'Тимур Салимов', 'shopkeeper', 'Кладовщик', '{"Тимур"}', null, 'active'),
+   'Тимур Салимов', 'shopkeeper', 'Кладовщик', '{"Тимур"}', 'active'),
   ('10000000-0000-0000-0000-000000000004', '11111111-1111-1111-1111-111111111111',
-   'TV Kiosk', 'tv', null, '{}', null, 'active'),
+   'TV Kiosk', 'tv', null, '{}', 'active'),
   ('10000000-0000-0000-0000-000000000005', '11111111-1111-1111-1111-111111111111',
-   'Ерлан Байжанов', 'employee', 'Менеджер', '{"Ерлан","Ерлан Б."}', null, 'active'),
+   'Ерлан Байжанов', 'employee', 'Менеджер', '{"Ерлан","Ерлан Б."}', 'active'),
   ('10000000-0000-0000-0000-000000000006', '11111111-1111-1111-1111-111111111111',
-   'Ерлан Досов', 'employee', 'Менеджер', '{"Ерлан","Ерлан Д."}', null, 'active'),
+   'Ерлан Досов', 'employee', 'Менеджер', '{"Ерлан","Ерлан Д."}', 'active'),
   ('10000000-0000-0000-0000-000000000007', '11111111-1111-1111-1111-111111111111',
-   'Марат Оспанов', 'employee', 'Специалист', '{"Марат"}',
-   '10000000-0000-0000-0000-000000000002', 'active'),
+   'Марат Оспанов', 'employee', 'Специалист', '{"Марат"}', 'active'),
   ('10000000-0000-0000-0000-000000000008', '11111111-1111-1111-1111-111111111111',
-   'Айгуль Сапарова', 'employee', 'Специалист', '{"Айгуль"}', null, 'vacation'),
+   'Айгуль Сапарова', 'employee', 'Специалист', '{"Айгуль"}', 'vacation'),
   ('10000000-0000-0000-0000-000000000009', '11111111-1111-1111-1111-111111111111',
-   'ТЕСТ', 'director', 'Тестовый директор', '{"Тест"}', null, 'active');
+   'ТЕСТ', 'director', 'Тестовый директор', '{"Тест"}', 'active');
 
 -- The owner's test login: test@demo.local (a local seed only, never prod). The smokes take the
 -- dev base's demo passwords from .env.local, not from here (scripts/lib/demo-password.ts).
 update auth.users set encrypted_password = crypt('1', gen_salt('bf'))
  where id = '10000000-0000-0000-0000-000000000009';
+
+-- ---------------------------------------------------------------------------
+-- Departments (D-221): «Продажи» — Динара leads it, Марат is in it (the manager link the RLS case
+-- of 001_rls_tasks reads); «Склад» has no head — the «Без руководителя» state — with Тимур and
+-- Айгуль. No second manager: the seed's employees keep their roles, the pgTAP suite leans on them.
+-- The seed runs after the migrations: their data step found nobody, these rows are the structure
+-- ---------------------------------------------------------------------------
+insert into departments (id, company_id, name, head_id, parent_id) values
+  ('15000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111',
+   'Продажи', '10000000-0000-0000-0000-000000000002', null),
+  ('15000000-0000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111',
+   'Склад', null, null);
+
+update profiles p set department_id = x.dep
+  from (values ('10000000-0000-0000-0000-000000000002'::uuid, '15000000-0000-0000-0000-000000000001'::uuid),
+               ('10000000-0000-0000-0000-000000000007'::uuid, '15000000-0000-0000-0000-000000000001'::uuid),
+               ('10000000-0000-0000-0000-000000000003'::uuid, '15000000-0000-0000-0000-000000000002'::uuid),
+               ('10000000-0000-0000-0000-000000000008'::uuid, '15000000-0000-0000-0000-000000000002'::uuid)) x(id, dep)
+ where p.id = x.id;
 
 -- ---------------------------------------------------------------------------
 -- Tasks: one per enum status, one group_id pair, one overdue, one open question.

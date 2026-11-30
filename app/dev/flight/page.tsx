@@ -27,6 +27,8 @@ function task(id: string, status: TaskStatus, title: string, body: string | null
     author_id: "director",
     assignee_id: "me",
     parent_task_id: null,
+    delegated_from: null,
+    department_id: null,
     passed_to: null,
     group_id: null,
     title,

@@ -21,7 +21,8 @@ const BodySchema = z.strictObject({
  * The new person may get a new deadline and a word; the old holder hears «передана» (D-128).
  */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director"],
+  // the head of a department runs the department's tasks too (D-222): `can_run_task()` in the RPC decides
+  ["director", "manager"],
   async ({ req, body, params }) => {
     const taskId = params.id;
     const supabase = await userSupabase(req);
@@ -43,6 +44,8 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
           task_not_found: NO_TASK,
           assignee_not_found: NO_PERSON,
           same_assignee: [409, "Это тот же человек"],
+          // a head passes a department's task only inside the branch (D-222)
+          not_your_person: [403, "Этот человек не в вашем отделе"],
           bad_deadline: BAD_DEADLINE,
           forbidden: NO_ACCESS,
           invalid_transition: STATUS_MOVED,

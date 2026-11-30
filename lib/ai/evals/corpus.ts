@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import type { DepartmentRef } from "../departments";
 import type { ParserKind } from "../kinds/names";
 import type { RosterUser } from "../../matchName";
 import type { EvalCase, FixtureId } from "./score";
@@ -18,6 +19,8 @@ export const CORPUS_ROSTER_FILE = "tests/stt/roster.json";
 export interface Corpus {
   cases: EvalCase[];
   roster: RosterUser[];
+  /** The demo company's departments (D-225), heads by the same ids as the roster; every case runs with them. */
+  departments: DepartmentRef[];
   fixtureId: FixtureId;
   /** Changes with any case or roster edit — a run on an old corpus is not this corpus's run. */
   hash: string;
@@ -53,12 +56,18 @@ function readCorpus(root: string, options: { demoIds?: boolean }): Corpus {
     .map((line) => JSON.parse(line) as EvalCase);
 
   const back = new Map<string, string>();
-  const raw = JSON.parse(rosterText) as { users: { id: string; full_name: string; aliases: string[] }[] };
+  const forth = new Map<string, string>();
+  const raw = JSON.parse(rosterText) as {
+    users: { id: string; full_name: string; aliases: string[] }[];
+    departments?: DepartmentRef[];
+  };
   const roster = raw.users.map((u, index) => {
     const id = options.demoIds ? u.id : `10000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
     back.set(id, u.id);
+    forth.set(u.id, id);
     return { ...u, id, is_active: true };
   });
+  const departments = (raw.departments ?? []).map((d) => ({ ...d, head_id: d.head_id ? (forth.get(d.head_id) ?? d.head_id) : null }));
 
   const hash = createHash("sha256")
     .update(casesText.replace(/\r\n?/g, "\n"))
@@ -66,7 +75,7 @@ function readCorpus(root: string, options: { demoIds?: boolean }): Corpus {
     .update(rosterText.replace(/\r\n?/g, "\n"))
     .digest("hex");
 
-  return { cases, roster, fixtureId: (id) => back.get(id) ?? id, hash };
+  return { cases, roster, departments, fixtureId: (id) => back.get(id) ?? id, hash };
 }
 
 /**

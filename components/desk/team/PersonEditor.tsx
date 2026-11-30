@@ -7,9 +7,12 @@ import type { FormEvent, ReactNode } from "react";
 import { Dialog } from "@/components/desk/ui/Dialog";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { Select, SegmentTabs } from "@/components/desk/ui/Toolbar";
+import { hasDepartment } from "@/components/people/PersonForm";
 import { Button } from "@/components/ui/Button";
 import { initialAlias } from "@/lib/people/aliases";
 import type { PhotoDraft } from "@/lib/people/card-queries";
+import { bossOf, departmentOptions, departmentPath, headedBy } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
 import { generatePassword } from "@/lib/people/password";
 import { AVAILABILITY_LABEL, ROLE_ABOUT, ROLE_LABEL, type Availability, type Person, type Role } from "@/lib/people/queries";
 import type { PersonField } from "@/lib/people/validate";
@@ -34,12 +37,72 @@ function namesakeHint(fullName: string, namesakes: readonly string[]): string {
     : `Тёзка: ${namesakes.join(", ")}. Инициал («${mine ?? "Имя Ф."}») отличает их в речи`;
 }
 
-/** A person who works with the team, not the director at the top or the wall (PersonForm's rule). */
-function hasManager(role: Role): boolean {
-  return role !== "director" && role !== "tv";
-}
-
 type Field = PersonField;
+
+/**
+ * «Отдел» of the desk card (D-221): the department chosen in the desk's own list, nested ones by
+ * their path, «Без отдела» first; under it, read only, whom the person answers to — the head of the
+ * department, or the director. A head keeps the department they head: another head is set in
+ * «Структура», and the row says so with the way there.
+ */
+function DepartmentRows({ id, personId, value, role, roster, onChange }: { id: string; personId?: string; value: string | null; role: Role; roster: Person[]; onChange: (departmentId: string | null) => void }) {
+  const departments = useDepartments();
+  const list = departments.data;
+  if (!list) {
+    return (
+      <FormRow label="Отдел" align="text">
+        <span className="text-muted" data-testid="person-department-wait">
+          {departments.isError ? "Отделы не загрузились — поле появится, когда связь вернётся" : "Загружаю отделы…"}
+        </span>
+      </FormRow>
+    );
+  }
+  const led = personId ? headedBy(personId, list) : null;
+  if (led) {
+    return (
+      <FormRow
+        label="Отдел"
+        align="text"
+        hint={
+          role === "manager" ? (
+            <>
+              Руководителя отдела меняют в{" "}
+              <Link href="/desk/team?view=structure" className="underline underline-offset-2 hover:text-text">
+                «Структуре»
+              </Link>
+            </>
+          ) : (
+            <span style={{ color: "var(--warn)" }}>После сохранения отдел «{led.name}» останется без руководителя</span>
+          )
+        }
+      >
+        <span className="text-[14px] leading-5" data-testid="person-department-head">
+          Ведёт отдел «{departmentPath(led, list)}»
+        </span>
+      </FormRow>
+    );
+  }
+  const boss = bossOf({ id: personId ?? "", department_id: value }, roster, list);
+  return (
+    <>
+      <FormRow label="Отдел" htmlFor={id} hint={list.length === 0 ? "Отделов пока нет — их заводят в «Структуре»" : undefined}>
+        <Select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} className="w-full max-w-[280px]" data-testid="person-department">
+          <option value="">Без отдела</option>
+          {departmentOptions(list).map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </FormRow>
+      <FormRow label="Подчиняется" align="text">
+        <span className="text-[14px] leading-5" data-testid="person-boss">
+          {boss ? boss.full_name : <span className="text-muted">директору</span>}
+        </span>
+      </FormRow>
+    </>
+  );
+}
 
 /** What the form holds right now — for a picture of the card being made beside it (`preview`). */
 export type EditorView = {
@@ -72,8 +135,9 @@ function Plane({ step, title, done, hint, children }: { step: number; title: str
 /**
  * The person's card as the director or the secretary fills it in on the desk (D-104, D-154
  * wave 3): the phone's draft (`draftOf` / `patchOf` in PersonForm) laid out for a mouse and the
- * keys — the label on the left, the control on the right; the role and the manager as dropdowns
- * with the role's meaning under it, the availability as segments, the spoken forms as chips. A
+ * keys — the label on the left, the control on the right; the role and the department as dropdowns
+ * with the role's meaning and whom the person answers to under them (D-221), the availability as
+ * segments, the spoken forms as chips. A
  * problem is said under its field. Ctrl+S (or Ctrl+Enter) saves, Esc cancels — and asks first
  * when something is typed (D-160: a second Esc dropped a whole form without a word). While it is
  * unsaved the form says so, and leaving asks «Сохранить / Не сохранять / Остаться»; a way out
@@ -89,9 +153,9 @@ export function PersonEditor({
   draftKey,
   photoUrl = null,
   mode,
+  personId,
   roles,
   lockedRole,
-  managers,
   roster,
   everyone,
   pending,
@@ -105,11 +169,12 @@ export function PersonEditor({
   /** The photo on the card now. */
   photoUrl?: string | null;
   mode: "create" | "edit";
+  /** Whose card: a head of a department keeps it here (D-221); undefined — a new person. */
+  personId?: string;
   roles: Role[];
-  /** Why role and manager cannot change here — then they are shown, not offered. */
+  /** Why role and department cannot change here — then they are shown, not offered. */
   lockedRole?: string;
-  managers: Person[];
-  /** Everyone else on the roster — spoken forms are suggested against it (D-54). */
+  /** Everyone else on the roster — spoken forms are suggested against it (D-54), the head is read from it. */
   roster: Person[];
   /** Creating: everybody the new card may already be, those who left too — the double is said before «Добавить». */
   everyone?: Person[];
@@ -211,7 +276,8 @@ export function PersonEditor({
           disabled={roles.length < 2}
           onChange={(e) => {
             const role = e.target.value as Role;
-            set({ role, manager_id: hasManager(role) ? draft.manager_id : null });
+            // a director and the wall belong to no department (a head made director is refused: `head_stays`)
+            set({ role, department_id: hasDepartment(role) ? draft.department_id : null });
           }}
           className="w-full max-w-[280px]"
           data-testid="person-role"
@@ -223,17 +289,8 @@ export function PersonEditor({
           ))}
         </Select>
       </FormRow>
-      {hasManager(draft.role) ? (
-        <FormRow label="Подчиняется" htmlFor={ids.manager} hint="Тот, кому человек подчиняется, видит его задачи">
-          <Select id={ids.manager} value={draft.manager_id ?? ""} onChange={(e) => set({ manager_id: e.target.value || null })} className="w-full max-w-[280px]">
-            <option value="">Никому</option>
-            {managers.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.full_name}
-              </option>
-            ))}
-          </Select>
-        </FormRow>
+      {hasDepartment(draft.role) ? (
+        <DepartmentRows id={ids.department} personId={personId} value={draft.department_id} role={draft.role} roster={roster} onChange={(department_id) => set({ department_id })} />
       ) : null}
     </>
   );

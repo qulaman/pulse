@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { bossText } from "@/lib/tasks/issued";
 import { passedWord, untilWords } from "@/lib/tasks/lifecycle";
 import { spokenOf, TEXT } from "@/lib/tasks/status-text";
 import { TONE_VAR, type Tone } from "@/lib/tasks/tone";
@@ -32,23 +33,41 @@ export function Note({ tone, icon, children, className = "" }: { tone: Tone; ico
 }
 
 /** A recalled task: who took it over (D-128), or that it was taken back. */
-export function RevokedNote({ task, className }: { task: { passed_to: string | null; passed?: { full_name: string } | null }; className?: string }) {
+export function RevokedNote({
+  task,
+  className,
+}: {
+  /** `department_id` — a department's task was taken back by its head, not the director (D-222) */
+  task: { passed_to: string | null; passed?: { full_name: string } | null; department_id?: string | null };
+  className?: string;
+}) {
   return task.passed_to ? (
     <Note tone="muted" icon={<Icon name="swap" size={15} />} className={className}>
       {passedWord(task.passed?.full_name)}
     </Note>
   ) : (
     <Note tone="muted" icon={<Icon name="undo" size={15} />} className={className}>
-      {TEXT.revoked}
+      {bossText(TEXT.revoked, task.department_id !== undefined ? { department_id: task.department_id } : null)}
     </Note>
   );
 }
 
 /** The employee's own request for another deadline, still waiting for the director (D-128). */
-export function TimeRequestNote({ proposed, now, className }: { proposed: string; now: Date; className?: string }) {
+export function TimeRequestNote({
+  proposed,
+  now,
+  className,
+  boss = null,
+}: {
+  proposed: string;
+  now: Date;
+  className?: string;
+  /** the task: a department's request for time waits for its head (D-222) */
+  boss?: { department_id: string | null } | null;
+}) {
   return (
     <Note tone="warn" icon={<Icon name="clock" size={15} />} className={className}>
-      Просите срок {untilWords(proposed, now)} · ждёт ответа директора
+      {bossText(`Просите срок ${untilWords(proposed, now)} · ждёт ответа директора`, boss)}
     </Note>
   );
 }
@@ -57,13 +76,23 @@ export function TimeRequestNote({ proposed, now, className }: { proposed: string
  * «Что сказал директор» behind a tap: the recording's words, quoted. The whole row is the
  * finger's target (44 px, D-173), its words keep their size. Nothing for a typed order (`spokenOf`).
  */
-export function TranscriptSpoiler({ task, className = "" }: { task: { title: string; source_transcript: string | null }; className?: string }) {
+export function TranscriptSpoiler({
+  task,
+  className = "",
+}: {
+  /**
+   * `department_id`, `delegated_from` — who said the words (D-222, D-223): a head's own voice order is
+   * the head's words; a subtask passed down carries the director's recording and stays «директор».
+   */
+  task: { title: string; source_transcript: string | null; department_id?: string | null; delegated_from?: string | null };
+  className?: string;
+}) {
   if (!spokenOf(task)) return null;
   return (
     <details className={`group mt-1 ${className}`}>
       <summary className="-mx-1.5 flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-[10px] px-1.5 text-[13px] leading-4 text-muted transition-colors duration-[120ms] active:bg-white/[0.04] [&::-webkit-details-marker]:hidden">
         <Icon name="quote" size={14} />
-        {TEXT.transcriptSpoiler}
+        {task.delegated_from ? TEXT.transcriptSpoiler : bossText(TEXT.transcriptSpoiler, task.department_id !== undefined ? { department_id: task.department_id } : null)}
         <span aria-hidden className="ml-auto transition-transform duration-[120ms] group-open:rotate-180">
           ▾
         </span>

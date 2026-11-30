@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { RoleScope } from "@/components/RoleScope";
 import { TabBar } from "@/components/TabBar";
+import { KeptPhrases } from "@/components/voice/KeptPhrases";
 import { AuthError, getSessionProfile, homeForRole } from "@/lib/auth";
 import { loadBrand } from "@/lib/brand";
 import { tabScope } from "@/lib/lab/access";
@@ -29,6 +30,9 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
     <div className="app-shell flex min-h-dvh flex-col">
       <AppHeader fullName={profile.fullName} companyId={profile.companyId} pointsFor={pointsEnabled ? profile.userId : undefined} />
       <RoleScope {...scope} me={profile}>{children}</RoleScope>
+      {/* a head gives tasks by voice from Пульс (D-222): a phrase said without network waits on the
+          phone and goes by itself, as the director's does (D-130) */}
+      {profile.role === "manager" ? <KeptPhrases home="/feed" /> : null}
       <TabBar {...scope} />
     </div>
   );

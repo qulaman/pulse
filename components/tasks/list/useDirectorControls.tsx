@@ -17,8 +17,11 @@ import { peopleQuery } from "@/lib/people/queries";
 import { useRecurrenceRules, useUpdateRule } from "@/lib/recurrence/queries";
 import type { DeskAction } from "@/lib/tasks/reasons";
 import { reassignNeedsDeadline, untilWords, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
+import { approveSendsUp, SENT_UP } from "@/lib/tasks/head-view";
+import { bossText } from "@/lib/tasks/issued";
+import { cachedTask } from "@/lib/tasks/task-cache";
 import type { TaskActions } from "@/lib/tasks/mutations";
-import type { TaskWithPeople } from "@/lib/tasks/queries";
+import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 
 import { ACTION_ICON, ACTION_LABEL, allActionsFor } from "./DirectorTaskCard";
 
@@ -62,6 +65,8 @@ export function useDirectorControls({
   now,
   onThread = true,
   afterRemove,
+  viewer = null,
+  onlyIds = null,
 }: {
   base: TaskActions;
   companyId: string;
@@ -78,6 +83,14 @@ export function useDirectorControls({
   onThread?: boolean;
   /** after «Удалить» — the task's own screen has nothing left to show */
   afterRemove?: () => void;
+  /**
+   * Who presses the keys, when it is not the director (D-222): a head runs the department's tasks
+   * with the same keys but «Удалить» (`delete_task` stays the director's), and the head's accept of
+   * their own subtask sends their task up to the director (D-223). Absent — the director, as always.
+   */
+  viewer?: Pick<Me, "userId" | "role"> | null;
+  /** Whom «Передать» and «Выдать снова» may give the task to (the head's branch); absent — anybody. */
+  onlyIds?: ReadonlySet<string> | null;
 }): {
   actions: TaskActions;
   press: (action: DeskAction, task: TaskWithPeople) => void;
@@ -122,6 +135,15 @@ export function useDirectorControls({
     switch (action) {
       case "approve":
         haptic(15);
+        // the subtask of a task the accepting head holds: the same call sends it up (D-223) — to the
+        // director, or to the head above when the task above is a department's own
+        if (viewer && task.delegated_from) {
+          const above = cachedTask(queryClient, task.delegated_from);
+          if (approveSendsUp(task, viewer, above)) {
+            actions.transition({ taskId: task.id, toStatus: "done", undo: bossText(SENT_UP, above), alsoMove: { taskId: task.delegated_from, status: "pending_review" } });
+            return;
+          }
+        }
         actions.transition({ taskId: task.id, toStatus: "done" });
         return;
       case "grant":
@@ -233,8 +255,10 @@ export function useDirectorControls({
     ? { request: Boolean(requestOf(sheetTask.id)), suggestion: Boolean(sheetTask.status === "declined" && suggestionOf(sheetTask.id)) }
     : {};
   const shown = sheet?.name === "more" ? (sheet.shown ?? []) : [];
+  // «Удалить» is the director's alone (D-222): a head's «Все действия» never offers it
+  const canRemove = !viewer || viewer.role === "director";
   const choices: DeskAction[] = sheetTask
-    ? [...allActionsFor(sheetTask, flags).filter((action) => !shown.includes(action)), ...(onThread ? (["open"] as const) : [])]
+    ? [...allActionsFor(sheetTask, flags).filter((action) => !shown.includes(action) && (canRemove || action !== "remove")), ...(onThread ? (["open"] as const) : [])]
     : [];
   const sheetRule = sheetTask?.recurrence_rule_id ? (rules.data?.find((rule) => rule.id === sheetTask.recurrence_rule_id) ?? null) : null;
 
@@ -248,6 +272,7 @@ export function useDirectorControls({
         afterRemove={afterRemove}
         suggestedId={sheetTask.status === "declined" ? (suggestionOf(sheetTask.id)?.id ?? null) : null}
         passTo={sheet?.passTo ?? null}
+        onlyIds={onlyIds}
         onNeedsDeadline={(passTo, then) => {
           const taskId = sheetTask.id;
           // the picker leaves first, «Срок для …» slides in after it

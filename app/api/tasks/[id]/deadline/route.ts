@@ -17,7 +17,8 @@ const BodySchema = z.strictObject({
  * 7); a task held for later takes it quietly, a time behind is refused, the same date writes nothing.
  */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director"],
+  // the head of a department runs the department's tasks too (D-222): `can_run_task()` in the RPC decides
+  ["director", "manager"],
   async ({ req, body, params }) => {
     const taskId = params.id;
     const supabase = await userSupabase(req);

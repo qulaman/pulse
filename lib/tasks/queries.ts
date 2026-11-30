@@ -5,7 +5,9 @@ import { create } from "zustand";
 
 import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { warmRecurrenceRules } from "@/lib/recurrence/queries";
+import { useMyBranch } from "@/lib/people/org-queries";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import { useHeadDecisionCount } from "./department-queries";
 import { myMoveFilter } from "./my-move";
 import { CLOSED_PAGE, CLOSED_STATUSES, TASK_SELECT, taskKeys, useTaskDeletes, type Me, type TaskRow, type TaskWithPeople } from "./query-core";
 import { isOverdue } from "./status-text";
@@ -35,6 +37,7 @@ export {
   markBoardRead,
   pruneClosed,
   useDirectorInbox,
+  useOwnBoard,
   usePulseBoard,
   type DeclinedTask,
   type DirectorInbox,
@@ -124,7 +127,13 @@ export function useMyTasks(userId: string | undefined) {
 export function useFreshTaskCount(userId: string | undefined) {
   const key = taskKeys.fresh(userId ?? "");
   useRealtimeInvalidate({ table: "tasks", event: "DELETE" }, key, Boolean(userId));
-  return useRealtimeQuery<number, TaskRow>({
+  // a head's number adds the department's work waiting for their decision (D-224) — the same sum as
+  // `/api/push/badge`; for anybody else the second read is never made
+  const me = useMe();
+  const head = Boolean(userId) && me.data?.role === "manager";
+  const { reach } = useMyBranch(userId, head);
+  const decisions = useHeadDecisionCount(userId, reach, head);
+  const own = useRealtimeQuery<number, TaskRow>({
     queryKey: key,
     queryFn: async () => {
       const supabase = createBrowserSupabase();
@@ -139,6 +148,8 @@ export function useFreshTaskCount(userId: string | undefined) {
     channel: { table: "tasks", filter: userId ? `assignee_id=eq.${userId}` : undefined },
     enabled: Boolean(userId),
   });
+  if (!head || own.data === undefined) return own;
+  return { ...own, data: own.data + (decisions.data ?? 0) } as typeof own;
 }
 
 /** A guard, not a page: no director holds this many open orders — the list stays whole. */

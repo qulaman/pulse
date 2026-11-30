@@ -1,0 +1,506 @@
+/* ==========================================================================================
+   «Структура» of «Команда» (D-221, components/desk/team/TeamStructure.tsx): who answers to whom,
+   a pyramid top down. The director in the middle on top; a line down to a bar, from the bar the
+   departments of the top level in a row of equal columns, the trunk on through a gap to the next
+   row; «Без отдела» dashed, last. A department's own departments hang under it by the same rule,
+   and a column too narrow for two stacks them on a line at the left. The geometry is
+   lib/desk/pyramid.ts: the screen gives the bars, the trunk and the column width in px. Lines are
+   quiet — the ruler's hairline, no glow (D-214). The open person's card is the grid's own
+   (team.css), the whole width under the row.
+   ========================================================================================== */
+
+html[data-surface="desk"] {
+  .org {
+    --tree: var(--line, var(--border));
+    /* the stacked line: where a node's first line sits, the elbow meets it */
+    --elbow: 36px;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  /* ---- the facts and the moves over the tree ---- */
+  .org-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    margin-bottom: 16px;
+  }
+  .org-top-facts {
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .org-top-moves {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .org-warn {
+    color: var(--warn);
+  }
+  .org-note {
+    max-width: 640px;
+    margin: 0 auto 16px;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  /* ---- the director on top, in the middle ---- */
+  .org-apex {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    .team-card-slot {
+      align-self: stretch;
+    }
+  }
+  .org-top {
+    display: flex;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--raise, var(--surface));
+    box-shadow: 0 0 0 1px var(--rule, var(--border)), var(--lift, 0 0 #0000);
+  }
+  .org-top-person {
+    padding: 4px 14px 4px 4px;
+  }
+  .org-top-name {
+    max-width: 280px;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ---- the pyramid: a stem, then rows — a bar over each, a drop to each column, the trunk on ---- */
+  .org-pyramid {
+    position: relative;
+    min-width: 0;
+  }
+  .org-stem {
+    display: block;
+    width: 0;
+    margin: 0 auto;
+    border-left: 1px solid var(--tree);
+  }
+  .org-row {
+    position: relative;
+    padding: 20px 0 16px;
+  }
+  .org-row:last-child {
+    padding-bottom: 0;
+  }
+  .org-hline {
+    position: absolute;
+    top: 0;
+    height: 0;
+    border-top: 1px solid var(--tree);
+  }
+  .org-vline {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid var(--tree);
+  }
+  .org-row-cols {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    align-items: start;
+    justify-content: center;
+    column-gap: 16px;
+  }
+  .org-col {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: -20px;
+      left: 50%;
+      height: 20px;
+      border-left: 1px solid var(--tree);
+    }
+  }
+  /* the card under the row lies over the trunk that goes on behind it */
+  .org-row > .org-card-slot {
+    position: relative;
+    z-index: 2;
+    margin-top: 8px;
+  }
+
+  /* ---- the stacked line, in a column too narrow for two: a rail down, an elbow to each ---- */
+  .org-level {
+    position: relative;
+    margin: 0 0 0 12px;
+    padding: 0 0 0 24px;
+    list-style: none;
+  }
+  .org-branch {
+    position: relative;
+    min-width: 0;
+    padding-top: 12px;
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -14px;
+      border-left: 1px solid var(--tree);
+    }
+    &:last-child::before {
+      bottom: auto;
+      height: var(--elbow);
+    }
+    &::after {
+      content: "";
+      position: absolute;
+      top: var(--elbow);
+      left: -14px;
+      width: 14px;
+      border-top: 1px solid var(--tree);
+    }
+  }
+
+  /* ---- a department ---- */
+  .org-node {
+    position: relative;
+    min-width: 0;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--raise, var(--surface));
+    box-shadow: 0 0 0 1px var(--rule, var(--border)), var(--lift, 0 0 #0000);
+
+    /* nobody heads it: the hairline takes the colour of attention, as its words do */
+    &[data-vacant] {
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 42%, transparent), var(--lift, 0 0 #0000);
+    }
+    /* made a moment ago, its id still on the way */
+    &[data-pending] {
+      opacity: 0.7;
+    }
+  }
+  .org-loose {
+    border: 1px dashed var(--tree);
+    background: var(--page, transparent);
+    box-shadow: none;
+  }
+  .org-node-head {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .org-fold {
+    display: inline-flex;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: var(--text-muted);
+    transition:
+      background-color 140ms linear,
+      color 140ms linear;
+
+    &:hover {
+      background: var(--hover);
+      color: var(--text);
+      transition-duration: 0ms;
+    }
+    svg {
+      transition: rotate 200ms var(--ease-snap, ease-out);
+    }
+  }
+  .org-node[data-shut] .org-fold svg {
+    rotate: -90deg;
+  }
+  .org-node-title {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    padding-top: 2px;
+  }
+  .org-node-name {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .org-node-count {
+    color: var(--text);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .org-node-more {
+    display: inline-flex;
+    flex-shrink: 0;
+    margin: -4px -4px 0 auto;
+  }
+  .org-node-headline {
+    display: flex;
+    min-width: 0;
+    min-height: 32px;
+    align-items: center;
+    margin-top: 8px;
+  }
+
+  /* ---- the head: a circle and a name on a quiet plate ---- */
+  .org-head {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 12px 2px 2px;
+    border-radius: 9999px;
+    background: var(--surface-2);
+    text-align: left;
+    transition:
+      box-shadow 140ms linear,
+      background-color 140ms linear;
+
+    &:hover {
+      background: var(--selected, var(--surface-2));
+      transition-duration: 0ms;
+    }
+    &[data-chosen] {
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+    }
+    &[data-open] {
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+    .team-face {
+      box-shadow:
+        0 0 0 2px var(--surface-2),
+        0 0 0 4px var(--ring, transparent);
+    }
+  }
+  .org-head-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .org-head-role {
+    flex-shrink: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .org-vacant {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    color: var(--warn);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+  .org-link {
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+  }
+
+  /* ---- the people: circles that wrap in the column ---- */
+  .org-people {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin-top: 8px;
+  }
+  .org-person {
+    display: flex;
+    width: 76px;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 2px 4px;
+    border-radius: 8px;
+    transition:
+      background-color 140ms linear,
+      box-shadow 140ms linear;
+
+    &:hover {
+      background: var(--hover);
+      transition-duration: 0ms;
+    }
+    &[data-chosen] {
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+    }
+    &[data-open] {
+      background: color-mix(in srgb, var(--accent) 7%, transparent);
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+  }
+  .org-person,
+  .org-head {
+    &[data-faded] {
+      opacity: 0.32;
+    }
+  }
+  .org-person-face {
+    display: inline-flex;
+  }
+  /* one line: a name is never broken in the middle of a word; the whole one is in the hint */
+  .org-person-name {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .org-add {
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
+    margin: 6px 18px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    color: var(--text-muted);
+    box-shadow: inset 0 0 0 1px var(--tree);
+    transition:
+      color 140ms linear,
+      box-shadow 140ms linear;
+
+    &:hover {
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px var(--accent);
+      transition-duration: 0ms;
+    }
+  }
+  .org-empty {
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .org-card-slot {
+    margin-top: 8px;
+  }
+
+  /* ---- the dialogs of a department ---- */
+  .org-form-label {
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .org-search {
+    display: flex;
+    height: 36px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--rule, var(--border));
+
+    &:focus-within {
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+  }
+  .org-pick-list {
+    display: flex;
+    max-height: min(52vh, 380px);
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    margin: 0 -4px;
+    padding: 0 4px;
+  }
+  .org-pick-title {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    overflow: hidden;
+    padding: 6px 8px 4px;
+    background: var(--sheet, var(--surface));
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .org-pick {
+    display: flex;
+    min-height: 36px;
+    width: 100%;
+    align-items: center;
+    gap: 10px;
+    padding: 0 8px;
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 14px;
+    line-height: 20px;
+    text-align: left;
+    transition: background-color 140ms linear;
+
+    &:hover:not(:disabled) {
+      background: var(--hover);
+      transition-duration: 0ms;
+    }
+    &:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
+  }
+  .org-pick-box {
+    display: inline-flex;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px var(--line, var(--border));
+    color: var(--on-pen, #fff);
+    transition: background-color 140ms linear;
+  }
+  .org-pick[data-on] .org-pick-box {
+    background: var(--accent);
+    box-shadow: none;
+  }
+}

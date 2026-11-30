@@ -1,5 +1,7 @@
 import { isStaleUnaccepted } from "./attention";
-import { handedInPartly, isWorking, lastNudgeAt, latestSuggestion, latestTimeRequest, WORKING, type Suggestion, type TimeRequest } from "./lifecycle";
+import { canDelegate, NO_REACH, runsTask, type Reach } from "./department";
+import { holderByline, STAGE_WORD } from "./issued";
+import { handedInPartly, isWorking, lastNudgeAt, latestSuggestion, latestTimeRequest, metaOf, WORKING, type Suggestion, type TimeRequest } from "./lifecycle";
 import { REASON_TONE, REASON_WORD, reasonFor, statusWord } from "./overview";
 import type { TaskMessage, TaskWithPeople } from "./query-core";
 import type { DeskReason } from "./reasons";
@@ -25,6 +27,22 @@ function deadlineNewsOf(messages: readonly TaskMessage[] | undefined, readerId: 
   return null;
 }
 
+
+/**
+ * The report of the person who did a passed-down task (D-223): `transition_task` copies the subtask's
+ * last report into the head's task under its author's name with `meta.from_task`. The newest one of
+ * the current handover — a report of an earlier round, before a return, is history.
+ */
+function upReportOf(messages: readonly TaskMessage[] | undefined, completedAt: string | null): TaskMessage | null {
+  const since = completedAt ? new Date(completedAt).getTime() - 60_000 : Number.NEGATIVE_INFINITY;
+  for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
+    const message = messages![index]!;
+    const meta = metaOf(message.meta);
+    if (meta.from_task && meta.report === true && new Date(message.created_at).getTime() >= since) return message;
+  }
+  return null;
+}
+
 /** A question the employee asked and nobody has answered — their own words, waiting. */
 function openQuestionOf(messages: readonly TaskMessage[] | undefined, senderId: string): string | null {
   for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
@@ -35,8 +53,43 @@ function openQuestionOf(messages: readonly TaskMessage[] | undefined, senderId: 
   return null;
 }
 
+/** The live subtask of a task passed down (D-223), or the one still in its «Отменить» window. */
+export type DetailDelegate = { id: string | null; status: TaskStatus; assignee?: { full_name: string } | null };
+
+/** Where the work of a task passed down is (D-223): who does it, at which stage of the one ladder (D-194). */
+export type Doing = {
+  /** the subtask's id — null while the tap is still in its window and the server has not made it */
+  id: string | null;
+  name: string;
+  /** «поручено», «в работе», «на проверке», «отказ» — the subtask's stage */
+  stage: string;
+  status: TaskStatus;
+};
+
+/**
+ * What the holder of the task presses (principle 2, three at most): the employee's keys — «Принял /
+ * Уточнить / Не могу»; a head's — «Принял / Передать… / Не могу» (D-223), «Уточнить» a step away in
+ * «⋯»; none while the work is passed down — the row of the person doing it stands there instead.
+ */
+export type HolderKeys = "employee" | "head" | null;
+
 export type TaskDetailModel = {
+  /** The reader is the director: what only the director has — reactions, «Удалить», the wall. */
   isDirector: boolean;
+  /**
+   * The reader runs this task (D-222): the director any task, a head their department's — accepts,
+   * returns, recalls, moves the deadline, answers. A head reading the director's order to their
+   * person only reads (`can_run_task()` in SQL is the right itself).
+   */
+  runs: boolean;
+  /** The holder's keys, when the reader holds the task. */
+  holderKeys: HolderKeys;
+  /** The work is passed down: who does it now (D-223) — for the head holding it and for the director. */
+  doing: Doing | null;
+  /** «от Марата» — who gave a department's task, said to its holder (D-222); null — the name as always. */
+  fromWords: string | null;
+  /** The report of the person who did the work, copied up from the subtask (`meta.from_task`): over «Принять». */
+  upReport: TaskMessage | null;
   /** The assignee reading their own order: who and when are said once, at the top (D-173). */
   mine: boolean;
   /** The employee's open question — the director answers it on the screen. */
@@ -97,25 +150,48 @@ export function taskDetailModel(
   reader: { role: string; userId: string },
   now: Date,
   seenAtOpen: number | null | undefined,
-  /** whose pushes do not reach them (`noPushIds`): their new task is amber at once */
-  { noPush }: { noPush?: ReadonlySet<string> } = {},
+  {
+    noPush,
+    reach = NO_REACH,
+    delegate = null,
+  }: {
+    /** whose pushes do not reach them (`noPushIds`): their new task is amber at once */
+    noPush?: ReadonlySet<string>;
+    /** what the reader reaches when heading a department (`useMyBranch`): the departments run, the people passed to */
+    reach?: Reach;
+    /** the live subtask of this task (`delegatesByParent`), or the one in its «Отменить» window */
+    delegate?: DetailDelegate | null;
+  } = {},
 ): TaskDetailModel {
   const isDirector = reader.role === "director";
+  const who = { userId: reader.userId, role: reader.role as Parameters<typeof runsTask>[1]["role"] };
+  const runs = runsTask(task, who, reach);
   // a manager opening a subordinate's task and the director keep «О задаче» whole
   const mine = !isDirector && task.assignee_id === reader.userId;
   const question = latestOpenQuestion(messages);
   const overdue = isOverdue(task, now);
   const request = isWorking(task.status) ? latestTimeRequest(messages) : null;
-  const reason = isDirector ? reasonFor(task, question, now, Boolean(request)) : null;
-  const closed = task.status === "done" || task.status === "revoked" || (!isDirector && task.status === "declined");
+  const reason = runs ? reasonFor(task, question, now, Boolean(request)) : null;
+  const closed = task.status === "done" || task.status === "revoked" || (!runs && task.status === "declined");
   const stage = reason && reason !== "question" ? reason : null;
+  // the work passed down: the head's own keys step aside while somebody of the branch does it (D-223)
+  const doing: Doing | null = delegate
+    ? { id: delegate.id, name: delegate.assignee?.full_name ?? "", stage: STAGE_WORD[delegate.status], status: delegate.status }
+    : null;
+  const passable = mine && canDelegate(task, who, reach.people.size > 0, Boolean(delegate));
+  const holderKeys: HolderKeys = !mine || doing ? null : passable ? "head" : "employee";
 
   return {
     isDirector,
+    runs,
+    holderKeys,
+    doing,
+    fromWords: mine ? holderByline(task) : null,
+    upReport: runs && task.status === "pending_review" ? upReportOf(messages, task.completed_at) : null,
     mine,
     question,
     declineReason: latestDeclineReason(messages),
-    myQuestion: isDirector ? null : openQuestionOf(messages, reader.userId),
+    myQuestion: runs ? null : openQuestionOf(messages, reader.userId),
     overdue,
     request,
     suggestion: task.status === "declined" ? latestSuggestion(messages) : null,
@@ -128,25 +204,25 @@ export function taskDetailModel(
     reason,
     // D-173: what the reader has to read stands at the top, where the eye lands — the return's
     // reason in the director's words, and the other side's word they have not seen yet
-    reworkComment: !isDirector && task.status === "rework" ? reworkCommentOf(messages) : null,
+    reworkComment: !runs && task.status === "rework" ? reworkCommentOf(messages) : null,
     // `undefined` — the cursor is still being asked for (a cold open): the word waits for it
     waiting: mine && IN_HAND.includes(task.status) && seenAtOpen !== undefined ? unreadWordOf(messages, reader.userId, seenAtOpen) : null,
-    // a new task: the holder's move (amber); to the director amber once nobody has taken it for half an
-    // hour, or at once when the holder's pushes do not reach them
+    // a new task: the holder's move (amber); to the one who runs it amber once nobody has taken it for
+    // half an hour, or at once when the holder's pushes do not reach them
     tone: stage
       ? REASON_TONE[stage]
-      : toneOf(task.status, overdue, { attention: mine || (isDirector && (isStaleUnaccepted(task, now) || Boolean(noPush?.has(task.assignee_id)))) }),
-    word: stage ? REASON_WORD[stage] : statusWord(task, isDirector ? "director" : "employee", now),
+      : toneOf(task.status, overdue, { attention: (mine && !doing) || (runs && (isStaleUnaccepted(task, now) || Boolean(noPush?.has(task.assignee_id)))) }),
+    word: stage ? REASON_WORD[stage] : statusWord(task, runs ? "director" : "employee", now),
     closed,
     urgentNow: !task.deadline && task.priority === "high" && !closed,
     deadlineTone: deadlineToneOf(task, now),
-    deadlineMove: isDirector
+    deadlineMove: runs
       ? MOVABLE.includes(task.status)
         ? request
           ? "retime"
           : "extend"
         : null
-      : mine && task.deadline && isWorking(task.status) && !request
+      : mine && task.deadline && isWorking(task.status) && !request && !doing
         ? "ask"
         : null,
     // `undefined` — the cursor is still asked for: no news until it is known

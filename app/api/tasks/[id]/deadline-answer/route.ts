@@ -16,7 +16,8 @@ const BodySchema = z.strictObject({
  * the request closed, a line in the thread, the employee's push.
  */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director"],
+  // the head of a department runs the department's tasks too (D-222): `can_run_task()` in the RPC decides
+  ["director", "manager"],
   async ({ req, body, params }) => {
     const taskId = params.id;
     const supabase = await userSupabase(req);

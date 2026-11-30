@@ -59,6 +59,8 @@ export interface ParseInput {
   rules?: string;
   /** settings.parser.kinds (task 026): the prompt, few-shot and schema of these kinds; all when absent. */
   kinds?: readonly ParserKind[];
+  /** Names of the departments the speaker may give a task to (D-225); none — the prompt has no such section. */
+  departments?: readonly string[];
 }
 
 /** The parser switches of company.settings, or the model the lab tries instead (`run`, D-138). */
@@ -239,7 +241,7 @@ async function deepSeekAnswer(model: string, messages: ChatMessage[], maxTokens:
  */
 async function callDeepSeekModel(model: string, input: ParseInput, maxTokens: number, paid: PaidAttempt): Promise<CallResult> {
   const messages = toChatMessages(
-    buildSystemBlocks(input.roster, input.conventions, input.rules, input.kinds),
+    buildSystemBlocks(input.roster, input.conventions, input.rules, input.kinds, input.departments),
     requestMessages(input),
     entitiesJsonSchema(input.kinds),
   );
@@ -283,7 +285,7 @@ async function callModel(
       model,
       max_tokens: maxTokens,
       thinking: thinkingFor(model),
-      system: buildSystemBlocks(input.roster, input.conventions, input.rules, input.kinds),
+      system: buildSystemBlocks(input.roster, input.conventions, input.rules, input.kinds, input.departments),
       messages: requestMessages(input),
       output_config: { format: { type: "json_schema", schema: entitiesJsonSchema(input.kinds) } },
     });

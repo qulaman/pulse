@@ -49,6 +49,8 @@ function row(
     deadline: null,
     group_id: null,
     parent_task_id: null,
+    delegated_from: null,
+    department_id: null,
     passed_to: null,
     priority: "normal",
     recurrence_rule_id: null,
@@ -265,6 +267,14 @@ describe("describeChange", () => {
     expect(describeChange(undefined, { ...sent, status: "done" }, NOW, ME)).toBeNull();
     expect(describeChange(sent, undefined, NOW, ME)).toBeNull();
     expect(describeChange(sent, { ...sent }, NOW, ME)).toBeNull();
+  });
+
+  it("a row that comes in handed in or refused says that, not «новая» — a vacant branch's task reaching the director (D-224)", () => {
+    expect(describeChange(undefined, { ...sent, status: "pending_review" }, NOW, ME)).toMatchObject({ text: "Марат: задача «КП по Казхрому» сдана, на проверке", kind: "handed" });
+    expect(describeChange(undefined, { ...sent, status: "declined", decline_reason: "Нет нивелира" }, NOW, ME)).toMatchObject({
+      text: "Марат не может «КП по Казхрому»: нет нивелира",
+      kind: "declined",
+    });
   });
 
   it("every change says what kind it is — the director's face plays it (tasks/020)", () => {

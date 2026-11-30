@@ -30,7 +30,7 @@ type Flight = { up: boolean; from: Seat; to: Seat; look: Look };
 
 /** A person's tasks as one string: equal strings, nothing on his circle has changed. */
 function signOf(tasks: CrewTask[]): string {
-  return tasks.map((t) => `${t.id}~${t.status}~${t.overdue ? 1 : 0}~${t.question ?? ""}~${t.unread ? 1 : 0}~${t.reason ?? ""}~${t.title}`).join("|");
+  return tasks.map((t) => `${t.id}~${t.status}~${t.overdue ? 1 : 0}~${t.question ?? ""}~${t.unread ? 1 : 0}~${t.reason ?? ""}~${t.title}~${t.from ?? ""}`).join("|");
 }
 
 /**

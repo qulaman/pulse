@@ -60,6 +60,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "report-times", tab: "team", place: "Отчёты", title: "Начало дня и напоминание об отчёте", words: "пришёл время напомнить", director: true },
   { id: "report-ask", tab: "team", place: "Отчёты", title: "Пульс просит отчёт с", words: "пульс лента отчёт вечер просит не сдан", director: true },
   { id: "morning-brief", tab: "team", place: "Отчёты", title: "Утренняя сводка сотрудникам", words: "утро пуш дела на сегодня встречи доброе утро", director: true },
+  { id: "departments-overdue", tab: "team", place: "Отчёты", title: "Просрочка в отделах", words: "отдел руководитель просрочено сводка порог дней тишина", director: true },
   // ИИ-модель
   { id: "stt-provider", tab: "ai", place: "ИИ-модель", title: "Распознавание речи — провайдер", words: "stt openai whisper deepgram elevenlabs голос" },
   { id: "stt-language", tab: "ai", place: "ИИ-модель", title: "Язык речи", words: "казахский русский смешанная" },

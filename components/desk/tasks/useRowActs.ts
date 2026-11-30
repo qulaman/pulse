@@ -25,6 +25,7 @@ export function useRowActs({
   closeTask,
   onReply,
   onEdit,
+  reachOf,
 }: {
   actions: TaskActions;
   mark: (taskId: string) => void;
@@ -41,6 +42,8 @@ export function useRowActs({
   onReply: (task: TaskWithPeople) => void;
   /** «Изменить» (E): the panel of the task in its form (D-203) */
   onEdit: (task: TaskWithPeople) => void;
+  /** what a move on these tasks reaches beyond the director's own (D-224) */
+  reachOf?: (tasks: readonly TaskWithPeople[]) => string | null;
 }) {
   const base = taggedActions(
     {
@@ -62,6 +65,7 @@ export function useRowActs({
     companyId,
     onReply,
     onEdit,
+    reachOf,
     onOpen: openTask,
     afterRemove: (id) => {
       if (openId === id) closeTask();

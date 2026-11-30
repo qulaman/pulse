@@ -49,6 +49,10 @@ describe("mergeSettingsPatch", () => {
     expect(mergeSettingsPatch(current, { morning_brief: { enabled: false } }, "2026-11-24")).toEqual({ morning_brief: { enabled: false } });
   });
 
+  it("stores the departments' threshold as its whole section (D-224)", () => {
+    expect(mergeSettingsPatch(current, { departments: { overdue_days: 0 } }, "2026-11-29")).toEqual({ departments: { overdue_days: 0 } });
+  });
+
   it("starts the daily report's fines from today when the module is switched on", () => {
     const off = CompanySettingsSchema.parse({ daily_report: { enabled: false } });
     const patch = mergeSettingsPatch(off, { daily_report: { enabled: true } }, "2026-11-04");

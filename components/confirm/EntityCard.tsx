@@ -9,7 +9,8 @@ import { WhenSheet } from "@/components/confirm/WhenSheet";
 import { EventRepeatSheet, firstLine, repeatLine, RepeatSheet } from "@/components/recurrence/RepeatSheet";
 import type { PostprocessedEntity } from "@/lib/ai/postprocess";
 import type { Entity } from "@/lib/ai/schema";
-import { describeParticipants, hasAssignee, mainField } from "@/lib/confirm/entities";
+import { departmentChoices, departmentQuestion, headLabel } from "@/lib/confirm/department";
+import { chosenId, describeParticipants, hasAssignee, mainField } from "@/lib/confirm/entities";
 import { shortNames } from "@/lib/people/aliases";
 import { EVENT_REPEAT_LABEL } from "@/lib/recurrence/schedule";
 import type { EntityPatch } from "@/lib/store/ingest";
@@ -157,6 +158,10 @@ export function EntityCard({
       : null;
 
   const chip = hasAssignee(entity) ? assigneeChip(entity, nameOf) : null;
+  // the words named a department (D-225): quietly beside the name, why it is this person
+  const headOf = hasAssignee(entity) ? headLabel(entity.assignee, chosenId(entity)) : null;
+  const askDepartment = hasAssignee(entity) ? departmentQuestion(entity.assignee) : null;
+  const departmentPicks = hasAssignee(entity) ? departmentChoices(entity.assignee) : [];
 
   return (
     <article
@@ -217,6 +222,7 @@ export function EntityCard({
           ) : collapsed ? (
             <p className="mt-1 truncate text-[13px] leading-4 text-muted">
               {chip ? <span style={{ color: TONE_COLOR[chip.tone] }}>{chip.label}</span> : null}
+              {headOf ? ` · ${headOf}` : null}
               {entity.kind === "recurrence" ? `${chip ? " · " : ""}${repeatLine(entity)}` : null}
               {deadline ? (chip ? " · " : "") : null}
               {deadline
@@ -230,6 +236,12 @@ export function EntityCard({
               {chip ? (
                 <Chip tone={chip.tone} onClick={onOpenAssignee}>
                   {chip.label}
+                </Chip>
+              ) : null}
+
+              {headOf ? (
+                <Chip tone="muted" interactive={false} className="!whitespace-normal text-left">
+                  {headOf}
                 </Chip>
               ) : null}
 
@@ -418,22 +430,38 @@ export function EntityCard({
           {hasAssignee(entity) && entity.assignee?.status !== "matched" && !collapsed ? (
             <div className="mt-3 rounded-[12px] border border-warn/40 bg-warn/10 px-3 py-2">
               <p className="text-[13px] leading-4 text-warn">
-                {entity.assignee?.status === "ambiguous" ? "Не понял, кому из них:" : "Не понял, кому это. Выберите:"}
+                {askDepartment
+                  ? `${askDepartment}:`
+                  : entity.assignee?.status === "ambiguous"
+                    ? "Не понял, кому из них:"
+                    : "Не понял, кому это. Выберите:"}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
-                {/* first names on the chips: full names run one per line and push the button off screen */}
-                {((entity.assignee?.candidates.length ?? 0) > 0
-                  ? (entity.assignee?.candidates ?? []).slice(0, 4)
-                  : people.slice(0, 8)
-                ).map((candidate) => (
-                  <Chip
-                    key={candidate.user_id}
-                    tone="accent"
-                    onClick={() => onPickAssignee({ user_id: candidate.user_id, full_name: candidate.full_name })}
-                  >
-                    {shortLabels.get(candidate.user_id) ?? candidate.full_name}
-                  </Chip>
-                ))}
+                {/* departments the words fit alike: each chip is its department, the tap puts its head (D-225);
+                    otherwise first names on the chips: full names run one per line and push the button off screen */}
+                {departmentPicks.length > 0
+                  ? departmentPicks.slice(0, 4).map((pick) => (
+                      <Chip
+                        key={pick.user_id}
+                        tone="accent"
+                        className="!whitespace-normal text-left"
+                        onClick={() => onPickAssignee({ user_id: pick.user_id, full_name: pick.full_name })}
+                      >
+                        {pick.label}
+                      </Chip>
+                    ))
+                  : ((entity.assignee?.candidates.length ?? 0) > 0
+                      ? (entity.assignee?.candidates ?? []).slice(0, 4)
+                      : people.slice(0, 8)
+                    ).map((candidate) => (
+                      <Chip
+                        key={candidate.user_id}
+                        tone="accent"
+                        onClick={() => onPickAssignee({ user_id: candidate.user_id, full_name: candidate.full_name })}
+                      >
+                        {shortLabels.get(candidate.user_id) ?? candidate.full_name}
+                      </Chip>
+                    ))}
                 <Chip tone="neutral" onClick={onOpenAssignee}>
                   {(entity.assignee?.candidates.length ?? 0) > 0 ? "Другой…" : "Ещё…"}
                 </Chip>

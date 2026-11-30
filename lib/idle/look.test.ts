@@ -77,6 +77,32 @@ describe("team look", () => {
   });
 });
 
+describe("a department's task on the director's waiting screen (D-224)", () => {
+  const theirs = (patch: Partial<CrewTask>) => task({ department: true, from: "от Марата", ...patch });
+
+  it("keeps the person up with work: somebody busy with a department is not free", () => {
+    expect(lookOf([theirs({})])).toMatchObject({ busy: true, ring: "spinning", tone: "var(--ok)", badge: null });
+    expect(lookOf([theirs({ status: "sent" })])).toMatchObject({ busy: true, ring: "waiting", tone: "var(--text-muted)" });
+  });
+
+  it("never alarms: a refusal, a deadline gone, a question or work handed in are the head's", () => {
+    expect(lookOf([theirs({ status: "declined", reason: "нет машины" })])).toMatchObject({ ring: "waiting", tone: "var(--text-muted)", badge: null });
+    expect(lookOf([theirs({ overdue: true })]).tone).toBe("var(--ok)");
+    expect(lookOf([theirs({ question: "Какой адрес?", unread: true })]).badge).toBeNull();
+    expect(lookOf([theirs({ status: "pending_review" })])).toMatchObject({ ring: "closed", tone: "var(--ok)" });
+  });
+
+  it("the director's own task leads; a department's only adds to the arcs", () => {
+    const look = lookOf([theirs({ id: "d", status: "declined" }), task({ id: "m", status: "sent" }), theirs({ id: "w" }), theirs({ id: "x", status: "rework" })]);
+    expect(look).toMatchObject({ ring: "waiting", badge: null, lead: { id: "m" }, arcs: 2 });
+  });
+
+  it("a department's task accepted by its head flashes no gold", () => {
+    expect(lookOf([theirs({ status: "done" })])).toMatchObject({ busy: false, accepted: false });
+    expect(lookOf([theirs({ id: "a", status: "done" }), theirs({ id: "b" })]).accepted).toBe(false);
+  });
+});
+
 describe("a task held for the morning (D-139)", () => {
   it("puts the person up with work, grey and dashed, still", () => {
     const look = lookOf([task({ status: "scheduled", sendAt: "2026-09-18T03:00:00Z" })]);

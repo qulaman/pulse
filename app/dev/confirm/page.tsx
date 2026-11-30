@@ -4,6 +4,7 @@ import { ConfirmScreen } from "@/components/confirm/ConfirmScreen";
 import { Button } from "@/components/ui/Button";
 import { IngestOverlay } from "@/components/voice/IngestOverlay";
 import type { PostprocessedEntity } from "@/lib/ai/postprocess";
+import type { AssigneeMatch } from "@/lib/matchName";
 import { useIngestStore } from "@/lib/store/ingest";
 
 import { CAST, NAMESAKES } from "../fixtures/people";
@@ -148,6 +149,70 @@ const REPEATS: PostprocessedEntity[] = [
   },
 ];
 
+/** D-225: orders said to departments — the head found, a long name, a department without a head, two alike. */
+const deptTask = (title: string, said: string, assignee: AssigneeMatch): PostprocessedEntity =>
+  ({
+    kind: "task",
+    assignee_queries: [said],
+    assignee_id: assignee.status === "matched" ? assignee.user_id : null,
+    assignee_name: null,
+    assignee_confidence: 0.9,
+    group_id: null,
+    title,
+    body: null,
+    deadline_iso: "2026-12-04T09:00:00+05:00",
+    deadline_source_text: "к пятнице",
+    deadline_confidence: 0.6,
+    priority: "normal",
+    scheduled_send_at: null,
+    source_span: `${said} ${title}`,
+    assignee,
+    ...(assignee.status === "matched" ? {} : { blocked: "assignee_unmatched" }),
+  }) as PostprocessedEntity;
+
+const ASKHAT = CAST.askhat;
+const ERLAN = CAST.erlan;
+
+const DEPARTMENTS: PostprocessedEntity[] = [
+  deptTask("Подготовить отчёт по дилерам", "отделу продаж", {
+    status: "matched",
+    user_id: MARAT.id,
+    candidates: [{ user_id: MARAT.id, full_name: MARAT.full_name, score: 1 }],
+    flag: "ok",
+    department: { said: "отделу продаж", options: [{ id: "d-sales", name: "Продажи", head_id: MARAT.id }] },
+  }),
+  deptTask("Заказать арматуру на третий объект", "снабжению объектов", {
+    status: "matched",
+    user_id: ASKHAT.id,
+    candidates: [{ user_id: ASKHAT.id, full_name: ASKHAT.full_name, score: 1 }],
+    flag: "check",
+    department: { said: "снабжению объектов", options: [{ id: "d-sites", name: "Снабжение строительных объектов", head_id: ASKHAT.id }] },
+  }),
+  deptTask("Принять цемент", "складу", {
+    status: "unmatched",
+    user_id: null,
+    candidates: [],
+    flag: "check",
+    department: { said: "складу", options: [{ id: "d-store", name: "Склад", head_id: null }] },
+  }),
+  deptTask("Заказать бумагу и картриджи", "снабжению", {
+    status: "ambiguous",
+    user_id: null,
+    candidates: [
+      { user_id: ERLAN.id, full_name: ERLAN.full_name, score: 1 },
+      { user_id: ASKHAT.id, full_name: ASKHAT.full_name, score: 1 },
+    ],
+    flag: "check",
+    department: {
+      said: "снабжению",
+      options: [
+        { id: "d-office", name: "Снабжение офиса", head_id: ERLAN.id },
+        { id: "d-sites", name: "Снабжение строительных объектов", head_id: ASKHAT.id },
+      ],
+    },
+  }),
+];
+
 export default function DevConfirmPage() {
   const loadFixture = () =>
     useIngestStore.setState({
@@ -175,6 +240,20 @@ export default function DevConfirmPage() {
       parsedEntities: REPEATS,
     });
 
+  const loadDepartments = () =>
+    useIngestStore.setState({
+      stage: "confirm",
+      error: null,
+      retryFrom: null,
+      source: "voice",
+      clientRequestId: crypto.randomUUID(),
+      transcript:
+        "Отделу продаж подготовить отчёт по дилерам к пятнице, снабжению объектов заказать арматуру, " +
+        "складу принять цемент, снабжению заказать бумагу и картриджи",
+      entities: DEPARTMENTS,
+      parsedEntities: DEPARTMENTS,
+    });
+
   const showSttError = () =>
     useIngestStore.setState({
       stage: "error",
@@ -192,6 +271,9 @@ export default function DevConfirmPage() {
         </Button>
         <Button variant="secondary" onClick={loadRepeats}>
           Повторы
+        </Button>
+        <Button variant="secondary" onClick={loadDepartments}>
+          Отделы
         </Button>
         <Button variant="secondary" onClick={showSttError}>
           Ошибка: stt_failed

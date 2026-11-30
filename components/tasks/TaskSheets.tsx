@@ -10,6 +10,7 @@ import { Sheet } from "@/components/ui/Sheet";
 import { PHOTO_MIME, shrinkPhoto, uploadPhotoBlob } from "@/lib/files/photo";
 import { claimMedia, dropMedia, handOverMedia, keepMedia, releaseMedia } from "@/lib/media/pending";
 import { quickQuestionsFor } from "@/lib/tasks/answers";
+import { bossText } from "@/lib/tasks/issued";
 import { CANT_REASONS, NOT_MINE, requestButtonLabel, timeChoices } from "@/lib/tasks/lifecycle";
 import { BUTTON, TEXT, type TaskStatus } from "@/lib/tasks/status-text";
 
@@ -101,10 +102,13 @@ export function CantSheet({
   onTime,
   onDecline,
   onPass,
+  boss = null,
 }: BaseProps & {
   status: TaskStatus;
   deadline: string | null;
   timeOnly?: boolean;
+  /** The task, for who runs it: a department's refusal goes to its head, not the director (D-222). */
+  boss?: { department_id: string | null } | null;
   onTime: (iso: string, words: string) => void;
   /** the reason with the employee's words already joined */
   onDecline: (reason: string) => void;
@@ -114,7 +118,7 @@ export function CantSheet({
   return (
     <Sheet open={open} onClose={onClose} title={timeOnly ? TEXT.cantTime : TEXT.cantTitle}>
       {/* born with every opening: the chips count from the clock and the deadline of this moment */}
-      <CantBody status={status} deadline={deadline} timeOnly={timeOnly} onTime={onTime} onDecline={onDecline} onPass={onPass} onClose={onClose} />
+      <CantBody status={status} deadline={deadline} timeOnly={timeOnly} onTime={onTime} onDecline={onDecline} onPass={onPass} onClose={onClose} boss={boss} />
     </Sheet>
   );
 }
@@ -127,10 +131,12 @@ function CantBody({
   onDecline,
   onPass,
   onClose,
+  boss,
 }: {
   status: TaskStatus;
   deadline: string | null;
   timeOnly: boolean;
+  boss: { department_id: string | null } | null;
   onTime: (iso: string, words: string) => void;
   onDecline: (reason: string) => void;
   onPass: (words: string) => void;
@@ -152,8 +158,8 @@ function CantBody({
       ? requestButtonLabel(status, pick.iso, now)
       : pick?.kind === "decline"
         ? pick.reason === NOT_MINE
-          ? TEXT.cantReturn
-          : BUTTON.declineSend
+          ? bossText(TEXT.cantReturn, boss)
+          : bossText(BUTTON.declineSend, boss)
         : timeOnly
           ? TEXT.cantPickTime
           : TEXT.cantPick;
@@ -233,7 +239,7 @@ function CantBody({
       <textarea
         className={`${FIELD_CLASS} mt-4`}
         rows={2}
-        placeholder={timeOnly ? TEXT.cantTimeWords : TEXT.cantWords}
+        placeholder={bossText(timeOnly ? TEXT.cantTimeWords : TEXT.cantWords, boss)}
         value={words}
         onChange={(event) => setWords(event.target.value)}
       />

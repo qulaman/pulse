@@ -16,6 +16,7 @@ import { useTaskDelivery } from "@/components/tasks/DeliveryStatus";
 import { ACTION_LABEL, allActionsFor, isPrimaryKey, wideLabelOf } from "@/components/tasks/list/DirectorTaskCard";
 import { PhotoMessage } from "@/components/tasks/PhotoMessage";
 import { humanAqtobe } from "@/lib/ai/time";
+import { shortName } from "@/lib/people/names";
 import { useGoneIds } from "@/lib/people/queries";
 import { useReactionPrices, useReactToTask, useTaskReactions } from "@/lib/points/game";
 import { isReactable, priceLabel, REACTION_CODES, REACTION_GLYPH, REACTION_LABEL, showsReactionBar } from "@/lib/points/reactions";
@@ -102,7 +103,8 @@ function FieldButton({
   );
 }
 
-function Field({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
+/** One property of the task's head: its label with the icon, the value beside it. */
+export function Field({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
   return (
     <>
       <dt className="tasks-field-label flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-muted">
@@ -226,6 +228,8 @@ export function TaskHead({
   scope,
   fly = false,
   form = false,
+  lineage = null,
+  crumb = null,
 }: {
   desk: DeskTask;
   now: Date;
@@ -233,6 +237,10 @@ export function TaskHead({
   scope?: () => Element | null;
   fly?: boolean;
   form?: boolean;
+  /** the rows beside «Кому» that tie the task to a department (D-222, D-223): «Выдал», «Делает» */
+  lineage?: ReactNode;
+  /** the line over the title: the director's task a subtask was made of (D-223) */
+  crumb?: ReactNode;
 }) {
   const task = desk.task as TaskWithPeople;
   const stage = stageOf(task, desk.reason, now);
@@ -286,6 +294,7 @@ export function TaskHead({
       )}
       {form ? null : (
         <>
+          {crumb}
           {/* `fly` — the panel: the title comes from the task's row and goes back to it (D-184) */}
           {fly ? (
             <Morph part="task" id={task.id}>
@@ -305,6 +314,7 @@ export function TaskHead({
                 who
               )}
             </Field>
+            {lineage}
             <Field
               label={closed ? (task.status === "done" ? "Принята" : "Закрыта") : "Срок"}
               icon={closed ? task.status === "done" ? <CircleCheck size={14} /> : <CircleX size={14} /> : <CalendarClock size={14} />}
@@ -419,6 +429,12 @@ function QuickReplies({ desk, now, onWords }: { desk: DeskTask; now: Date; onWor
   );
 }
 
+/** A message the head's task got from its subtask when that was accepted (`meta.from_task`, D-223). */
+function cameUp(message: TaskMessage): boolean {
+  const meta = message.meta as Record<string, unknown> | null;
+  return typeof meta?.from_task === "string" && meta.from_task.length > 0;
+}
+
 /** The newest words of the current handover: a report at or after `completed_at` (D-64 §3). */
 function reportOf(task: TaskWithPeople, messages: readonly TaskMessage[] | undefined): TaskMessage | undefined {
   if (!task.completed_at) return undefined;
@@ -438,11 +454,16 @@ export function TaskWaits({ desk, now, onWords }: { desk: DeskTask; now: Date; o
   const { question, request, suggestion, declineReason, partial, nudgedAt } = desk.signals;
   const handed = task.status === "pending_review" || task.status === "done";
   const report = handed ? reportOf(task, desk.messages) : undefined;
-  // the photo of this hand-in, not of one before a rework (the report's own window)
+  // the photo of this hand-in, not of one before a rework (the report's own window); a report that
+  // came up from the subtask (D-223) is its doer's, words and photo alike
   const since = task.completed_at ? new Date(task.completed_at).getTime() - 1000 : 0;
   const photo = handed
-    ? [...(desk.messages ?? [])].reverse().find((message) => message.type === "photo" && message.sender_id === task.assignee_id && new Date(message.created_at).getTime() >= since)
+    ? [...(desk.messages ?? [])]
+        .reverse()
+        .find((message) => message.type === "photo" && (message.sender_id === task.assignee_id || cameUp(message)) && new Date(message.created_at).getTime() >= since)
     : undefined;
+  // the doer of the subtask signs the report the head passed up: «Отчёт · Ерлан»
+  const doer = report && report.sender_id !== task.assignee_id ? shortName(report.sender?.full_name) : "";
   const showReport = task.status === "pending_review" ? Boolean(report || partial) : Boolean(report);
   return (
     <div className="tasks-waits" data-testid="desk-task-facts">
@@ -474,7 +495,9 @@ export function TaskWaits({ desk, now, onWords }: { desk: DeskTask; now: Date; o
       ) : null}
       {showReport ? (
         <Callout tone={partial && task.status === "pending_review" ? "warn" : "muted"} icon={<FileText size={16} />} testId="desk-task-report">
-          <span className="block whitespace-pre-line text-text [overflow-wrap:anywhere]">{report?.content ? `Отчёт: «${report.content.trim()}»` : "Отчёт без слов"}</span>
+          <span className="block whitespace-pre-line text-text [overflow-wrap:anywhere]" data-testid={doer ? "desk-task-report-doer" : undefined}>
+            {report?.content ? `Отчёт${doer ? ` · ${doer}` : ""}: «${report.content.trim()}»` : doer ? `Отчёт · ${doer} — без слов` : "Отчёт без слов"}
+          </span>
           {partial && task.status === "pending_review" ? <span className="block text-muted">Сдано не всё — что осталось, в отчёте</span> : null}
         </Callout>
       ) : null}

@@ -8,6 +8,8 @@ import { SegmentTabs } from "@/components/desk/ui/Toolbar";
 import { assignableRoles, canChangeAccess, canEditPerson, type Who } from "@/lib/people/access";
 import { useSavePhone, useSavePhoto } from "@/lib/people/card-queries";
 import type { Load } from "@/lib/people/loads";
+import { looseManager } from "@/lib/people/org";
+import { useDepartments } from "@/lib/people/org-queries";
 import { cleanPhone, phoneHref } from "@/lib/people/phone";
 import { AVAILABILITY_LABEL, ROLE_LABEL, useUpdatePerson, type Person } from "@/lib/people/queries";
 import type { Health } from "@/lib/push/health";
@@ -94,6 +96,8 @@ export function TeamCard({
   const current: CardTab = tabs.some((item) => item.value === tab) ? tab : tabs[0].value;
   const state = tileState(person, load, crew, stale);
   const position = person.position && person.position.toLowerCase() !== ROLE_LABEL[person.role].toLowerCase() ? person.position : null;
+  // a manager who heads nothing and belongs nowhere: the role is said with it (D-221)
+  const loose = looseManager(person, useDepartments().data ?? []);
   const away = person.is_active && person.role !== "tv" && person.availability !== "active";
   const deaf = push && (push.state === "off" || push.state === "broken");
   const edit = () => {
@@ -114,7 +118,7 @@ export function TeamCard({
             </h2>
           </Morph>
           <p className="team-card-line">
-            {[position, ROLE_LABEL[person.role], person.is_active ? null : "не в команде"].filter(Boolean).join(" · ")}
+            {[position, ROLE_LABEL[person.role], loose ? "без отдела" : null, person.is_active ? null : "не в команде"].filter(Boolean).join(" · ")}
           </p>
           <p className="team-card-chips">
             {away ? (
@@ -170,6 +174,7 @@ export function TeamCard({
                   key={person.id}
                   mode="edit"
                   draftKey={person.id}
+                  personId={person.id}
                   photoUrl={person.avatar_url}
                   initial={deskDraftOf(person, phone)}
                   roles={assignableRoles(me.role, person.role)}
@@ -180,7 +185,6 @@ export function TeamCard({
                         ? "Свою роль и доступ здесь не меняют — иначе можно закрыть себе вход в настройки"
                         : "Роль директора меняет только директор"
                   }
-                  managers={roster.filter((m) => m.id !== person.id && m.is_active && (m.role === "manager" || m.role === "director"))}
                   roster={roster.filter((m) => m.id !== person.id && m.is_active && m.role !== "tv")}
                   pending={update.isPending || savePhoto.isPending || savePhone.isPending}
                   onSubmit={async (draft, photo, { leaving }) => {

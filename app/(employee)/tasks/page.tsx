@@ -1,17 +1,32 @@
 "use client";
 
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+
 import { ReportEntryRow } from "@/components/daily-report/ReportEntryRow";
+import { DirectorTasksView } from "@/components/tasks/list/DirectorTasksView";
 import { EmployeeTasksView } from "@/components/tasks/list/EmployeeTasksView";
+import { HeadSwitch } from "@/components/tasks/list/HeadSwitch";
 
 import { TasksSkeleton } from "@/components/ui/PageSkeletons";
 import { useNamesKey } from "@/lib/people/names";
+import { useMyBranch } from "@/lib/people/org-queries";
+import { delegatesByParent } from "@/lib/tasks/department";
+import { useBossWords, useHeadTasks } from "@/lib/tasks/department-queries";
+import { decisionsOf, defaultHeadView, departmentLane, hasDepartmentView, headViewOf, type HeadView } from "@/lib/tasks/head-view";
 import { useTaskActions } from "@/lib/tasks/mutations";
+import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
 import { useNow } from "@/lib/useNow";
 
 /**
  * «Мои дела» (D-83): the data and the actions; the screen itself is `EmployeeTasksView` —
  * the /dev sandbox draws the same view from fixtures.
+ *
+ * A head of a department (D-222) has two parts under one tab, «Мои дела · Отдел»: the head's own
+ * orders on the employee's screen as it is, and the department's work they run on the director's
+ * screen shape (`DirectorTasksView` in the head's words). The first look opens «Отдел» while
+ * something there waits for the head's decision; the choice is kept in the address (`?view=`).
  */
 export default function TasksPage() {
   // a namesake on screen gets the surname's initial once the roster has come (D-146)
@@ -22,8 +37,63 @@ export default function TasksPage() {
   const actions = useTaskActions(me.data);
   const now = useNow();
 
-  // the board only adds the director's last word: the list does not wait for it
-  if (me.isPending || tasks.isPending || !me.data) return <TasksSkeleton />;
+  const role = me.data?.role;
+  const { department, branch, reach, isLoading: branchLoading } = useMyBranch(me.data?.userId, role === "manager");
+  const head = hasDepartmentView(me.data, department);
+  const headRows = useHeadTasks(me.data?.userId, reach, head);
+  // «у руководителя» or «у директора» follows the department tree, for whoever holds a department's task (D-222)
+  useBossWords(role === "manager" || (tasks.data ?? []).some((task) => task.department_id != null));
+  const who = useMemo(() => (me.data ? { userId: me.data.userId, role: me.data.role } : null), [me.data]);
+  const lane = useMemo(() => (who && headRows.data ? departmentLane(headRows.data, who, reach) : null), [who, headRows.data, reach]);
+  // the head's own orders passed down: who does each (D-223) — the subtasks are the head's own department work
+  const delegates = useMemo(() => delegatesByParent(headRows.data ?? []), [headRows.data]);
+  const headProps = useMemo(() => (head ? { branch, delegates } : undefined), [head, branch, delegates]);
+
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const chosen = headViewOf(params.get("view"));
+  // the first look is decided once the department's work is read, and kept: a decision arriving later
+  // does not throw the head out of «Мои дела» from under the finger
+  const [firstLook, setFirstLook] = useState<HeadView | null>(null);
+  // a read that failed or waits for the network (D-127) opens on the head's own orders
+  const laneSettled = lane !== null || headRows.isError || headRows.fetchStatus === "paused";
+  if (head && firstLook === null && who && laneSettled) setFirstLook(lane ? defaultHeadView(lane.all, who, reach) : "mine");
+  const view: HeadView = chosen ?? firstLook ?? "mine";
+  const choose = (next: HeadView) => router.replace(`${pathname}?view=${next}`, { scroll: false });
+
+  // the board only adds the director's last word: the list does not wait for it; a head's switch
+  // waits for the department's work, so the first look does not jump from one part to the other
+  const headPending = role === "manager" && (branchLoading || (head && firstLook === null && !chosen));
+  if (me.isPending || tasks.isPending || !me.data || headPending) return <TasksSkeleton />;
+
+  const switcher =
+    head && who && lane ? (
+      <HeadSwitch
+        value={view}
+        mine={(tasks.data ?? []).filter((task) => awaitsMyMove(task, now)).length}
+        department={decisionsOf(lane.all, who, reach).length}
+        onChange={choose}
+      />
+    ) : undefined;
+
+  if (head && view === "department" && lane) {
+    return (
+      <DirectorTasksView
+        meId={me.data.userId}
+        companyId={me.data.companyId}
+        tasks={lane.all}
+        board={lane.all}
+        actions={actions}
+        now={now}
+        viewer={who}
+        quiet={lane.quiet}
+        title={department?.name ?? "Отдел"}
+        switcher={switcher}
+        onlyIds={branch}
+      />
+    );
+  }
 
   return (
     <EmployeeTasksView
@@ -34,6 +104,8 @@ export default function TasksPage() {
       actions={actions}
       now={now}
       report={<ReportEntryRow />}
+      switcher={switcher}
+      head={headProps}
     />
   );
 }

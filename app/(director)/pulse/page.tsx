@@ -74,8 +74,10 @@ import { directorMascot } from "@/lib/pulse/scene-face";
 import { sound } from "@/lib/sound";
 import { useComposeStore } from "@/lib/store/compose";
 import { useIngestStore, type IngestError } from "@/lib/store/ingest";
+import { isDepartmentTask } from "@/lib/tasks/department";
+import { fromName } from "@/lib/tasks/issued";
 import { useTaskActions } from "@/lib/tasks/mutations";
-import { useMe, usePulseBoard } from "@/lib/tasks/queries";
+import { useMe, useOwnBoard } from "@/lib/tasks/queries";
 import { firstNameOf } from "@/lib/text/normalize";
 import { useComeback } from "@/lib/useComeback";
 import { wakeDeepRest } from "@/lib/useDeepRest";
@@ -135,9 +137,11 @@ const DESK_SLIDE = 48;
  */
 export default function PulsePage() {
   // a namesake on screen gets the surname's initial once the roster has come (D-146)
-  useNamesKey();
+  const namesKey = useNamesKey();
   const me = useMe();
-  const board = usePulseBoard(me.data);
+  // the board holds the whole company; whatever counts, alarms or speaks reads only the director's
+  // own lane (`own`, D-224) — the people and a passed-down task's subtask read all of it
+  const { board, all, own, delegates, vacant } = useOwnBoard(me.data);
   const since = useLastVisit();
   const now = useNow();
   // one identity for the screen's life: the deck and the thread are memoised (D-178)
@@ -212,7 +216,8 @@ export default function PulsePage() {
   // fetches the board (and a kept snapshot comes back) before this streamed segment hydrates, so
   // the face drew «alert» over the server's «sleeping» and React threw the page away (D-142).
   const hydrated = useHydrated();
-  const rows = hydrated ? board.data : undefined;
+  const rows = hydrated ? own : undefined;
+  const allRows = hydrated ? all : undefined;
   const lanes = useMemo(() => lanesOf(rows ?? [], now, meId), [rows, now, meId]);
   const counts = countsOf(lanes);
   // what waits for the morning (D-38): no lane of its own, named on the closing card (D-139)
@@ -222,13 +227,14 @@ export default function PulsePage() {
   const director = useDirectorControls({
     base: actions,
     companyId,
-    tasks: rows ?? [],
-    questionOf: (id) => rows?.find((task) => task.id === id)?.question ?? null,
+    // the director may move any task he opens, a department's included (CONTRACT §0.2)
+    tasks: allRows ?? [],
+    questionOf: (id) => allRows?.find((task) => task.id === id)?.question ?? null,
     requestOf: (id) => {
-      const request = rows?.find((task) => task.id === id)?.time_request ?? null;
+      const request = allRows?.find((task) => task.id === id)?.time_request ?? null;
       return request && request.senderId !== meId ? request : null;
     },
-    suggestionOf: (id) => rows?.find((task) => task.id === id)?.suggestion ?? null,
+    suggestionOf: (id) => allRows?.find((task) => task.id === id)?.suggestion ?? null,
     now,
   });
   const moreTask = useStableCallback(director.more);
@@ -587,21 +593,39 @@ export default function PulsePage() {
   // the secretaries sit at the desk, not among the circles (D-85)
   const secretaries = team.filter((p) => p.role === "secretary");
   // the waiting screen's own view of the team: who is carrying what right now (D-90), each
-  // task with its stage, its deadline, a question, a refusal and an unread word (D-118)
+  // task with its stage, its deadline, a question, a refusal and an unread word (D-118). It shows
+  // everybody's whole work — a department's too, so a person busy with one is not «free» — but a
+  // department's task carries only its stage and who gave it: its questions and words are the
+  // head's conversation, and the circle takes no alarm from it (D-224, lib/idle/look.ts)
   const field = useMemo(() => {
     const byPerson = tasksOf(
-      (rows ?? []).map((t) => ({
-        id: t.id,
-        assignee_id: t.assignee_id,
-        status: t.status,
-        deadline: t.deadline,
-        title: t.title,
-        question: t.question,
-        request: t.time_request && t.time_request.senderId !== meId ? t.time_request.proposed : null,
-        decline_reason: t.decline_reason,
-        unread: hasUnread(t, meId),
-        scheduled_send_at: t.scheduled_send_at,
-      })),
+      (allRows ?? []).map((t) =>
+        // a department's task in a vacant branch waits for the director (D-224): his own, loud
+        isDepartmentTask(t) && !vacant.has(t.id)
+          ? {
+              id: t.id,
+              assignee_id: t.assignee_id,
+              status: t.status,
+              deadline: t.deadline,
+              title: t.title,
+              decline_reason: t.decline_reason,
+              scheduled_send_at: t.scheduled_send_at,
+              department: true,
+              from: fromName(t.author?.full_name) || null,
+            }
+          : {
+              id: t.id,
+              assignee_id: t.assignee_id,
+              status: t.status,
+              deadline: t.deadline,
+              title: t.title,
+              question: t.question,
+              request: t.time_request && t.time_request.senderId !== meId ? t.time_request.proposed : null,
+              decline_reason: t.decline_reason,
+              unread: hasUnread(t, meId),
+              scheduled_send_at: t.scheduled_send_at,
+            },
+      ),
       now.getTime(),
     );
     return {
@@ -609,7 +633,9 @@ export default function PulsePage() {
         .filter((p) => p.role !== "secretary")
         .map((p) => ({ id: p.id, fullName: p.full_name, alias: p.aliases?.[0] ?? null, tasks: byPerson[p.id] ?? [] })),
     };
-  }, [team, rows, now, meId]);
+    // «от Ерлана Б.» once the roster tells the namesakes apart
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- namesKey re-reads the names inside fromName
+  }, [team, allRows, now, meId, namesKey, vacant]);
   const teamScene = useMemo(() => ({ ...field, onTaskMore: moreOf }), [field, moreOf]);
   const onPickOrb = useStableCallback((orb: Pick | null) => {
     // a sleeping face wakes up with a stretch before it looks
@@ -717,13 +743,13 @@ export default function PulsePage() {
         taskCount === 0 && heldTasks.length === 0 ? (
           <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Задач нет. Потяните меня вниз и скажите, что нужно сделать.</p>
         ) : (
-          <CardDeck lanes={taskLanes} now={now} since={since} actions={actions} companyId={companyId} meId={meId} onReply={openThread} focus={null} held={heldTasks} onMore={moreTask} />
+          <CardDeck lanes={taskLanes} now={now} since={since} actions={actions} companyId={companyId} meId={meId} onReply={openThread} focus={null} held={heldTasks} onMore={moreTask} delegates={delegates} vacant={vacant} />
         )
       ) : panel === "messages" ? (
         messageTasks.length === 0 ? (
           <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Непрочитанных сообщений нет.</p>
         ) : (
-          <CardDeck lanes={questionLanes} now={now} since={since} actions={actions} companyId={companyId} meId={meId} onReply={openThread} replyLine focus={null} showWork={false} onMore={moreTask} />
+          <CardDeck lanes={questionLanes} now={now} since={since} actions={actions} companyId={companyId} meId={meId} onReply={openThread} replyLine focus={null} showWork={false} onMore={moreTask} delegates={delegates} vacant={vacant} />
         )
       ) : panel === "calendar" ? (
         events.length === 0 ? (
@@ -740,7 +766,7 @@ export default function PulsePage() {
           <EtherSection variant="page" />
         )
       ) : null,
-    [panel, taskCount, heldTasks, taskLanes, now, since, actions, companyId, meId, openThread, moreTask, messageTasks.length, questionLanes, events, etherCount],
+    [panel, taskCount, heldTasks, taskLanes, now, since, actions, companyId, meId, openThread, moreTask, messageTasks.length, questionLanes, events, etherCount, delegates, vacant],
   );
   // the card's inside: the asks, the open ball's content, the service lines under it
   const cardBody = useMemo(

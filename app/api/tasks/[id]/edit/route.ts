@@ -29,7 +29,8 @@ const BodySchema = z.strictObject({
  * «Передать» gives it; a task held for later changes quietly.
  */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director"],
+  // the head of a department runs the department's tasks too (D-222): `can_run_task()` in the RPC decides
+  ["director", "manager"],
   async ({ req, body, params }) => {
     const supabase = await userSupabase(req);
     const { data, error } = await supabase.rpc("edit_task", {
@@ -53,6 +54,8 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
           task_not_found: NO_TASK,
           forbidden: NO_ACCESS,
           assignee_not_found: NO_PERSON,
+          // a head gives a department's task only to the branch (D-222)
+          not_your_person: [403, "Этот человек не в вашем отделе"],
           empty_title: [422, "Без текста задачу не сохранить"],
           deadline_in_past: [422, "Это время уже прошло — выберите позже"],
           deadline_before_send: [422, "Задача уйдёт позже этого времени — выберите позже"],

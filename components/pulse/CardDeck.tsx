@@ -120,6 +120,10 @@ export type CardDeckProps = {
   held?: readonly BoardTask[];
   /** «Все действия» of a task — a long press on the top card or its «⋯» (D-139). */
   onMore: (task: BoardTask) => void;
+  /** The live subtask of each task a head passed down (`delegatesByParent`, D-223): «Марат · делает Ерлан». */
+  delegates?: ReadonlyMap<string, BoardTask>;
+  /** A department's task that waits for the director — nobody heads its branch (D-224): its department's name, by task id. */
+  vacant?: ReadonlyMap<string, string>;
 };
 
 /**
@@ -131,7 +135,7 @@ export type CardDeckProps = {
  * panel or leaving the screen neither loses the tap nor takes it back. The calm lane is
  * one closing card that opens «Задачи».
  */
-export function CardDeck({ lanes, now, since, actions, companyId, meId, onReply, replyLine = false, focus, onCurrentChange, showWork = true, held = [], onMore }: CardDeckProps) {
+export function CardDeck({ lanes, now, since, actions, companyId, meId, onReply, replyLine = false, focus, onCurrentChange, showWork = true, held = [], onMore, delegates, vacant }: CardDeckProps) {
   // whose pushes do not reach: their untaken orders are amber at once (D-195)
   const noPush = useNoPush();
   const [postponed, setPostponedState] = useState<string[]>(() => putOff);
@@ -344,6 +348,8 @@ export function CardDeck({ lanes, now, since, actions, companyId, meId, onReply,
                   showReply={replyLine && isCurrent}
                   onMore={isCurrent ? () => onMore(item.task) : undefined}
                   unreachable={noPush.has(item.task.assignee_id)}
+                  delegate={delegates?.get(item.task.id) ?? null}
+                  vacant={vacant?.get(item.task.id) ?? null}
                 />
               ) : (
                 <WorkCard tasks={item.tasks} held={item.held} now={now} />
@@ -371,7 +377,18 @@ export function CardDeck({ lanes, now, since, actions, companyId, meId, onReply,
       {/* the full card: every button of the director, in a sheet over the deck */}
       <Sheet open={open !== null} onClose={() => setOpen(null)} title={open ? quoteTitleOf(open.title) : undefined}>
         {open ? (
-          <TaskCard task={open} variant="director" actions={actions} companyId={companyId} href={`/tasks/${open.id}`} question={open.question} declineReason={open.decline_reason} unreachable={noPush.has(open.assignee_id)} />
+          <TaskCard
+            task={open}
+            variant="director"
+            actions={actions}
+            companyId={companyId}
+            href={`/tasks/${open.id}`}
+            question={open.question}
+            declineReason={open.decline_reason}
+            unreachable={noPush.has(open.assignee_id)}
+            delegate={delegates?.get(open.id) ?? null}
+            vacant={vacant?.get(open.id) ?? null}
+          />
         ) : null}
       </Sheet>
 

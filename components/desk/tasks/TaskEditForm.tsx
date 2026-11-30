@@ -9,8 +9,12 @@ import { Kbd } from "@/components/desk/ui/Kbd";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
+import { delegateWords, takeOverWords } from "@/lib/desk/departments";
 import { shortName } from "@/lib/people/names";
+import { useDepartments } from "@/lib/people/org-queries";
 import { useRoster } from "@/lib/people/roster";
+import { delegatesByParent, isDirectorTask } from "@/lib/tasks/department";
+import { useSubtasks } from "@/lib/tasks/department-queries";
 import { canChangePerson, canEdit, draftOf, noticeOf, planOf, problemOf, type EditDraft } from "@/lib/tasks/edit";
 import { useMe, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useQuietHours } from "@/lib/voice/quietHours";
@@ -137,6 +141,14 @@ export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved:
     noPush: reach.noPush.has(holder),
     waitsUntil: hours.quiet ? hours.opensAt : null,
   });
+  // the director's task its head passed down (D-223): another person is a plain «Передать» — the
+  // server recalls the subtask; other changes reach the subtask too (CONTRACT §2.2 cascade)
+  const departments = useDepartments();
+  const passable = (departments.data?.length ?? 0) > 0 && isDirectorTask(task);
+  const subtasks = useSubtasks(passable ? task.id : null);
+  const delegate = delegatesByParent(subtasks.data ?? []).get(task.id) ?? null;
+  // a department's task given to another person by the director becomes his (D-224)
+  const downLine = moving && takeOverWords(task) ? takeOverWords(task) : delegate ? delegateWords(task, delegate, { moving: Boolean(plan.assignee), changed: plan.changed }) : null;
 
   const set = (patch: Partial<EditDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -252,6 +264,11 @@ export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved:
               <span className="text-[12px] leading-4 text-muted">Работа сдана — сменить человека можно после «Принять» или «На доработку»</span>
             </div>
           )}
+          {downLine ? (
+            <p className="mt-1 text-[12px] leading-4 text-muted" data-testid="desk-edit-delegated">
+              {downLine}
+            </p>
+          ) : null}
         </div>
 
         {moving ? (

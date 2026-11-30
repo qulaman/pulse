@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Building2 } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { Fragment, type MouseEvent, type ReactNode } from "react";
 
@@ -336,6 +337,7 @@ export type WatchItem = { task: BoardTask; reason: AttentionReason };
  */
 export function Attention({
   items,
+  departments = null,
   openId,
   moveOf,
   telOf,
@@ -346,6 +348,11 @@ export function Attention({
   now,
 }: {
   items: readonly WatchItem[];
+  /**
+   * The one line about the departments that reaches the director unasked (CONTRACT §0.5, D-224):
+   * «В отделах: 2 просрочены больше 2 дней», leading to «Задачи → Отделы». Still, as every row here.
+   */
+  departments?: { text: string; href: string } | null;
   openId: string | null;
   moveOf: (item: WatchItem) => Move | null;
   /** the holder's number when the push will not reach: «Позвонить» takes the move's place */
@@ -356,13 +363,24 @@ export function Attention({
   onMenu: (task: BoardTask, event: MouseEvent) => void;
   now: Date;
 }) {
-  if (items.length === 0) return null;
+  if (items.length === 0 && !departments) return null;
   return (
     <section className="@container flex flex-col gap-1" data-testid="today-attention">
-      <SectionLabel count={items.length} action={<BlockLink href="/desk/tasks?tab=working">В задачах</BlockLink>}>
+      <SectionLabel count={items.length + (departments ? 1 : 0)} action={items.length > 0 ? <BlockLink href="/desk/tasks?tab=working">В задачах</BlockLink> : null}>
         Требует внимания
       </SectionLabel>
       <WorkList>
+        {departments ? (
+          <Link key="departments" href={departments.href} prefetch className="desk-row flex min-h-[34px] items-center gap-x-3 text-[14px] leading-5" data-testid="today-departments-stale">
+            <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center text-danger">
+              <Building2 size={14} />
+            </span>
+            <span className="min-w-0 truncate" title={departments.text}>
+              {departments.text}
+            </span>
+            <span className="ml-auto shrink-0 pr-1 text-[13px] text-muted">в «Задачах»</span>
+          </Link>
+        ) : null}
         {items.map((item) => {
           const move = moveOf(item);
           const tel = telOf?.(item) ?? null;

@@ -1,4 +1,5 @@
 import { resolveMatchingConfig, type MatchingConfig } from "./ai/config";
+import type { DepartmentRoute } from "./ai/departments";
 import { normalize, stem } from "./text/normalize";
 
 export type RosterUser = {
@@ -13,6 +14,11 @@ export type AssigneeMatch = {
   user_id: string | null;
   candidates: { user_id: string; full_name: string; score: number }[];
   flag: "ok" | "check";
+  /**
+   * The words named a department, not a person (D-225): the task goes to its head. Kept with the
+   * match — matcher output, never sent to the batch — so the card can say «руководитель · Продажи».
+   */
+  department?: DepartmentRoute;
 };
 
 export interface MatchNameInput {

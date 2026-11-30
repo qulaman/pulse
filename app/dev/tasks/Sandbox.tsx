@@ -5,20 +5,28 @@ import { useMemo, useState } from "react";
 
 import { DirectorTasksView } from "@/components/tasks/list/DirectorTasksView";
 import { EmployeeTasksView } from "@/components/tasks/list/EmployeeTasksView";
+import type { DirectorDepartments } from "@/components/tasks/list/useDirectorDepartments";
 import { toast } from "@/components/ui/Toast";
 import type { BoardTask } from "@/lib/pulse/board";
+import { departmentPath } from "@/lib/people/org";
+import { awaitsDirector } from "@/lib/tasks/department";
+import { departmentLines, staleLine } from "@/lib/tasks/department-lines";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 
-import { build, DIRECTOR, rules } from "./fixtures";
+import { build, buildDepartments, DIRECTOR, rules } from "./fixtures";
 
 /**
  * The real «Задачи» and «Мои дела» views on fixtures. The actions change the fixtures in
  * memory — cards leave their tab, the next one opens, toasts speak — and nothing reaches
  * the network or anybody's phone.
  */
-export function Sandbox({ role, empty }: { role: "director" | "employee"; empty: boolean }) {
-  const initial = useMemo(() => (empty ? { tasks: [], board: [] } : build()), [empty]);
+export function Sandbox({ role, empty, departments: withDepartments = false }: { role: "director" | "employee"; empty: boolean; departments?: boolean }) {
+  const company = useMemo(() => (withDepartments ? buildDepartments() : null), [withDepartments]);
+  const initial = useMemo(() => (empty ? { tasks: [], board: [] } : (company ?? build())), [empty, company]);
+  // the departments of «У команды» (D-224): one unfolds at a time, its «Закрытые» by a tap
+  const [openDept, setOpenDept] = useState<string | null>(null);
+  const [closedShown, setClosedShown] = useState(false);
   // «Повторы» (D-148): the company's rules are fixtures here, not a query
   const [ruleList] = useState(() => (empty ? [] : rules()));
   const [tasks, setTasks] = useState<TaskWithPeople[]>(initial.tasks);
@@ -113,7 +121,34 @@ export function Sandbox({ role, empty }: { role: "director" | "employee"; empty:
     busy: false,
   };
 
-  const mine = tasks.filter((task) => task.assignee_id === "u-marat");
+  // the holder's side of a department's work: Мади of «Продажи» reads «от Марата» (D-222)
+  const holderId = company ? "u-madi" : "u-marat";
+  const mine = company ? company.deptTasks.filter((task) => task.assignee_id === holderId) : tasks.filter((task) => task.assignee_id === holderId);
+  // a department's hand-in with nobody heading the branch waits for the director (D-224), as `useOwnBoard` says it
+  const vacant = useMemo(() => {
+    if (!company) return undefined;
+    const map = new Map<string, string>();
+    for (const row of board) {
+      const department = company.departments.find((d) => d.id === row.department_id);
+      if (department && awaitsDirector(row, company.departments)) map.set(row.id, departmentPath(department, company.departments));
+    }
+    return map;
+  }, [company, board]);
+  const departments: DirectorDepartments | undefined = company
+    ? {
+        lines: departmentLines(company.departments, company.overview, company.people),
+        stale: staleLine(company.overview, 2),
+        openId: openDept,
+        onOpen: (id) => {
+          setOpenDept(id);
+          setClosedShown(false);
+        },
+        tasks: openDept ? company.deptTasks.filter((t) => t.department_id === openDept && t.status !== "done" && t.status !== "revoked") : undefined,
+        closedShown,
+        onShowClosed: () => setClosedShown(true),
+        closed: openDept && closedShown ? company.deptTasks.filter((t) => t.department_id === openDept && (t.status === "done" || t.status === "revoked")) : undefined,
+      }
+    : undefined;
 
   return (
     <div className="app-shell flex min-h-dvh flex-col">
@@ -128,6 +163,9 @@ export function Sandbox({ role, empty }: { role: "director" | "employee"; empty:
           </Link>
           <Link className={empty ? "text-text" : "text-muted"} href={`/dev/tasks?role=${role}${empty ? "" : "&empty=1"}`}>
             Пусто
+          </Link>
+          <Link className={withDepartments ? "text-text" : "text-muted"} href={`/dev/tasks?role=${role}${withDepartments ? "" : "&departments=1"}`}>
+            Отделы
           </Link>
         </div>
       </header>
@@ -146,13 +184,15 @@ export function Sandbox({ role, empty }: { role: "director" | "employee"; empty:
             done();
           }}
           closedPages={{ total: closedNow.length + olderLeft, loading: loadingOlder, onMore: loadOlder }}
+          departments={departments}
+          vacant={vacant}
         />
       ) : (
         <EmployeeTasksView
-          meId="u-marat"
+          meId={holderId}
           companyId="company"
           tasks={mine}
-          board={board.filter((row) => row.assignee_id === "u-marat")}
+          board={board.filter((row) => row.assignee_id === holderId)}
           actions={actions}
           now={now}
         />

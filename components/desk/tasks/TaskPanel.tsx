@@ -14,6 +14,7 @@ import { DeskComposer, DeskThread } from "./DeskThread";
 import { LoadFailure } from "./LoadState";
 import { pressTaskKey } from "./taskKeys";
 import { TaskEditForm } from "./TaskEditForm";
+import { ParentCrumb, TaskLineage } from "./TaskLineage";
 import { focusReply, TaskAbout, TaskHead, TaskKeys, TaskWaits } from "./TaskParts";
 import { useDeskTask, type DeskTask } from "./useDeskTask";
 
@@ -187,7 +188,15 @@ export function TaskPanel({
         </>
       ) : (
         <>
-          <TaskHead desk={desk} now={now} scope={scope} fly />
+          <TaskHead
+            desk={desk}
+            now={now}
+            scope={scope}
+            fly
+            // a department's task, a task passed down, a subtask (D-222, D-223)
+            lineage={<TaskLineage task={task} now={now} onOpen={onOpenTask} />}
+            crumb={<ParentCrumb task={task} onOpen={onOpenTask} />}
+          />
           <TaskWaits desk={desk} now={now} onWords={() => focusReply(root.current)} />
 
           <div className="tasks-keys">

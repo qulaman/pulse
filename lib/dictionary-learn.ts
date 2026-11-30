@@ -13,7 +13,7 @@ import { firstNameOf, stems } from "@/lib/text/normalize";
 /** What was heard for one entity: the verbatim mentions and how the matcher took them. */
 export type Heard = {
   queries: readonly string[];
-  match: Pick<AssigneeMatch, "status" | "flag"> | null | undefined;
+  match: (Pick<AssigneeMatch, "status" | "flag"> & Pick<Partial<AssigneeMatch>, "department">) | null | undefined;
 };
 
 /**
@@ -24,7 +24,8 @@ export type Heard = {
  *  - somebody else answers to the form (their first name or alias);
  *  - the person answers to it already, or it is their full name;
  *  - giving it to them would still not make the matcher sure — a bare first name two
- *    people share is asked about whatever the aliases say (matchName step 0).
+ *    people share is asked about whatever the aliases say (matchName step 0);
+ *  - the words named a department, not a person (D-225).
  */
 export function lessonOf(
   heard: Heard,
@@ -34,6 +35,8 @@ export function lessonOf(
 ): string | null {
   const spoken = (heard.queries[0] ?? "").replace(/\s+/g, " ").trim();
   if (heard.match?.status === "matched" && heard.match.flag === "ok") return null;
+  // «складу» named a department (D-225): whoever the director put on the card, it is no name of theirs
+  if (heard.match?.department) return null;
 
   const person = people.find((p) => p.id === personId);
   if (!person || person.aliases.length >= ALIAS_MAX) return null;

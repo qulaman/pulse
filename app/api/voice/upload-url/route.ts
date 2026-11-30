@@ -59,13 +59,17 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
 
     let inboxId = inserted.data?.id;
     if (inserted.error?.code === "23505") {
+      // the retry's own row only: a key a colleague of the company used is not a way to his
+      // draft — the confirm would close it (D-222)
       const existing = await supabase
         .from("inbox_items")
         .select("id")
         .eq("company_id", profile.companyId)
+        .eq("user_id", profile.userId)
         .eq("client_request_id", body.client_request_id)
-        .single();
+        .maybeSingle();
       if (existing.error) throw new Error(`inbox lookup failed: ${existing.error.message}`);
+      if (!existing.data) return apiError(403, "forbidden", "Нет доступа");
       inboxId = existing.data.id;
     } else if (inserted.error || !inboxId) {
       throw new Error(`inbox insert failed: ${inserted.error?.message ?? "no row"}`);

@@ -75,7 +75,9 @@ export const HISTORY_SOURCES: readonly HistorySource[] = [
   { table: "tv_events", column: "actor_id", label: WORK },
   { table: "tv_state", column: "updated_by", label: WORK },
   { table: "voice_kept", column: "kept_by", label: WORK },
-  // other people's rows that would go with this card or stop it: their manager, the codes they got
+  // other people's rows that would go with this card or stop it: the codes they got, and the old
+  // `manager_id` — deprecated by departments (D-221), written by nobody, but a row left pointing at
+  // the card would still stop its delete. The «Удалить» dialog does not read it out as history.
   { table: "profiles", column: "manager_id", label: "подчинённые" },
   { table: "login_codes", column: "issued_by", label: "выданные коды входа", notSelf: "user_id" },
 ];
@@ -92,6 +94,9 @@ export const SERVICE_SOURCES: readonly { table: string; column: string; why: str
   { table: "tv_pairings", column: "tv_user_id", why: "a wall's pairing code: ten minutes of life, nothing to keep (D-182)" },
   { table: "tv_pairings", column: "confirmed_by", why: "who typed a wall's pairing code: the code is spent, the screen's own login stays" },
   { table: "tv_pair_attempts", column: "user_id", why: "the director's pairing attempts: a ten-minute rate limit" },
+  // a duplicate made head by mistake still goes: the department stays «Без руководителя» (set
+  // null), and the «Удалить» dialog asks for its new head first (D-221)
+  { table: "departments", column: "head_id", why: "the head's place: set null, the department waits for another head" },
 ];
 
 /** Written about the person by the robot; the key does not cascade, so the delete clears them first. */

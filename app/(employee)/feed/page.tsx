@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 
 import { ACT_MS, ACT_TOUCH, type MascotAct, type MascotState } from "@/components/brand/Mascot";
 import { CalendarList } from "@/components/calendar/CalendarList";
+import { ConfirmInline, type ConfirmHandle } from "@/components/confirm/ConfirmInline";
 import { EtherSection } from "@/components/ether/EtherSection";
 import { MessageRow } from "@/components/feed/MessageRow";
 import { putAwayNow, wasPutAway } from "@/components/feed/putAway";
@@ -33,7 +34,8 @@ import {
 } from "@/components/pulse/home/stage";
 import { IdleScene } from "@/components/pulse/IdleScene";
 import { LocalPresence } from "@/components/pulse/LocalPresence";
-import { MascotLever } from "@/components/pulse/MascotLever";
+import { useHomePhrase } from "@/components/pulse/home/useHomePhrase";
+import { MascotLever, useLeverHint } from "@/components/pulse/MascotLever";
 import { OrbitBalls, type OrbitBall, type OrbitId } from "@/components/pulse/OrbitBalls";
 import { AFTER_CARD } from "@/components/pulse/PanelCard";
 import { PointsFlight } from "@/components/pulse/PointsFlight";
@@ -48,6 +50,7 @@ import { useSecretaryActs } from "@/components/secretary/useSecretaryActs";
 import { SetupEntry } from "@/components/setup/SetupEntry";
 import { SetupLaunch } from "@/components/setup/SetupLaunch";
 import { TaskCard } from "@/components/tasks/TaskCard";
+import { useKeptPill } from "@/components/voice/KeptPhrases";
 import { nextEvent, startsSoon, todayCount } from "@/lib/calendar/agenda";
 import { pendingInvites } from "@/lib/calendar/invites";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
@@ -58,10 +61,12 @@ import { useEther } from "@/lib/ether/queries";
 import { haptic } from "@/lib/haptics";
 import { sound } from "@/lib/sound";
 import { useNamesKey } from "@/lib/people/names";
+import { useMyBranch } from "@/lib/people/org-queries";
 import { useMascotTelegraph } from "@/lib/points/game";
 import { usePointsArrival, usePointsEnabled } from "@/lib/points/queries";
 import { hasUnread, isOnBoard, lanesOf, type BoardTask } from "@/lib/pulse/board";
 import { describeEtherForEmployee } from "@/lib/pulse/ether";
+import { arrivedDecisions, decisionsRow, describeDecisions } from "@/lib/pulse/head";
 import { employeeMascot } from "@/lib/pulse/scene-face";
 import {
   describeForEmployeeAll,
@@ -77,6 +82,11 @@ import {
   tasksBallCount,
   waitingTasksLine,
 } from "@/lib/pulse/employee";
+import { useIngestStore } from "@/lib/store/ingest";
+import { canDelegate, delegatesByParent } from "@/lib/tasks/department";
+import { useBossWords, useHeadTasks } from "@/lib/tasks/department-queries";
+import { decisionsOf, departmentLane, hasDepartmentView } from "@/lib/tasks/head-view";
+import { bossTextOf, type Delegate } from "@/lib/tasks/issued";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { sortByUrgency, useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
@@ -104,6 +114,9 @@ function moveScene(scene: Scene, move: SceneMove): Scene {
   if (scene.mode === move.mode && scene.panel === move.panel && scene.reportTop === reportTop) return scene;
   return { mode: move.mode, panel: move.panel, cameFrom: move.mode !== scene.mode ? scene.mode : scene.cameFrom, reportTop };
 }
+
+const NO_DECISIONS: BoardTask[] = [];
+const NO_DELEGATES: ReadonlyMap<string, Delegate & BoardTask> = new Map();
 
 /** The medal has landed: then the face jumps with confetti (game feel, D-110). */
 const CHEER_AFTER_MS = 1_100;
@@ -169,6 +182,37 @@ export default function FeedPage() {
   const me = useMe();
   const meId = me.data?.userId ?? "";
   const board = usePulseBoard(me.data); // the query and the socket ask for the person's own tasks
+  // A head with a department gives tasks to the branch from here, as the director does from his
+  // Пульс (D-222): the mark is pulled down for the voice, up for a line. Everybody else's Лента is
+  // what it was — the lever stays a tap, nothing below reads the department.
+  const { department, branch, reach } = useMyBranch(meId || undefined, me.data?.role === "manager");
+  const canIssue = hasDepartmentView(me.data, department);
+  // the department's work the head runs: what waits for the head's decision calls on Лента too (D-224)
+  const headRows = useHeadTasks(meId || undefined, reach, canIssue);
+  const headWho = useMemo(() => ({ userId: meId, role: me.data?.role ?? "employee" }), [meId, me.data?.role]);
+  const decisions = useMemo(
+    () => (canIssue && headRows.data ? decisionsOf(departmentLane(headRows.data, headWho, reach).all, headWho, reach) : NO_DECISIONS),
+    [canIssue, headRows.data, headWho, reach],
+  );
+  // the head's own orders passed down: who does each (D-223)
+  const delegates = useMemo(() => (canIssue ? delegatesByParent(headRows.data ?? []) : NO_DELEGATES), [canIssue, headRows.data]);
+  // a decision just come is caught by the face (D-224, game feel): the first read is the baseline
+  const decisionsRead = canIssue && Boolean(headRows.data);
+  const [seenDecisions, setSeenDecisions] = useState<BoardTask[] | null>(null);
+  const [decisionKey, setDecisionKey] = useState(0);
+  if (decisionsRead && seenDecisions !== decisions) {
+    if (seenDecisions && arrivedDecisions(seenDecisions, decisions).length > 0) setDecisionKey((key) => key + 1);
+    setSeenDecisions(decisions);
+  }
+  // the lever's own act player, bound once the face's acts exist below (the phrase plays through it)
+  const playRef = useRef<(act: MascotAct) => void>(() => {});
+  const playLater = useCallback((act: MascotAct) => playRef.current(act), []);
+  const pointsOn = usePointsEnabled().data === true;
+  const confirmRef = useRef<ConfirmHandle>(null);
+  const phrase = useHomePhrase({ enabled: canIssue, play: playLater, pointsEnabled: pointsOn, confirmRef });
+  const stage = useIngestStore((state) => state.stage);
+  const hint = useLeverHint();
+  const keptPill = useKeptPill((state) => state.shown);
   // the secretary's face calls harder by the minute and counts how long the door is shut:
   // its clock ticks every ten seconds, everybody else's every minute
   const now = useNow(me.data?.role === "secretary" ? 10_000 : 60_000);
@@ -181,6 +225,8 @@ export default function FeedPage() {
   const events = useMemo(() => calendar.data ?? [], [calendar.data]);
 
   const rows = board.data;
+  // «у руководителя» or «у директора» follows the department tree, for whoever holds a department's task (D-222)
+  const bossKey = useBossWords(me.data?.role === "manager" || (rows ?? []).some((task) => task.department_id != null));
   const loading = me.isLoading || board.isLoading;
   const open = useMemo(() => (rows ?? []).filter((task) => isOnBoard(task.status)), [rows]);
   const lanes = useMemo(() => lanesOf(open, now, meId), [open, now, meId]);
@@ -199,10 +245,22 @@ export default function FeedPage() {
       describeCalendar: (prev, next, at) => describeCalendar(prev, next, at, meId),
       // «Директор просит: кофе» — the errand arrives as a thought above the head
       describeErrands: (prev, next) => describeErrandsForSecretary(prev, next, meId),
+      // a head: «На приёмку · Ерлан: …» — the department's work come back for the head's decision (D-224)
+      describeDepartment: describeDecisions,
     }),
     [meId],
   );
-  const speech = useSpeechWith(rows, lanes, now, name, voice, ether.data, calendar.data, isSecretary ? secretary.errandsData : undefined);
+  const speech = useSpeechWith(
+    rows,
+    lanes,
+    now,
+    name,
+    voice,
+    ether.data,
+    calendar.data,
+    isSecretary ? secretary.errandsData : undefined,
+    decisionsRead ? decisions : undefined,
+  );
 
   // «Дела»: what to accept or redo first, then what is in work, then what waits for the director
   const todo = useMemo(() => sortByUrgency(open.filter(isTodo), now), [open, now]);
@@ -280,8 +338,9 @@ export default function FeedPage() {
       {
         id: "tasks",
         label: "Дела",
-        count: tasksBallCount(open, now),
-        tone: lanes.overdue.length > 0 ? "var(--danger)" : todo.length > 0 || report.asking ? "var(--warn)" : "var(--accent)",
+        // a head's number adds the department's decisions waiting (D-224) — the tab's and the icon's sum
+        count: tasksBallCount(open, now) + decisions.length,
+        tone: lanes.overdue.length > 0 ? "var(--danger)" : todo.length > 0 || decisions.length > 0 || report.asking ? "var(--warn)" : "var(--accent)",
         lit: report.asking,
       },
       { id: "messages", label: "Сообщения", count: unread.length, tone: "var(--warn)" },
@@ -305,7 +364,7 @@ export default function FeedPage() {
           ]
         : []),
     ],
-    [open, todo.length, report.asking, lanes.overdue.length, unread.length, unacked.length, attending, now, invites.length, isSecretary, mineErrands],
+    [open, todo.length, report.asking, lanes.overdue.length, unread.length, unacked.length, attending, now, invites.length, isSecretary, mineErrands, decisions.length],
   );
 
   const [openEvent, setOpenEvent] = useState<CalendarEvent | null>(null);
@@ -336,12 +395,12 @@ export default function FeedPage() {
     // evening the report not yet in; the nearest meeting closes it. At rest and over an open card the
     // band is small: the greeting and the one line that matters most; three lines at most with the balls.
     // over the open «Дела» card the card itself says «Дел нет…» / «На проверке у директора»: said once
-    const opening = employeeOpening(lanes, now, name, { reportPending: report.asking, tasksOpen: mode === "panel" && panel === "tasks" });
+    const opening = employeeOpening(lanes, now, name, { reportPending: report.asking, tasksOpen: mode === "panel" && panel === "tasks", decisions: decisions.length });
     const waiting = isSecretary
       ? null
       : employeeWaiting(
           {
-            unread: unread.map((task) => ({ title: task.title })),
+            unread: unread.map((task) => ({ title: task.title, department_id: task.department_id, assignee_id: task.assignee_id })),
             unacked: unacked.length,
             invites: invites.map((event) => ({ title: event.title, startsAt: event.starts_at })),
           },
@@ -363,7 +422,8 @@ export default function FeedPage() {
     const soonest = next && !(saidInvite && next.id === invites[0]?.id) ? nextEventLine(attending, now) : null;
     if (soonest && said.length < 3) said.push({ id: "calendar", text: soonest });
     return said;
-  }, [mode, panel, hydrated, loading, raising, lanes, now, name, attending, isSecretary, unread, unacked.length, invites, report]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey re-reads the words of the department tree inside
+  }, [mode, panel, hydrated, loading, raising, lanes, now, name, attending, isSecretary, unread, unacked.length, invites, report, decisions.length, bossKey]);
 
   // The feelings live here, on the side that carries the work (D-70): an unopened order
   // calls (D-69), a deadline within the hour is panic, an unread word from the director
@@ -372,7 +432,10 @@ export default function FeedPage() {
   // sleeps only with empty hands (the owner, 2026-09-17: Марат slept with five orders in hand).
   // the company may switch the worry off (`settings.mascot_telegraph`, D-133, В-5)
   const telegraph = useMascotTelegraph();
-  const load = useMemo(() => employeeLoad(open, now, meId, telegraph, report.asking), [open, now, meId, telegraph, report.asking]);
+  const load = useMemo(
+    () => employeeLoad(open, now, meId, telegraph, report.asking, decisions.length),
+    [open, now, meId, telegraph, report.asking, decisions.length],
+  );
   // Until the board has been read the face does not know what it carries: neutral and awake, not
   // asleep with «z» over work that may be waiting (D-178). The server draws it so too. Read once is
   // enough — a refetch in the background does not wake it up again
@@ -386,7 +449,8 @@ export default function FeedPage() {
   // A thought is news from the director: the face is awake for it and plays what happened (D-110)
   // instead of the director's «reads the data» (D-65) — but not over an open card: the face keeps the
   // card's job in its hands and the thought says the news (D-178). The medal's jump is over all.
-  const mascot: MascotState = employeeMascot({
+  // a head's phrase in hand or one that did not make it owns the face (D-222, D-211)
+  const mascot: MascotState = phrase.face ?? employeeMascot({
     cheering,
     job: panelFace,
     thought: thought !== null,
@@ -417,8 +481,11 @@ export default function FeedPage() {
 
   // the small things a face does on its own (D-82): asleep, busy with the stack, waiting for
   // the director, glad on the ring — never over a thought, a panel or the celebration
-  const acts = useMascotActs(mascot, !isSecretary && !loading && !thought && !cheering && mode !== "panel" && !comeback);
+  const acts = useMascotActs(mascot, !isSecretary && !loading && !thought && !cheering && mode !== "panel" && !comeback && !phrase.inHand && stage === "idle");
   const play = acts.play;
+  useEffect(() => {
+    playRef.current = play;
+  }, [play]);
   // a thought gone and the face back to sleep: it dozes off with a yawn, as it does when tapped to rest
   const hadThought = useRef(false);
   useEffect(() => {
@@ -483,6 +550,14 @@ export default function FeedPage() {
       setCheering(false);
     };
   }, [happened, playInTurn, pointsEnabled, refreshMyDay]);
+  // a head: the department's work come back for a decision — the face catches it, as a new order (D-224)
+  const playedDecision = useRef(0);
+  useEffect(() => {
+    if (decisionKey === 0 || playedDecision.current === decisionKey) return;
+    playedDecision.current = decisionKey;
+    wakeDeepRest();
+    playInTurn("catch");
+  }, [decisionKey, playInTurn]);
   // points in (behind the same switch): a coin into the head and «+N» by the face
   const arrival = usePointsArrival(meId, pointsEnabled && !isSecretary);
   const playedArrival = useRef(0);
@@ -519,6 +594,11 @@ export default function FeedPage() {
   }, [calendarThought, playInTurn]);
 
   const onFaceTap = useStableCallback(() => {
+    // a head's phrase in hand: the face is the throw, nothing else (D-36 — never by itself)
+    if (phrase.inHand) {
+      phrase.tap();
+      return;
+    }
     if (acceptByFace && desk.errand) {
       haptic(20);
       sound("accept");
@@ -545,21 +625,25 @@ export default function FeedPage() {
   });
   // the thought is about something: a tap opens the ball it is about (D-110)
   const thoughtPanel: OrbitId = thought?.source === "ether" ? "ether" : thought?.source === "calendar" ? "calendar" : thought?.source === "errand" ? "secretary" : thought?.message ? "messages" : "tasks";
-  // a ball is open: its panel is a card up from the bottom edge, as on Пульс (D-167)
-  const cardOpen = mode === "panel";
-  const faceSize = mode === "panel" ? FACE_SMALL : FACE;
+  // a ball is open: its panel is a card up from the bottom edge, as on Пульс (D-167); a head's phrase
+  // in hand sends it down for as long as its cards are on the screen, as the director's does (D-178)
+  const cardOpen = mode === "panel" && !phrase.inHand;
+  const faceSize = cardOpen || phrase.crowded ? FACE_SMALL : FACE;
   const box = faceBox(mode, faceSize);
   // where the balls are (D-178): in a row under the small face over a card, orbiting on the ring,
-  // inside the head at rest — the «Дела» raised at rest comes straight out of it
-  const ballsShow = ballsShowOf(mode, cardOpen);
+  // inside the head at rest — the «Дела» raised at rest comes straight out of it; none while a phrase is in hand
+  const ballsShow = ballsShowOf(mode, cardOpen, phrase.inHand);
   // the band's own lines (service cards, the secretary's hint) come back once a card has gone down
   const afterCard = cameFrom === "panel" && mode !== "panel";
   // a card remembered open (D-167) is where it was left: no rise, no balls out of the head (D-178).
   // One element while nothing of it changes: the face is memoised and takes it as a prop
   const rowTop = box / 2 + ROW_GAP;
+  const listening = phrase.listening;
+  // only a head's face listens: everybody else's bands keep their plain style (undefined — no recede at all)
+  const receded = canIssue ? listening : undefined;
   const orbit = useMemo(
-    () => <OrbitBalls balls={balls} show={ballsShow} activeId={panel} radius={RING_RADIUS} rowTop={rowTop} onPick={pick} initial={!reopened} />,
-    [balls, ballsShow, panel, rowTop, pick, reopened],
+    () => <OrbitBalls balls={balls} show={ballsShow} activeId={panel} radius={RING_RADIUS} rowTop={rowTop} onPick={pick} initial={!reopened} receded={receded} />,
+    [balls, ballsShow, panel, rowTop, pick, reopened, receded],
   );
   // a screen nobody has touched for minutes: the secretary stops typing and reads, and the small
   // things at the desk wait for the next touch (D-119)
@@ -638,10 +722,25 @@ export default function FeedPage() {
       // The report row and «Все дела ›» glide with the cards round them on the same spring: a card
       // taken or handed in moves them, and they used to jump while the cards slid (D-178).
       <div className="flex flex-col gap-3">
+        {/* a head: the department's work waiting for a decision — one row to «Отдел» (D-224) */}
+        {decisions.length > 0 ? (
+          <motion.div layout="position" transition={BAND_SPRING} style={{ order: -2 }}>
+            <Link
+              href="/tasks?view=department"
+              className="flex min-h-[44px] items-center gap-2 rounded-[14px] border px-3 text-[15px] font-semibold leading-5"
+              style={{ color: "var(--warn)", borderColor: "color-mix(in srgb, var(--warn) 35%, transparent)", background: "color-mix(in srgb, var(--warn) 8%, transparent)" }}
+              data-testid="feed-decisions"
+            >
+              <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-warn" />
+              <span className="min-w-0 flex-1 truncate">{decisionsRow(decisions.length)}</span>
+              <span aria-hidden>›</span>
+            </Link>
+          </motion.div>
+        ) : null}
         <motion.div layout="position" transition={BAND_SPRING} className="empty:hidden" style={{ order: (reportTop ?? reportTopNow) ? -1 : 1 }}>
           <ReportDueRow now={now} />
         </motion.div>
-        {todo.length === 0 && inWork.length === 0 && onReview.length === 0 ? (
+        {todo.length === 0 && inWork.length === 0 && onReview.length === 0 && decisions.length === 0 ? (
           <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Дел нет. Придёт задача — я позову.</p>
         ) : (
         // One list, each card keyed by its task: «Принял» moves a card down among those in work and
@@ -661,7 +760,16 @@ export default function FeedPage() {
                   <div className="card-in">
                     {/* dimmed inside: the fade-in's `both` would hold its own opacity over the class */}
                     <div className={review ? "opacity-80" : undefined}>
-                      <TaskCard task={task} variant="employee" actions={actions} companyId={companyId} href={`/tasks/${task.id}`} />
+                      <TaskCard
+                        task={task}
+                        variant="employee"
+                        actions={actions}
+                        companyId={companyId}
+                        href={`/tasks/${task.id}`}
+                        // a head's order: «Передать…» to the branch, or who does it once passed (D-223)
+                        passTo={canIssue && canDelegate(task, headWho, branch.size > 0, delegates.has(task.id)) ? branch : null}
+                        delegate={delegates.get(task.id) ?? null}
+                      />
                     </div>
                   </div>
                 </motion.div>
@@ -669,7 +777,8 @@ export default function FeedPage() {
               return review && all[i - 1]?.status !== "pending_review"
                 ? [
                     <motion.p key="on-review" layout="position" transition={BAND_SPRING} className="mt-1 px-1 text-[14px] leading-4 text-muted">
-                      На проверке у директора · {onReview.length}
+                      {/* a department's work is checked by its head (D-222) */}
+                      {bossTextOf("На проверке у директора", onReview)} · {onReview.length}
                     </motion.p>,
                     card,
                   ]
@@ -719,7 +828,8 @@ export default function FeedPage() {
         <EtherSection variant="page" />
       )
     ) : null,
-  [panel, reportTop, reportTopNow, now, todo, inWork, onReview, actions, companyId, unread, meId, openThread, events, errandRows, catalogueRows, etherCount]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey re-reads the words of the department tree inside
+  [panel, reportTop, reportTopNow, now, todo, inWork, onReview, actions, companyId, unread, meId, openThread, events, errandRows, catalogueRows, etherCount, decisions.length, canIssue, headWho, branch, delegates, bossKey]);
   // the card's inside: the open ball's content, and the service cards under it
   const cardBody = useMemo(
     () => (
@@ -769,7 +879,14 @@ export default function FeedPage() {
       // not cut off by the band's new edge on the way (`useBandGlide`); a thought floats up over it,
       // and it steps aside while the thought is up (D-178). At rest the words keep clear of what the
       // face holds up over its head — the new order's card hops above the face's box (D-173)
-      words={<SaidBand show={assistantLines.length > 0} lines={assistantLines} aside={thought !== null} roomy={mode === "idle" && lines.length > 0} topInset={topInset} />}
+      words={
+        phrase.lines ? (
+          // a head's phrase (D-222): «Понял так: …» with its cards, or what went wrong with the ways out (D-211)
+          <SaidBand show said={phrase.said} lines={phrase.lines} buttons={phrase.buttons} aside={false} receded={listening} topInset={topInset} />
+        ) : (
+          <SaidBand show={assistantLines.length > 0} lines={assistantLines} aside={thought !== null} roomy={mode === "idle" && lines.length > 0} topInset={topInset} receded={receded} />
+        )
+      }
       // the same waiting screen the director has (D-89): dust and a dream behind the head while the
       // board is at rest, gone at the first touch
       face={
@@ -808,18 +925,36 @@ export default function FeedPage() {
                   onTap={onFaceTap}
                   size={faceSize}
                   wakeKey={wakeKey}
-                  voice={false}
-                  label={mode !== "idle" ? undefined : reason && FACE_TAP[reason] ? `Маскот: нажмите — ${FACE_TAP[reason]}` : FACE_LABEL_BALLS}
+                  // a head is pulled as the director is (D-212): down — the voice, up — a line; no
+                  // secretary to the right, nothing to the left; a phrase in hand owns the face
+                  voice={canIssue && !phrase.inHand}
+                  caption={canIssue ? !phrase.inHand : true}
+                  label={
+                    phrase.label ??
+                    (mode !== "idle"
+                      ? canIssue
+                        ? "Маскот: потяните вниз — говорите, вверх — текст, нажмите — назад"
+                        : undefined
+                      : canIssue
+                        ? `Маскот: потяните вниз — говорите, вверх — текст, нажмите — ${reason && FACE_TAP[reason] ? FACE_TAP[reason] : "дела, сообщения, эфир, календарь"}`
+                        : reason && FACE_TAP[reason]
+                          ? `Маскот: нажмите — ${FACE_TAP[reason]}`
+                          : FACE_LABEL_BALLS)
+                  }
                   // the balls live in the head and travel with the face (D-178); over a card, «+N» and
                   // the run of «в срок» stand by the small face, at once (principle 1a)
                   around={aroundFace}
+                  play={canIssue ? play : undefined}
+                  thing={phrase.thing}
+                  note={phrase.note}
                 />
               </>
             )
       }
       // the thought opens what it is about: the order, the word, Эфир, the meeting (D-110)
+      // a head's phrase owns the space over the face: a thought waits for it (D-146, D-178)
       thought={
-        thought
+        thought && !phrase.inHand && phrase.lines === null
           ? {
               id: thought.id,
               text: thought.text,
@@ -858,13 +993,15 @@ export default function FeedPage() {
       }
       band={
         <>
+          {/* a head's phrase in hand takes the band: its cards, a tap on the face throws them (D-222) */}
+          {phrase.confirming ? <ConfirmInline ref={confirmRef} /> : null}
           {/* the secretary's requests live on the waiting screen itself: «Принял» in one tap */}
           {isSecretary && mode === "idle" ? <SecretaryCards home={secretary} meId={meId} now={now} /> : null}
           {/* service cards only once the face has been tapped — the resting screen is the face
               alone; after a card they wait for it to be gone, and the face dozing off takes them
               with it in a short fade (D-178) */}
           <LocalPresence initial={false}>
-            {mode !== "idle" ? (
+            {mode !== "idle" && !phrase.inHand ? (
               <motion.div key="service" className={`flex flex-col gap-2 empty:hidden${afterCard ? ` ${AFTER_CARD}` : ""}`} exit={FADE_AWAY}>
                 {SERVICE}
               </motion.div>
@@ -873,21 +1010,36 @@ export default function FeedPage() {
         </>
       }
       // a card remembered open (D-167) stands where it was left: no rise (D-178)
-      card={{ open: cardOpen, panel: panel ?? "", label: balls.find((ball) => ball.id === panel)?.label ?? "Панель", receded: false, onClose: closePanel, body: cardBody, initial: !reopened }}
+      card={{ open: cardOpen, panel: panel ?? "", label: balls.find((ball) => ball.id === panel)?.label ?? "Панель", receded: listening, onClose: closePanel, body: cardBody, initial: !reopened }}
+      // a head's phrase of several things lifts the face, the cards band growing (D-146)
+      grow={phrase.crowded ? 8 : 1}
+      gliding={phrase.inHand}
+      crowded={phrase.crowded}
     >
 
       {/* what a tap on the resting face brings out — the balls, by their own labels (D-208); it
           never lies over the secretary's cards, nor over a card going down (D-178). After
           hydration, like the words over the face */}
-      {mode === "idle" && (isSecretary ? !(mineErrands.length > 0 || visitRows.some((v) => !v.closed_at)) : hydrated && !loading && !raising) ? (
+      {mode === "idle" &&
+      (isSecretary ? !(mineErrands.length > 0 || visitRows.some((v) => !v.closed_at)) : hydrated && !loading && !raising) &&
+      // a head's phrase says what it does itself; the pill of a phrase kept on the phone stands here (D-130)
+      !(canIssue && (stage !== "idle" || phrase.lines !== null || keptPill)) ? (
         <p
           className={`pointer-events-none fixed inset-x-0 z-20 px-4 text-center text-[12px] leading-4 text-muted${afterCard ? ` ${AFTER_CARD}` : ""}`}
           style={{ bottom: "calc(var(--tabbar-space) + 2px)" }}
           data-testid="face-hint"
         >
+          {/* a head is taught the pulls as the director is, each until it has been done (D-212) */}
+          {canIssue && (hint.voice || hint.text) ? (
+            <span className="block" data-testid="face-hint-pulls">
+              маскот: {[hint.voice ? "вниз — голос" : null, hint.text ? "вверх — текст" : null].filter(Boolean).join(", ")}
+            </span>
+          ) : null}
           {/* where the tap leads right now: what waits for the person, as the face's own name says it;
               the balls only when nothing in particular waits (2026-11-26) */}
-          нажмите — {!isSecretary && reason && FACE_TAP[reason] ? FACE_TAP[reason] : balls.map((ball) => ball.label.toLowerCase()).join(", ")}
+          <span className="block">
+            нажмите — {!isSecretary && reason && FACE_TAP[reason] ? FACE_TAP[reason] : balls.map((ball) => ball.label.toLowerCase()).join(", ")}
+          </span>
         </p>
       ) : null}
 

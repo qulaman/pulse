@@ -178,3 +178,125 @@ describe("the tone of a new task on its screen", () => {
     expect(taskDetailModel(fresh, [], EMPLOYEE, NOW, 0).tone).toBe("warn");
   });
 });
+
+describe("departments on the task's own screen (D-222, D-223)", () => {
+  const HEAD = { role: "manager", userId: "u-head" };
+  // the head runs «sales» and the people under it
+  const branch = { people: new Set(["u-emp"]), departments: new Set(["sales"]) };
+  const toHead = (change: Partial<TaskWithPeople> = {}) =>
+    task({ assignee_id: "u-head", assignee: { full_name: "Марат Оспанов" }, status: "sent", ...change } as Partial<TaskWithPeople>);
+  const ofDepartment = (change: Partial<TaskWithPeople> = {}) =>
+    task({ department_id: "sales", author_id: "u-head", author: { full_name: "Марат Оспанов" }, ...change } as Partial<TaskWithPeople>);
+
+  it("the director's order to a head: «Принял / Передать… / Не могу»", () => {
+    const model = taskDetailModel(toHead(), [], HEAD, NOW, 0, { reach: branch });
+    expect(model.mine).toBe(true);
+    expect(model.runs).toBe(false);
+    expect(model.holderKeys).toBe("head");
+    expect(model.doing).toBeNull();
+    // the head's own director's order says the director as before, no «от …»
+    expect(model.fromWords).toBeNull();
+    // in work too, while nobody does it for him
+    expect(taskDetailModel(toHead({ status: "accepted" }), [], HEAD, NOW, 0, { reach: branch }).holderKeys).toBe("head");
+  });
+
+  it("a head with nobody under them keeps the employee's keys", () => {
+    expect(taskDetailModel(toHead(), [], HEAD, NOW, 0, { reach: { people: new Set(), departments: new Set(["sales"]) } }).holderKeys).toBe("employee");
+  });
+
+  it("passed down: «делает Ерлан» with the subtask's stage, no keys, no request for time", () => {
+    const delegate = { id: "sub", status: "accepted" as const, assignee: { full_name: "Ерлан Сапаров" } };
+    const model = taskDetailModel(toHead({ status: "accepted" }), [], HEAD, NOW, 0, { reach: branch, delegate });
+    expect(model.holderKeys).toBeNull();
+    expect(model.doing).toEqual({ id: "sub", name: "Ерлан Сапаров", stage: "в работе", status: "accepted" });
+    expect(model.deadlineMove).toBeNull();
+    // still in its «Отменить» window: no id yet, the row stands all the same
+    const pending = taskDetailModel(toHead(), [], HEAD, NOW, 0, { reach: branch, delegate: { id: null, status: "sent", assignee: { full_name: "Ерлан Сапаров" } } });
+    expect(pending.doing?.stage).toBe("поручено");
+    expect(pending.holderKeys).toBeNull();
+  });
+
+  it("the director reads a passed-down task: «Марат · делает Ерлан»", () => {
+    const delegate = { id: "sub", status: "pending_review" as const, assignee: { full_name: "Ерлан Сапаров" } };
+    const model = taskDetailModel(toHead({ status: "accepted" }), [], DIRECTOR, NOW, undefined, { delegate });
+    expect(model.runs).toBe(true);
+    expect(model.to).toBe("Марат Оспанов");
+    expect(model.doing?.name).toBe("Ерлан Сапаров");
+    expect(model.doing?.stage).toBe("на проверке");
+  });
+
+  it("the subtask for the person doing it: an order «от Марата» with the employee's keys", () => {
+    const subtask = ofDepartment({ status: "sent", delegated_from: "parent" } as Partial<TaskWithPeople>);
+    const model = taskDetailModel(subtask, [], EMPLOYEE, NOW, 0);
+    expect(model.fromWords).toBe("от Марата");
+    expect(model.holderKeys).toBe("employee");
+    expect(model.runs).toBe(false);
+  });
+
+  it("the head runs the department's task: the director's keys, the deadline, the review", () => {
+    const handed = ofDepartment({ status: "pending_review", completed_at: "2026-11-20T05:00:00Z", delegated_from: "parent" } as Partial<TaskWithPeople>);
+    const model = taskDetailModel(handed, [], HEAD, NOW, undefined, { reach: branch });
+    expect(model.runs).toBe(true);
+    expect(model.reason).toBe("review");
+    expect(model.holderKeys).toBeNull();
+    expect(taskDetailModel(ofDepartment(), [], HEAD, NOW, undefined, { reach: branch }).deadlineMove).toBe("extend");
+  });
+
+  it("the director reads a department's task as «Марат → Ерлан» and may run it", () => {
+    const model = taskDetailModel(ofDepartment(), [], DIRECTOR, NOW, undefined);
+    expect(model.runs).toBe(true);
+    expect(model.from).toBe("Марат Оспанов");
+    expect(model.to).toBe("Ерлан Сапаров");
+  });
+
+  it("the head opening the director's order to their person only reads it", () => {
+    const model = taskDetailModel(task({ status: "pending_review" }), [], HEAD, NOW, undefined, { reach: branch });
+    expect(model.runs).toBe(false);
+    expect(model.reason).toBeNull();
+    expect(model.holderKeys).toBeNull();
+    expect(model.deadlineMove).toBeNull();
+  });
+
+  it("the report of the person who did it stands over «Принять» on the head's task", () => {
+    const report = message({ sender_id: "u-emp", content: "Готово, КП в треде", meta: { report: true, from_task: "sub" }, created_at: "2026-11-20T05:00:00Z" });
+    const handed = toHead({ status: "pending_review", completed_at: "2026-11-20T05:00:00Z" });
+    expect(taskDetailModel(handed, [report], DIRECTOR, NOW, undefined).upReport?.content).toBe("Готово, КП в треде");
+    // the head waiting for the director reads it in the thread; an own report is not «from below»
+    expect(taskDetailModel(handed, [report], HEAD, NOW, 0, { reach: branch }).upReport).toBeNull();
+    const own = message({ sender_id: "u-head", content: "Сделал", meta: { report: true }, created_at: "2026-11-20T05:00:00Z" });
+    expect(taskDetailModel(handed, [own], DIRECTOR, NOW, undefined).upReport).toBeNull();
+  });
+});
+
+describe("the task belongs to its department (D-222)", () => {
+  const HEAD = { role: "manager", userId: "u-head" };
+  const reach = { people: new Set(["u-emp"]), departments: new Set(["sales"]) };
+
+  it("a former head's order is the department's: the head runs it", () => {
+    const model = taskDetailModel(task({ department_id: "sales", author_id: "u-old", status: "pending_review" } as Partial<TaskWithPeople>), [], HEAD, NOW, undefined, { reach });
+    expect(model.runs).toBe(true);
+    expect(model.reason).toBe("review");
+  });
+
+  it("the department above gave the head's person a task: the head only reads it", () => {
+    const model = taskDetailModel(task({ department_id: "top", author_id: "u-top", status: "pending_review" } as Partial<TaskWithPeople>), [], HEAD, NOW, undefined, { reach });
+    expect(model.runs).toBe(false);
+    expect(model.reason).toBeNull();
+  });
+});
+
+describe("nobody accepts their own work (D-222)", () => {
+  const HEAD = { role: "manager", userId: "u-head" };
+  const reach = { people: new Set(["u-emp"]), departments: new Set(["sales"]) };
+
+  it("a head's own task of their own department: the holder's keys, no decision of theirs", () => {
+    const own = task({ department_id: "sales", author_id: "u-top", assignee_id: "u-head", assignee: { full_name: "Марат Оспанов" }, status: "pending_review" } as Partial<TaskWithPeople>);
+    const model = taskDetailModel(own, [], HEAD, NOW, 0, { reach });
+    expect(model.runs).toBe(false);
+    expect(model.reason).toBeNull();
+    expect(model.mine).toBe(true);
+    const fresh = taskDetailModel({ ...own, status: "sent" }, [], HEAD, NOW, 0, { reach });
+    expect(fresh.holderKeys).toBe("head");
+    expect(fresh.deadlineMove).toBe("ask");
+  });
+});

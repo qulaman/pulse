@@ -314,6 +314,16 @@ export const MorningBriefSchema = z.object({
   enabled: z.boolean().default(true),
 });
 
+/**
+ * D-224: the departments are quiet for the director but for one line in his digests — the tasks
+ * late `overdue_days` working days and more (0..14, 2 by default; 0 — never mentioned). The
+ * database reads the same key with the same default (`departments_overdue_days()`, migration
+ * 20261129120000); the days are the daily report's calendar.
+ */
+export const DepartmentsSettingsSchema = z.object({
+  overdue_days: z.number().int().min(0).max(14).default(2),
+});
+
 /** D-133 (И-46): which good news goes public on Эфир. */
 export const EtherEventsSchema = z.object({
   merch: z.boolean().default(true),
@@ -375,6 +385,8 @@ export const CompanySettingsSchema = z.object({
   morning_brief: MorningBriefSchema.prefault({}).catch({ enabled: true }),
   /** How long voice recordings are kept (D-155 §3); a broken section reads as the defaults. */
   voice_retention: VoiceRetentionSchema.prefault({}).catch({ closed_days: 90, orphan_days: 30 }),
+  /** The threshold of the departments' line in the director's digests (D-224); broken reads as 2. */
+  departments: DepartmentsSettingsSchema.prefault({}).catch({ overdue_days: 2 }),
 });
 
 export type CompanySettings = z.infer<typeof CompanySettingsSchema>;
@@ -408,6 +420,8 @@ export const SettingsPatchSchema = z
     brand: BrandPatchSchema,
     daily_report: DailyReportPatchSchema,
     morning_brief: z.object({ enabled: z.boolean() }),
+    // the section has one key and arrives whole, like morning_brief
+    departments: z.object({ overdue_days: z.number().int().min(0).max(14) }),
   })
   .partial()
   .strict();

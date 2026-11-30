@@ -35,6 +35,8 @@ export type Voice = {
   describeCalendar?: (prev: readonly CalendarEvent[], next: readonly CalendarEvent[], now: Date) => Phrase[];
   /** Errands are a third: «Айгуль · кофе принят» (D-79). */
   describeErrands?: (prev: readonly Errand[], next: readonly Errand[], now: Date) => Phrase[];
+  /** A head's department work waiting for the head (D-224): «На приёмку · Ерлан: …». */
+  describeDepartment?: (prev: readonly BoardTask[], next: readonly BoardTask[]) => Phrase[];
 };
 
 /**
@@ -75,6 +77,8 @@ export function useSpeechWith(
   ether?: EtherPost[],
   calendar?: CalendarEvent[],
   errands?: Errand[],
+  /** a head's decisions waiting (D-224); absent — nobody's but a head's screen has them */
+  department?: BoardTask[],
 ) {
   const [line, setLine] = useState<SpokenLine | null>(null);
   const [speaking, setSpeaking] = useState(false);
@@ -153,6 +157,20 @@ export function useSpeechWith(
       say(phrases[phrases.length - 1]!);
     }
   }, [errands, say, voice]);
+
+  // A head's department: the same shape — the first list is the baseline, a decision come is a word
+  const departmentBefore = useRef<BoardTask[] | undefined>(undefined);
+  useEffect(() => {
+    if (!department || !voice.describeDepartment) return;
+    const before = departmentBefore.current;
+    departmentBefore.current = department;
+    if (!before) return;
+    const phrases = voice.describeDepartment(before, department);
+    if (phrases.length > 0) {
+      opening.current = null;
+      say(phrases[phrases.length - 1]!);
+    }
+  }, [department, say, voice]);
 
   useEffect(() => {
     if (!opening.current || (opening.current.name === directorName && opening.current.voice === voice)) return;

@@ -62,8 +62,8 @@ export function remember(list: readonly string[], key: string): string[] {
   return [...list.filter((k) => k !== key), key].slice(-WRITES_KEPT);
 }
 
-/** Names that switch a part of the screen (a tab, a view) and that pick the thing open in it. */
-const SWITCH_NAMES = ["tab", "view"];
+/** Names that switch a part of the screen (a tab, a view, the lane of «Задачи» — D-224) and that pick the thing open in it. */
+const SWITCH_NAMES = ["tab", "view", "whose"];
 const PICK_NAMES = ["id", "e", "n", "p", "person"];
 
 /**

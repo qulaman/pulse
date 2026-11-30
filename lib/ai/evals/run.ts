@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import type { MatchingConfig } from "../config";
 import type { Convention } from "../conventions";
+import { departmentNames } from "../departments";
 import type { ParserKind } from "../kinds/names";
 import { parseTranscript, ParseError, type ParseCall, type ParseUsage } from "../parse";
 import { postprocess } from "../postprocess";
@@ -37,19 +38,22 @@ export async function runCase(c: EvalCase, corpus: Corpus, options: RunOptions =
   // everything but `matching` is a parse option of the same name
   const { matching, ...parse } = options;
   try {
+    // the corpus speaks as the director of a company with departments: every case sees them (D-225)
     const outcome = await parseTranscript({
       transcript: c.transcript,
       source: c.source,
       now: new Date(c.frozen_now),
       roster: corpus.roster,
+      departments: departmentNames(corpus.departments),
       ...parse,
     });
-    // the model's own pick before postprocess: a full_name copied from the roster (D-56)
-    const rosterNames = new Set(corpus.roster.map((u) => u.full_name));
+    // the model's own pick before postprocess: a full_name copied from the roster (D-56), or a
+    // department's name copied from its list (D-225)
+    const rosterNames = new Set([...corpus.roster.map((u) => u.full_name), ...corpus.departments.map((d) => d.name)]);
     const rawNames = outcome.entities.flatMap((e) =>
       "assignee_name" in e && e.assignee_name !== null ? [e.assignee_name] : [],
     );
-    const predicted = postprocess(outcome.entities, corpus.roster, c.source, matching);
+    const predicted = postprocess(outcome.entities, corpus.roster, c.source, matching, corpus.departments);
     const matched = predicted.filter((e) => e.assignee?.status === "matched");
     return {
       result: {

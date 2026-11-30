@@ -121,13 +121,23 @@ export function usePerson(id: string) {
 }
 
 export type PersonPatch = Partial<
-  Pick<Person, "full_name" | "position" | "role" | "aliases" | "manager_id" | "availability" | "is_active">
+  Pick<Person, "full_name" | "position" | "role" | "aliases" | "department_id" | "availability" | "is_active">
 >;
+
+/** The guard's words for a card change it refuses (trg_profiles_guard): the toast says them. */
+export function personSaveError(message: string): string {
+  // a head leaves the department they head only once it has another head (D-221)
+  if (message.includes("head_stays")) return "Сначала назначьте отделу другого руководителя";
+  if (message.includes("forbidden_field_update")) return "Это поле менять нельзя";
+  if (message.includes("not_permitted")) return "Эту карточку менять нельзя";
+  return "Не получилось сохранить";
+}
 
 /**
  * Direct update under RLS: the director and secretary policies plus trg_profiles_guard
  * decide what is allowed (D-104). A row the caller may not touch is filtered out silently,
  * so the updated ids come back and an empty answer is a refusal, not a «Сохранил».
+ * A new role may take a head off their department (D-221): the departments are read again too.
  */
 export function useUpdatePerson() {
   const queryClient = useQueryClient();
@@ -141,18 +151,11 @@ export function useUpdatePerson() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: peopleKeys.all });
       void queryClient.invalidateQueries({ queryKey: ["roster"] });
+      // departmentKeys.all (lib/people/org-queries.ts), spelt out: that module reads this one
+      void queryClient.invalidateQueries({ queryKey: ["departments"] });
       toast("Сохранил");
     },
-    onError: (error) => {
-      const message = error instanceof Error ? error.message : "";
-      toast(
-        message.includes("forbidden_field_update")
-          ? "Это поле менять нельзя"
-          : message.includes("not_permitted")
-            ? "Эту карточку менять нельзя"
-            : "Не получилось сохранить",
-      );
-    },
+    onError: (error) => toast(personSaveError(error instanceof Error ? error.message : "")),
   });
 }
 
@@ -165,7 +168,8 @@ export type NewPerson = {
   position?: string;
   phone?: string;
   aliases?: string[];
-  manager_id?: string | null;
+  /** The department the person joins (D-221). */
+  department_id?: string | null;
 };
 
 /** Creating a login is a server job (service role): POST /api/people. */

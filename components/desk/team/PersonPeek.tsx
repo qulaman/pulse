@@ -99,7 +99,8 @@ function reportWord(row: TeamDayRow): { text: string; tone?: Tone } | null {
  */
 export function PersonPeek({
   person,
-  manager,
+  boss,
+  department,
   director,
   load,
   tasks,
@@ -110,7 +111,10 @@ export function PersonPeek({
   moves,
 }: {
   person: Person;
-  manager: Person | null;
+  /** Whom the person answers to (D-221, `bossOf`): null — the director. */
+  boss: Person | null;
+  /** «Продажи › Опт», or «ведёт «Продажи»» for a head; null — no department. */
+  department: string | null;
   director: boolean;
   load: Load | undefined;
   tasks: TaskWithPeople[];
@@ -148,6 +152,8 @@ export function PersonPeek({
           </p>
           <p className="truncate text-[13px] leading-[18px] text-muted">
             {roleLine(person)}
+            {/* a manager who heads nothing and belongs nowhere (D-221) */}
+            {person.is_active && person.role === "manager" && department === null ? " · без отдела" : ""}
             {!person.is_active ? " · не в команде" : works && person.availability !== "active" ? ` · ${AVAILABILITY_LABEL[person.availability].toLowerCase()}` : ""}
           </p>
         </div>
@@ -197,7 +203,12 @@ export function PersonPeek({
           ) : null}
           {person.role !== "tv" ? <FactRow label="В речи">{person.aliases.length ? person.aliases.join(", ") : <span className="text-muted">—</span>}</FactRow> : null}
           <FactRow label="Роль">{ROLE_LABEL[person.role]}</FactRow>
-          {person.role !== "director" && person.role !== "tv" ? <FactRow label="Руководитель">{manager?.full_name ?? <span className="text-muted">нет</span>}</FactRow> : null}
+          {person.role !== "director" && person.role !== "tv" ? (
+            <>
+              <FactRow label="Отдел">{department ?? <span className="text-muted">без отдела</span>}</FactRow>
+              <FactRow label="Подчиняется">{boss?.full_name ?? <span className="text-muted">директору</span>}</FactRow>
+            </>
+          ) : null}
           {works ? (
             <FactRow label="Доступность">
               <StateWord tone={AVAILABILITY_TONE[person.availability]}>{AVAILABILITY_LABEL[person.availability]}</StateWord>

@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-import { withAuth } from "@/lib/api/handler";
+import { userSupabase, withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { logStt } from "@/lib/ai/log";
 import { inOwnFolder } from "@/lib/files/folder";
 import { guardTranscript, isOpus, isSilentOpus } from "@/lib/ai/stt-guard";
 import { getSttProviders, SttError, transcribe } from "@/lib/ai/stt";
 import { HINT_MAX_PEOPLE } from "@/lib/ai/hint-roster";
-import { loadAssigneeCounts, loadCompanySettings, loadRoster, vocabularyHintsFor } from "@/lib/roster";
+import { loadAssigneeCounts, loadCompanySettings, loadSpeakerRoster, vocabularyHintsFor } from "@/lib/roster";
 import { parseCompanySettings } from "@/lib/settings";
 import { createServiceSupabase } from "@/lib/supabase/service";
 import { writeNoteTranscript } from "@/lib/voice/noteText";
@@ -38,10 +38,11 @@ const MIME_BY_EXT: Record<string, string> = {
   mp3: "audio/mpeg",
 };
 
-// Only the director's own input is transcribed at all (docs/BACKEND.md §1 table).
+// Only the speaker's own input is transcribed at all (docs/BACKEND.md §1 table): the director's,
+// and a head's of a department, who gives tasks by voice to the people of the branch (D-222).
 export const POST = withAuth<z.infer<typeof BodySchema>>(
-  ["director"],
-  async ({ profile, body }) => {
+  ["director", "manager"],
+  async ({ req, profile, body }) => {
     // Path is the ownership proof: the bucket policies are segment-based (DATABASE.md). The exact
     // shape, not a prefix: the download URL must not fold out of the director's folder
     // (lib/files/folder.ts)
@@ -52,10 +53,11 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     const supabase = createServiceSupabase();
     const who = { company_id: profile.companyId, user_id: profile.userId, client_request_id: body.client_request_id };
 
-    // three independent reads side by side — the director is waiting on this route (D-126)
+    // three independent reads side by side — the director is waiting on this route (D-126). A head's
+    // hints name the branch only: a name outside it could not be given a task anyway (D-222)
     const [file, roster, rawSettings] = await Promise.all([
       supabase.storage.from("voice").download(body.audio_path),
-      loadRoster(profile.companyId),
+      loadSpeakerRoster(profile, () => userSupabase(req)),
       loadCompanySettings(profile.companyId),
     ]);
     if (file.error || !file.data) {
@@ -145,6 +147,8 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
       .from("inbox_items")
       .update({ status: "transcribed", transcript: result.text })
       .eq("company_id", profile.companyId)
+      // the caller's own draft: a colleague's key names nothing of his (D-222)
+      .eq("user_id", profile.userId)
       .eq("client_request_id", body.client_request_id);
 
     // the same for a note dictated on «Заметки» (D-81)

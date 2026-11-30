@@ -25,6 +25,8 @@ function row(status: TaskStatus, extra: Partial<BoardTask> = {}): BoardTask {
     deadline: null,
     group_id: null,
     parent_task_id: null,
+    delegated_from: null,
+    department_id: null,
     passed_to: null,
     priority: "normal",
     recurrence_rule_id: null,

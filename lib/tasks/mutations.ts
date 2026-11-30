@@ -12,7 +12,9 @@ import { sound, type Cue } from "@/lib/sound";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { voiceApi, VoiceApiError } from "@/lib/voice/api";
 import { markBoardRead } from "./board-queries";
+import { departmentTaskKeys } from "./department-queries";
 import { forgetHold, holdForUndo, Undone } from "./grace";
+import { usePassingStore } from "./passing";
 import { heldKeys } from "./held";
 import { NUDGE_EVERY_MS } from "./lifecycle";
 import { taskKeys, type Me, type TaskWithPeople } from "./query-core";
@@ -98,6 +100,11 @@ export type TransitionInput = {
   report?: Report;
   /** The receipt of a director's «Принять» / «Настоять»: the call waits out «Отменить» (D-139). */
   undo?: string;
+  /**
+   * Another task the same call moves on the server: the head's accept of a subtask sends the head's
+   * own task up to the director (D-223) — every list shows it at the tap too, and takes it back with it.
+   */
+  alsoMove?: { taskId: string; status: TaskStatus };
 };
 
 /** The words and the photo of a handover; `partial` — «сделано не всё» (D-128). */
@@ -122,17 +129,79 @@ export function useTransition() {
       await postJson(path, payload);
     },
     onMutate: async (input) => {
-      const patch = (old: unknown) => patchCached(old, input.taskId, { status: input.toStatus });
+      const also = input.alsoMove;
+      const patch = (old: unknown) => {
+        const moved = patchCached(old, input.taskId, { status: input.toStatus });
+        return also ? patchCached(moved, also.taskId, { status: also.status }) : moved;
+      };
       const snapshot = await optimistic(queryClient, patch);
       if (input.undo) overlays.set(input.requestId, patch);
       return { snapshot };
     },
     onError: (error, input, context) => {
       takeBack(queryClient, input, context?.snapshot);
+      if (input.alsoMove && context?.snapshot) rollbackTask(queryClient, context.snapshot, input.alsoMove.taskId);
       if (error instanceof Undone) return;
       toastError(error);
     },
     onSettled: (_data, _error, input) => {
+      settleWindow(input.requestId);
+      invalidateTasks(queryClient, input.taskId);
+      if (input.alsoMove) invalidateTasks(queryClient, input.alsoMove.taskId);
+    },
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* «Передать…» — a head hands the director's task down (D-223)                 */
+/* -------------------------------------------------------------------------- */
+
+export type DelegateInput = {
+  taskId: string;
+  assigneeId: string;
+  /** the person's full name — the receipt says it as the screen does («Передал · Ерлан») */
+  assigneeName: string;
+  /** the head's word to the person, in the subtask and its push */
+  note?: string;
+  requestId: string;
+};
+
+/**
+ * «Передать…»: the head's task stays with the head (now «в работе»), the person gets a subtask. The
+ * screen says «делает Ерлан» at the tap (`usePassingStore`); the server hears of it once «Отменить» is
+ * over (D-139), and without network the call waits in the outbox and goes once (D-130 — the key is
+ * the tap's). Taken back or refused — the head's task goes back as it was, the keys with it.
+ */
+export function useDelegate() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: DelegateInput) => {
+      const path = `/api/tasks/${input.taskId}/delegate`;
+      const payload = { assignee_id: input.assigneeId, ...(input.note?.trim() ? { note: input.note.trim() } : {}), client_request_id: input.requestId };
+      const who = shortName(input.assigneeName) || input.assigneeName;
+      await holdForUndo({ id: input.requestId, path, payload, taskId: input.taskId, text: `Передал · ${who}` });
+      await postJson(path, payload);
+    },
+    onMutate: async (input) => {
+      // `delegate_task` takes the head's task into work (he answers for it): new and returned alike
+      const patch = (old: unknown) => patchCached(old, input.taskId, { status: "accepted" });
+      const snapshot = await optimistic(queryClient, patch);
+      overlays.set(input.requestId, patch);
+      usePassingStore.getState().start(input.taskId, { assigneeId: input.assigneeId, name: input.assigneeName, at: Date.now() });
+      return { snapshot };
+    },
+    onSuccess: async (_data, input) => {
+      // the real subtask first, then the stand-in goes: «делает Ерлан» never blinks out between them
+      await queryClient.invalidateQueries({ queryKey: departmentTaskKeys.subtasks(input.taskId) });
+    },
+    onError: (error, input, context) => {
+      takeBack(queryClient, { taskId: input.taskId, requestId: input.requestId, undo: "window" }, context?.snapshot);
+      if (error instanceof Undone) return;
+      toastError(error);
+    },
+    onSettled: (_data, _error, input) => {
+      usePassingStore.getState().done(input.taskId);
       settleWindow(input.requestId);
       invalidateTasks(queryClient, input.taskId);
     },
@@ -743,6 +812,11 @@ export type TaskActions = {
   reissue: (input: ReissueInput) => void;
   /** «Прочитал» / the thread opened: the read cursor up to this seq. */
   markRead: (input: MarkReadInput) => void;
+  /**
+   * «Передать…» of a head (D-223): the task stays on the head, the person gets a subtask. Optional —
+   * the sandboxes and the desk have no heads; `useTaskActions` always gives it.
+   */
+  delegate?: (input: Omit<DelegateInput, "requestId">) => void;
   busy: boolean;
 };
 
@@ -785,13 +859,19 @@ export function useTaskActions(me: Me | undefined): TaskActions {
   const remove = useDeleteTask();
   const reissue = useReissue();
   const markRead = useMarkRead(me);
+  const delegate = useDelegate();
 
   return {
     transition: (input) => {
       const words = UNDO_WORDS[input.toStatus];
       const cue = STATUS_CUE[input.toStatus];
       if (cue) sound(cue);
-      transition.mutate({ ...input, requestId: crypto.randomUUID(), undo: words ? named(words, input.taskId) : undefined });
+      // a receipt of the caller's own (the head's accept that sends the task up, D-223) keeps its words
+      transition.mutate({ ...input, requestId: crypto.randomUUID(), undo: input.undo ?? (words ? named(words, input.taskId) : undefined) });
+    },
+    delegate: (input) => {
+      sound("send");
+      delegate.mutate({ ...input, requestId: crypto.randomUUID() });
     },
     extend: (input) => extend.mutate({ ...input, requestId: crypto.randomUUID() }),
     reassign: (input) => {
@@ -838,6 +918,7 @@ export function useTaskActions(me: Me | undefined): TaskActions {
       requestTime.isPending ||
       answerTime.isPending ||
       nudge.isPending ||
-      reissue.isPending,
+      reissue.isPending ||
+      delegate.isPending,
   };
 }

@@ -6,7 +6,9 @@ import { DeadlineSheet } from "@/components/confirm/DeadlineSheet";
 import { EntityCard } from "@/components/confirm/EntityCard";
 import { useLearnName } from "@/components/dictionary/useLearnName";
 import { PeoplePicker } from "@/components/people/PeoplePicker";
+import { departmentQuestion, pickedMatch } from "@/lib/confirm/department";
 import { namesById } from "@/lib/confirm/entities";
+import { useMyBranch } from "@/lib/people/org-queries";
 import { useRoster } from "@/lib/people/roster";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { useIngestStore } from "@/lib/store/ingest";
@@ -37,6 +39,10 @@ export function ConfirmList({
   const me = useMe();
   const myId = me.data?.userId;
   const pointsEnabled = usePointsEnabled().data === true;
+  // a head gives tasks to the people of the branch only (D-222): the cards offer nobody else
+  const head = me.data?.role === "manager";
+  const { branch } = useMyBranch(myId, head);
+  const only = head ? branch : null;
 
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [deadlineIndex, setDeadlineIndex] = useState<number | null>(null);
@@ -45,26 +51,23 @@ export function ConfirmList({
   const people = useMemo(
     () =>
       (roster.data ?? [])
-        .filter((user) => user.id !== myId)
+        .filter((user) => user.id !== myId && (!only || only.has(user.id)))
         .map((user) => ({ user_id: user.id, full_name: user.full_name })),
-    [roster.data, myId],
+    [roster.data, myId, only],
   );
 
   const learnName = useLearnName();
 
   const pickAssignee = (index: number, user: { user_id: string; full_name: string }) => {
-    // a name the AI could not place, now placed by hand: remembered at once, «Отменить» 5 s (D-192)
+    // a name the AI could not place, now placed by hand: remembered at once, «Отменить» 5 s (D-192) —
+    // the company's dictionary is the director's to teach; a head's pick only places the card
     const before = entities[index];
-    if (before) learnName(before, user);
+    if (before && !head) learnName(before, user);
     editEntity(index, {
       assignee_id: user.user_id,
       assignee_name: null,
-      assignee: {
-        status: "matched",
-        user_id: user.user_id,
-        candidates: [{ user_id: user.user_id, full_name: user.full_name, score: 1 }],
-        flag: "ok",
-      },
+      // a department named in the words stays with the match: «руководитель · Продажи» beside its head (D-225)
+      assignee: pickedMatch(before?.assignee, user),
       blocked: undefined,
     });
   };
@@ -110,11 +113,13 @@ export function ConfirmList({
         open={openAssignee !== null}
         onClose={() => onAssigneeIndex(null)}
         title="Кому?"
+        onlyIds={only}
         subject={openAssignee?.kind === "task" ? openAssignee.title : null}
         hint={
-          (openAssignee?.assignee?.candidates.length ?? 0) > 0
+          departmentQuestion(openAssignee?.assignee) ??
+          ((openAssignee?.assignee?.candidates.length ?? 0) > 0
             ? "Понял задачу, но имя подходит нескольким. Кому из них?"
-            : "Понял задачу, но не понял, кому. Выберите человека"
+            : "Понял задачу, но не понял, кому. Выберите человека")
         }
         suggestedIds={(openAssignee?.assignee?.candidates ?? []).map((candidate) => candidate.user_id)}
         onPick={(person) => {
