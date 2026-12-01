@@ -22,8 +22,8 @@ import { Badge, clampStyle, DIM, DONE_TEXT, EASE, FreshGlow, LEAF_INK, LINE_INK,
  */
 
 /** The planes of the map: the title a step lighter than the branches, both flat — no ring, no shadow, no gradient. */
-const CENTER_PLANE = "color-mix(in srgb, var(--surface-2) 88%, var(--bg))";
-const NODE_PLANE = "color-mix(in srgb, var(--surface) 78%, var(--bg))";
+const CENTER_PLANE = "var(--tv-plane-raised)";
+const NODE_PLANE = "var(--tv-plane)";
 const DONE_DOT = "color-mix(in srgb, var(--text-muted) 40%, var(--bg))";
 
 export const TvBoardMap = memo(function TvBoardMap({

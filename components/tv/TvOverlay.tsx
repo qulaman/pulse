@@ -1,11 +1,13 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 
 import { pluralRu } from "@/lib/tasks/status-text";
 import { markRung, playChime, rungBefore } from "@/lib/tv/chime";
 import type { OverlayBanner, OverlayView } from "@/lib/tv/overlay";
+
+import { TvSwap } from "./TvSwap";
 
 /**
  * The «важно сейчас» layer over any scene of the wall (D-96): a visitor at the secretary's desk,
@@ -23,7 +25,8 @@ import type { OverlayBanner, OverlayView } from "@/lib/tv/overlay";
  * After its first minute a visitor or a message folds into a quiet plate under the channel mark (`view.pill`,
  * the words come ready from `overlayOf`) — one look for all three kinds, the wall's «now» plate (`.tv-now`).
  * «Пусть заходит» simply removes the notice (D-116 §1). Motion is opacity and transform only (the perf
- * contract, D-45); the chime sounds once per visit and per message.
+ * contract, D-45): the backdrop fades, the words of a notice come in by their parts and change through `TvSwap`;
+ * the chime sounds once per visit and per message.
  */
 
 const EASE = [0.2, 0, 0, 1] as const;
@@ -70,40 +73,24 @@ export function TvOverlay({ view, sound, onCovered }: { view: OverlayView; sound
             {/* the plane and the bar run past the screen's edges: the burn-in shift moves the wall a few pixels (TvFrame) */}
             <span aria-hidden className="absolute -inset-x-[1vh] -top-[1vh] bottom-0" style={{ background: "var(--bg)" }} />
             <span aria-hidden className="absolute -inset-x-[1vh] -top-[1vh] h-[2.2vh]" style={{ background: "var(--tv-live)" }} />
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={`${shown.kind}:${shown.id}`}
-                className="tv-box absolute inset-0"
-                initial={{ opacity: 0, y: "2.2vh" }}
-                animate={{ opacity: 1, y: "0vh" }}
-                exit={{ opacity: 0, transition: { duration: 0.25 } }}
-                transition={{ duration: 0.5, ease: EASE }}
-              >
-                <Notice banner={shown} />
-              </motion.div>
-            </AnimatePresence>
+            <TvSwap id={`${shown.kind}:${shown.id}`} className="tv-box absolute inset-0">
+              <Notice banner={shown} />
+            </TvSwap>
           </motion.div>
         ) : null}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {view.pill && !shown ? (
-          <motion.p
-            key={view.pill.id}
-            // under the channel mark, no wider than the grid's side column; the words wrap, never cut
-            className="tv-small tv-now absolute right-[var(--tv-x)] top-[calc(var(--tv-y)+7.4vh)] z-20 max-w-[calc((100%-2*var(--tv-x)-var(--tv-gap))*5/12)] px-[2.8vh] py-[1.4vh] font-semibold [text-wrap:pretty]"
-            style={{ color: "var(--tv-text)" }}
-            initial={{ opacity: 0, y: "-1vh" }}
-            animate={{ opacity: 1, y: "0vh" }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.45, ease: EASE }}
-            data-testid="tv-pill"
-            data-kind={view.pill.kind}
-          >
+      {/* under the channel mark, no wider than the grid's side column; the words wrap, never cut */}
+      <TvSwap
+        id={view.pill && !shown ? view.pill.id : null}
+        className="absolute right-[var(--tv-x)] top-[calc(var(--tv-y)+7.4vh)] z-20 flex max-w-[calc((100%-2*var(--tv-x)-var(--tv-gap))*5/12)] justify-end"
+      >
+        {view.pill ? (
+          <p className="tv-small tv-now tv-in py-[1.4vh] pl-[3vh] pr-[2.6vh] font-semibold [text-wrap:pretty]" style={{ color: "var(--tv-text)" }} data-testid="tv-pill" data-kind={view.pill.kind}>
             {view.pill.text}
-          </motion.p>
+          </p>
         ) : null}
-      </AnimatePresence>
+      </TvSwap>
     </>
   );
 }
@@ -150,7 +137,7 @@ function Notice({ banner }: { banner: OverlayBanner }) {
     if (text.length > WIDE_MESSAGE) {
       // the words take both columns; when it came goes beside the caption
       return (
-        <div className="flex min-h-0 flex-1 flex-col justify-center">
+        <div className="tv-in flex min-h-0 flex-1 flex-col justify-center">
           <p className="tv-small flex flex-wrap gap-x-[3vh] font-semibold">
             <span style={{ color: "var(--tv-live)" }}>{banner.title}</span>
             <span className="text-muted">{banner.since}</span>
@@ -198,7 +185,7 @@ function Layout({
   const short = headline.length <= SHORT_HEADLINE;
   return (
     <div className="tv-split min-h-0 flex-1 items-center">
-      <div className="flex min-w-0 flex-col">
+      <div className="tv-in flex min-w-0 flex-col">
         {caption ? (
           <p className="tv-small mb-[2vh] font-semibold" style={{ color: "var(--tv-live)" }}>
             {caption}
@@ -221,7 +208,7 @@ function Layout({
       </div>
 
       {figure ? (
-      <div className="flex min-w-0 flex-col" data-testid={figureTestId}>
+      <div className="tv-in flex min-w-0 flex-col" style={{ "--tv-i": 2 } as CSSProperties} data-testid={figureTestId}>
         {figure.caption ? <p className="tv-small text-muted">{figure.caption}</p> : null}
         {figure.unit ? (
           <p className="flex items-baseline gap-[2vh]">

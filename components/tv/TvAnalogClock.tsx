@@ -15,9 +15,11 @@ import s from "./tv.module.css";
  * D-45). Раз в десять минут фаза пересчитывается заново (`key`), чтобы часы не уплывали за
  * месяцы без перезагрузки.
  *
- * A clean dial (D-185): only the second hand has a tail, the hour and minute hands start at the centre;
- * numerals at 12, 3, 6 and 9 and only on the large dial; the 12 tick is the same colour as the others
- * (the wall's «сейчас» colour is on the second hand and nowhere else).
+ * A flat dial (D-185): a plane of the wall's own ladder with no rim, shadow or gradient; the hours as rounded
+ * ticks (12, 3, 6 and 9 longer), the minutes as dots and the numerals 12 · 3 · 6 · 9 on the large dial only;
+ * the hour and the minute hands are white bars from the centre, and the wall's «сейчас» colour is on the second
+ * hand and the centre's dot and nowhere else. The small dial in the band has four ticks, eight dots and
+ * thicker hands — it is read as a shape, not by its marks.
  */
 
 const HOUR_TICKS = Array.from({ length: 12 }, (_, i) => i);
@@ -35,14 +37,17 @@ export function TvAnalogClock({
   size,
   seconds = true,
   detailed = true,
+  face = "var(--tv-plane)",
   className = "",
 }: {
   now: Date;
   /** CSS size of the square, e.g. "56vh". */
   size: string;
   seconds?: boolean;
-  /** Minute ticks and the numerals: on the big face only — the small one in the footer stays calm. */
+  /** Minute dots, every hour's tick and the numerals: on the big face only — the small one in the band stays calm. */
   detailed?: boolean;
+  /** The dial's plane: the wall's own plane, or the wall itself when the dial stands on a plate. */
+  face?: string;
   className?: string;
 }) {
   // the server and the browser would draw the hands a few hundred milliseconds apart and
@@ -59,38 +64,29 @@ export function TvAnalogClock({
       role="img"
       aria-label={`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`}
     >
-      {/* the dial: no fill of its own, the wall shows through — the screen keeps its air */}
-      <circle cx="100" cy="100" r="97" fill="color-mix(in srgb, var(--surface) 55%, transparent)" stroke="var(--border)" strokeWidth="2" />
+      <circle cx="100" cy="100" r="99" fill={face} />
 
       {detailed
-        ? MINUTE_TICKS.map((i) => (
-            <line
-              key={`m${i}`}
-              x1="100"
-              y1="8"
-              x2="100"
-              y2="13"
-              stroke="var(--text-muted)"
-              strokeOpacity="0.55"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-              transform={`rotate(${i * 6} 100 100)`}
-            />
-          ))
+        ? MINUTE_TICKS.map((i) => <circle key={`m${i}`} cx="100" cy="12" r="1.3" fill="var(--tv-dim)" transform={`rotate(${i * 6} 100 100)`} />)
         : null}
-      {HOUR_TICKS.map((i) => (
-        <line
-          key={`h${i}`}
-          x1="100"
-          y1={detailed ? 8 : 10}
-          x2="100"
-          y2={i % 3 === 0 ? (detailed ? 24 : 26) : detailed ? 19 : 20}
-          stroke="var(--text)"
-          strokeWidth={i % 3 === 0 ? 4.5 : 3}
-          strokeLinecap="round"
-          transform={`rotate(${i * 30} 100 100)`}
-        />
-      ))}
+      {HOUR_TICKS.map((i) => {
+        const main = i % 3 === 0;
+        // the small dial: four ticks, the other hours as dots
+        if (!detailed && !main) return <circle key={`h${i}`} cx="100" cy="20" r="4" fill="var(--tv-dim)" transform={`rotate(${i * 30} 100 100)`} />;
+        return (
+          <line
+            key={`h${i}`}
+            x1="100"
+            y1={detailed ? 9 : 13}
+            x2="100"
+            y2={detailed ? (main ? 26 : 19) : 30}
+            stroke={main ? "var(--text)" : "var(--tv-muted)"}
+            strokeWidth={detailed ? (main ? 4.5 : 3) : 9}
+            strokeLinecap="round"
+            transform={`rotate(${i * 30} 100 100)`}
+          />
+        );
+      })}
       {detailed
         ? ([12, 3, 6, 9] as const).map((n) => {
             const rad = ((n * 30 - 90) * Math.PI) / 180;
@@ -98,12 +94,12 @@ export function TvAnalogClock({
               <text
                 key={n}
                 // inside the long hour ticks with air between: a numeral never touches its tick
-                x={100 + Math.cos(rad) * 60}
-                y={100 + Math.sin(rad) * 60}
+                x={100 + Math.cos(rad) * 58}
+                y={100 + Math.sin(rad) * 58}
                 textAnchor="middle"
                 dominantBaseline="central"
-                fill="var(--text-muted)"
-                fontSize="15"
+                fill="var(--tv-muted)"
+                fontSize="16"
                 fontWeight="600"
                 style={{ fontVariantNumeric: "tabular-nums" }}
               >
@@ -115,24 +111,25 @@ export function TvAnalogClock({
 
       {!mounted ? null : (
         // remounted every ten minutes: the phase is taken afresh, the hands never drift
-        <MovingHands key={phase} seconds={seconds} />
+        <MovingHands key={phase} seconds={seconds} bold={!detailed} />
       )}
-      <circle cx="100" cy="100" r="6" fill={seconds ? "var(--tv-live, var(--accent))" : "var(--text)"} />
-      <circle cx="100" cy="100" r="2.4" fill="var(--bg)" />
+      <circle cx="100" cy="100" r={detailed ? 6.5 : 11} fill="var(--text)" />
+      {seconds ? <circle cx="100" cy="100" r="3" fill="var(--tv-live, var(--accent))" /> : null}
     </svg>
   );
 }
 
-// no tail: the hour and the minute hands start at the centre — only the seconds hand has a counterweight
-const HOUR_HAND = <line x1="100" y1="100" x2="100" y2="52" stroke="var(--text)" strokeWidth="8" strokeLinecap="round" />;
-const MINUTE_HAND = <line x1="100" y1="100" x2="100" y2="24" stroke="var(--text)" strokeWidth="5" strokeLinecap="round" />;
+// no tail: the hour and the minute hands start at the centre — only the seconds hand has a counterweight;
+// the small dial's hands are thicker
+const hourHand = (bold: boolean) => <line x1="100" y1="100" x2="100" y2={bold ? 58 : 52} stroke="var(--text)" strokeWidth={bold ? 17 : 8.5} strokeLinecap="round" />;
+const minuteHand = (bold: boolean) => <line x1="100" y1="100" x2="100" y2={bold ? 30 : 24} stroke="var(--text)" strokeWidth={bold ? 12 : 5.5} strokeLinecap="round" />;
 
 /**
  * Стрелки, которые крутит CSS. Фаза снимается один раз при монтировании: задержку
  * работающей анимации менять нельзя — браузер отсчитывает её от старта, и стрелка прыгнула
  * бы на уже прошедшие секунды ещё раз.
  */
-function MovingHands({ seconds }: { seconds: boolean }) {
+function MovingHands({ seconds, bold }: { seconds: boolean; bold: boolean }) {
   const [delay] = useState(() => {
     const { h, m, s: sec, ms } = aqtobeClock(new Date());
     const into = sec + ms / 1000;
@@ -141,12 +138,12 @@ function MovingHands({ seconds }: { seconds: boolean }) {
   const turn = (duration: number, start: number) => ({ animationDuration: `${duration}s`, animationDelay: `${start}s` });
   return (
     <>
-      <g className={s.hand} style={turn(43_200, delay.hour)}>{HOUR_HAND}</g>
-      <g className={s.hand} style={turn(3_600, delay.minute)}>{MINUTE_HAND}</g>
+      <g className={s.hand} style={turn(43_200, delay.hour)}>{hourHand(bold)}</g>
+      <g className={s.hand} style={turn(3_600, delay.minute)}>{minuteHand(bold)}</g>
       {seconds ? (
         <g className={s.hand} style={turn(60, delay.second)}>
-          <line x1="100" y1="124" x2="100" y2="18" stroke="var(--tv-live, var(--accent))" strokeWidth="2" strokeLinecap="round" />
-          <circle cx="100" cy="124" r="4" fill="var(--tv-live, var(--accent))" />
+          <line x1="100" y1="126" x2="100" y2="16" stroke="var(--tv-live, var(--accent))" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="100" cy="126" r="4.5" fill="var(--tv-live, var(--accent))" />
         </g>
       ) : null}
     </>

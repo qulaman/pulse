@@ -1,21 +1,15 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { handedIn, type TvPhoto } from "@/lib/tv/photos";
+
+import { TvSwap } from "./TvSwap";
 
 /** One photo on the wall for fifteen seconds, then the next. */
 const PHOTO_MS = 15_000;
 /** Narrower than this is a portrait (a square too): the photo takes its half, the caption the other. */
 const PORTRAIT_BELOW = 1.1;
-const EASE = [0.2, 0, 0, 1] as const;
-/**
- * The whole wall moves a few pixels every ten minutes against burn-in (`burnInShift`, ≤ 5 px): a
- * photo to the screen's edge runs past it by this much, so no dark sliver opens at the edge.
- */
-const BLEED = "6px";
-
 /**
  * The slow push-in over a photo's fifteen seconds: a compositor transform, the browser runs it
  * alone. React hoists the `<style>` and keeps one copy by `href`.
@@ -27,10 +21,10 @@ type Loaded = { url: string; ratio: number };
 
 /**
  * «Фото» (D-185): photos from the reports of finished tasks, one at a time over the whole middle
- * of the wall, no head. A landscape fills the middle; a portrait stands on its half and the caption
- * takes the other. The caption — who, what, when it was handed in — stands at the bottom left, in the main
- * column of the wall's grid, over a still shade that darkens the photo's lower part across its whole width: no
- * plate with an edge, the photo runs on behind the words. Every photo is loaded before its turn (its shape is known by then, so the layout
+ * of the wall, no head. A landscape is the scene's one large card (`.tv-card`: as wide as the band, rounded like
+ * every plane); a portrait is a rounded card on its half and the caption takes the other. The caption — who, what,
+ * when it was handed in — stands at the bottom left, in the main column of the wall's grid, over a still shade that
+ * darkens the photo's lower part across its whole width: no plate with an edge, the photo runs on behind the words. Every photo is loaded before its turn (its shape is known by then, so the layout
  * never jumps), the next one is decoded during the current one's fifteen seconds (unpacking a
  * photo never lands on the frame of the change), and the change is one fade: the old photo leaves,
  * then the new one comes. A photo not decoded by its turn waits: the one on the wall stays.
@@ -52,76 +46,56 @@ export function TvPhotos({ photos, now }: { photos: TvPhoto[]; now: Date }) {
   const shown = photo ? loaded.get(photo.id) : undefined;
 
   return (
-    // the clip lets the photo run past the screen's edges by the burn-in shift (≤ 5 px), never into the band
-    <div className="relative h-full w-full" style={{ clipPath: `inset(-${BLEED} -${BLEED} 0 -${BLEED})` }} data-testid="tv-photos">
+    <div className="relative h-full w-full" data-testid="tv-photos">
       <style href="tv-photos" precedence="default">
         {DRIFT_CSS}
       </style>
-      <AnimatePresence mode="wait">
-        {photo && shown ? (
-          <motion.div
-            key={photo.id}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1, transition: { duration: 0.5, ease: EASE } }}
-            exit={{ opacity: 0, transition: { duration: 0.25 } }}
-            className="absolute inset-0"
-            data-photo={photo.id}
-            data-shape={shown.ratio < PORTRAIT_BELOW ? "portrait" : "landscape"}
-          >
-            {shown.ratio < PORTRAIT_BELOW ? (
-              <Portrait photo={photo} shown={shown} now={now} />
-            ) : (
-              <Landscape photo={photo} shown={shown} now={now} />
-            )}
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+      <TvSwap
+        id={photo && shown ? photo.id : null}
+        className="absolute inset-0"
+        data-photo={photo?.id}
+        data-shape={shown ? (shown.ratio < PORTRAIT_BELOW ? "portrait" : "landscape") : undefined}
+      >
+        {photo && shown ? shown.ratio < PORTRAIT_BELOW ? <Portrait photo={photo} shown={shown} now={now} /> : <Landscape photo={photo} shown={shown} now={now} /> : null}
+      </TvSwap>
     </div>
   );
 }
 
-/** Past the screen's top, left and right edges by the bleed; the bottom stops at the band. */
-const BLEED_BOX = { top: `-${BLEED}`, left: `-${BLEED}`, right: `-${BLEED}`, bottom: 0 } as const;
-
 function Landscape({ photo, shown, now }: { photo: TvPhoto; shown: Loaded; now: Date }) {
   return (
-    <>
-      <div className="absolute overflow-hidden" style={BLEED_BOX}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- signed storage links, not static assets */}
-        <img src={shown.url} alt="" className="tv-photo-drift h-full w-full object-cover" />
-      </div>
+    <div className="tv-card">
+      {/* eslint-disable-next-line @next/next/no-img-element -- signed storage links, not static assets */}
+      <img src={shown.url} alt="" className="tv-photo-drift h-full w-full object-cover" />
       {/* the channel mark stands over the photo's top edge: a still shade fading down keeps it legible on a
           bright sky without cutting the photo with an edge */}
-      <div
-        aria-hidden
-        className="absolute h-[calc(var(--tv-y)*3+9vh)]"
-        style={{ ...BLEED_BOX, bottom: "auto", background: STRIP }}
-      />
-      {/* the shade under the caption: the lower 40 % of the photo, darkening to 90 % at the band */}
-      <div aria-hidden className="absolute h-[40%]" style={{ ...BLEED_BOX, top: "auto", background: SHADE }} />
-      <div className="tv-split absolute inset-x-0 bottom-0 px-[var(--tv-x)] pb-[var(--tv-gap)]">
+      <div aria-hidden className="absolute inset-x-0 top-0 h-[calc(var(--tv-y)*3+7vh)]" style={{ background: STRIP }} />
+      {/* the shade under the caption: the lower 40 % of the photo, darkening to 90 % at its foot */}
+      <div aria-hidden className="absolute inset-x-0 bottom-0 h-[40%]" style={{ background: SHADE }} />
+      {/* the words keep the frame's own lines: the card's edge is `--tv-card-x` outside them */}
+      <div className="tv-split absolute inset-x-0 bottom-0 px-[var(--tv-card-x)] pb-[calc(var(--tv-gap)-0.4vh)]">
         <Caption photo={photo} now={now} size="plane" />
       </div>
-    </>
+    </div>
   );
 }
 
 /**
- * A portrait on the wall's grid (`.tv-split`): the photo's room runs from the screen's left edge to the side
- * column, the photo stands in the middle of it at its own shape (a phone portrait is shown whole; wider than
- * the room — cropped to it); the caption takes the side column, on the same line as every scene's second column.
+ * A portrait on the wall's grid (`.tv-split`): the photo's room is the main column, from the large card's left edge;
+ * the photo stands in the middle of it as a rounded card of its own shape (a phone portrait is shown whole; wider
+ * than the room — cropped to it); the caption takes the side column, on the same line as every scene's second column.
  */
 function Portrait({ photo, shown, now }: { photo: TvPhoto; shown: Loaded; now: Date }) {
   return (
-    <div className="tv-split absolute inset-x-0 bottom-0 px-[var(--tv-x)]" style={{ top: `-${BLEED}` }}>
-      <div className="relative flex min-w-0 justify-center overflow-hidden" style={{ marginLeft: `calc(-1 * var(--tv-x) - ${BLEED})` }}>
-        <div className="relative h-full max-w-full shrink-0 overflow-hidden" style={{ aspectRatio: shown.ratio }}>
+    <div className="tv-split absolute inset-x-0 bottom-[0.4vh] top-[2vh] px-[var(--tv-x)]">
+      <div className="relative flex min-w-0 justify-center" style={{ marginLeft: "calc(-1 * var(--tv-card-x))" }}>
+        <div className="relative h-full max-w-full shrink-0 overflow-hidden" style={{ aspectRatio: shown.ratio, borderRadius: "var(--tv-radius)" }}>
           {/* eslint-disable-next-line @next/next/no-img-element -- signed storage links, not static assets */}
           <img src={shown.url} alt="" className="tv-photo-drift h-full w-full object-cover" />
         </div>
       </div>
       {/* the side column is the caption's own: the wall itself is its plane, the words one step larger */}
-      <div className="flex min-w-0 flex-col justify-end pb-[var(--tv-gap)]">
+      <div className="flex min-w-0 flex-col justify-end pb-[calc(var(--tv-gap)-0.4vh)]">
         <Caption photo={photo} now={now} size="half" />
       </div>
     </div>

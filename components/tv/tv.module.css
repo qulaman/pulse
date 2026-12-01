@@ -1,8 +1,8 @@
 /*
- * The wall's own motion (D-96). Transform and opacity only — the perf contract of a
- * screen that runs for months (D-45). Everything here also has a still fallback: the
- * global reduced-motion rule cuts animations to nothing, and the components then draw
- * the same state from React instead.
+ * The wall's own motion that never stops (D-96): the clock's hands, the band's tape and colon, the
+ * running meeting, the field round the mark. Transform and opacity only — the perf contract of a
+ * screen that runs for months (D-45): every loop here is the compositor's alone. A scene's entrance
+ * is in tv-type.css.
  */
 
 /* Clock hands: one turn per cycle; the phase is set by a negative animation-delay, so the
@@ -59,4 +59,54 @@
   }
 }
 
-/* The still wall: the tape stands at its start, the way it always did */
+/* The colon of the band's clock breathes: the clock is running */
+.colon {
+  animation: tv-colon 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes tv-colon {
+  0%,
+  45%,
+  100% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.28;
+  }
+}
+
+/* The field round the mark on «Сегодня» (TvField): an orbit with its dots and whatever rides it is one
+   element that turns about the mark's middle — three layers for the whole field, the compositor's alone. */
+.field {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  color: var(--tv-muted);
+  pointer-events: none;
+}
+
+.orbit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  animation: tv-turn 120s linear infinite;
+}
+
+.orbit svg {
+  overflow: visible;
+}
+
+.rider {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* a small mark: a dot in a ring, as one drawing */
+.rider[data-kind="mark"] {
+  background: radial-gradient(closest-side, currentColor 26%, transparent 33% 72%, currentColor 79% 96%, transparent 100%);
+}

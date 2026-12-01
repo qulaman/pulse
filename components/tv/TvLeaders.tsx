@@ -1,19 +1,20 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { leadersView, RATING_TITLE, type LeaderRow } from "@/lib/tv/leaders";
 import type { TvRatingScene } from "@/lib/tv/queries";
 
 import { TvAvatar } from "./TvAvatar";
 import { TvSceneHead } from "./TvSceneHead";
+import { TvSwap } from "./TvSwap";
 
 /**
  * The «Рейтинг» scene (D-123, look D-185) — like a standings column in a broadcast, on the wall's two-column grid:
  * the leader large in the main column — place «1», name, points in gold, growth on the previous period; places 2–5
- * as lines of one height in the side column — place, first name with the rise beside it, surname under it, points in
- * gold in one right-aligned column; one line of the team's total below.
+ * as planes of one height in the side column — place, first name with the rise beside it, surname under it, points in
+ * gold in one right-aligned column; one line of the team's total below. The scene comes in by its parts: the head,
+ * the leader with the number swelling into place, then the places one after another, the total last.
  *
  * What is not here and never will be: sixth place and below, drops, «в срок», fines and purchases — nothing bad
  * goes on the wall by name (D-45); awards as lines — an award comes as a full-screen moment.
@@ -21,7 +22,8 @@ import { TvSceneHead } from "./TvSceneHead";
  * about the guest. Rules and words live in `lib/tv/leaders.ts`, only the layout here.
  */
 
-const EASE = [0.2, 0, 0, 1] as const;
+/** The part of a scene that comes in at step `i` (tv-type.css). */
+const step = (i: number) => ({ "--tv-i": i }) as CSSProperties;
 
 export function TvLeaders({ data, now }: { data: TvRatingScene | null; now: Date }) {
   // five rows and a date line: cheap enough to build with every second's render
@@ -33,7 +35,7 @@ export function TvLeaders({ data, now }: { data: TvRatingScene | null; now: Date
       <div className="tv-box" data-testid={view.state === "hidden" ? "tv-rating-hidden" : "tv-rating-off"}>
         <TvSceneHead title={RATING_TITLE[data.period]} />
         <div className="flex min-h-0 flex-1 flex-col justify-center pb-[8vh]">
-          <p className="tv-title" style={{ color: "var(--tv-text)" }}>
+          <p className="tv-title tv-in" style={{ ...step(1), color: "var(--tv-text)" }}>
             {view.state === "hidden" ? "Рейтинг покажем позже" : "Рейтинг появится, когда включат очки"}
           </p>
         </div>
@@ -47,10 +49,14 @@ export function TvLeaders({ data, now }: { data: TvRatingScene | null; now: Date
       <div className="tv-box" data-testid="tv-rating" data-empty>
         <TvSceneHead title={view.title} sub={view.span} />
         <div className="flex min-h-0 flex-1 flex-col justify-center gap-[var(--tv-gap)] pb-[8vh]">
-          <p className="tv-title" style={{ color: "var(--tv-text)" }}>
+          <p className="tv-title tv-in" style={{ ...step(1), color: "var(--tv-text)" }}>
             {data.period === "month" ? "Первые очки месяца — впереди" : "Первые очки недели — впереди"}
           </p>
-          {view.team ? <p className="tv-body text-muted [text-wrap:balance]">{view.team}</p> : null}
+          {view.team ? (
+            <p className="tv-body tv-in text-muted [text-wrap:balance]" style={step(2)}>
+              {view.team}
+            </p>
+          ) : null}
         </div>
       </div>
     );
@@ -65,14 +71,14 @@ export function TvLeaders({ data, now }: { data: TvRatingScene | null; now: Date
     <div className="tv-box" data-testid="tv-rating">
       <TvSceneHead title={view.title} sub={view.span} />
       <div className="tv-split flex-1">
-        <section className="flex min-w-0 flex-col" aria-label="Первое место">
+        <section className="tv-in flex min-w-0 flex-col" style={step(1)} aria-label="Первое место">
           <Swap id={view.leader.id}>
             <Leader row={view.leader} growth={view.leaderGrowth} />
           </Swap>
         </section>
 
         {alone ? (
-          <section className="flex min-w-0 flex-col justify-center gap-[4vh] pb-[6vh]" aria-label={view.teamHead} data-testid="tv-rating-team">
+          <section className="tv-in flex min-w-0 flex-col justify-center gap-[4vh] pb-[6vh]" style={step(2)} aria-label={view.teamHead} data-testid="tv-rating-team">
             <p className="tv-small text-muted">{view.teamHead}</p>
             {view.teamFigures.map((figure) => (
               <p key={figure.key} className="flex min-w-0 flex-col">
@@ -85,12 +91,12 @@ export function TvLeaders({ data, now }: { data: TvRatingScene | null; now: Date
           </section>
         ) : (
           // places two to five; keyed by place — an award that reorders them changes who holds a place, not the rows
-          <ol className="flex min-w-0 flex-col gap-[4vh]" aria-label="Места 2–5">
-            {view.rest.map((row) => (
+          <ol className="flex min-w-0 flex-col gap-[1.4vh]" aria-label="Места 2–5">
+            {view.rest.map((row, index) => (
               <li
                 key={row.rank}
-                className="grid min-h-[12vh] items-baseline gap-x-[2.4vh]"
-                style={{ gridTemplateColumns: "4vh minmax(0, 1fr)" }}
+                className="tv-plane tv-in grid min-h-[14.2vh] items-baseline gap-x-[2.2vh] py-[1.2vh] pl-[2.4vh] pr-[2.8vh]"
+                style={{ ...step(2 + index), gridTemplateColumns: "4vh minmax(0, 1fr)" }}
               >
                 <span className="tv-body tv-num text-muted">{row.rank}</span>
                 <Swap id={row.id}>
@@ -101,7 +107,11 @@ export function TvLeaders({ data, now }: { data: TvRatingScene | null; now: Date
           </ol>
         )}
       </div>
-      {view.team && !alone ? <p className="tv-small text-muted">{view.team}</p> : null}
+      {view.team && !alone ? (
+        <p className="tv-small tv-in tv-in-fade text-muted" style={step(5)}>
+          {view.team}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -129,7 +139,7 @@ function Leader({ row, growth }: { row: LeaderRow; growth: string | null }) {
           {row.name}
         </p>
       </div>
-      <p className={`${hero} whitespace-nowrap`} style={{ color: "var(--tv-points)" }} aria-label={`${row.points} ${row.pointsWord}`}>
+      <p className={`${hero} tv-in tv-in-pop whitespace-nowrap`} style={{ ...step(2), color: "var(--tv-points)" }} aria-label={`${row.points} ${row.pointsWord}`}>
         {row.points}
       </p>
       {growth ? (
@@ -181,21 +191,12 @@ function Place({ row, faces }: { row: LeaderRow; faces: boolean }) {
 
 /**
  * Who holds a place. An award that reorders the five changes the holder in place: the one leaving fades
- * out, then the new one fades in — the place never jumps. The first render just shows the holder (the
- * scene's own entrance brings it). Opacity only, as the wall's frame does.
+ * out, then the new one comes in — the place never jumps (`TvSwap`).
  */
 function Swap({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.div
-        key={id}
-        className="min-w-0"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1, transition: { duration: 0.5, ease: EASE } }}
-        exit={{ opacity: 0, transition: { duration: 0.25 } }}
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
+    <TvSwap id={id} className="min-w-0">
+      {children}
+    </TvSwap>
   );
 }

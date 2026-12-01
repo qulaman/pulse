@@ -10,50 +10,48 @@ import type { TvMood } from "@/lib/tv/voice";
 import { useVhPx } from "./useKiosk";
 
 /**
- * The mascot on the wall is the same face the director has on the phone (D-45), only large and silent: nobody
- * taps a kiosk. The words beside it are the scene's («Сегодня» puts them in a speech bubble, a moment none);
- * the face is only a face.
+ * The mascot on the wall is the director's own face (owner, 2026-12-01), only large and silent: nobody taps a kiosk.
+ * It shows the state the director's Пульс would show awake, told from the wall's data by `speechOf` (lib/tv/voice.ts):
+ * reading and saying the news, glad of accepted work (gold), the megaphone of an announcement, a star for praise,
+ * watchful when something cannot wait, calm, asleep in a quiet night. The words beside it are the scene's; the
+ * face never names who or what is late (D-45) — it only watches.
  *
- * On the wall the face is never gold (D-185): the gold body is the phone's mood, and on the wall gold means points.
- * A glad piece of news makes it talk, not glow; a moment gives it the megaphone of «Эфир» (`announcing`). Alarm,
- * displeasure and calls never go on the office screen — that is personal and lives in the addressee's channel (D-45).
- *
- * The wall draws it flat: the phone's glossy highlight on a 30vh body reads as clip art from across the room, so it
- * is hidden here (the shared drawing in components/brand stays as it is). `tone` repaints the face for a full-colour
- * plane: on the gold of a moment the megaphone goes ink, on the accent of an announcement the body goes ink — the
- * face of the brand's colour would vanish into a plane of the same colour.
+ * `tone` repaints the mark for a full-colour plane of a moment: on gold its gold goes ink, on the accent its accent
+ * goes ink — a mark of the plane's own colour would vanish into it.
  *
  * The size is a fraction of the screen height: `Mascot` draws in pixels, and a wall may be 720p or 4K. The box
- * holds its size from the first frame, the face comes after the measurement — the layout does not jump.
+ * holds its size from the first frame, the mark comes after the measurement — the layout does not jump.
  */
 
 /**
- * The face on the wall does the small things a face at rest does (D-82, D-119): asleep it snores
- * and rolls over, awake it waves, winks, whistles — never the look after the balls: the wall has
- * none. Only the calm and glad acts: the wall shows nothing that could sting (D-45).
+ * The mark on the wall does the small things a mark at rest does (D-82, D-119) — never the look after the
+ * balls: the wall has none.
  */
 const TV_SKIP: readonly MascotAct[] = ["orbit"];
 
-/** The wall's moods and the face that says each; `announcing` is a moment's. Never `happy` — its body is gold. */
-export type TvFace = TvMood | "announcing";
+/** The wall's moods (lib/tv/voice.ts); each is the mark's state of the same name. */
+export type TvFace = TvMood;
 
 const STATE: Record<TvFace, MascotState> = {
   calm: "calm",
   speaking: "speaking",
-  happy: "speaking",
+  happy: "happy",
   sleeping: "sleeping",
+  alert: "alert",
+  processing: "processing",
   announcing: "announcing",
+  celebrating: "celebrating",
 };
 
-/** The plane the face stands on: the wall's own, or a moment's full gold or full accent. */
+/** The plane the mark stands on: the wall's own, or a moment's full gold or full accent. */
 export type TvMascotTone = "wall" | "gold" | "live";
 
 /** Custom properties the mascot's drawing reads, set for its subtree only. */
 const TONE: Record<TvMascotTone, CSSProperties | undefined> = {
   wall: undefined,
-  // the megaphone of «Эфир» is gold: on a gold plane it is drawn in ink
-  gold: { "--gold": "var(--tv-ink)" } as CSSProperties,
-  // the body is the accent: on an accent plane it is ink, the eyes (drawn in --bg) are cut out of it
+  // on a gold plane the mark is ink — its gold and its accent both, and what it cuts out in --bg takes the plane's colour
+  gold: { "--gold": "var(--tv-ink)", "--accent": "var(--tv-ink)", "--bg": "var(--tv-points)" } as CSSProperties,
+  // the mark is the accent: on an accent plane it is ink, and what it cuts out in --bg takes the plane's colour
   live: { "--accent": "var(--tv-ink)", "--bg": "var(--tv-live)" } as CSSProperties,
 };
 
@@ -66,8 +64,7 @@ export const TvMascot = memo(function TvMascot({ mood, sizeVh, tone = "wall" }: 
 
   return (
     <span
-      // the phone's highlight — the white lens high on the body (Mascot.tsx) — is not drawn on the wall
-      className="relative block shrink-0 [&_[data-face]_ellipse[cx='24'][cy='18']]:hidden"
+      className="relative block shrink-0"
       style={{ width: `${sizeVh}vh`, height: `${sizeVh}vh`, ...TONE[tone] }}
       data-testid="tv-mascot"
     >

@@ -1,9 +1,9 @@
 /*
- * The wall's type scale and grid (D-185). Read from 3–5 m in passing, so every size is a share of
- * the screen's height: the same picture on 720p, 1080p and 4K. Six sizes and nothing between them;
- * a scene that does not fit at these sizes shows less, it never shrinks the type.
+ * The wall's type scale, grid, tones, corners and entrances (D-185). Read from 3–5 m in passing, so every
+ * size is a share of the screen's height: the same picture on 720p, 1080p and 4K. Six sizes and nothing
+ * between them; a scene that does not fit at these sizes shows less, it never shrinks the type.
  *
- *   tv-fine   3.2vh  units and captions read only standing close («очков», «чел.»)
+ *   tv-fine   3.2vh  units and captions read only standing close («очков», «чел.», a position)
  *   tv-small  4.4vh  the smallest text meant to be read across the room
  *   tv-body   5.6vh  rows, names, list items
  *   tv-lead   7.4vh  the key line of a scene
@@ -23,10 +23,41 @@
   --tv-gap: 3vh;
   /* the bottom band: the ticker, the date and the clock */
   --tv-band: 11vh;
-  /* the band's own surface: one step above the wall, no border, it runs to the screen's edges */
-  --tv-band-bg: color-mix(in srgb, var(--surface) 82%, var(--bg));
   /* text a step quieter than white on the dark wall */
   --tv-text: color-mix(in srgb, var(--text) 94%, transparent);
+
+  /*
+   * The tonal ladder, dark to light: the wall, a quiet plane, a plane, a raised plane, a hairline. The steps
+   * are wide on purpose: a cheap office panel lifts its blacks, and a plane one shade off the wall is gone on it.
+   *   --tv-plane-quiet   a plane that steps back: a day off, an empty day, another month's day
+   *   --tv-plane         a card, a cell, the band — whatever lies on the wall
+   *   --tv-plane-today   today's column or cell, one step above a plane
+   *   --tv-plane-raised  a plate standing on a plane: the clock in the band, a bar's track
+   *   --tv-line          a rule, a scale's base line, a divider
+   */
+  --tv-plane-quiet: color-mix(in srgb, var(--surface) 62%, var(--bg));
+  --tv-plane: color-mix(in srgb, var(--surface-2) 66%, var(--bg));
+  --tv-plane-today: color-mix(in srgb, var(--tv-live) 7%, color-mix(in srgb, var(--surface-2) 90%, var(--phone-text-muted)));
+  --tv-plane-raised: color-mix(in srgb, var(--surface-2) 84%, var(--phone-text-muted));
+  --tv-line: color-mix(in srgb, var(--phone-text-muted) 28%, var(--bg));
+  /* the band's own surface: a plane lying on the wall, like a card */
+  --tv-band-bg: var(--tv-plane);
+
+  /* muted words read from four metres: a step lighter than the phone's; `--tv-dim` — what is not there yet
+     (a step ahead, a day gone by) */
+  --tv-muted: color-mix(in srgb, var(--phone-text-muted) 84%, var(--phone-text));
+  --tv-dim: color-mix(in srgb, var(--phone-text-muted) 58%, var(--bg));
+
+  /* corners, one scale for every plane on the wall: a card or the band; a plate inside a card, a cell,
+     a photo, the «now» plate; a bar, a tick, a mark */
+  --tv-radius: 2.4vh;
+  --tv-radius-inner: 1.4vh;
+  --tv-radius-small: 0.7vh;
+}
+
+/* every muted word on the wall takes the wall's own muted tone */
+.tv-wall {
+  --text-muted: var(--tv-muted);
 }
 
 .tv-fine {
@@ -95,10 +126,10 @@ html:has(.tv-wall) {
   scrollbar-gutter: auto;
 }
 
-/* ---- wave 2 (D-185): one grid, colour roles, one way to say «now» -------------------------- */
+/* ---- one grid, colour roles, one way to say «now» and «today» ------------------------------ */
 
 :root {
-  /* colour roles: green means «now / live» and nothing else; gold means points and celebration;
+  /* colour roles: the accent means «now / live» and nothing else; gold means points and celebration;
      everything else is white or muted. No amber and no red on the wall (D-45). */
   --tv-live: var(--accent);
   --tv-points: var(--gold);
@@ -115,10 +146,195 @@ html:has(.tv-wall) {
   min-height: 0;
 }
 
+/* A plane lying on the wall: a card, a row plate. `tv-plane-quiet` steps back, `tv-plate` stands on a plane. */
+.tv-plane {
+  background: var(--tv-plane);
+  border-radius: var(--tv-radius);
+}
+
+.tv-plane-quiet {
+  background: var(--tv-plane-quiet);
+  border-radius: var(--tv-radius);
+}
+
+.tv-plate {
+  background: var(--tv-plane-raised);
+  border-radius: var(--tv-radius-inner);
+}
+
+/* A scene that is one picture — a moment's colour, a photo — is one large card: it lies inside the safe frame's
+   outer edge, as wide as the band under it, and stops where the band begins. `absolute`, so it keeps out of
+   the scene's flow; its words stand on the frame's own lines (`--tv-card-x` in from the card's edge). */
+:root {
+  --tv-card-x: 2.6vh;
+}
+
+.tv-card {
+  position: absolute;
+  inset: 2vh calc(var(--tv-x) - var(--tv-card-x)) 0.4vh;
+  border-radius: var(--tv-radius);
+  overflow: hidden;
+}
+
 /* The one way the wall marks what is happening now — the meeting under way, the point under
-   discussion, the current step of an order: a quiet accent plate and a bar on the left. The text
-   on it stays white. */
+   discussion, the current step of an order: an accent plate with a bar on the left. The text on it
+   stays white. */
 .tv-now {
-  background: color-mix(in srgb, var(--tv-live) 16%, var(--bg));
+  background: color-mix(in srgb, var(--tv-live) 24%, var(--tv-plane));
+  border-radius: var(--tv-radius-inner);
   box-shadow: inset 0.6vh 0 0 var(--tv-live);
+}
+
+/* The one way the wall marks today — a day's column, a cell of the month: the plane one step up, framed
+   in the accent. What is happening now inside it still gets `.tv-now`. */
+.tv-today {
+  background: var(--tv-plane-today);
+  border-radius: var(--tv-radius-inner);
+  box-shadow: inset 0 0 0 0.35vh var(--tv-live);
+}
+
+/* ---- a scene's entrance ------------------------------------------------------------------- */
+
+/*
+ * A scene comes in by its parts (TvSwap runs the change: the old scene leaves whole, then the new one's
+ * parts arrive): the head, the main block, the side block, the rows — each rises into place a step after
+ * the one before. `--tv-i` on a part is its step, 0–5; the last part has landed within 0.9 s.
+ *
+ * Plain CSS animations of `transform` and `opacity`: they start when the element is mounted and never when
+ * it is re-rendered, the compositor runs them alone, and once over they leave nothing on the element
+ * (`backwards`: only the delay is filled). A scene with no parts marked fades in whole.
+ *
+ *   tv-in            rises 2.4vh and fades in — a block, a row, a card
+ *   tv-in tv-in-x    slides in from the left — a scene's head
+ *   tv-in tv-in-fade fades in where it stands — a full plane, a photo
+ *   tv-in tv-in-pop  swells from 94 % — the one number of a scene
+ *   tv-grow-y        grows from its foot — a bar of a chart (with `--tv-i` too)
+ *   tv-grow-x        grows from its left end — a track's fill
+ *
+ * Curves are written out: Chrome drops a `var()` timing function inside @keyframes.
+ */
+.tv-in {
+  animation: tv-in 520ms cubic-bezier(0.2, 0, 0, 1) backwards;
+  animation-delay: calc(40ms + var(--tv-i, 0) * 65ms);
+}
+
+.tv-in.tv-in-x {
+  animation-name: tv-in-x;
+}
+
+.tv-in.tv-in-fade {
+  animation-name: tv-in-fade;
+}
+
+.tv-in.tv-in-pop {
+  animation-name: tv-in-pop;
+  animation-duration: 620ms;
+  transform-origin: 0 60%;
+}
+
+.tv-grow-y {
+  transform-origin: 50% 100%;
+  animation: tv-grow-y 520ms cubic-bezier(0.2, 0, 0, 1) backwards;
+  animation-delay: calc(120ms + var(--tv-i, 0) * 40ms);
+}
+
+.tv-grow-x {
+  transform-origin: 0 50%;
+  animation: tv-grow-x 560ms cubic-bezier(0.2, 0, 0, 1) backwards;
+  animation-delay: calc(120ms + var(--tv-i, 0) * 40ms);
+}
+
+@keyframes tv-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 2.4vh, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tv-in-x {
+  from {
+    opacity: 0;
+    transform: translate3d(-2.4vh, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tv-in-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tv-in-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tv-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes tv-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* A change in one place (TvSwap): what stands there leaves whole — a fade, and a scene lifts a little as it
+   goes — then the next is mounted. Whatever comes with no parts marked fades in whole (`tv-swap-whole`, set by
+   TvSwap once, when it is mounted). */
+.tv-swap.tv-swap-whole {
+  animation: tv-in-fade 420ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+.tv-swap.tv-swap-out {
+  animation: tv-swap-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.tv-swap.tv-scene.tv-swap-out {
+  animation: tv-scene-out 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes tv-swap-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tv-scene-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -1.6vh, 0);
+  }
 }

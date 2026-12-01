@@ -1,5 +1,9 @@
+import type { TvMood } from "@/lib/tv/voice";
+
 import { BOARD_CASES, demoOf } from "./boardFixtures";
 import { WallSandbox, type WallCase } from "./WallSandbox";
+
+const MOODS: readonly TvMood[] = ["calm", "speaking", "happy", "sleeping", "alert", "processing", "announcing", "celebrating"];
 
 const CASES: readonly WallCase[] = [
   "face",
@@ -44,7 +48,7 @@ const CASES: readonly WallCase[] = [
 ];
 
 /**
- * /dev/tv?case=face|clock|team|calendar|calendar-month|calendar-empty|calendar-month-empty|board|board-two|board-pages|board-hidden|board-branches|board-focus|board-map|board-map-focus|board-map-1…4|board-map-12|board-map-13|board-long|board-pages-branches|board-empty|focus|focus-few|focus-many|focus-done|focus-nopoints|focus-empty|rating|rating-month|rating-empty|task|task-review|task-done|carousel|visit|wait|message|message-long|event|night|photos|team-many|moment-points|moment-merch|moment-announce|moment-long|visit-now|message-now[&clock=analog][&guest=1][&demo=focus|view|1][&tick=1][&small=1]
+ * /dev/tv?case=face|clock|team|calendar|calendar-month|calendar-empty|calendar-month-empty|board|board-two|board-pages|board-hidden|board-branches|board-focus|board-map|board-map-focus|board-map-1…4|board-map-12|board-map-13|board-long|board-pages-branches|board-empty|focus|focus-few|focus-many|focus-done|focus-nopoints|focus-empty|rating|rating-month|rating-empty|task|task-review|task-done|carousel|visit|wait|message|message-long|event|night|photos|team-many|moment-points|moment-merch|moment-announce|moment-long|visit-now|message-now[&clock=analog][&guest=1][&demo=focus|view|1][&tick=1][&small=1][&team=N][&mood=calm|speaking|happy|sleeping|alert|processing|announcing|celebrating]
  * — the office wall on fixtures (dev only): every scene and notice of D-96, the board of D-102 and the secretary's
  * message of D-116 without a kiosk,
  * a login or the shared database. Screenshots at 1920×1080 and 1280×720 come from here. `&demo=` walks the board by
@@ -71,9 +75,14 @@ export default async function TvSandboxPage({ searchParams }: { searchParams: Pr
   const zero = params.zero === "1";
   // `&small=1` — a company of three with one task in work (D-194)
   const small = params.small === "1";
+  // `&team=6` — «Команда» of that many people with long names and positions; `&mood=happy` — the mark's state
+  const team = Math.min(14, Math.max(0, Math.floor(Number(params.team)) || 0));
+  const mood = MOODS.find((m) => m === params.mood) ?? null;
   return (
     <WallSandbox
-      key={`${wallCase}-${clock}-${guest}-${demo}-${tick}-${walk}-${logo}-${at}-${zero}-${small}`}
+      key={`${wallCase}-${clock}-${guest}-${demo}-${tick}-${walk}-${logo}-${at}-${zero}-${small}-${team}-${mood}`}
+      team={team}
+      mood={mood}
       logo={logo}
       at={at}
       zero={zero}

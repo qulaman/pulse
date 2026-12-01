@@ -71,8 +71,8 @@ export function TagPlate({ tag, pad, done = false }: { tag: string; pad: number;
       className="tv-small block max-w-full font-semibold [overflow-wrap:anywhere]"
       style={{
         padding: `0 ${vh(pad)}`,
-        borderRadius: vh(0.8),
-        background: "color-mix(in srgb, var(--tv-live) 24%, var(--bg))",
+        borderRadius: "var(--tv-radius-small)",
+        background: "color-mix(in srgb, var(--tv-live) 24%, var(--tv-plane))",
         color: "var(--tv-text)",
         opacity: done ? 0.7 : 1,
       }}
@@ -84,7 +84,7 @@ export function TagPlate({ tag, pad, done = false }: { tag: string; pad: number;
 }
 
 /** The backing of the point under discussion — the wall's one «идёт сейчас» mark (`.tv-now`): it fades in, moves nothing. */
-export function LitPlate({ on, radius = "0" }: { on: boolean; radius?: string }) {
+export function LitPlate({ on, radius = "var(--tv-radius-inner)" }: { on: boolean; radius?: string }) {
   return (
     <motion.span
       aria-hidden
@@ -101,7 +101,7 @@ export function LitPlate({ on, radius = "0" }: { on: boolean; radius?: string })
  * A point just said — for a minute the same «сейчас» mark as the presenter's, breathing softly by
  * opacity alone: without a presenter this is the current point. The board's only constant motion (D-45).
  */
-export function FreshGlow({ radius = "0", inset = "0" }: { radius?: string; inset?: string }) {
+export function FreshGlow({ radius = "var(--tv-radius-inner)", inset = "0" }: { radius?: string; inset?: string }) {
   return (
     <motion.span
       aria-hidden

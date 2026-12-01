@@ -1,11 +1,10 @@
-import { lineWidth } from "./boardText";
+import { lineWidth, textLines } from "./boardText";
 import { tvTime } from "./clock";
 import type { TvCalendar, TvCalendarEvent } from "./queries";
 
 /**
- * The «Календарь» scene (D-96, D-98, D-185) as pure functions: what goes on the «сегодня» table, which
- * days go in «Дальше», how the month lies and which event is running. Checked by a test, not by eye
- * on the TV.
+ * The «Календарь» scene (D-96, D-98, D-185) as pure functions: how the week lies in its seven columns, how the
+ * month lies in its grid and which event is running. Checked by a test, not by eye on the TV.
  *
  * Негатива в календаре нет по определению (D-45); гостю названий и мест не отдают уже из
  * БД (D-33) — здесь пустое название становится «Мероприятие».
@@ -16,21 +15,12 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 /** Мероприятие без конца считается часовым: иначе «идёт» не погасло бы никогда. */
 const DEFAULT_LENGTH_MS = 60 * 60_000;
-/** The «сегодня» table — five lines; nobody reads more from three metres. */
-export const TODAY_ROWS = 5;
-/** «Дальше» — the next three days that have something, two events each. */
-export const LATER_DAYS = 3;
-export const PER_LATER_DAY = 2;
 /**
  * A month cell holds one event — its time by the day's number, its title in whole lines of the
  * wall's smallest readable size — and «+N» for the rest (D-185): seven columns leave a cell about
  * eight letters a line, a second event would never be read from across the room.
  */
 export const PER_CELL = 1;
-/** The working day on the «сегодня» scale; it widens when an event falls outside it. */
-const DAY_FROM_HOUR = 8;
-const DAY_TO_HOUR = 20;
-
 export type CalendarState = "past" | "now" | "next" | "later";
 
 export type CalendarRow = {
@@ -48,9 +38,7 @@ export type CalendarRow = {
   named: boolean;
 };
 
-const longDateFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", weekday: "long", day: "numeric", month: "long" });
 const dayMonthFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", day: "numeric", month: "long" });
-const weekdayFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", weekday: "long" });
 const monthFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", month: "long" });
 
 /** Номер суток по Актобе — фиксированный +05:00 без летнего времени. */
@@ -70,11 +58,6 @@ function weekdayOf(index: number): number {
 
 function capital(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/** «Воскресенье»: within the week ahead the day's name is enough, no date needed. */
-function weekday(date: Date): string {
-  return capital(weekdayFmt.format(date));
 }
 
 function startOf(event: TvCalendarEvent): number {
@@ -183,147 +166,163 @@ function rowOf(event: TvCalendarEvent, state: CalendarState): CalendarRow {
   };
 }
 
-/** «через 5 мин», «через 1 ч 20 мин». */
-function untilText(ms: number): string {
-  const minutes = Math.max(1, Math.ceil(ms / 60_000));
-  if (minutes < 60) return `через ${minutes} мин`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `через ${hours} ч ${rest} мин` : `через ${hours} ч`;
+/* -------------------------------------------------------------------------- */
+/* The week as a calendar: seven columns from Monday                          */
+/* -------------------------------------------------------------------------- */
+
+/** The week's query: this week and the next, so a weekend with nothing left can show the week ahead. */
+export const WEEK_FETCH_DAYS = 14;
+/** A day's column holds three meetings at most; the rest are «ещё N». */
+export const WEEK_CARDS = 3;
+/** A title takes four lines at most: a longer one is not read in passing. */
+export const WEEK_TITLE_LINES = 4;
+
+/*
+ * The week's measures on a 16:9 wall, vh (the scene box of `tv-type.css` and the column of `TvCalendar`): the grid's
+ * width less the gaps between its seven columns; a column's padding left and right; the room under a column's date
+ * for its meetings; the gap between two meetings; the air the «now» plate adds round its meeting.
+ */
+const WEEK_WIDTH = 154.6;
+const WEEK_COLUMN_PAD = 3.2;
+const WEEK_BODY = 53;
+const WEEK_GAP = 1.6;
+const WEEK_NOW_PAD = 1.6;
+const WEEK_LH = 5.28;
+const WEEK_SIZE = 4.4;
+
+export type WeekRow = CalendarRow & {
+  /** When the running one ends («17:25»): it stands as «16:00 – 17:25» on the wall's «now» plate. Null for the rest. */
+  until: string | null;
+  /** The title as the column shows it: a word wider than the column carries soft hyphens, the rest wrap whole. */
+  shown: string;
+  /** Whole lines the title takes in its column. */
+  lines: number;
+};
+
+export type WeekDay = {
+  key: string;
+  /** «Пн». */
+  weekday: string;
+  day: number;
+  today: boolean;
+  past: boolean;
+  weekend: boolean;
+  rows: WeekRow[];
+  /** Meetings of the day that are not on the wall. */
+  more: number;
+  /** The column's share of the width: today is the widest, a day with nothing the narrowest. */
+  weight: number;
+};
+
+export type WeekGrid = {
+  /** «30 ноября – 6 декабря», «7–13 декабря». */
+  range: string;
+  /** The week ahead is on the wall: this one is over. */
+  next: boolean;
+  days: WeekDay[];
+  /** Nothing ahead in the week: «встреч нет», or «дальше встреч нет» when past ones stand dimmed. Null when something is. */
+  note: string | null;
+};
+
+/** Monday of the week `now` is in — the day's number. */
+export function weekStart(now: Date): number {
+  const today = dayIndex(now);
+  return today - ((weekdayOf(today) + 6) % 7);
 }
 
-/* -------------------------------------------------------------------------- */
-/* «Сегодня» table (D-98, D-185)                                              */
-/* -------------------------------------------------------------------------- */
+/** The same Monday as `YYYY-MM-DD` — for `tv_calendar(p_from)`. */
+export function weekFrom(now: Date): string {
+  const { year, month, day } = partsOf(weekStart(now));
+  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
 
-export type TodayRow = CalendarRow & {
-  /** «идёт · до 17:25» for the running one, «через 45 мин» for the nearest, empty for the rest. */
-  note: string;
-};
+function rangeOf(start: number): string {
+  const first = partsOf(start);
+  const last = partsOf(start + 6);
+  const end = dayMonthFmt.format(noonOf(start + 6));
+  return first.month === last.month ? `${first.day}–${end}` : `${dayMonthFmt.format(noonOf(start))} – ${end}`;
+}
 
-export type TrackSegment = { id: string; start: number; end: number; state: CalendarState };
+/** A title for a column `width` vh wide: only a word wider than the column is broken, at its syllables. */
+function weekTitle(title: string, width: number, bold: boolean): Pick<WeekRow, "shown" | "lines"> {
+  const face = bold ? "point" : "leaf";
+  const shown = title
+    .split(" ")
+    .map((word) => (lineWidth(word, WEEK_SIZE, face) > width ? softHyphens(word) : word))
+    .join(" ");
+  return { shown, lines: textLines(title, width, WEEK_SIZE, WEEK_TITLE_LINES, face).lines };
+}
 
-export type TodayTrack = {
-  /** The hours at the ends of the scale. */
-  from: number;
-  to: number;
-  /** Labelled hours: every two hours. */
-  labels: number[];
-  segments: TrackSegment[];
-  /** Where now is on the scale, 0..1; outside it, null. */
-  now: number | null;
-};
-
-export type TodayPlan = {
-  /** «Пятница, 20 ноября». */
-  date: string;
-  total: number;
-  rows: TodayRow[];
-  track: TodayTrack;
-};
+/** The height of a column's meetings, vh: the hour and the title's lines each, the gaps, the «now» plate, «ещё N». */
+function weekHeight(rows: readonly WeekRow[], more: number): number {
+  const lines = rows.reduce((sum, row) => sum + 1 + row.lines, 0) + (more > 0 ? 1 : 0);
+  const gaps = Math.max(0, rows.length - 1) + (more > 0 ? 1 : 0);
+  return lines * WEEK_LH + gaps * WEEK_GAP + (rows.some((row) => row.state === "now") ? WEEK_NOW_PAD : 0);
+}
 
 /**
- * The day's table: the running, the nearest and the later ones — up to five lines; of the past ones only the last
- * stays while something is still ahead (it is dimmed and shows that the day is under way), and once the day is over —
- * the past ones, the last five.
+ * The week as a calendar: seven columns from Monday, each a day with its date and its meetings in the order of
+ * the clock. Today leads with what is still ahead (the morning's meeting gives way into «ещё N»), the days gone
+ * stand dimmed. A meeting is on the wall whole — its hour and its whole title — or in «ещё N»: a column takes as
+ * many as fit under its date, three at most. On a weekend with nothing left the wall turns the page: the week
+ * ahead, when it has anything.
  */
-export function todayPlan(calendar: TvCalendar | null | undefined, now: Date): TodayPlan {
+export function weekGrid(calendar: TvCalendar | null | undefined, now: Date): WeekGrid {
   const events = sorted(calendar);
   const states = statesOf(events, now);
   const today = dayIndex(now);
-  const at = now.getTime();
-  const todays = events.filter((e) => dayIndex(new Date(e.starts_at)) === today);
+  const monday = weekStart(now);
+  const inWeek = (start: number) => events.filter((e) => {
+    const index = dayIndex(new Date(e.starts_at));
+    return index >= start && index < start + 7;
+  });
+  const left = inWeek(monday).some((e) => states.get(e.id) !== "past");
+  const next = today >= monday + 5 && !left && inWeek(monday + 7).length > 0;
+  const start = next ? monday + 7 : monday;
 
-  const past = todays.filter((e) => states.get(e.id) === "past");
-  const ahead = todays.filter((e) => states.get(e.id) !== "past");
-  const keepPast = ahead.length === 0 ? TODAY_ROWS : ahead.length < TODAY_ROWS ? 1 : 0;
-  const shown = [...past.slice(Math.max(0, past.length - keepPast)), ...ahead].slice(0, TODAY_ROWS);
+  const columns = Array.from({ length: 7 }, (_, d) => {
+    const index = start + d;
+    const day = events.filter((e) => dayIndex(new Date(e.starts_at)) === index);
+    const order = index === today ? [...day.filter((e) => states.get(e.id) !== "past"), ...day.filter((e) => states.get(e.id) === "past")] : day;
+    const weight = index === today ? (order.length > 0 ? 1.5 : 1) : order.length > 0 ? (index < today ? 0.85 : 1) : 0.5;
+    return { d, index, order, weight };
+  });
+  const unit = WEEK_WIDTH / columns.reduce((sum, column) => sum + column.weight, 0);
 
-  const rows = shown.map((event): TodayRow => {
-    const state = states.get(event.id) ?? "later";
-    const note = state === "now" ? `идёт · до ${tvTime(new Date(endOf(event)))}` : state === "next" ? untilText(startOf(event) - at) : "";
-    return { ...rowOf(event, state), note };
+  const days = columns.map(({ d, index, order, weight }): WeekDay => {
+    const width = unit * weight - WEEK_COLUMN_PAD;
+    const rowOfEvent = (event: TvCalendarEvent): WeekRow => {
+      const state = states.get(event.id) ?? "later";
+      const row = rowOf(event, state);
+      return { ...row, until: state === "now" ? tvTime(new Date(endOf(event))) : null, ...weekTitle(row.title, width, state === "now" || row.birthday) };
+    };
+    // as many as fit whole under the date: the last one gives way into «ещё N» until they do
+    let rows: WeekRow[] = [];
+    for (let count = Math.min(order.length, WEEK_CARDS); count >= 1; count -= 1) {
+      rows = order.slice(0, count).sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(rowOfEvent);
+      if (weekHeight(rows, order.length - count) <= WEEK_BODY) break;
+    }
+    return {
+      key: String(index),
+      weekday: WEEKDAYS[d],
+      day: partsOf(index).day,
+      today: index === today,
+      past: index < today,
+      weekend: d >= 5,
+      rows,
+      more: order.length - rows.length,
+      weight,
+    };
   });
 
-  // the day's rhythm: the working day, widened to whatever is on it
-  const dayStart = today * DAY_MS - AQTOBE_OFFSET_MS;
-  const hourOf = (ms: number) => (ms - dayStart) / HOUR_MS;
-  const from = Math.max(0, Math.min(DAY_FROM_HOUR, ...todays.map((e) => Math.floor(hourOf(startOf(e))))));
-  const to = Math.min(24, Math.max(DAY_TO_HOUR, ...todays.map((e) => Math.ceil(hourOf(endOf(e))))));
-  const span = to - from;
-  const place = (ms: number) => Math.min(1, Math.max(0, (hourOf(ms) - from) / span));
-  const nowHour = hourOf(at);
-
-  return {
-    date: capital(longDateFmt.format(now)),
-    total: todays.length,
-    rows,
-    track: {
-      from,
-      to,
-      labels: Array.from({ length: span + 1 }, (_, i) => from + i).filter((hour) => (hour - from) % 2 === 0),
-      segments: todays.map((e) => ({
-        id: e.id,
-        start: place(startOf(e)),
-        end: place(endOf(e)),
-        state: states.get(e.id) ?? "later",
-      })),
-      now: nowHour >= from && nowHour <= to ? (nowHour - from) / span : null,
-    },
-  };
+  const shownWeek = inWeek(start);
+  const ahead = shownWeek.some((e) => states.get(e.id) !== "past");
+  return { range: rangeOf(start), next, days, note: ahead ? null : shownWeek.length > 0 ? "дальше встреч нет" : "встреч нет" };
 }
 
-/* -------------------------------------------------------------------------- */
-/* «Дальше»: the next days that have something                                */
-/* -------------------------------------------------------------------------- */
-
-export type LaterDay = {
-  key: string;
-  /** «Завтра», «Понедельник». */
-  label: string;
-  /** «23 ноября». */
-  date: string;
-  rows: CalendarRow[];
-  more: number;
-};
-
-/** The time of the day's table at `tv-body`, semibold, tabular («18:30»), and the air after it — vh. */
-export const TIME_COLUMN = 17;
-
-/**
- * The first column of the scene, vh: the day's times and the names of the days ahead stand in it,
- * so a later day's meetings start on the same line as the titles above (D-185). As wide as the time,
- * or as the widest day name at `tv-small` («Понедельник», «Воскресенье») when one is on the wall.
- */
-export function firstColumn(days: readonly Pick<LaterDay, "label">[], size = 4.4): number {
-  return Math.max(TIME_COLUMN, ...days.map((day) => Math.ceil(lineWidth(day.label, size, "point") + 1)));
-}
-
-/** Days after today that have events: «Дальше» has no empty days. */
-export function laterDays(calendar: TvCalendar | null | undefined, now: Date, days = LATER_DAYS, perDay = PER_LATER_DAY): LaterDay[] {
-  const events = sorted(calendar);
-  const states = statesOf(events, now);
-  const today = dayIndex(now);
-  const byDay = new Map<number, TvCalendarEvent[]>();
-  for (const event of events) {
-    const index = dayIndex(new Date(event.starts_at));
-    if (index <= today) continue;
-    byDay.set(index, [...(byDay.get(index) ?? []), event]);
-  }
-  return [...byDay.entries()]
-    .sort(([a], [b]) => a - b)
-    .slice(0, days)
-    .map(([index, all]) => {
-      const noon = noonOf(index);
-      const rows = all.slice(0, perDay).map((event) => rowOf(event, states.get(event.id) ?? "later"));
-      return {
-        key: String(index),
-        label: index === today + 1 ? "Завтра" : weekday(noon),
-        date: dayMonthFmt.format(noon),
-        rows,
-        more: all.length - rows.length,
-      };
-    });
+/** The week on the wall has nothing ahead — in the round its turn gives way to «Сегодня», as an empty month does. */
+export function weekEmptyAhead(calendar: TvCalendar | null | undefined, now: Date): boolean {
+  return weekGrid(calendar, now).note !== null;
 }
 
 /* -------------------------------------------------------------------------- */

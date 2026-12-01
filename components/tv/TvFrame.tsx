@@ -1,11 +1,10 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { StillLogo } from "@/components/ui/StillLogo";
 import type { TvBoard as TvBoardData } from "@/lib/tv/board";
-import { monthEmptyAhead } from "@/lib/tv/calendar";
+import { monthEmptyAhead, weekEmptyAhead } from "@/lib/tv/calendar";
 import { tvDate, tvTime } from "@/lib/tv/clock";
 import type { TvMoment as TvMomentData } from "@/lib/tv/moment";
 import type { OverlayView } from "@/lib/tv/overlay";
@@ -18,6 +17,7 @@ import type { TvSpeech } from "@/lib/tv/voice";
 import "./tv-type.css";
 
 import { TvAnalogClock } from "./TvAnalogClock";
+import { TvBand } from "./TvBand";
 import { TvBoard } from "./TvBoard";
 import { TvBranchFull } from "./TvBranchFull";
 import { TvCalendar } from "./TvCalendar";
@@ -28,17 +28,11 @@ import { TvMoment } from "./TvMoment";
 import { TvOverlay } from "./TvOverlay";
 import { TvPhotos } from "./TvPhotos";
 import { TvSketchFull } from "./TvSketchFull";
+import { TvSwap } from "./TvSwap";
 import { TvTaskFocus } from "./TvTaskFocus";
 import { TvTeam } from "./TvTeam";
-import { TvTicker } from "./TvTicker";
 import { TvToday } from "./TvToday";
 import { TvWelcome } from "./TvWelcome";
-
-/** The band's date in two short lines: the weekday over the day and month (Asia/Aqtobe). */
-const WEEKDAY = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", weekday: "long" });
-const DAY_MONTH = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", day: "numeric", month: "long" });
-const tvWeekdayWord = (now: Date) => WEEKDAY.format(now);
-const tvDayMonth = (now: Date) => DAY_MONTH.format(now);
 
 /** Сцена «команда» до первой сводки: пустые плитки лучше пустого экрана. */
 export const EMPTY_SUMMARY: TvSummary = {
@@ -102,12 +96,17 @@ export type TvFrameProps = {
  * без данных — её рисует и киоск (`TvScreen`), и песочница `/dev/tv` на фикстурах.
  *
  * The composition (D-185) is a TV channel's: the scene takes the whole screen above the bottom band; in the top
- * right corner, the channel mark — the client company's logo and name; along the bottom, full width, a band
- * with the news line, the date and the clock. Margins and the type scale are in `tv-type.css`: everything in fractions
- * of the height, so the screen sits the same on 720p, 1080p and 4K. Over everything, the «важно сейчас» layer (D-96).
+ * right corner, the channel mark — the client company's logo and name; along the bottom, the band (`TvBand`): a plate
+ * with the product's mark and the news line, and the clock's plate beside it. Margins, the type scale, the tones and
+ * the corners are in `tv-type.css`: everything in fractions of the height, so the screen sits the same on 720p, 1080p
+ * and 4K. Over everything, the «важно сейчас» layer (D-96).
  *
- * A scene changes by one transition of one container — opacity and a lift: the old one leaves, then
- * the new one comes; two scenes are never on screen at once. This transition is smooth on the wall — do not touch it.
+ * A scene changes in two moves (`TvSwap`): the old one leaves whole — it lifts a little and fades in a quarter
+ * of a second — and only then the new one is mounted and comes in by its parts: the head, the main block, the side
+ * block, the rows, each a step after the one before (`.tv-in` and `--tv-i` in `tv-type.css`); a scene with no parts
+ * marked fades in whole. Two scenes are never on screen at once and the next one is never rendered ahead of its
+ * turn. Every move is a CSS animation of `transform` and `opacity` that the compositor runs alone: mounting the new
+ * scene on the main thread cannot stutter it, and a re-render never replays it.
  *
  * Вся композиция раз в 10 минут встаёт на несколько пикселей в другое место — против
  * выгорания матрицы; ночью в пустом кабинете стена гаснет до тусклых часов.
@@ -141,7 +140,7 @@ export function TvFrame(props: TvFrameProps) {
     props.inRound === true &&
     scene === "calendar" &&
     calendar !== null &&
-    (stage.calendarView === "week" ? calendar.events.length === 0 : monthEmptyAhead(calendar, now));
+    (stage.calendarView === "week" ? weekEmptyAhead(calendar, now) : monthEmptyAhead(calendar, now));
   // an opaque notice over the wall: the scene under it stays mounted but is not drawn (no mascot
   // frames for the minutes a visitor waits); it is drawn again the moment the notice starts to leave
   const [coverShown, setCoverShown] = useState(false);
@@ -187,57 +186,42 @@ export function TvFrame(props: TvFrameProps) {
 
   return (
     <div className="tv-wall relative h-full w-full overflow-hidden" data-scene={sceneKey} data-clock={clock} data-guest={guest || undefined}>
-      {/* the band's surface stays put and runs a little past the band: the burn-in shift moves the words, never the edge */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(var(--tv-band)+1vh)]"
-        style={{ ...awake, background: "var(--tv-band-bg)" }}
-      />
+      {/* the band's plates stay put: the burn-in shift moves the words on them, never a plate's edge */}
+      <TvBand layer="planes" now={now} clock={clock} guest={guest} offline={offline} items={items} off={bandOff} showClock={bandClock} style={awake} />
       <div
         className="relative flex h-full w-full flex-col"
         style={{ transform: `translate(${shift.x}px, ${shift.y}px)`, transition: "transform 2s var(--ease-in-out)" }}
       >
         <main className="relative min-h-0 flex-1" style={covered ? { contentVisibility: "hidden" } : undefined}>
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={sceneKey}
-              // the rise is a share of the wall, the same on 720p and 4K
-              initial={{ opacity: 0, y: "2.2vh" }}
-              animate={{ opacity: 1, y: "0vh" }}
-              exit={{ opacity: 0, transition: { duration: 0.25 } }}
-              transition={{ duration: 0.5, ease: [0.2, 0, 0, 1] }}
-              // transform + opacity и ничего больше — перф-контракт стены (D-45)
-              className="absolute inset-0"
-            >
-              {dim ? (
-                <Night now={now} clock={clock} />
-              ) : focus ? (
-                <TvFocus focus={focus} remainingMs={props.focusRemainingMs} now={now} photos={personPhotos} />
-              ) : task ? (
-                <TvTaskFocus focus={task} remainingMs={props.focusRemainingMs} now={now} photos={props.taskPhotos ?? []} />
-              ) : moment ? (
-                <TvMoment moment={moment} />
-              ) : scene === "rating" ? (
-                <TvLeaders data={stage.rating} now={now} />
-              ) : scene === "clock" ? (
-                <TvClock company={company} logoUrl={logoUrl} now={now} next={summary?.events[0] ?? null} clock={clock} />
-              ) : scene === "team" ? (
-                <TvTeam summary={summary ?? EMPTY_SUMMARY} guest={guest} now={now} />
-              ) : scene === "calendar" && !emptyWeek ? (
-                <TvCalendar calendar={calendar} now={now} view={stage.calendarView} />
-              ) : board ? (
-                <div className="tv-box items-center">
-                  <TvBoard data={board} now={now} />
-                </div>
-              ) : showPhotos ? (
-                <TvPhotos photos={photos} now={now} />
-              ) : guest ? (
-                <TvWelcome company={company} logoUrl={logoUrl} now={now} next={summary?.events[0] ?? null} />
-              ) : (
-                <TvToday speech={speech} summary={summary} now={now} />
-              )}
-            </motion.div>
-          </AnimatePresence>
+          <TvSwap id={sceneKey} scene className="absolute inset-0">
+            {dim ? (
+              <Night now={now} clock={clock} />
+            ) : focus ? (
+              <TvFocus focus={focus} remainingMs={props.focusRemainingMs} now={now} photos={personPhotos} />
+            ) : task ? (
+              <TvTaskFocus focus={task} remainingMs={props.focusRemainingMs} now={now} photos={props.taskPhotos ?? []} />
+            ) : moment ? (
+              <TvMoment moment={moment} />
+            ) : scene === "rating" ? (
+              <TvLeaders data={stage.rating} now={now} />
+            ) : scene === "clock" ? (
+              <TvClock company={company} logoUrl={logoUrl} now={now} next={summary?.events[0] ?? null} clock={clock} />
+            ) : scene === "team" ? (
+              <TvTeam summary={summary ?? EMPTY_SUMMARY} guest={guest} now={now} />
+            ) : scene === "calendar" && !emptyWeek ? (
+              <TvCalendar calendar={calendar} now={now} view={stage.calendarView} />
+            ) : board ? (
+              <div className="tv-box items-center">
+                <TvBoard data={board} now={now} />
+              </div>
+            ) : showPhotos ? (
+              <TvPhotos photos={photos} now={now} />
+            ) : guest ? (
+              <TvWelcome company={company} logoUrl={logoUrl} now={now} next={summary?.events[0] ?? null} />
+            ) : (
+              <TvToday speech={speech} summary={summary} now={now} />
+            )}
+          </TvSwap>
         </main>
 
         {/* the channel mark: the client's logo and name, top right on every scene but the welcome (D-185) */}
@@ -260,42 +244,7 @@ export function TvFrame(props: TvFrameProps) {
           </span>
         </div>
 
-        <footer
-          className="relative z-10 flex h-[var(--tv-band)] shrink-0 items-center gap-[3vh] px-[var(--tv-x)]"
-          style={awake}
-          aria-hidden={bandOff || undefined}
-          data-testid="tv-band"
-        >
-          {/* the product's mark as an icon only: the words of the band are the company's news */}
-          <svg viewBox="0 0 26 18" aria-hidden className="h-[3.2vh] w-[4.6vh] shrink-0 opacity-60">
-            <polyline points="0,10 6,10 9,3 13,15 16,8 19,10 26,10" fill="none" stroke="var(--tv-live)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <div className="min-w-0 flex-1">
-            {/* a guest reads the time, not the team's news (D-33) */}
-            {guest ? null : <TvTicker items={items} paused={bandOff} />}
-          </div>
-          {offline ? (
-            <span className="tv-fine shrink-0" style={{ color: "var(--warn)" }}>
-              нет связи
-            </span>
-          ) : null}
-          {bandClock ? (
-            // the time in a block of its own, a step lighter than the band, like a broadcast's clock
-            <div className="-mr-[calc(var(--tv-x)+1vh)] flex h-full shrink-0 items-center gap-[2.4vh] pl-[3vh] pr-[calc(var(--tv-x)+1vh)]" style={{ background: "var(--surface-2)" }}>
-              <span className="tv-fine flex flex-col text-right leading-[1.15] text-muted">
-                <span className="first-letter:uppercase">{tvWeekdayWord(now)}</span>
-                <span>{tvDayMonth(now)}</span>
-              </span>
-              {clock === "analog" ? (
-                <TvAnalogClock now={now} size="8.4vh" seconds={false} detailed={false} />
-              ) : (
-                <span className="tv-num text-[7vh] font-bold leading-none" style={{ color: "var(--tv-text)" }}>
-                  {tvTime(now)}
-                </span>
-              )}
-            </div>
-          ) : null}
-        </footer>
+        <TvBand layer="words" now={now} clock={clock} guest={guest} offline={offline} items={items} off={bandOff} showClock={bandClock} style={awake} />
 
         {/* a drawing lit on the board takes the whole wall (D-141), a branch lit on the map too (D-144),
             while the board is the scene — a person or an order put up over it stays seen; a visitor's
@@ -362,7 +311,7 @@ function Night({ now, clock }: { now: Date; clock: ClockStyle }) {
       {clock === "analog" ? (
         <TvAnalogClock now={now} size="44vh" seconds={false} />
       ) : (
-        <p className="text-[18vh] font-bold leading-[20vh] tabular-nums">{tvTime(now)}</p>
+        <p className="tv-num text-[18vh] font-bold leading-[20vh]">{tvTime(now)}</p>
       )}
       <p className="text-[3.4vh] leading-[4.4vh] text-muted first-letter:uppercase">{tvDate(now)}</p>
     </div>

@@ -1,33 +1,42 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 
 import type { TvSummary } from "@/lib/tv/queries";
-import { teamFigures, teamGrid, teamPosition, type TeamFigure, type TeamSize } from "@/lib/tv/team";
+import { largeNamesFit, teamFigures, teamGrid, teamPages, teamPosition, type TeamFigure, type TeamSize } from "@/lib/tv/team";
 
 import { TvSceneHead } from "./TvSceneHead";
+import { TvSwap } from "./TvSwap";
 
 /**
  * The «Команда» scene (D-76 §8, look D-185): everyone in the company alphabetically. Rows come from
  * `tv_summary().load` with the guest mask already applied in the DB (D-33): a guest gets no surnames. `load` carries
  * no photos, so the scene has no faces: a face on the wall is a real photo or nothing (D-185).
  *
- * The grid follows the size of the team (`teamGrid`, D-194): a small company gets cards — a plate per person with
- * the first name large, the surname and the position under it and the figures with their words at the bottom
- * («2 задачи в работе», «3 готово за неделю»); three people fill the wall as a finished picture, not three names in
- * the middle of the dark.
- * A big company keeps the list: sixteen names a page, the number of tasks right after the first name, pages every
- * 20 s by the wall's clock (no timer of its own); a page change is one fade, like the frame's.
+ * The grid follows the size of the team (`teamGrid`, D-194). A small company gets cards — a plane per person: the
+ * first name large, the surname and the position under it, and at the card's foot the figures with their words
+ * («2 задачи в работе», «3 готово за неделю»). A card always shows all of that whole: its type goes down with the
+ * room it has, and a team too big for one page of such cards (seven to twelve) goes onto pages of four or six
+ * rather than onto smaller cards. Three people fill the wall as a finished picture, not three names in the dark.
+ * A big company keeps the list: sixteen names a page, the number of tasks right after the first name.
+ * Pages turn every 20 s by the wall's clock (no timer of its own); a page leaves in one fade, the next comes in
+ * card by card (`TvSwap`).
+ *
+ * What a card cannot hold is left out whole, by rule, never cut: the figures and the first name always stand; the
+ * surname and then the position are the ones to go — the block they stand in wraps what does not fit into a column
+ * that is not drawn (`Identity`).
  *
  * Someone with nothing in work is the name and the surname: no zero, no grey dot, no «задач нет» (D-45). Overdue by
- * name never goes on the wall, neither as a number nor as a colour. The numbers are white: green on the wall means
- * «now» and nothing else. The order is alphabetical, not by load: the wall does not show off who has nothing to do.
+ * name never goes on the wall, neither as a number nor as a colour. The numbers are white: the accent on the wall
+ * means «now» and nothing else. The order is alphabetical, not by load: the wall does not show off who has nothing
+ * to do.
  */
 
 const PAGE_MS = 20_000;
 
 type Person = { key: string; first: string; last: string | null; position: string | null; active: number; figures: TeamFigure[] };
+
+type CardSize = Exclude<TeamSize, "compact">;
 
 export function TvTeam({ summary, now }: { summary: TvSummary; guest: boolean; now: Date }) {
   // the scene re-renders every second with the clock: the sort runs when the data changes
@@ -49,78 +58,130 @@ export function TvTeam({ summary, now }: { summary: TvSummary; guest: boolean; n
     [summary.load],
   );
   const grid = teamGrid(people.length);
-  const pages = Math.max(1, Math.ceil(people.length / grid.perPage));
+  const sizes = teamPages(people.length, grid);
+  const pages = Math.max(1, sizes.length);
   const page = Math.floor(now.getTime() / PAGE_MS) % pages;
-  const shown = people.slice(page * grid.perPage, (page + 1) * grid.perPage);
-  // several pages keep four rows, so a short last page stands where the full one stood
-  const rows = grid.size !== "compact" ? grid.rows : pages > 1 ? grid.rows : Math.max(1, Math.ceil(people.length / grid.cols));
-  // the cards carry their words: the head needs no line; the list says what its numbers are
-  const sub = grid.size !== "compact" || people.length === 0 ? null : pages > 1 ? `у кого сколько задач в работе · ${page + 1} из ${pages}` : "у кого сколько задач в работе";
+  const from = sizes.slice(0, page).reduce((sum, size) => sum + size, 0);
+  const shown = people.slice(from, from + (sizes[page] ?? 0));
+  const cards = grid.size !== "compact";
+  // the cards carry their words: the head only counts the pages; the list says what its numbers are
+  const turn = pages > 1 ? `${page + 1} из ${pages}` : null;
+  const sub = people.length === 0 ? null : cards ? turn : turn ? `у кого сколько задач в работе · ${turn}` : "у кого сколько задач в работе";
 
   return (
     <div className="tv-box" data-testid="tv-team" data-size={grid.size}>
       <TvSceneHead title="Команда" sub={sub} />
       {people.length === 0 ? (
-        <p className="tv-body text-muted">Команда ещё не заведена</p>
+        <p className="tv-body tv-in text-muted">Команда ещё не заведена</p>
       ) : (
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={page}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1, transition: { duration: 0.5, ease: [0.2, 0, 0, 1] } }}
-            exit={{ opacity: 0, transition: { duration: 0.25 } }}
-            // rows share the height evenly: the list's names stand in the middle of their rows, the cards fill them
-            className={`grid min-h-0 flex-1 ${grid.size === "compact" ? "items-center gap-x-[6vh]" : "gap-[var(--tv-gap)] pb-[1vh]"}`}
-            style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
-            data-page={page}
-          >
-            {shown.map((person) =>
-              grid.size === "compact" ? <ListName key={person.key} person={person} /> : <Card key={person.key} person={person} size={grid.size} />,
-            )}
-          </motion.div>
-        </AnimatePresence>
+        <TvSwap id={page} className="flex min-h-0 flex-1 flex-col" data-page={page}>
+          {grid.size === "compact" ? <List people={shown} cols={grid.cols} rows={pages > 1 ? grid.rows : Math.max(1, Math.ceil(people.length / grid.cols))} /> : <Cards people={shown} cols={grid.cols} rows={grid.rows} size={grid.size} />}
+        </TvSwap>
       )}
     </div>
   );
 }
 
-/** The type of a card by the team's size: three people read from across the room at a headline's size. */
-const CARD: Record<Exclude<TeamSize, "compact">, { name: string; last: string; position: string; value: string; label: string }> = {
-  large: { name: "tv-title", last: "tv-body", position: "tv-small", value: "tv-title", label: "tv-small" },
-  medium: { name: "tv-lead", last: "tv-small", position: "tv-small", value: "tv-lead", label: "tv-small" },
-};
+/** The part of a scene that comes in at step `i` (tv-type.css). */
+const step = (i: number) => ({ "--tv-i": i }) as CSSProperties;
 
 /**
- * One person of a small team: a quiet plate, the name on top, the figures at the bottom with their words. A name too
- * long for the card wraps inside it (two lines at most), never into the neighbour.
+ * The type and the padding of a card by the room it has. `large` — one row across the wall; `wide` — two by two;
+ * `medium` — three by two. With these every card holds a first name on one line, a surname, a position of two
+ * lines and two figure lines.
  */
-function Card({ person, size }: { person: Person; size: Exclude<TeamSize, "compact"> }) {
+const CARD: Record<CardSize, { pad: string; name: string; last: string; position: string; value: string; label: string; gap: string }> = {
+  large: { pad: "px-[3.6vh] py-[3.2vh]", name: "tv-title", last: "tv-body mt-[0.8vh]", position: "tv-small mt-[1.6vh]", value: "tv-title", label: "tv-small", gap: "gap-[1.2vh]" },
+  wide: { pad: "px-[3.2vh] py-[2.2vh]", name: "tv-lead", last: "tv-small mt-[0.3vh]", position: "tv-fine mt-[0.6vh]", value: "tv-small font-semibold", label: "tv-fine", gap: "gap-[0.3vh]" },
+  medium: { pad: "px-[2.8vh] py-[2.2vh]", name: "tv-body font-semibold", last: "tv-fine mt-[0.3vh]", position: "tv-fine mt-[0.6vh]", value: "tv-small font-semibold", label: "tv-fine", gap: "gap-[0.3vh]" },
+};
+
+/** The line of a card's name and figures: the scale's own leading is set for lines standing alone on the wall. */
+const TIGHT = 1.1;
+
+/** A page of cards: rows share the height evenly, the cards fill them. */
+function Cards({ people, cols, rows, size }: { people: Person[]; cols: number; rows: number; size: CardSize }) {
+  // three large cards in a row step down together when one of the names is long: one size for the row
+  const name = size === "large" && !largeNamesFit(people.map((person) => person.first), cols) ? "tv-lead" : CARD[size].name;
+  return (
+    <div
+      className="grid min-h-0 flex-1 gap-x-[var(--tv-gap)] gap-y-[2.4vh]"
+      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
+    >
+      {people.map((person, index) => (
+        // three large cards in a row are too narrow for «12 задач в работе» on one line: the words go under the number
+        <Card key={person.key} person={person} size={size} name={name} index={index} stacked={size === "large" && cols === 3} />
+      ))}
+    </div>
+  );
+}
+
+/** One person of a small team: a plane, the person on top, the figures with their words at the foot. */
+function Card({ person, size, name, index, stacked }: { person: Person; size: CardSize; name: string; index: number; stacked: boolean }) {
   const type = CARD[size];
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-col justify-between gap-[2vh] overflow-hidden rounded-[2.4vh] px-[3.6vh] py-[3vh]"
-      style={{ background: "color-mix(in srgb, var(--surface) 62%, var(--bg))" }}
+      className={`tv-plane tv-in grid min-h-0 min-w-0 gap-y-[1.2vh] ${type.pad}`}
+      style={{ ...step(index), gridTemplateRows: "minmax(0, 1fr) auto" }}
       data-testid="tv-team-card"
     >
-      <div className="min-w-0">
-        <p className={`${type.name} tv-two-lines`} style={{ color: "var(--tv-text)" }}>
-          {person.first}
-        </p>
-        {person.last ? <p className={`${type.last} tv-two-lines mt-[0.8vh] text-muted`}>{person.last}</p> : null}
-        {person.position ? <p className={`${type.position} tv-two-lines mt-[1.6vh] text-muted`}>{person.position}</p> : null}
-      </div>
+      <Identity person={person} type={type} name={name} />
       {person.figures.length > 0 ? (
-        <div className="flex min-w-0 flex-col gap-[1.2vh]">
+        <div className={`flex min-w-0 flex-col ${type.gap}`}>
           {person.figures.map((figure) => (
-            <p key={figure.key} className="flex min-w-0 items-baseline gap-[1.6vh]">
-              <span className={`${type.value} tv-num shrink-0`} style={{ color: "var(--tv-text)" }}>
+            <p key={figure.key} className={`flex min-w-0 whitespace-nowrap ${stacked ? "flex-col" : "items-baseline gap-[1.2vh]"}`} data-figure={figure.key}>
+              <span className={`${type.value} tv-num shrink-0`} style={{ color: "var(--tv-text)", lineHeight: TIGHT }}>
                 {figure.value}
               </span>
-              <span className={`${type.label} min-w-0 text-muted`}>{figure.label}</span>
+              <span className={`${type.label} min-w-0 text-muted`} style={{ lineHeight: TIGHT }}>
+                {figure.label}
+              </span>
             </p>
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Who the card is: the first name, the surname, the position — a column that wraps. Whatever does not fit under
+ * the name goes whole into a second column, and the block draws only the first: a line is there or it is not,
+ * it is never cut. The surname is white beside a grey position, so the two small lines never read as one.
+ */
+function Identity({ person, type, name }: { person: Person; type: (typeof CARD)[CardSize]; name: string }) {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-col flex-wrap content-start gap-x-[20vh] overflow-hidden">
+      <p className={`${name} w-full [overflow-wrap:anywhere]`} style={{ color: "var(--tv-text)", lineHeight: TIGHT }} data-part="name">
+        {person.first}
+      </p>
+      {person.last ? (
+        <p className={`${type.last} w-full [overflow-wrap:anywhere]`} style={{ color: "color-mix(in srgb, var(--tv-text) 82%, transparent)", lineHeight: 1.2 }} data-part="last">
+          {person.last}
+        </p>
+      ) : null}
+      {person.position ? (
+        <p className={`${type.position} tv-two-lines w-full text-muted`} style={{ lineHeight: 1.2 }} data-part="position">
+          {person.position}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** A page of the big company's list: rows of names, each row coming in a step after the one above. */
+function List({ people, cols, rows }: { people: Person[]; cols: number; rows: number }) {
+  const lines = Array.from({ length: rows }, (_, row) => people.slice(row * cols, (row + 1) * cols));
+  return (
+    <div className="grid min-h-0 flex-1" style={{ gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+      {lines.map((line, row) => (
+        // the names stand in the middle of their rows
+        <div key={row} className="tv-in grid min-h-0 items-center gap-x-[6vh]" style={{ ...step(row), gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          {line.map((person) => (
+            <ListName key={person.key} person={person} />
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

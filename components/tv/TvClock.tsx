@@ -1,5 +1,7 @@
 "use client";
 
+import type { CSSProperties } from "react";
+
 import { tvDate, tvTime } from "@/lib/tv/clock";
 import { meetingOf } from "@/lib/tv/overlay";
 import type { TvEventRow } from "@/lib/tv/queries";
@@ -18,6 +20,9 @@ import { TvMeetingLine } from "./TvToday";
  *
  * The digits are the one size outside the wall's scale (tv-type.css): this scene is the clock.
  */
+
+/** The part of a scene that comes in at step `i` (tv-type.css). */
+const step = (i: number) => ({ "--tv-i": i }) as CSSProperties;
 
 /** The digits' size: a share of the wall's height, the same picture on 720p and 4K. */
 const DIGITS_VH = 54;
@@ -42,8 +47,8 @@ export function TvClock({
       <div className="tv-box" data-testid="tv-clock" data-clock="analog">
         {/* the wall's two columns: the dial in the main one, the day and the meeting from the side column's line */}
         <div className="tv-split min-h-0 flex-1 items-center">
-          <TvAnalogClock now={now} size="74vh" className="shrink-0" />
-          <div className="flex min-w-0 flex-col">
+          <TvAnalogClock now={now} size="74vh" className="tv-in tv-in-fade shrink-0" />
+          <div className="tv-in flex min-w-0 flex-col" style={step(2)}>
             {/* the longest weekday («Понедельник», «Воскресенье») just fits the column at tv-title — never wrapped */}
             <p className="tv-title whitespace-nowrap first-letter:uppercase" style={{ color: "var(--tv-text)" }}>
               {weekday}
@@ -59,15 +64,15 @@ export function TvClock({
   return (
     <div className="tv-box justify-center" data-testid="tv-clock" data-clock="digital">
       <p
-        className="tv-num font-bold"
-        style={{ fontSize: `${DIGITS_VH}vh`, lineHeight: 0.82, letterSpacing: "-0.035em", color: "var(--tv-text)", marginLeft: "-0.04em" }}
+        className="tv-num tv-in font-bold"
+        style={{ ...step(0), fontSize: `${DIGITS_VH}vh`, lineHeight: 0.82, letterSpacing: "-0.035em", color: "var(--tv-text)", marginLeft: "-0.04em" }}
       >
         {tvTime(now)}
       </p>
-      <p className="tv-lead mt-[5vh] first-letter:uppercase" style={{ color: "var(--tv-text)" }}>
+      <p className="tv-lead tv-in mt-[5vh] first-letter:uppercase" style={{ ...step(2), color: "var(--tv-text)" }}>
         {tvDate(now)}
       </p>
-      {meeting ? <TvMeetingLine meeting={meeting} single className="mt-[3vh]" /> : null}
+      {meeting ? <TvMeetingLine meeting={meeting} single className="tv-in mt-[3vh]" style={step(3)} /> : null}
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { momentOf } from "@/lib/tv/moment";
 import { noticesToStamp, overlayOf } from "@/lib/tv/overlay";
 import { useTvPhotos } from "@/lib/tv/photos";
 import { useTvBoard, useTvCalendar, useTvFeed, useTvFocus, useTvOverlay, useTvRating, useTvState, useTvSummary } from "@/lib/tv/queries";
-import { MONTH_DAYS, monthGridFrom } from "@/lib/tv/calendar";
+import { MONTH_DAYS, monthGridFrom, WEEK_FETCH_DAYS, weekFrom } from "@/lib/tv/calendar";
 import {
   awakeUntil,
   calendarViewOf,
@@ -68,12 +68,12 @@ export function TvScreen({
   // the round prefetches its scenes, so a turn never lands on an empty screen (D-123)
   const round = roundOn(row, now) ? carouselScenes(points && !guest, weekInRound(row, now, guest), guest) : [];
   const focus = useTvFocus(mode !== "ether");
-  // the week from today, or six weeks from the Monday the month starts in (D-98)
+  // this week and the next from Monday, or six weeks from the Monday the month starts in (D-98)
   const calendarView = calendarViewOf(row);
   const calendar = useTvCalendar(
     guest,
     scene === "calendar" || round.includes("calendar"),
-    calendarView === "month" ? { from: monthGridFrom(now), days: MONTH_DAYS } : { from: null, days: 7 },
+    calendarView === "month" ? { from: monthGridFrom(now), days: MONTH_DAYS } : { from: weekFrom(now), days: WEEK_FETCH_DAYS },
   );
   const overlay = useTvOverlay();
   // the director's board, only while it is on the wall (D-102) — or the week board's turn is in the round (D-144)
@@ -104,9 +104,9 @@ export function TvScreen({
 
   const data = summary.data;
   const lines = (feed.data ?? []).map((event) => lineOf(event, guest));
-  // лицо говорит о том же, что едет в строке, и пересчитывается с часами: новость
-  // «стареет» сама, без отдельного таймера
-  const speech = speechOf(lines, data?.today ?? { sent: 0, done: 0, in_work: 0 }, now);
+  // the face says what runs in the band and is recomputed with the clock: news ages by itself, no timer
+  // of its own; with no news it is the director's face — watchful, calm or glad by what the summary counts
+  const speech = speechOf(lines, data?.today ?? { sent: 0, done: 0, in_work: 0 }, now, data ?? null);
   // a person after an order or an order after a person: the one on the wall stays until the next one's data
   // is there — one transition, not two through the ether scene underneath
   const switching = mode !== "ether" && focus.data != null && focus.data.mode !== mode && focus.isFetching;

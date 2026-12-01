@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo } from "react";
+import { Fragment, useMemo, type CSSProperties } from "react";
 
 import { stageOf, taskPath, taskTitle, type PathStep } from "@/lib/tv/focus";
 import type { TvPhoto } from "@/lib/tv/photos";
@@ -18,6 +18,9 @@ import { TvAvatar } from "./TvAvatar";
  * «просрочено»; the base does not hand out a declined or revoked order, and the wall goes back on air (D-45).
  * Rework is «В работе» again. A guest gets no title (D-33). Rules live in `lib/tv/focus.ts`.
  */
+
+/** The part of a scene that comes in at step `i` (tv-type.css). */
+const at = (i: number) => ({ "--tv-i": i }) as CSSProperties;
 
 /** Up to three large photos on the right: one, two side by side, or one big and two stacked. */
 const PHOTOS = 3;
@@ -43,11 +46,11 @@ export function TvTaskFocus({ focus, photos = [] }: { focus: TvTaskFocusData; re
       <div className="tv-split flex-1">
         {/* the order: its title, whose it is, what it is about */}
         <section className="flex min-h-0 min-w-0 flex-col gap-[var(--tv-gap)]">
-          <h2 className="tv-title max-h-[3lh] overflow-hidden break-words" style={{ color: "var(--tv-text)" }}>
+          <h2 className="tv-title tv-in max-h-[3lh] overflow-hidden break-words" style={{ ...at(0), color: "var(--tv-text)" }}>
             {taskTitle(focus.task)}
           </h2>
           {person ? (
-            <div className="flex items-center gap-[2.4vh]">
+            <div className="tv-in flex items-center gap-[2.4vh]" style={at(1)}>
               <TvAvatar src={person.avatar_url} size={8} />
               <p className="tv-body font-semibold" style={{ color: "var(--tv-text)" }}>
                 {person.name}
@@ -56,17 +59,23 @@ export function TvTaskFocus({ focus, photos = [] }: { focus: TvTaskFocusData; re
           ) : null}
           {/* the director's words: three whole lines at most — the fourth is not drawn, no ellipsis */}
           {body ? (
-            <p className="tv-body max-h-[3lh] overflow-hidden break-words" style={{ color: BODY_COLOR }}>
+            <p className="tv-body tv-in max-h-[3lh] overflow-hidden break-words" style={{ ...at(2), color: BODY_COLOR }}>
               {body}
             </p>
           ) : null}
         </section>
 
         {/* the channel mark owns the top right corner: the photos or the way start below it */}
-        <section className="min-h-0 min-w-0 pt-[8vh]">{across ? <Photos photos={shots} /> : <Path steps={steps} vertical />}</section>
+        <section className="tv-in min-h-0 min-w-0 pt-[8vh]" style={at(2)}>
+          {across ? <Photos photos={shots} /> : <Path steps={steps} vertical />}
+        </section>
       </div>
 
-      {across ? <Path steps={steps} vertical={false} /> : null}
+      {across ? (
+        <div className="tv-in" style={at(4)}>
+          <Path steps={steps} vertical={false} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -87,18 +96,18 @@ function Path({ steps, vertical }: { steps: PathStep[]; vertical: boolean }) {
       {steps.map((step, index) => (
         <Fragment key={step.key}>
           {index > 0 && !vertical ? (
-            <li aria-hidden className="tv-body text-muted" style={{ opacity: step.state === "next" ? 0.5 : 1 }}>
+            <li aria-hidden className="tv-body" style={{ color: step.state === "next" ? "var(--tv-dim)" : "var(--text-muted)" }}>
               →
             </li>
           ) : null}
           <li
-            className={`tv-body whitespace-nowrap py-[1.2vh] ${step.state === "now" ? "tv-now px-[2.4vh]" : vertical ? "px-[2.4vh]" : ""}`}
+            className={`tv-body whitespace-nowrap py-[1.2vh] ${step.state === "now" ? "tv-now px-[2.8vh]" : vertical ? "px-[2.8vh]" : ""}`}
             style={
               step.state === "now"
                 ? { color: "var(--tv-text)", fontWeight: 600 }
                 : step.state === "passed"
                   ? { color: "var(--text-muted)" }
-                  : { color: "var(--text-muted)", opacity: 0.5 }
+                  : { color: "var(--tv-dim)" }
             }
             data-state={step.state}
             aria-current={step.state === "now" ? "step" : undefined}
@@ -130,8 +139,8 @@ function Photos({ photos }: { photos: TvPhoto[] }) {
           key={photo.id}
           src={photo.url}
           alt=""
-          className="h-full min-h-0 w-full rounded-[1.2vh] object-cover"
-          style={{ background: "var(--surface)", gridRow: three && index === 0 ? "span 2" : undefined }}
+          className="h-full min-h-0 w-full object-cover"
+          style={{ background: "var(--tv-plane)", borderRadius: "var(--tv-radius-inner)", gridRow: three && index === 0 ? "span 2" : undefined }}
         />
       ))}
     </div>

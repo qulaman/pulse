@@ -4,21 +4,19 @@ import {
   cellShownTitle,
   cellTitle,
   FOLDED_WEEK,
-  firstColumn,
   isBirthday,
-  LATER_DAYS,
-  laterDays,
   monthGrid,
   monthEmptyAhead,
   monthGridFrom,
   monthLayout,
   monthRows,
   PER_CELL,
-  PER_LATER_DAY,
   softHyphens,
-  TIME_COLUMN,
-  TODAY_ROWS,
-  todayPlan,
+  WEEK_CARDS,
+  WEEK_TITLE_LINES,
+  weekEmptyAhead,
+  weekFrom,
+  weekGrid,
   weekLines,
 } from "./calendar";
 import type { TvCalendarEvent } from "./queries";
@@ -32,89 +30,121 @@ function event(patch: Partial<TvCalendarEvent> & Pick<TvCalendarEvent, "id" | "s
 
 const cal = (events: TvCalendarEvent[]) => ({ from: NOW.toISOString(), days: 7, events });
 
-describe("todayPlan — табло дня", () => {
-  const morning = event({ id: "morning", starts_at: "2026-09-25T04:00:00Z", ends_at: "2026-09-25T04:30:00Z" }); // 09:00–09:30
-  const running = event({ id: "running", starts_at: "2026-09-25T08:30:00Z", ends_at: "2026-09-25T09:30:00Z", people: 3 }); // 13:30–14:30
-  const later = event({ id: "later", title: "Приёмка", starts_at: "2026-09-25T12:30:00Z", location: "Объект", everyone: true }); // 17:30
+describe("weekGrid — неделя календарём", () => {
+  // NOW — пятница 25 сентября 2026, 14:00; неделя — с понедельника 21-го по воскресенье 27-е
+  it("семь колонок с понедельника, сегодня отмечено, прошедшие дни — прошедшие", () => {
+    const grid = weekGrid(cal([]), NOW);
+    expect(grid.days.map((d) => `${d.weekday} ${d.day}`)).toEqual(["Пн 21", "Вт 22", "Ср 23", "Чт 24", "Пт 25", "Сб 26", "Вс 27"]);
+    expect(grid.days.filter((d) => d.today).map((d) => d.day)).toEqual([25]);
+    expect(grid.days.filter((d) => d.past).map((d) => d.day)).toEqual([21, 22, 23, 24]);
+    expect(grid.days.filter((d) => d.weekend).map((d) => d.day)).toEqual([26, 27]);
+    expect(grid.range).toBe("21–27 сентября");
+    expect(weekFrom(NOW)).toBe("2026-09-21");
+    expect(grid.note).toBe("встреч нет");
+  });
 
-  it("идущее — «идёт · до …», прошедшее и дальнее — без подписи", () => {
-    const plan = todayPlan(cal([morning, running, later]), NOW);
-    expect(plan.rows.map((r) => [r.id, r.state, r.note])).toEqual([
-      ["morning", "past", ""],
-      ["running", "now", "идёт · до 14:30"],
-      ["later", "later", ""],
+  it("неделя на стыке месяцев называет оба", () => {
+    expect(weekGrid(cal([]), new Date("2026-12-01T05:00:00Z")).range).toBe("30 ноября – 6 декабря");
+  });
+
+  it("встреча стоит в колонке своего дня по часам Актобе, а не UTC", () => {
+    // 20:30 UTC четверга — это 01:30 пятницы в Актобе
+    const grid = weekGrid(cal([event({ id: "a", starts_at: "2026-09-24T20:30:00Z" })]), NOW);
+    expect(grid.days.find((d) => d.rows.length > 0)?.day).toBe(25);
+  });
+
+  it("у идущей встречи — её конец, у остальных его нет", () => {
+    const grid = weekGrid(
+      cal([
+        event({ id: "run", starts_at: "2026-09-25T08:30:00Z", ends_at: "2026-09-25T09:30:00Z" }),
+        event({ id: "soon", starts_at: "2026-09-25T10:00:00Z" }),
+        event({ id: "sat", starts_at: "2026-09-26T05:00:00Z" }),
+      ]),
+      NOW,
+    );
+    const today = grid.days.find((d) => d.today);
+    expect(today?.rows.map((r) => [r.id, r.time, r.state, r.until])).toEqual([
+      ["run", "13:30", "now", "14:30"],
+      ["soon", "15:00", "later", null],
     ]);
-    expect(plan.rows[2]).toMatchObject({ place: "Объект", people: "все", time: "17:30" });
-    expect(plan.rows[1].people).toBe("3 чел.");
-    expect(plan.date).toBe("Пятница, 25 сентября");
-    expect(plan.total).toBe(3);
+    expect(grid.days.find((d) => d.day === 26)?.rows[0].until).toBeNull();
+    expect(grid.note).toBeNull();
+    // a meeting without an end counts as an hour long
+    const open = weekGrid(cal([event({ id: "run", starts_at: "2026-09-25T08:30:00Z" })]), NOW);
+    expect(open.days.find((d) => d.today)?.rows[0]).toMatchObject({ state: "now", until: "14:30" });
   });
 
-  it("когда ничего не идёт, ближайшее говорит, через сколько", () => {
-    const plan = todayPlan(cal([morning, later]), NOW);
-    expect(plan.rows.find((r) => r.id === "later")?.note).toBe("через 3 ч 30 мин");
+  it("в колонке три встречи, остальные — «ещё N»; сегодня — сначала те, что впереди", () => {
+    const at = (hour: number) => `2026-09-25T${String(hour - 5).padStart(2, "0")}:00:00Z`;
+    const three = weekGrid(cal([9, 16, 18].map((h) => event({ id: `h${h}`, starts_at: at(h) }))), NOW);
+    const full = three.days.find((d) => d.today);
+    expect(full?.rows).toHaveLength(WEEK_CARDS);
+    expect(full?.more).toBe(0);
+
+    const five = weekGrid(cal([8, 9, 10, 16, 18].map((h) => event({ id: `h${h}`, starts_at: at(h) }))), NOW);
+    const today = five.days.find((d) => d.today);
+    // the two ahead and one of the morning's, in the order of the clock
+    expect(today?.rows.map((r) => r.id)).toEqual(["h8", "h16", "h18"]);
+    expect(today?.more).toBe(2);
   });
 
-  it(`не больше ${TODAY_ROWS} строк; из прошедших — одно последнее, пока впереди что-то есть`, () => {
-    const pasts = Array.from({ length: 3 }, (_, i) => event({ id: `p${i}`, starts_at: `2026-09-25T0${i + 1}:00:00Z` }));
-    const futures = Array.from({ length: 3 }, (_, i) => event({ id: `f${i}`, starts_at: `2026-09-25T1${i}:00:00Z` }));
-    expect(todayPlan(cal([...pasts, ...futures]), NOW).rows.map((r) => r.id)).toEqual(["p2", "f0", "f1", "f2"]);
-    const many = Array.from({ length: 6 }, (_, i) => event({ id: `m${i}`, starts_at: `2026-09-25T1${i}:00:00Z` }));
-    expect(todayPlan(cal([...pasts, ...many]), NOW).rows.map((r) => r.id)).toEqual(["m0", "m1", "m2", "m3", "m4"]);
+  it("встреча стоит целиком — час и всё название — или уходит в «ещё N»", () => {
+    const long = "Встреча с заказчиком по второму корпусу и благоустройству территории";
+    const at = (hour: number) => `2026-09-26T${String(hour - 5).padStart(2, "0")}:00:00Z`;
+    const grid = weekGrid(cal([10, 12, 15].map((h) => event({ id: `h${h}`, starts_at: at(h), title: long }))), NOW);
+    const saturday = grid.days.find((d) => d.day === 26);
+    // three long titles do not fit under the date: fewer are shown, each whole
+    expect(saturday?.rows.length).toBeLessThan(3);
+    expect((saturday?.rows.length ?? 0) + (saturday?.more ?? 0)).toBe(3);
+    expect(saturday?.rows.every((r) => r.lines <= WEEK_TITLE_LINES)).toBe(true);
+
+    const short = weekGrid(cal([10, 12, 15].map((h) => event({ id: `h${h}`, starts_at: at(h), title: "Планёрка" }))), NOW);
+    expect(short.days.find((d) => d.day === 26)).toMatchObject({ more: 0 });
+    expect(short.days.find((d) => d.day === 26)?.rows.map((r) => r.lines)).toEqual([1, 1, 1]);
   });
 
-  it("день кончился — последние прошедшие, тускло", () => {
-    const pasts = Array.from({ length: 7 }, (_, i) => event({ id: `p${i}`, starts_at: `2026-09-25T0${i + 1}:00:00Z`, ends_at: `2026-09-25T0${i + 1}:30:00Z` }));
-    const plan = todayPlan(cal(pasts), new Date("2026-09-25T15:00:00Z"));
-    expect(plan.rows.map((r) => r.id)).toEqual(["p2", "p3", "p4", "p5", "p6"]);
-    expect(plan.rows.every((r) => r.state === "past")).toBe(true);
+  it("слово шире колонки рвётся по слогам, остальные переносятся целыми", () => {
+    const grid = weekGrid(cal([event({ id: "a", starts_at: "2026-09-26T05:00:00Z", title: "Обучение по электробезопасности" })]), NOW);
+    const row = grid.days.find((d) => d.day === 26)?.rows[0];
+    const [first, , last] = (row?.shown ?? "").split(" ");
+    expect(first).toBe("Обучение");
+    expect(last).toContain("\u00ad");
+    expect(row?.shown.replace(/\u00ad/g, "")).toBe("Обучение по электробезопасности");
   });
 
-  it("шкала — рабочие часы с подписью через два, «сейчас» на своём месте, отрезки мероприятий", () => {
-    const plan = todayPlan(cal([running]), NOW);
-    expect(plan.track.from).toBe(8);
-    expect(plan.track.to).toBe(20);
-    expect(plan.track.labels).toEqual([8, 10, 12, 14, 16, 18, 20]);
-    expect(plan.track.now).toBeCloseTo((14 - 8) / 12, 5);
-    expect(plan.track.segments[0].start).toBeCloseTo((13.5 - 8) / 12, 5);
-    expect(plan.track.segments[0].state).toBe("now");
+  it("сегодня — самая широкая колонка, пустой день — самая узкая", () => {
+    const grid = weekGrid(
+      cal([event({ id: "mon", starts_at: "2026-09-21T05:00:00Z" }), event({ id: "fri", starts_at: "2026-09-25T12:00:00Z" }), event({ id: "sat", starts_at: "2026-09-26T05:00:00Z" })]),
+      NOW,
+    );
+    const weight = (day: number) => grid.days.find((d) => d.day === day)?.weight ?? 0;
+    expect(weight(25)).toBeGreaterThan(weight(26));
+    expect(weight(26)).toBeGreaterThan(weight(21));
+    expect(weight(21)).toBeGreaterThan(weight(22));
   });
 
-  it("шкала раздвигается под вечернее мероприятие", () => {
-    const plan = todayPlan(cal([event({ id: "night", starts_at: "2026-09-25T16:00:00Z" })]), NOW); // 21:00
-    expect(plan.track.to).toBe(22);
+  it("в выходные, когда на этой неделе ничего не осталось, — следующая неделя, если в ней что-то есть", () => {
+    const saturday = new Date("2026-09-26T09:00:00Z");
+    const nextMonday = event({ id: "mon", starts_at: "2026-09-28T04:00:00Z" });
+    const turned = weekGrid(cal([event({ id: "old", starts_at: "2026-09-22T05:00:00Z" }), nextMonday]), saturday);
+    expect(turned.next).toBe(true);
+    expect(turned.range).toBe("28 сентября – 4 октября");
+    expect(turned.days[0].rows.map((r) => r.id)).toEqual(["mon"]);
+    expect(turned.days.some((d) => d.today)).toBe(false);
+
+    // воскресная встреча ещё впереди: страница не перевёрнута
+    const sunday = event({ id: "sun", starts_at: "2026-09-27T12:00:00Z" });
+    expect(weekGrid(cal([sunday, nextMonday]), saturday).next).toBe(false);
+    // следующая неделя пуста: остаёмся на этой
+    expect(weekGrid(cal([event({ id: "old", starts_at: "2026-09-22T05:00:00Z" })]), saturday)).toMatchObject({ next: false, note: "дальше встреч нет" });
+    // в будни страница не переворачивается никогда
+    expect(weekGrid(cal([nextMonday]), NOW)).toMatchObject({ next: false, note: "встреч нет" });
   });
 
-  it("мероприятие ложится в свой день по Актобе, а не по UTC", () => {
-    // 20:30 UTC Friday = 01:30 Saturday in Aqtobe
-    const late = event({ id: "late", starts_at: "2026-09-25T20:30:00Z" });
-    expect(todayPlan(cal([late]), NOW).total).toBe(0);
-    expect(laterDays(cal([late]), NOW)[0]).toMatchObject({ label: "Завтра", date: "26 сентября" });
-    expect(laterDays(cal([late]), NOW)[0].rows[0].time).toBe("01:30");
-  });
-});
-
-describe("laterDays — «Дальше»", () => {
-  it("только дни, где что-то есть, не больше трёх, по два мероприятия", () => {
-    const events = [
-      event({ id: "today", starts_at: "2026-09-25T10:00:00Z" }),
-      // Saturday is empty, Sunday has three
-      ...Array.from({ length: 3 }, (_, i) => event({ id: `sun${i}`, starts_at: `2026-09-27T0${i + 4}:00:00Z` })),
-      event({ id: "tue", starts_at: "2026-09-29T05:00:00Z" }),
-      event({ id: "wed", starts_at: "2026-09-30T05:00:00Z" }),
-      event({ id: "thu", starts_at: "2026-10-01T05:00:00Z" }),
-    ];
-    const days = laterDays(cal(events), NOW);
-    expect(days).toHaveLength(LATER_DAYS);
-    expect(days.map((d) => d.label)).toEqual(["Воскресенье", "Вторник", "Среда"]);
-    expect(days[0].rows).toHaveLength(PER_LATER_DAY);
-    expect(days[0].more).toBe(1);
-    expect(days[0].date).toBe("27 сентября");
-  });
-
-  it("пусто впереди — пусто", () => {
-    expect(laterDays(cal([event({ id: "today", starts_at: "2026-09-25T10:00:00Z" })]), NOW)).toEqual([]);
-    expect(laterDays(null, NOW)).toEqual([]);
+  it("в круге неделя без встреч впереди уступает место «Сегодня»", () => {
+    expect(weekEmptyAhead(cal([]), NOW)).toBe(true);
+    expect(weekEmptyAhead(cal([event({ id: "old", starts_at: "2026-09-22T05:00:00Z" })]), NOW)).toBe(true);
+    expect(weekEmptyAhead(cal([event({ id: "sat", starts_at: "2026-09-26T05:00:00Z" })]), NOW)).toBe(false);
   });
 });
 
@@ -259,18 +289,6 @@ describe("месяц читается целиком при любом раск�
   });
 });
 
-describe("«Дальше» на сетке дня (D-185)", () => {
-  it("первая колонка — по времени, а при длинном имени дня — по нему: дела дня начинаются с линии названий", () => {
-    expect(firstColumn([])).toBe(TIME_COLUMN);
-    expect(firstColumn([{ label: "Среда" }])).toBe(TIME_COLUMN);
-    const monday = firstColumn([{ label: "Понедельник" }]);
-    expect(monday).toBeGreaterThan(TIME_COLUMN);
-    // the free day sets its days one size up: the column grows with them
-    expect(firstColumn([{ label: "Понедельник" }], 5.6)).toBeGreaterThan(monday);
-  });
-});
-
-/** Where the soft hyphens are, drawn as «-». */
 const breaks = (text: string) => softHyphens(text).replace(/­/g, "-");
 /** The grid's tracks: «auto» or a whole «minmax(…)». */
 const tracks = (rows: string) => rows.match(/minmax\([^)]*\)|auto|[\d.]+vh/g) ?? [];

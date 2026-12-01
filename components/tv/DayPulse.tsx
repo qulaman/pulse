@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 
 /**
  * The day's rhythm on «Сегодня» (D-185): how many company events fell on each working hour
@@ -9,7 +9,8 @@ import { memo } from "react";
  * current one is the wall's «now» colour, the rest of the day is the bare scale — no dashes standing in
  * for bars. «Сегодня» shows it from noon only: a morning has two bars, and two bars are a placeholder.
  *
- * Static: nothing on it animates; a new hour or a new count simply redraws the bars.
+ * The current hour's bar grows from the scale line when the scene comes in; a new hour or a new count simply
+ * redraws the bars.
  */
 
 const HOURS = 24;
@@ -30,7 +31,9 @@ export const DayPulse = memo(function DayPulse({ pulse, hour }: { pulse: readonl
 
   return (
     <div className="w-full" aria-hidden data-testid="tv-day-pulse">
-      <div className="grid items-end" style={{ ...columns, height: `${BAR_VH}vh`, boxShadow: "inset 0 -0.4vh 0 var(--surface-2)" }}>
+      <div className="relative grid items-end" style={{ ...columns, height: `${BAR_VH}vh` }}>
+        {/* the scale line the day stands on */}
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-[0.4vh] rounded-full" style={{ background: "var(--tv-line)" }} />
         {hours.map((h) => {
           const value = pulse[h] ?? 0;
           // the hours still ahead have no bar: the scale line under them is the rest of the day
@@ -38,11 +41,15 @@ export const DayPulse = memo(function DayPulse({ pulse, hour }: { pulse: readonl
           return (
             <span
               key={h}
-              className="w-[3.2vh] justify-self-center rounded-t-[0.6vh]"
-              style={{
-                height: `${Math.max(1.2, (value / max) * BAR_VH)}vh`,
-                background: h === hour ? "var(--tv-live)" : "color-mix(in srgb, var(--text-muted) 42%, var(--bg))",
-              }}
+              className={`relative w-[3.2vh] justify-self-center ${h === hour ? "tv-grow-y" : ""}`}
+              style={
+                {
+                  "--tv-i": 6,
+                  height: `${Math.max(1.4, (value / max) * BAR_VH)}vh`,
+                  borderRadius: "var(--tv-radius-small) var(--tv-radius-small) 0.2vh 0.2vh",
+                  background: h === hour ? "var(--tv-live)" : "var(--tv-dim)",
+                } as CSSProperties
+              }
             />
           );
         })}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { lineOf, type TvEvent } from "./feed";
-import { greetingOf, PHRASE_MAX, phraseOf, speechOf } from "./voice";
+import { greetingOf, PHRASE_MAX, phraseOf, READ_MS, restMoodOf, speechOf, type TvWatch } from "./voice";
 
 const TODAY = { sent: 5, done: 2, in_work: 3 };
 
@@ -72,6 +72,55 @@ describe("speechOf", () => {
     };
     expect(speechOf([lineOf(meeting, false)], TODAY, NOON).text).toBe("Скоро: Планёрка");
     expect(speechOf([lineOf(meeting, true)], TODAY, NOON).text).toBe("Скоро встреча");
+  });
+});
+
+describe("лицо стены — лицо директора: то же состояние по тем же правилам", () => {
+  const QUIET = { overdue: 0, declined: 0, review: 0, questions: 0 };
+  const watch = (counts: Partial<TvWatch["counts"]> = {}, events: TvWatch["events"] = []): TvWatch => ({ counts: { ...QUIET, ...counts }, events });
+
+  it("новость сначала читает, потом говорит", () => {
+    const fresh = new Date(NOON.getTime() - READ_MS + 500).toISOString();
+    expect(speechOf([line("task_accepted", fresh)], TODAY, NOON, watch()).mood).toBe("processing");
+    const read = new Date(NOON.getTime() - READ_MS - 500).toISOString();
+    expect(speechOf([line("task_accepted", read)], TODAY, NOON, watch())).toMatchObject({ mood: "speaking", news: true });
+  });
+
+  it("у новости лицо её дела: рупор объявления, звезда похвалы и награды, золото принятой работы", () => {
+    const at = "2026-09-17T06:59:30Z";
+    const moodOf = (kind: TvEvent["kind"]) => speechOf([line(kind, at)], TODAY, NOON, watch({ overdue: 3 })).mood;
+    expect(moodOf("announcement")).toBe("announcing");
+    expect(moodOf("points")).toBe("celebrating");
+    expect(moodOf("merch")).toBe("celebrating");
+    expect(moodOf("task_done")).toBe("happy");
+    expect(moodOf("event")).toBe("alert");
+    expect(moodOf("task_sent")).toBe("speaking");
+    expect(moodOf("task_review")).toBe("speaking");
+  });
+
+  it("без новостей: ничего не ждёт — доволен, ждёт слова директора — спокоен", () => {
+    expect(restMoodOf(watch(), NOON)).toBe("happy");
+    expect(restMoodOf(watch({ review: 2 }), NOON)).toBe("calm");
+    expect(restMoodOf(watch({ declined: 1 }), NOON)).toBe("calm");
+  });
+
+  it("без новостей: срок вышел, вопрос без ответа или встреча вот-вот — насторожен", () => {
+    expect(restMoodOf(watch({ overdue: 1 }), NOON)).toBe("alert");
+    expect(restMoodOf(watch({ questions: 1, review: 4 }), NOON)).toBe("alert");
+    const inTen = new Date(NOON.getTime() + 10 * 60_000).toISOString();
+    const inHour = new Date(NOON.getTime() + 60 * 60_000).toISOString();
+    expect(restMoodOf(watch({}, [{ starts_at: inTen }]), NOON)).toBe("alert");
+    expect(restMoodOf(watch({}, [{ starts_at: inHour }]), NOON)).toBe("happy");
+  });
+
+  it("пока сводка не прочитана — спокоен; приветствие — не новость", () => {
+    expect(restMoodOf(null, NOON)).toBe("calm");
+    expect(speechOf([], TODAY, NOON, watch({ overdue: 1 }))).toEqual({ text: "Добрый день", mood: "alert", news: false });
+  });
+
+  it("тихой ночью спит, что бы ни ждало", () => {
+    const night = new Date("2026-09-17T18:00:00Z");
+    expect(speechOf([line("task_sent", "2026-09-17T14:00:00Z")], TODAY, night, watch({ overdue: 2 })).mood).toBe("sleeping");
   });
 });
 

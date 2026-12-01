@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import type { CSSProperties } from "react";
 
 import { aqtobeClock } from "@/lib/tv/clock";
 import { meetingOf, type MeetingLine } from "@/lib/tv/overlay";
@@ -9,7 +9,9 @@ import { greetingOf, type TvSpeech } from "@/lib/tv/voice";
 import { weekBars } from "@/lib/tv/week";
 
 import { DayPulse } from "./DayPulse";
+import { TvField } from "./TvField";
 import { TvMascot } from "./TvMascot";
+import { TvSwap } from "./TvSwap";
 import { WeekStrip } from "./WeekStrip";
 
 /**
@@ -17,15 +19,21 @@ import { WeekStrip } from "./WeekStrip";
  *
  * Two columns of the wall's grid (`.tv-split`). The main one carries the day: one number, large — what is done today;
  * behind a thin rule, beside it in a column, the tasks in work and the week as seven bars (`WeekStrip`: accepted per
- * day, today framed — the week said once, so neither a «за неделю» figure here nor the band repeats it);
- * from noon on, the day's rhythm by the hour (DayPulse); the next meeting at the bottom. The number always means the
- * same — done today: a day with nothing done yet has the greeting by the hour in its place, never «в работе» standing
- * in for it. The side column is the mascot's: it stands at the bottom band and says the news of the last minute and a
- * half — or a greeting — in a speech bubble with a tail to it, not as a caption under it. The mascot is a quiet second
- * thing on this scene: the number is what the room reads first. The top right corner is the channel mark's.
+ * day, today on the «today» plane — the week said once, so neither a «за неделю» figure here nor the band repeats it);
+ * from noon on, the day's rhythm by the hour (DayPulse); the next meeting at the bottom, on a plate. The number always
+ * means the same — done today: a day with nothing done yet has the greeting by the hour in its place, never «в
+ * работе» standing in for it.
  *
- * Three sizes of type: the number (tv-hero), the figures beside it (tv-lead), every word (tv-body); a day without a
- * number has its greeting at tv-title instead of the number.
+ * The side column is the mark's: it stands in the optical middle of the column, a little above the scene's centre,
+ * with its field round it (`TvField`) — far enough from the band that neither its light nor an orbit reaches it,
+ * whatever state it is in (the mark's own light, sparks and waves reach about 0.93 of its box from its middle; the
+ * field's outer orbit is at 0.99). What it says — the news of the last minute and a half, or a greeting — stands
+ * under the field on the mark's axis as caption lines, the way the phone shows the same words: who or what kind
+ * of news in a quiet line, the words under it in white. No bubble, no plate, nothing round the mark but its field.
+ * The mark keeps its place whether it speaks or not.
+ *
+ * Type: the number (tv-hero), the figures beside it (tv-lead), every word (tv-body), the week's marks and the
+ * caption's first line (tv-small); a day without a number has its greeting at tv-title instead of the number.
  *
  * Only good news (D-45): no overdue, no declines, no «дел нет».
  */
@@ -44,16 +52,27 @@ function figuresOf(summary: TvSummary | null): { done: number | null; more: Figu
 /** The day's rhythm shows from noon: in the morning it is two bars and an empty scale — a placeholder, not a picture. */
 const PULSE_FROM_HOUR = 12;
 
-const EASE = [0.2, 0, 0, 1] as const;
+/**
+ * The mark's box and where its middle stands, in shares of the wall's height. The field round it reaches 1.03 of
+ * the box: with these two the field's top clears the channel mark (ends at 11vh) and the caption under it — three
+ * lines at most — ends above the scene's bottom edge.
+ */
+const MARK_VH = 26;
+const MARK_MIDDLE_VH = 39;
+/** From the mark's box down to the caption: past the field's outer orbit. */
+const CAPTION_GAP_VH = 15.4;
+
+/** The part of a scene that comes in at step `i` (tv-type.css). */
+const step = (i: number) => ({ "--tv-i": i }) as CSSProperties;
 
 export function TvToday({ speech, summary, now }: { speech: TvSpeech; summary: TvSummary | null; now: Date }) {
   const { done, more } = figuresOf(summary);
   const bars = weekBars(summary?.week);
   const next = summary?.events[0] ?? null;
   const meeting = next ? meetingOf(next, now) : null;
-  // a day without a number has the greeting for its headline: the face then only says the news
+  // a day without a number has the greeting for its headline: the mark then only says the news
   const greeting = done ? null : greetingOf(now, summary?.today);
-  const said = greeting && speech.mood === "calm" ? null : speech.text;
+  const said = greeting && !speech.news ? null : speech.text;
   const hour = aqtobeClock(now).h;
   // a number of three digits stacks its figures under it: with a meeting below as well, the rhythm has no room left
   const roomy = done === null || done < 100 || meeting === null;
@@ -62,12 +81,12 @@ export function TvToday({ speech, summary, now }: { speech: TvSpeech; summary: T
   return (
     <div className="tv-box" data-testid="tv-today">
       <div className="tv-split min-h-0 flex-1">
-        <div className="flex min-w-0 flex-col justify-center gap-[6vh]">
+        <div className="flex min-w-0 flex-col justify-center gap-[5vh]">
           {done ? (
             // a number of three digits leaves no room beside it: the figures go under it, without the rule
             <div className={done < 100 ? "flex items-end gap-[4vh]" : "flex flex-col gap-[4vh]"}>
               {/* as wide as the number: under a narrow one the caption takes two lines */}
-              <div className="w-min shrink-0" data-testid="tv-today-hero">
+              <div className="tv-in w-min shrink-0" style={step(0)} data-testid="tv-today-hero">
                 <p className="tv-hero" style={{ color: "var(--tv-text)" }}>
                   {done}
                 </p>
@@ -75,10 +94,8 @@ export function TvToday({ speech, summary, now }: { speech: TvSpeech; summary: T
               </div>
               {more.length > 0 || bars.length > 0 ? (
                 <>
-                  {done < 100 ? (
-                    <span aria-hidden className="w-[0.3vh] shrink-0 self-stretch" style={{ background: "color-mix(in srgb, var(--text-muted) 32%, var(--bg))" }} />
-                  ) : null}
-                  <div className="flex min-w-0 flex-1 flex-col justify-end gap-[3vh]">
+                  {done < 100 ? <span aria-hidden className="tv-in tv-in-fade w-[0.4vh] shrink-0 self-stretch rounded-full" style={{ ...step(1), background: "var(--tv-line)" }} /> : null}
+                  <div className="tv-in flex min-w-0 flex-1 flex-col justify-end gap-[3vh]" style={step(1)}>
                     {more.length > 0 ? <Figures figures={more} /> : null}
                     {/* a three-digit day with a meeting below: the week gives way, the scene keeps its height */}
                     {done < 100 || meeting === null ? <WeekStrip bars={bars} /> : null}
@@ -88,47 +105,59 @@ export function TvToday({ speech, summary, now }: { speech: TvSpeech; summary: T
             </div>
           ) : (
             <div className="flex flex-col gap-[4vh]">
-              <p className="tv-title" style={{ color: "var(--tv-text)" }}>
+              <p className="tv-title tv-in" style={{ ...step(0), color: "var(--tv-text)" }}>
                 {greeting}
               </p>
-              {more.length > 0 ? <Figures figures={more} /> : null}
-              <WeekStrip bars={bars} />
+              <div className="tv-in flex flex-col gap-[4vh]" style={step(1)}>
+                {more.length > 0 ? <Figures figures={more} /> : null}
+                <WeekStrip bars={bars} />
+              </div>
             </div>
           )}
 
-          {pulse ? <DayPulse pulse={pulse} hour={hour} /> : null}
+          {pulse ? (
+            <div className="tv-in" style={step(2)}>
+              <DayPulse pulse={pulse} hour={hour} />
+            </div>
+          ) : null}
 
-          {meeting ? <TvMeetingLine meeting={meeting} /> : null}
+          {meeting ? <TvMeetingLine meeting={meeting} className="tv-in" style={step(3)} /> : null}
         </div>
 
-        <div className="flex min-w-0 flex-col items-start justify-end">
-          <AnimatePresence mode="wait">
-            {said ? (
-              <motion.div
-                key={said}
-                className="relative mb-[3.4vh] max-w-full rounded-[3vh] px-[3.2vh] py-[2.2vh]"
-                style={{ background: "var(--surface-2)", transformOrigin: "10vh 100%" }}
-                initial={{ opacity: 0, y: "1.2vh" }}
-                animate={{ opacity: 1, y: "0vh" }}
-                exit={{ opacity: 0, transition: { duration: 0.25 } }}
-                transition={{ duration: 0.5, ease: EASE }}
-                data-testid="tv-speech"
-              >
-                <p className="tv-body font-semibold [text-wrap:pretty]" style={{ color: "var(--tv-text)" }}>
-                  {said}
-                </p>
-                {/* the tail: down and to the left, at the mascot's head */}
-                <svg aria-hidden viewBox="0 0 30 24" className="absolute left-[9vh] top-[calc(100%-1px)] h-[2.6vh] w-[3.2vh]">
-                  <path d="M0 0 H30 L3 24 Z" fill="var(--surface-2)" />
-                </svg>
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
-          <span className="ml-[1vh]">
-            <TvMascot mood={speech.mood} sizeVh={28} />
-          </span>
+        {/* the mark's column: the mark at a fixed height, its words under its field, on its axis */}
+        <div className="flex min-w-0 flex-col items-center" style={{ paddingTop: `calc(${MARK_MIDDLE_VH - MARK_VH / 2}vh - var(--tv-y))` }}>
+          <div className="tv-in tv-in-fade relative shrink-0" style={step(2)}>
+            <TvField sizeVh={MARK_VH} />
+            <TvMascot mood={speech.mood} sizeVh={MARK_VH} />
+          </div>
+          <div className="w-full" style={{ marginTop: `${CAPTION_GAP_VH}vh` }}>
+            <TvSwap id={said}>{said ? <Caption said={said} /> : null}</TvSwap>
+          </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * What the mark says, as caption lines on its axis. A phrase of the wall names who or what first and then a colon
+ * (`phraseOf`: «Марат: в работе», «Объявление: …») — the name goes to a quiet line of its own and the words stand
+ * under it; a greeting is one line. Three lines at most, the words never cut.
+ */
+function Caption({ said }: { said: string }) {
+  const cut = said.indexOf(": ");
+  const who = cut > 0 ? said.slice(0, cut) : null;
+  const words = cut > 0 ? said.slice(cut + 2) : said;
+  return (
+    <div className="flex flex-col items-center gap-[0.6vh] text-center" data-testid="tv-speech">
+      {who ? (
+        <p className="tv-small tv-in font-semibold text-muted" style={step(0)}>
+          {who}
+        </p>
+      ) : null}
+      <p className="tv-body tv-in tv-two-lines font-semibold first-letter:uppercase [text-wrap:balance]" style={{ ...step(who ? 1 : 0), color: "var(--tv-text)" }}>
+        {words}
+      </p>
     </div>
   );
 }
@@ -151,13 +180,22 @@ function Figures({ figures }: { figures: readonly Figure[] }) {
 
 /**
  * The next meeting (D-185): its hour and its name, then how soon — within the hour, «идёт», «завтра» — and where.
- * A meeting under way is the wall's «now» (`.tv-now`). «Сегодня» gives it two lines; the clock, a quiet scene, one —
- * without the place.
+ * On «Сегодня» it lies on a plate of two lines that hugs its words; a meeting under way turns the same plate into
+ * the wall's «now» (`.tv-now`). The clock, a quiet scene, gives it one line without the place and without a plate
+ * (`single`) — only «now» has one there.
  */
-export function TvMeetingLine({ meeting, single = false, className = "" }: { meeting: MeetingLine; single?: boolean; className?: string }) {
+export function TvMeetingLine({
+  meeting,
+  single = false,
+  className = "",
+  style,
+}: {
+  meeting: MeetingLine;
+  single?: boolean;
+  className?: string;
+  style?: CSSProperties;
+}) {
   const live = meeting.when === "идёт";
-  // the plate of «now» keeps to the grid: it starts at the column's edge, the words step in from it
-  const plate = live ? "tv-now self-start px-[2.6vh] py-[1.4vh]" : "";
   const head = (
     <>
       <span className="tv-num mr-[2vh] font-semibold">{meeting.time}</span>
@@ -167,7 +205,12 @@ export function TvMeetingLine({ meeting, single = false, className = "" }: { mee
 
   if (single) {
     return (
-      <p className={`tv-body tv-two-lines min-w-0 ${plate} ${className}`} style={{ color: "var(--tv-text)" }} data-testid="tv-meeting">
+      <p
+        // the plate of «now» keeps to the grid: it starts at the column's edge, the words step in from it
+        className={`tv-body tv-two-lines min-w-0 ${live ? "tv-now self-start px-[2.8vh] py-[1.4vh]" : ""} ${className}`}
+        style={{ color: "var(--tv-text)", ...style }}
+        data-testid="tv-meeting"
+      >
         {head}
         {meeting.when ? <span className="ml-[2.4vh] whitespace-nowrap text-muted">{meeting.when}</span> : null}
       </p>
@@ -175,7 +218,7 @@ export function TvMeetingLine({ meeting, single = false, className = "" }: { mee
   }
 
   return (
-    <div className={`min-w-0 ${plate} ${className}`} data-testid="tv-meeting">
+    <div className={`min-w-0 max-w-full self-start px-[2.8vh] py-[1.6vh] ${live ? "tv-now" : "tv-plane"} ${className}`} style={style} data-testid="tv-meeting">
       <p className="tv-body tv-two-lines" style={{ color: "var(--tv-text)" }}>
         {head}
       </p>

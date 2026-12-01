@@ -134,8 +134,8 @@ function Branch({ row, tier, lit, dim, freshIds }: { row: ListRow; tier: ListTie
                   marginTop: vh(tier.subTop),
                   width: vh(row.thumb * shownRatio(item.sketch)),
                   height: vh(row.thumb),
-                  borderRadius: vh(1.2),
-                  background: "color-mix(in srgb, var(--surface) 70%, var(--bg))",
+                  borderRadius: "var(--tv-radius-inner)",
+                  background: "var(--tv-plane)",
                   opacity: item.done ? DONE_TEXT + 0.1 : 1,
                 }}
                 data-testid="tv-board-thumb"

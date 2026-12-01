@@ -19,7 +19,7 @@ import type {
 } from "@/lib/tv/queries";
 import { carouselScene, type ClockStyle, type TvScene } from "@/lib/tv/state";
 import { tickerItems } from "@/lib/tv/ticker";
-import { speechOf } from "@/lib/tv/voice";
+import { speechOf, type TvMood } from "@/lib/tv/voice";
 
 import { boardCase, boardDemo, DEMO_STEP_MS, type BoardCase, type BoardDemo } from "./boardFixtures";
 import { bigTeam, momentFixture, photoFixtures, type MomentCase } from "./sceneFixtures";
@@ -378,6 +378,40 @@ function smallSummary(summary: TvSummary, guest: boolean, base: number): TvSumma
   };
 }
 
+/**
+ * `&team=N`: a team of N for «Команда» with the longest real lines — a patronymic for a surname, a position of two
+ * words that wraps, both figures on every other card, one figure or none on the rest.
+ */
+const TEAM_PEOPLE: readonly [string, string, number, number][] = [
+  ["Алексей Сергеевич", "Главный проектировщик", 1, 4],
+  ["Айгерим Сапарова", "Бухгалтер", 2, 3],
+  ["Константин Белоусов", "Руководитель отдела снабжения", 12, 11],
+  ["Динара Касымова", "Снабжение", 0, 2],
+  ["Нурсултан Жаксылыков", "Прораб, участок «Север»", 5, 0],
+  ["Сауле Ибраева", "Секретарь", 0, 0],
+  ["Александра Владимировна", "Инженер по охране труда", 3, 6],
+  ["Ерлан Беков", "Менеджер", 1, 1],
+  ["Марат Ахметов", "Главный инженер", 4, 7],
+  ["Асель Муратова", "Юрист", 2, 0],
+  ["Тимур Досанов", "Кладовщик", 1, 2],
+  ["Юлия Смирнова", "Офис-менеджер", 0, 5],
+  ["Бауыржан Сериков", "Водитель", 2, 2],
+  ["Гульнара Абенова", "Сметчик", 1, 3],
+];
+function teamOf(summary: TvSummary, guest: boolean, count: number): TvSummary {
+  return {
+    ...summary,
+    load: TEAM_PEOPLE.slice(0, count).map(([name, position, active, week]) => ({
+      name: guest ? name.split(" ")[0] : name,
+      active,
+      overdue: 0,
+      done_today: 0,
+      done_week: week,
+      position: guest ? null : position,
+    })),
+  };
+}
+
 /** The rating of the company of three: one leader with points, the week's two tasks. */
 function smallRating(scene: TvRatingScene): TvRatingScene {
   if (scene.hidden) return scene;
@@ -477,6 +511,8 @@ export function WallSandbox({
   at: pinned = null,
   zero = false,
   small = false,
+  team = 0,
+  mood = null,
 }: {
   wallCase: WallCase;
   clock: ClockStyle;
@@ -496,6 +532,10 @@ export function WallSandbox({
    * with this little — three cards in «Команда», a leader alone in «Рейтинг», a greeting on «Сегодня».
    */
   small?: boolean;
+  /** «Команда» of this many people with long names and positions (1–14). */
+  team?: number;
+  /** The mark's state, whatever the feed says — for looking at each of them where it stands. */
+  mood?: TvMood | null;
 }) {
   // on the minute: the fixtures are built on the server and again in the browser, and
   // they have to be the same fixtures for hydration
@@ -566,7 +606,9 @@ export function WallSandbox({
   const counted = news > 0 ? { ...shownToday, today: { ...shownToday.today, sent: shownToday.today.sent + news, done: shownToday.today.done + news } } : shownToday;
   const many = current === "team-many" ? bigTeam(counted, guest) : counted;
   const photos = useMemo(() => photoFixtures(base, guest), [base, guest]);
-  const summary = small
+  const summary = team > 0
+    ? teamOf(counted, guest, team)
+    : small
     ? smallSummary(counted, guest, base)
     : busier
     ? {
@@ -576,6 +618,8 @@ export function WallSandbox({
         ),
       }
     : many;
+
+  const said = speechOf(lines, summary.today, now, summary);
 
   return (
     <div className="h-dvh w-full overflow-hidden bg-bg" style={{ cursor: "default" }} data-demo-step={demo ? step : route ? walkStep : undefined}>
@@ -589,7 +633,7 @@ export function WallSandbox({
         night={current === "night"}
         offline={false}
         items={tickerItems(lines, summary, now)}
-        speech={speechOf(lines, summary.today, now)}
+        speech={mood ? { ...said, mood } : said}
         summary={summary}
         focus={arrived ? focusFor(current, data.focus) : null}
         task={arrived ? taskFor(current, data.focus, guest) : null}

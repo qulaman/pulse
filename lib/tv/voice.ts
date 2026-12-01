@@ -1,3 +1,4 @@
+import { startsSoon } from "@/lib/calendar/agenda";
 import { pluralRu } from "@/lib/tasks/status-text";
 
 import type { TvLine } from "./feed";
@@ -6,29 +7,50 @@ import type { TvLine } from "./feed";
  * What the mascot says and feels on the wall. A pure function: the phrase and the face's state
  * come from the feed and the summary, not assembled in the component.
  *
- * Two rules stricter than usual, because this is the TV:
- *  - **no negativity** (D-45): on the office screen the face is calm, speaking or asleep — never
- *    displeased, alarmed or calling. Declines and overdue never reach it even as an event
- *    (see lib/tv/feed.ts);
+ * The face is the director's own (owner, 2026-12-01): the wall shows the state the director's Пульс
+ * would show awake, by the same table (`lib/pulse/scene-face.ts`, `app/(director)/pulse/page.tsx`) —
+ * read from what the wall is given: the feed and `tv_summary`. Reading the news, saying it, glad of
+ * a finished task, the megaphone of an announcement, a star for praise; with no news — watchful
+ * when something cannot wait (a deadline gone, a question unanswered, a meeting about to start),
+ * calm while work waits for the director's word, gold when nothing waits at all; asleep in a quiet
+ * night. What the director does with the phone in hand (dictating, sending) is not on the wall: it
+ * is not in the wall's data.
+ *
+ * Two rules of the TV stay:
+ *  - **no negative words** (D-45): the face may watch, it never names who or what — declines and
+ *    overdue never reach the wall as an event (see lib/tv/feed.ts), only as a number the face reads;
  *  - **the name first, then a colon** (D-185): «Марат: в работе» — no verb has to agree with a
  *    name (a name gives no gender) and no case has to bend it.
  */
 
-/**
- * Состояния лица, разрешённые на стене: спокоен, говорит о новости, доволен, спит.
- * Ни тревоги, ни недовольства, ни зова — это всё личное и живёт в канале адресата (D-45).
- */
-export type TvMood = "calm" | "speaking" | "happy" | "sleeping";
+/** The states of the director's face the wall can tell from its own data. */
+export type TvMood = "calm" | "speaking" | "happy" | "sleeping" | "alert" | "processing" | "announcing" | "celebrating";
 
-export type TvSpeech = { text: string | null; mood: TvMood };
+/** `news` — the words are a fresh event, not the greeting. */
+export type TvSpeech = { text: string | null; mood: TvMood; news: boolean };
+
+/** What the face reads besides the feed: the summary's counts and the meetings ahead. */
+export type TvWatch = {
+  counts: { overdue: number; declined: number; review: number; questions: number };
+  events: readonly { starts_at: string }[];
+};
 
 /** Сколько событие остаётся «новостью», о которой лицо говорит. */
 export const FRESH_MS = 90_000;
+/** A piece of news is read first — the comet round the ring (D-65) — and said after that. */
+export const READ_MS = 3_000;
 /** Тишина дольше этого ночью — экран засыпает. */
 export const SLEEP_AFTER_MS = 30 * 60_000;
 
-/** Добрые события: на них лицо теплеет. */
-const GLAD = new Set(["task_done", "points", "merch"]);
+/** The face of a piece of news once it is read: the megaphone of «Эфир», a star for praise and an award, gold for accepted work. */
+const NEWS_MOOD: Partial<Record<TvLine["kind"], TvMood>> = {
+  announcement: "announcing",
+  points: "celebrating",
+  merch: "celebrating",
+  task_done: "happy",
+  // a meeting about to start is the watchful face on the phone too
+  event: "alert",
+};
 
 const AQTOBE_OFFSET_MS = 5 * 3_600_000;
 
@@ -95,19 +117,34 @@ export function greetingOf(now: Date, today: { done: number } = { done: 0 }): st
 }
 
 /**
- * Фраза и состояние лица на текущий момент. `lines` — лента, новое первым.
+ * The face with no news, as the director's Пульс has it awake: watchful when something cannot wait,
+ * calm while something waits for the director's word, glad when nothing does. Without the summary
+ * (not read yet) — calm.
+ */
+export function restMoodOf(watch: TvWatch | null | undefined, now: Date): TvMood {
+  if (!watch) return "calm";
+  const { counts } = watch;
+  if (counts.overdue > 0 || counts.questions > 0 || startsSoon(watch.events[0] ?? null, now)) return "alert";
+  return counts.review > 0 || counts.declined > 0 ? "calm" : "happy";
+}
+
+/**
+ * The phrase and the face right now. `lines` — the feed, newest first; `watch` — what the summary
+ * says is waiting (absent until it is read).
  */
 export function speechOf(
   lines: readonly TvLine[],
   today: { sent: number; done: number; in_work: number },
   now: Date = new Date(),
+  watch?: TvWatch | null,
 ): TvSpeech {
   const newest = lines[0];
   const since = newest ? now.getTime() - newest.at.getTime() : Infinity;
 
-  if (since > SLEEP_AFTER_MS && isNight(now)) return { text: null, mood: "sleeping" };
-  if (!newest || since > FRESH_MS) return { text: greetingOf(now, today), mood: "calm" };
+  if (since > SLEEP_AFTER_MS && isNight(now)) return { text: null, mood: "sleeping", news: false };
+  if (!newest || since > FRESH_MS) return { text: greetingOf(now, today), mood: restMoodOf(watch, now), news: false };
 
-  // новость лицо именно проговаривает; за хорошую — радуется
-  return { text: phraseOf(newest), mood: GLAD.has(newest.kind) ? "happy" : "speaking" };
+  // the news is read, then said — with the face of what it is about
+  const mood = since < READ_MS ? "processing" : (NEWS_MOOD[newest.kind] ?? "speaking");
+  return { text: phraseOf(newest), mood, news: true };
 }

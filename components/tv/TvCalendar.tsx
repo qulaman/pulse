@@ -2,33 +2,20 @@
 
 import { useMemo, type CSSProperties } from "react";
 
-import {
-  cellShownTitle,
-  firstColumn,
-  laterDays,
-  monthGrid,
-  monthLayout,
-  softHyphens,
-  todayPlan,
-  type CalendarState,
-  type LaterDay,
-  type MonthCell,
-  type MonthWeek,
-  type TodayRow,
-  type TodayTrack,
-} from "@/lib/tv/calendar";
+import { cellShownTitle, monthGrid, monthLayout, softHyphens, weekGrid, type MonthCell, type MonthWeek, type WeekDay, type WeekRow } from "@/lib/tv/calendar";
 import type { TvCalendar as TvCalendarData } from "@/lib/tv/queries";
 import type { CalendarView } from "@/lib/tv/state";
 
 import { TvSceneHead } from "./TvSceneHead";
-import s from "./tv.module.css";
 
 /**
  * The «Календарь» scene (D-96, D-98, D-185). Two views, switched from the remote:
- *  - «Неделя»: the day's scale 08–20 with a «сейчас» mark, under it the day's table — time | what | where and
- *    who; the running one on the wall's one «now» plate (`.tv-now`) with «идёт · до 13:04», past ones dimmed.
- *    Below, «Дальше» — only days that have something; the day's name stands in the time column, its
- *    meetings start on the line of the titles above;
+ *  - «Неделя»: the week as a calendar — seven columns from Monday, each a day with its date on top and its
+ *    meetings under it in the order of the clock: the hour, then the title. Today's column is the widest and
+ *    framed in the live colour; the running meeting stands on the wall's one «now» plate (`.tv-now`) with its
+ *    hours «13:30 – 14:30»; the days gone and today's finished meetings are dimmed; a day with nothing is a
+ *    narrow column with its date alone. A column holds three meetings, a fuller day two and «ещё N». On a
+ *    weekend with nothing left the week ahead is on the wall and the head says so;
  *  - «Месяц»: this month's weeks from Monday, today framed in the live colour, one event in a cell and «+N»;
  *    past weeks fold down to one line of their dates; the edge weeks are whole rows — the neighbouring months'
  *    days stand dimmed in them, the next month's with their meetings; nothing ahead — the head says «встреч нет».
@@ -48,149 +35,92 @@ const GOLD = "var(--tv-points)";
 const INK = "var(--tv-text)";
 const PAST_OPACITY = 0.42;
 
-/**
- * A column that shows only what fits: its items wrap into a second column past its right edge,
- * and the overflow clip hides that column — an item that does not fit goes whole, never cut.
- */
-const FIT_COLUMN = "flex min-h-0 flex-col flex-wrap content-start overflow-hidden";
-
 /* -------------------------------------------------------------------------- */
-/* Week: scale, day table, «Дальше»                                           */
+/* Week: seven columns from Monday                                            */
 /* -------------------------------------------------------------------------- */
 
 function WeekView({ calendar, minute }: { calendar: TvCalendarData | null; minute: number }) {
-  const plan = useMemo(() => todayPlan(calendar, new Date(minute)), [calendar, minute]);
-  const later = useMemo(() => laterDays(calendar, new Date(minute)), [calendar, minute]);
-  // a free day: the days ahead are the scene, one step larger, right under the note
-  const free = plan.total === 0;
-  // one grid for the day's table and «Дальше»: the time column holds the days' names too
-  const grid = useMemo<CSSProperties>(
-    () => ({ gridTemplateColumns: `${firstColumn(later, free ? 5.6 : 4.4)}vh minmax(0, 1fr) 44vh`, columnGap: "var(--tv-gap)" }),
-    [later, free],
-  );
+  const grid = useMemo(() => weekGrid(calendar, new Date(minute)), [calendar, minute]);
+  const columns = useMemo(() => grid.days.map((day) => `minmax(0, ${day.weight}fr)`).join(" "), [grid]);
+  const sub = [grid.next ? "следующая неделя" : null, grid.range, grid.note].filter(Boolean).join(" · ");
 
   return (
     <div className="tv-box" data-testid="tv-calendar" data-view="week">
-      <TvSceneHead title="Календарь" sub={plan.date} />
-      {free ? null : <Track track={plan.track} />}
-      <div className={`${FIT_COLUMN} flex-1 gap-x-[12vh]`} data-testid="tv-calendar-today">
-        {free ? (
-          // the same step in as the table rows: one left edge for every line under the head
-          <p className="tv-lead w-full px-[2.4vh] pb-[3vh]" style={{ color: INK }}>
-            Свободный день
-          </p>
-        ) : (
-          plan.rows.map((row) => <TodayLine key={row.id} row={row} grid={grid} />)
-        )}
-        {later.length > 0 ? (
-          <>
-            {/* under a busy day «Дальше» sits at the bottom of the scene; the air above it grows and shrinks */}
-            {free ? null : <div aria-hidden className="min-h-[2.4vh] w-full flex-1" />}
-            {later.map((day) => (
-              <LaterLines key={day.key} day={day} grid={grid} large={free} />
-            ))}
-          </>
-        ) : null}
+      <TvSceneHead title="Календарь" sub={sub} />
+      <div className="grid min-h-0 flex-1 gap-x-[1.2vh] pb-[1vh]" style={{ gridTemplateColumns: columns }} data-testid="tv-week-grid">
+        {grid.days.map((day, i) => (
+          <WeekColumn key={day.key} day={day} step={Math.min(i, 5)} />
+        ))}
       </div>
     </div>
   );
 }
 
-/** The meetings on the scale: the running one live, the rest white, the past ones quiet. */
-const SEGMENT_COLOR: Record<CalendarState, string> = {
-  now: "var(--tv-live)",
-  next: `color-mix(in srgb, ${INK} 72%, var(--bg))`,
-  later: `color-mix(in srgb, ${INK} 72%, var(--bg))`,
-  past: "color-mix(in srgb, var(--text-muted) 40%, var(--bg))",
-};
-
 /**
- * The day as a scale read from the door: a line 0.8 vh thick, a block 2.8 vh tall per meeting, the «now» mark
- * standing across it, the hours under it at `tv-small`.
+ * A day of the week: the weekday over the date, then the day's meetings. Today is the wall's «today» (`.tv-today`:
+ * the raised plane in the accent's frame — a frame, not a fill, as in the month); a day off or a day with nothing
+ * lies on a fainter plane. The columns come in one after another when the scene opens (`step`).
  */
-function Track({ track }: { track: TodayTrack }) {
-  const at = (hour: number) => ((hour - track.from) / (track.to - track.from)) * 100;
-  const last = track.labels.length - 1;
+function WeekColumn({ day, step }: { day: WeekDay; step: number }) {
+  const quiet = day.weekend || day.rows.length === 0;
   return (
-    <div className="relative h-[9.6vh] w-full shrink-0" aria-hidden data-testid="tv-track">
-      <div className="absolute inset-x-0 top-[1.6vh] h-[0.8vh] rounded-full" style={{ background: "color-mix(in srgb, var(--text-muted) 42%, var(--bg))" }} />
-      {track.segments.map((segment) => (
-        <span
-          key={segment.id}
-          className={`absolute top-[0.6vh] h-[2.8vh] rounded-[0.7vh] ${segment.state === "now" ? s.live : ""}`}
-          style={{
-            left: `${segment.start * 100}%`,
-            width: `max(1.4vh, ${(segment.end - segment.start) * 100}%)`,
-            background: SEGMENT_COLOR[segment.state],
-          }}
-        />
-      ))}
-      {track.labels.map((hour, i) => (
-        <span
-          key={hour}
-          className="tv-small tv-num absolute top-[4.2vh] text-muted"
-          // the end labels stay inside the grid: the first starts at its hour, the last ends at it
-          style={{ left: `${at(hour)}%`, transform: `translateX(${i === 0 ? "0" : i === last ? "-100%" : "-50%"})` }}
-        >
-          {String(hour).padStart(2, "0")}
-        </span>
-      ))}
-      {track.now !== null ? (
-        <span className="absolute top-0 h-[4vh] w-[0.8vh] -translate-x-1/2 rounded-full" style={{ left: `${track.now * 100}%`, background: INK }} />
-      ) : null}
+    // the entrance fades the wrapper in; the column's own dimming (a day gone) is on the plane inside it
+    <div className="tv-in flex min-h-0 min-w-0" style={{ "--tv-i": step } as CSSProperties}>
+      <div
+        className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-[1.6vh] pb-[1.6vh] pt-[1.2vh] ${day.today ? "tv-today" : ""}`}
+        style={{
+          background: day.today ? undefined : quiet ? "var(--tv-plane-quiet)" : "var(--tv-plane)",
+          borderRadius: "var(--tv-radius)",
+          opacity: day.past ? PAST_OPACITY : 1,
+        }}
+        data-today={day.today || undefined}
+        data-past={day.past || undefined}
+      >
+        <p className={`tv-small whitespace-nowrap ${day.today ? "font-semibold" : "text-muted"}`} style={day.today ? { color: INK } : undefined}>
+          {day.weekday}
+        </p>
+        <p className="tv-lead tv-num" style={{ color: day.today ? "var(--tv-live)" : INK }}>
+          {day.day}
+        </p>
+        <div className="mt-[1.6vh] flex min-h-0 flex-1 flex-col gap-[1.6vh]">
+          {day.rows.map((row) => (
+            <WeekMeeting key={row.id} row={row} />
+          ))}
+          {day.more > 0 ? <p className="tv-small tv-num font-semibold text-muted">ещё {day.more}</p> : null}
+        </div>
+      </div>
     </div>
   );
 }
 
-/** The day's table, one line per meeting: the plate of the running one stays inside the grid, the text a step in. */
-function TodayLine({ row, grid }: { row: TodayRow; grid: CSSProperties }) {
+/** A meeting in its day's column: the hour, then the title in whole lines; the running one on the «now» plate with its end. */
+function WeekMeeting({ row }: { row: WeekRow }) {
   const now = row.state === "now";
-  const where = [row.place, row.people].filter(Boolean).join(" · ");
   return (
     <div
-      className={`grid w-full items-baseline px-[2.4vh] py-[1.4vh] ${now ? "tv-now" : ""}`}
-      style={{ ...grid, opacity: row.state === "past" ? PAST_OPACITY : 1 }}
+      // the plate of «now» stops short of today's frame, the words keep the column's line
+      className={now ? "tv-now -mx-[0.8vh] rounded-[var(--tv-radius-inner)] px-[0.8vh] py-[0.8vh]" : undefined}
+      style={{ opacity: row.state === "past" ? PAST_OPACITY : 1 }}
       data-state={row.state}
     >
-      <span className="tv-body tv-num font-semibold" style={{ color: INK }}>
-        {row.time}
-      </span>
-      <span className="tv-body tv-two-lines" style={{ color: row.birthday ? GOLD : INK, fontWeight: now ? 600 : 400 }}>
-        {row.title}
-      </span>
-      <span className="tv-small flex flex-col">
-        {row.note ? (
-          <span className="font-semibold" style={{ color: INK }}>
-            {row.note}
-          </span>
-        ) : null}
-        {where ? <span className="tv-two-lines text-muted">{where}</span> : null}
-      </span>
-    </div>
-  );
-}
-
-/**
- * A later day: its name in the time column, its meetings one per line from the title column — the time muted,
- * then the title. A whole day is one block: it shows entire or not at all.
- */
-function LaterLines({ day, grid, large }: { day: LaterDay; grid: CSSProperties; large: boolean }) {
-  const size = large ? "tv-body" : "tv-small";
-  return (
-    <div className={`w-full px-[2.4vh] ${large ? "py-[0.8vh]" : "py-[0.5vh]"}`} data-testid="tv-later">
-      {day.rows.map((row, i) => (
-        <div key={row.id} className="grid items-baseline" style={grid}>
-          <span className={`${size} font-semibold`} style={{ color: INK }}>
-            {i === 0 ? day.label : null}
-          </span>
-          <span className={`${size} grid min-w-0 items-baseline gap-x-[1.6vh]`} style={{ gridColumn: "span 2", gridTemplateColumns: "auto minmax(0, 1fr)" }}>
-            <span className="tv-num text-muted">{row.time}</span>
-            <span className="tv-two-lines" style={{ color: row.birthday ? GOLD : INK }}>
-              {row.title}
-            </span>
-          </span>
-        </div>
-      ))}
+      <p className="tv-small tv-num whitespace-nowrap font-semibold" style={{ color: INK }}>
+        {row.until ? `${row.time} – ${row.until}` : row.time}
+      </p>
+      <p
+        className="tv-small"
+        style={{
+          // the lines `weekGrid` counted for this column: the title is whole in them
+          maxHeight: `${row.lines}lh`,
+          overflow: "hidden",
+          overflowWrap: "anywhere",
+          // breaks at the soft hyphens `weekGrid` put into a word wider than the column; never the browser's guess
+          hyphens: "manual",
+          color: row.birthday ? GOLD : INK,
+          fontWeight: now || row.birthday ? 600 : 400,
+        }}
+      >
+        {row.shown}
+      </p>
     </div>
   );
 }
@@ -211,7 +141,7 @@ function MonthView({ calendar, minute }: { calendar: TvCalendarData | null; minu
   return (
     <div className="tv-box" data-testid="tv-calendar" data-view="month">
       <TvSceneHead title={grid.month} sub={grid.note ? `${grid.year} · ${grid.note}` : String(grid.year)} />
-      <div className="grid min-h-0 flex-1 grid-cols-7 gap-[0.4vh]" style={{ gridTemplateRows: layout.rows }}>
+      <div className="tv-in grid min-h-0 flex-1 grid-cols-7 gap-[0.4vh]" style={{ gridTemplateRows: layout.rows, "--tv-i": 1 } as CSSProperties}>
         {grid.weekdays.map((day, i) => (
           <span key={day} className="tv-small px-[1.2vh] text-muted" style={{ opacity: i >= 5 ? 0.7 : 1 }}>
             {day}
@@ -234,15 +164,15 @@ function MonthDay({ cell, week, lines }: { cell: MonthCell; week: MonthWeek; lin
   const hidden = first ? cell.rows.length + cell.more - 1 : 0;
   const title = first ? softHyphens(cellShownTitle(cell, lines)) : "";
   // another month's day is quieter than the month's own: a fainter cell, its number in muted
-  const background = !cell.inMonth || cell.weekend ? "color-mix(in srgb, var(--surface) 30%, var(--bg))" : "color-mix(in srgb, var(--surface) 62%, var(--bg))";
+  const background = !cell.inMonth || cell.weekend ? "var(--tv-plane-quiet)" : "var(--tv-plane)";
   return (
     <div
       // a folded week is one line of dates standing in the middle of its strip
-      className={`flex min-h-0 min-w-0 flex-col overflow-hidden px-[1.2vh] ${week.past ? "justify-center" : "py-[0.4vh]"}`}
+      // today is the wall's «today» (`.tv-today`): its frame sits inside the cell, nothing moves when the day turns
+      className={`flex min-h-0 min-w-0 flex-col overflow-hidden px-[1.2vh] ${week.past ? "justify-center" : "py-[0.4vh]"} ${cell.today ? "tv-today" : ""}`}
       style={{
-        background,
-        // the frame sits inside the cell: nothing moves when the day turns
-        boxShadow: cell.today ? "inset 0 0 0 0.5vh var(--tv-live)" : undefined,
+        background: cell.today ? undefined : background,
+        borderRadius: "var(--tv-radius-inner)",
         opacity: cell.past ? PAST_OPACITY : 1,
       }}
       data-today={cell.today || undefined}
