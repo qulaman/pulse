@@ -14,7 +14,7 @@ import { crewTasks } from "@/lib/idle/crew";
 import { lookOf, wordOf, type CrewTask, type Look } from "@/lib/idle/look";
 import { addressOf, RING_OUT, teamField, type Member, type Pick, type Seat } from "@/lib/idle/people";
 import { shortName, useNamesKey, initialsOf } from "@/lib/people/names";
-import { oneMarkPerWork } from "@/lib/tasks/department";
+import { doerStatus, oneMarkPerWork } from "@/lib/tasks/department";
 import { taskKeys } from "@/lib/tasks/query-core";
 import { useDeepRest } from "@/lib/useDeepRest";
 
@@ -33,6 +33,32 @@ const RING = 136;
 type Flight = { up: boolean; from: Seat; to: Seat; look: Look };
 
 /** A person's tasks as one string: equal strings, nothing on his circle has changed. */
+/** Who of a head's people holds a task his circle speaks of (D-228): their full name; "" — somebody of his branch not known here. */
+function holderIn(people: readonly Member[] | undefined, taskId: string): string {
+  const stack = [...(people ?? [])];
+  for (let person = stack.pop(); person; person = stack.pop()) {
+    if (person.tasks.some((task) => task.id === taskId)) return person.fullName;
+    stack.push(...(person.people ?? []));
+  }
+  return "";
+}
+
+/**
+ * What a circle says of its loudest task, after the name — for the screen reader. His own: «: {задача} —
+ * {стадия}»; passed down to his person, at the stage of the one who does it (D-194, `doerStatus`): «: {задача}
+ * — делает Эмиль: выдана, ещё не принял»; his person's own (D-228): «, отдел — Фёдор: {задача} — {стадия}».
+ */
+function leadWords(member: Member, own: readonly CrewTask[], lead: CrewTask, parentOf: (id: string) => string | undefined): string {
+  if (member.branch?.length && !own.some((task) => task.id === lead.id)) {
+    const holder = holderIn(member.people, lead.id);
+    return `, отдел — ${holder ? `${shortName(holder)}: ` : ""}${lead.title} — ${wordOf(lead)}`;
+  }
+  const below = member.branch?.find((task) => parentOf(task.id) === lead.id && task.status !== "done" && task.status !== "revoked");
+  if (!below) return `: ${lead.title} — ${wordOf(lead)}`;
+  const doer = holderIn(member.people, below.id);
+  return `: ${lead.title} — ${doer ? `делает ${shortName(doer)}: ` : ""}${wordOf({ ...lead, status: doerStatus(lead, below) })}`;
+}
+
 function signOf(tasks: CrewTask[]): string {
   return tasks.map((t) => `${t.id}~${t.status}~${t.overdue ? 1 : 0}~${t.question ?? ""}~${t.unread ? 1 : 0}~${t.reason ?? ""}~${t.title}~${t.from ?? ""}`).join("|");
 }
@@ -153,7 +179,8 @@ export function PeopleField({
         // and its subtask in his branch are one work: one arc, not two (`oneMarkPerWork`)
         const tasks = member.tasks.filter(keep);
         const carried = member.branch?.length ? oneMarkPerWork(crewTasks(member), parentOf).filter(keep) : tasks;
-        return { member, tasks, look: lookOf(carried), sign: signOf(carried) };
+        const look = lookOf(carried);
+        return { member, tasks, look, sign: signOf(carried), leadSaid: look.lead ? leadWords(member, tasks, look.lead, parentOf) : null };
       }),
     [members, gold, parentOf],
   );
@@ -356,7 +383,7 @@ export function PeopleField({
       data-asleep={asleep ? "" : undefined}
     >
       <LookLine seat={picked ? (layout.seats.get(picked) ?? null) : null} size={layout.size} />
-      {crew.map(({ member, tasks, look, sign }) => {
+      {crew.map(({ member, tasks, look, sign, leadSaid }) => {
         const seat = layout.seats.get(member.id);
         if (!seat || flights.has(member.id)) return null;
         return (
@@ -367,6 +394,7 @@ export function PeopleField({
             tasks={tasks}
             sign={sign}
             look={look}
+            leadSaid={leadSaid}
             count={member.size ?? 0}
             x={seat.x}
             y={seat.y}
@@ -418,6 +446,7 @@ const Seated = memo(
     id,
     fullName,
     look,
+    leadSaid = null,
     count,
     x,
     y,
@@ -435,6 +464,8 @@ const Seated = memo(
     tasks: CrewTask[];
     sign: string;
     look: Look;
+    /** what the circle says of its loudest task after the name (`leadWords`): whose, at whose stage */
+    leadSaid?: string | null;
     /** a head: how many people stand behind him (D-228) */
     count: number;
     x: number;
@@ -454,7 +485,7 @@ const Seated = memo(
     const initials = initialsOf(fullName);
     const label = look.busy
       ? look.lead
-        ? `${name}: ${look.lead.title} — ${wordOf(look.lead)}`
+        ? `${name}${leadSaid ?? `: ${look.lead.title} — ${wordOf(look.lead)}`}`
         : `${name}: в работе`
       : count > 0
         ? `${name}: люди отдела — ${count}`
@@ -516,6 +547,7 @@ const Seated = memo(
     a.look.busy === b.look.busy &&
     a.look.ring === b.look.ring &&
     a.look.accepted === b.look.accepted &&
+    a.leadSaid === b.leadSaid &&
     a.count === b.count &&
     a.fullName === b.fullName &&
     a.x === b.x &&

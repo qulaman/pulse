@@ -121,11 +121,17 @@ export function departmentLine(
 
 /**
  * The director's own open tasks of each department's people, as the line counts them (D-241): his
- * tasks `placeOf` puts in a department, by department; the rest are no department's.
+ * tasks `placeOf` puts in a department, by department; the rest are no department's. `doers` — the live
+ * subtask of each one a head passed down (`delegatesByParent`): it counts by the one who does it —
+ * «не принята» until he takes it (`doerStatus`, D-194, D-245).
  */
-export function laneByDepartment<T extends Held & { status: TaskStatus; delegated_from: string | null }>(tasks: readonly T[], placeOf: PlaceOf): Map<string, LaneFigures> {
+export function laneByDepartment<T extends Held & { status: TaskStatus; delegated_from: string | null }>(
+  tasks: readonly T[],
+  placeOf: PlaceOf,
+  doers?: ReadonlyMap<string, { status: TaskStatus }>,
+): Map<string, LaneFigures> {
   const lanes = new Map<string, LaneFigures>();
-  for (const [place, pile] of workByDepartment(tasks.filter(isDirectorTask), placeOf)) if (place) lanes.set(place, laneFigures(pile));
+  for (const [place, pile] of workByDepartment(tasks.filter(isDirectorTask), placeOf)) if (place) lanes.set(place, laneFigures(pile, doers));
   return lanes;
 }
 
@@ -219,6 +225,29 @@ export function issuerWord(task: { author_id: string; author: { full_name: strin
 
 /** The director's own task among the departments' work (D-241). */
 export const OWN_MARK = "от вас";
+
+/**
+ * «делает Бекзат» — a task its holder passed down (D-223): who does the work now, the live subtask's
+ * person, as the phone's card says it (`directorBylineParts`); «делает Бекзат · ещё не принял» while
+ * that person has not taken it (D-194: the task is at its doer's stage, `doerStatus`); null — not
+ * passed down (D-245).
+ */
+export function doerWords(delegate: { status?: TaskStatus; assignee?: { full_name: string } | null } | null | undefined): string | null {
+  if (!delegate) return null;
+  const words = `делает ${shortName(delegate.assignee?.full_name) || "сотрудник"}`;
+  return delegate.status === "sent" || delegate.status === "scheduled" ? `${words} · ещё не принял` : words;
+}
+
+/**
+ * Whose the task a subtask came from is, over the subtask's title (D-223): «Задача директора» — only
+ * an order of the director's lane; «Задача руководителя» — a department's task or a subtask itself;
+ * «Поручение выше» — nothing known of it (not there for this reader, gone, not read yet): no name,
+ * no link (live pass 2026-12-01).
+ */
+export function parentWords(parent: { department_id: string | null; delegated_from: string | null } | null | undefined): string {
+  if (!parent) return "Поручение выше";
+  return parent.department_id != null || parent.delegated_from != null ? "Задача руководителя" : "Задача директора";
+}
 
 /** «Марат → Ерлан» — a department task as the director reads it (CONTRACT §1). */
 export function handWords(task: { author: { full_name: string } | null; assignee: { full_name: string } | null }): string {

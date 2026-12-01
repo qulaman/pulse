@@ -404,7 +404,7 @@ select is(
 );
 select ok(
   (select content from task_messages m join tasks t on t.id = m.task_id
-    where t.parent_task_id = '95000000-0000-0000-0000-000000000007' and m.type = 'system') like 'Передана от %',
+    where t.parent_task_id = '95000000-0000-0000-0000-000000000007' and m.type = 'system') like 'Передал %',
   'the new person learns where it came from'
 );
 reset role;

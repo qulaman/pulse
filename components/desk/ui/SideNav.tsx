@@ -69,31 +69,33 @@ export function useDeskBadges(role: DeskRole): DeskBadges {
   // with no head all the way up, whose work waits for him (`useDeskOwnBoard`, D-224)
   const { own } = useDeskOwnBoard(me, director && settled);
   const inbox = useMemo(() => ({ data: own ? inboxOf(own, new Date(), me?.userId ?? "") : undefined }), [own, me?.userId]);
-  // a head (D-229) has «Задачи» and «Команда» only: his number is his phone's «Дела» one — his own
-  // orders waiting for his move and his department's work waiting for his decision, one sum already
-  // (`useFreshTaskCount` adds the decisions for a head)
+  // a head (D-229): his «Задачи» number is his phone's «Дела» one — his own orders waiting for his
+  // move and his department's work waiting for his decision, one sum already (`useFreshTaskCount`
+  // adds the decisions for a head); his «Сегодня» carries none, as the director's (D-245)
   const head = role === "manager";
   const fresh = useFreshTaskCount(head && settled ? me?.userId : undefined);
   const errands = useErrands(settled && !head);
   const visits = useVisits(director && settled);
-  const calendar = useCalendar(settled && !head);
+  // a head's «Календарь» (D-245): his meetings, as a participant reads them (RLS)
+  const calendar = useCalendar(settled);
   const now = useNow();
   const myId = me?.userId;
   return useMemo(() => {
     const ask = head ? null : inbox.data ? inboxCounts(inbox.data) : null;
-    if (head) return { counts: { tasks: fresh.data ?? 0 }, tones: { tasks: "warn" } };
+    // an invitation that waits for my answer calls; with none, the day's meetings are only counted
+    const owed = calendar.data && myId ? pendingInvites(calendar.data, myId, now).length : 0;
+    const meetings = owed > 0 ? owed : calendar.data ? todayCount(calendar.data, now) : 0;
+    if (head) return { counts: { tasks: fresh.data ?? 0, calendar: meetings }, tones: { tasks: "warn", calendar: owed > 0 ? "warn" : "muted" } };
     const open = director
       ? activeCount(errands.data) + awaitingDirector(visits.data ?? []).length
       : (errands.data ?? []).filter((errand) => errand.status === "sent").length;
-    // an invitation that waits for my answer calls; with none, the day's meetings are only counted
-    const owed = calendar.data && myId ? pendingInvites(calendar.data, myId, now).length : 0;
     return {
       counts: {
         tasks: ask?.total ?? 0,
         rating: game ? (disputes.data?.length ?? 0) : 0,
         shop: game ? ordersWaiting(orders.data ?? [], myId).length : 0,
         errands: open,
-        calendar: owed > 0 ? owed : calendar.data ? todayCount(calendar.data, now) : 0,
+        calendar: meetings,
       },
       tones: { tasks: ask && ask.overdue > 0 ? "danger" : "warn", errands: "accent", calendar: owed > 0 ? "warn" : "muted", rating: "warn", shop: "warn" },
     };

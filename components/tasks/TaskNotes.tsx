@@ -38,7 +38,7 @@ export function RevokedNote({
   className,
 }: {
   /** `department_id` — a department's task was taken back by its head, not the director (D-222) */
-  task: { passed_to: string | null; passed?: { full_name: string } | null; department_id?: string | null };
+  task: { passed_to: string | null; passed?: { full_name: string } | null; department_id?: string | null; assignee_id?: string | null };
   className?: string;
 }) {
   return task.passed_to ? (
@@ -47,7 +47,8 @@ export function RevokedNote({
     </Note>
   ) : (
     <Note tone="muted" icon={<Icon name="undo" size={15} />} className={className}>
-      {bossText(TEXT.revoked, task.department_id !== undefined ? { department_id: task.department_id } : null)}
+      {/* a head's own task is taken back by the one above him, not by himself (D-222) */}
+      {bossText(TEXT.revoked, task.department_id !== undefined ? { department_id: task.department_id, assignee_id: task.assignee_id } : null)}
     </Note>
   );
 }

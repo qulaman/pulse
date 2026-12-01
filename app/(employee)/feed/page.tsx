@@ -324,7 +324,7 @@ export default function FeedPage() {
   const openTasks = useCallback(() => show("panel", "tasks"), [show]);
   const [wakeKey, setWakeKey] = useState(0);
   // the thread opens over Лента, the face and the balls stay as they were (D-64 §5)
-  const [thread, setThread] = useState<{ id: string; title: string } | null>(null);
+  const [thread, setThread] = useState<{ id: string; title: string; department_id: string | null; assignee_id: string } | null>(null);
 
   const balls = useMemo<OrbitBall[]>(
     () => [
@@ -696,7 +696,10 @@ export default function FeedPage() {
   }, [dismissNews, newsPanel, show]);
   const newsLeads = news !== null && !(mode === "panel" && panel === newsPanel);
   const newsLabel = `открыть «${balls.find((ball) => ball.id === newsPanel)?.label ?? "Дела"}»`;
-  const openThread = useCallback((task: BoardTask) => setThread({ id: task.id, title: task.title }), []);
+  const openThread = useCallback(
+    (task: BoardTask) => setThread({ id: task.id, title: task.title, department_id: task.department_id, assignee_id: task.assignee_id }),
+    [],
+  );
   const closeThread = useCallback(() => setThread(null), []);
 
   // what the open ball shows inside its card — drawn again only when its own data changes (D-178)
@@ -1004,6 +1007,7 @@ export default function FeedPage() {
         companyId={companyId}
         userId={meId || undefined}
         actions={actions}
+        boss={thread}
       />
     </HomeStage>
   );

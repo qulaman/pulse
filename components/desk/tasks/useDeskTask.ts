@@ -170,6 +170,8 @@ export function useDeskTask({
     cap,
     /** the reader heads a department (D-229): no reactions with points, the moves inside his branch */
     head: Boolean(limits),
+    /** who reads the panel: «Ваши слова» only to the one who said them */
+    meId: me.userId,
   };
 }
 

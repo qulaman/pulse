@@ -12,7 +12,8 @@ import { reassignNeedsDeadline } from "@/lib/tasks/lifecycle";
 import { handoverAsksDeadline, type BoundOwner } from "@/lib/tasks/parent-deadline";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
-import { BUTTON, removeWords, TEXT } from "@/lib/tasks/status-text";
+import { useKeptWords } from "@/lib/tasks/kept-moves";
+import { BUTTON, removeWords, revokeWords } from "@/lib/tasks/status-text";
 
 import { ReworkSheet } from "../TaskSheets";
 
@@ -40,6 +41,7 @@ export function DirectorSheets({
   why = null,
   before = null,
   flyTo,
+  canRemove = true,
 }: {
   task: TaskWithPeople;
   open: DirectorSheetName | null;
@@ -66,8 +68,12 @@ export function DirectorSheets({
   before?: { at: string; owner: BoundOwner } | null;
   /** The card the chosen date flies into — the copy of the task that was pressed (D-241); absent — the task's own. */
   flyTo?: string;
+  /** «Удалить» is the director's (D-222): a head's «Отозвать» does not offer it. */
+  canRemove?: boolean;
 }) {
   const [note, setNote] = useState("");
+  // the comment of a return the server failed (D-130): the sheet opens with it
+  const keptComment = useKeptWords(task.id, "rework");
   const now = new Date();
   const passFirst = shortName(passTo?.person.full_name);
   const oldLine = task.deadline
@@ -78,7 +84,7 @@ export function DirectorSheets({
 
   return (
     <>
-      <ReworkSheet open={open === "rework"} onClose={onClose} onSubmit={(comment) => actions.transition({ taskId: task.id, toStatus: "rework", comment })} />
+      <ReworkSheet open={open === "rework"} onClose={onClose} initialText={keptComment} onSubmit={(comment) => actions.transition({ taskId: task.id, toStatus: "rework", comment })} />
 
       <DeadlineSheet
         open={open === "extend"}
@@ -177,7 +183,7 @@ export function DirectorSheets({
       />
 
       <Sheet open={open === "revoke"} onClose={onClose} title={BUTTON.revoke}>
-        <p className="text-[16px] leading-[22px] text-muted">{TEXT.revokeConfirm}</p>
+        <p className="text-[16px] leading-[22px] text-muted">{revokeWords(canRemove)}</p>
         <div className="mt-4 flex gap-2">
           <Button
             variant="danger"

@@ -63,7 +63,10 @@ export function DayAgenda({
   now,
   note,
   index,
+  meId = null,
 }: {
+  /** who looks: a deadline of his own order says «вы», not his name (a head's day, D-245) */
+  meId?: string | null;
   /** today's meetings without the one «Сейчас» shows (`agendaOf`) */
   events: readonly CalendarEvent[];
   /** the director's open tasks due today, the earliest first */
@@ -133,7 +136,7 @@ export function DayAgenda({
                 >
                   <span className="day-time-top">
                     <Person id={task.assignee_id} name={who || "?"} size={20} />
-                    <span className="truncate">{shortName(who) || "Без исполнителя"}</span>
+                    <span className="truncate">{meId && task.assignee_id === meId ? "вы" : shortName(who) || "Без исполнителя"}</span>
                   </span>
                   <span className="day-time-title" title={task.title}>
                     {task.title}

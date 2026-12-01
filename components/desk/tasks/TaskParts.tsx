@@ -30,6 +30,7 @@ import { delegatedAtOf, delegatedPath, handoffSteps, type HandoffStep } from "@/
 import { closedAtOf, stepsOf, timeLeft, type Step } from "@/lib/tasks/overview";
 import type { DeliveryRow } from "@/lib/tasks/receipts";
 import type { Me, TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
+import { bossText } from "@/lib/tasks/issued";
 import { deadlineLabel, TEXT } from "@/lib/tasks/status-text";
 
 import { deliveryLine, handInVerdict, keyOfAction, stageOf, type Line } from "@/lib/desk/tasks";
@@ -523,7 +524,8 @@ export function TaskWaits({ desk, now, onWords }: { desk: DeskTask; now: Date; o
       ) : null}
       {task.status === "revoked" ? (
         <Callout tone="muted" icon={<Undo2 size={16} />}>
-          <span className="text-text">{task.passed_to ? passedWord(task.passed?.full_name) : TEXT.revoked}</span>
+          {/* «Отозвано руководителем» on a department's task — the words of who runs it (D-222, `bossText`) */}
+          <span className="text-text">{task.passed_to ? passedWord(task.passed?.full_name) : bossText(TEXT.revoked, task)}</span>
         </Callout>
       ) : null}
       {/* the panel's «Напомнить» does not say it was pressed: this line does, so it is not pressed twice */}
@@ -546,11 +548,13 @@ export function TaskWaits({ desk, now, onWords }: { desk: DeskTask; now: Date; o
 
 /**
  * What the task is about, under the buttons (D-203): the details, the director's own recording
- * and the words it was heard as — «Ваши слова»: on the desk the director reads his own panel.
+ * and the words it was heard as — «Ваши слова» to the one who said them; anybody else (a head reading
+ * the director's order to his person, D-229) reads «Что сказал директор», by who runs the task (D-245).
  */
 export function TaskAbout({ desk }: { desk: DeskTask }) {
   const task = desk.task as TaskWithPeople;
   const heard = task.source_transcript && task.source_transcript.trim() !== task.title.trim() ? task.source_transcript : null;
+  const whose = task.author_id === desk.meId ? "Ваши слова" : bossText(TEXT.transcriptSpoiler, task);
   if (!task.body && !task.source_audio_path && !heard) return null;
   return (
     <div className="tasks-about" data-testid="desk-task-about">
@@ -563,7 +567,7 @@ export function TaskAbout({ desk }: { desk: DeskTask }) {
       {heard ? (
         <details className="tasks-transcript group mt-2">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] leading-5 text-muted hover:text-text [&::-webkit-details-marker]:hidden">
-            Ваши слова
+            {whose}
             <ChevronDown aria-hidden size={14} className="desk-chevron" />
           </summary>
           <blockquote className="-ml-3 mt-1 border-l-2 border-border pl-2.5 text-[13px] leading-5 text-muted">«{heard}»</blockquote>

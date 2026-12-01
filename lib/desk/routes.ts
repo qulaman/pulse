@@ -16,12 +16,12 @@ export function isDeskRole(role: Role | undefined): role is DeskRole {
 
 /**
  * The desk's home of each role: the director's day at a glance (D-154), the secretary's «Секретарь»
- * with her queue, the head's «Задачи» — his own orders and his department's (D-229).
+ * with her queue, the head's own «Сегодня» — his branch's day as the director's is the company's (D-245).
  */
 export const DESK_HOME: Record<DeskRole, string> = {
   director: "/desk/today",
   secretary: "/desk/errands",
-  manager: "/desk/tasks",
+  manager: "/desk/today",
 };
 
 export function deskHomeFor(role: Role | undefined): string {
@@ -81,12 +81,15 @@ export const DESK_NAV: Record<DeskRole, DeskNavItem[]> = {
     { href: "/desk/ether", label: "Эфир", group: "air", key: "A" },
     { href: "/desk/settings", label: "Настройки", group: "setup", key: "H" },
   ],
-  // a head (D-229): his orders and his department's, his branch and its daily reports (Q6b) — no
-  // other part of the director's desk
+  // a head (D-229, D-245): his branch's day, his orders and his department's, his branch and its
+  // daily reports (Q6b), his meetings and the deadlines he runs — read only; no other part of the
+  // director's desk. The letters are the director's for the same sections
   manager: [
+    { href: "/desk/today", label: "Сегодня", group: "work", key: "S" },
     { href: "/desk/tasks", label: "Задачи", group: "work", badge: "tasks", key: "T" },
     { href: "/desk/team", label: "Команда", group: "people", key: "K" },
     { href: "/desk/reports", label: "Отчёты", group: "people", key: "O" },
+    { href: "/desk/calendar", label: "Календарь", group: "plans", badge: "calendar", key: "C" },
   ],
 };
 
@@ -137,11 +140,14 @@ export function deskDevToolsOpen(role: Role | undefined, devTools: boolean): boo
 
 /**
  * What a head opens on the desk (D-229) — by a list of what he may, not of what he may not: a new
- * section of the director's is closed to him until it is named here. «Команда» is his branch; a new
- * person is the director's and the secretary's to add. «Отчёты» — the daily reports of his branch,
- * read and reminded, never marked (Q6b).
+ * section of the director's is closed to him until it is named here. «Сегодня» — his own, his
+ * branch's day (D-245); «Команда» is his branch; a new person is the director's and the secretary's
+ * to add. «Отчёты» — the daily reports of his branch, read and reminded, never marked (Q6b).
+ * «Календарь» — his meetings and the deadlines he runs, read only (D-245). «Эфир» has no place in his
+ * navigation: his day's «Эфир» card leads there, to read and answer «Ознакомился» as the secretary does
+ * (only the director writes, RLS).
  */
-const HEAD_OPEN = ["/desk/tasks", "/desk/team", "/desk/reports", DESK_PROFILE];
+const HEAD_OPEN = ["/desk/today", "/desk/tasks", "/desk/team", "/desk/reports", "/desk/calendar", "/desk/ether", DESK_PROFILE];
 const HEAD_CLOSED = ["/desk/team/new"];
 
 /** May this role see this desk screen; `/desk` itself is everybody's (it only leads home). */
@@ -260,18 +266,24 @@ export function deskRouteFor(pathname: string, search: string, role: Role | unde
 }
 
 /**
- * A head's phone addresses on the desk (D-229): his Лента and «Дела» are «Задачи» (the part of
- * «Дела» he was on — `?view=` — goes along), a task opens in its panel, his people in «Команда»,
- * his branch's reports in «Отчёты» (Q6b; his own report `/report` stays the phone's), the profile;
- * everything else of his phone has no desk screen and opens as it is.
+ * A head's phone addresses on the desk (D-229): his Лента — his home — is «Сегодня» (D-245), «Дела»
+ * are «Задачи» (the part of «Дела» he was on — `?view=` — goes along), a task opens in its panel,
+ * his people in «Команда», his branch's reports in «Отчёты» (Q6b; his own report `/report` stays the
+ * phone's), a meeting in «Календарь», the profile; everything else of his phone has no desk screen
+ * and opens as it is.
  */
+const HEAD_TASKS = "/desk/tasks";
+
 function headRouteFor(pathname: string, search: string): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   switch (path) {
     case "/feed":
       return DESK_HOME.manager;
     case "/tasks":
-      return withQuery(DESK_HOME.manager, keep(search, ["view"]));
+      return withQuery(HEAD_TASKS, keep(search, ["view"]));
+    case "/calendar":
+      // a meeting's push carries `?e=<event>`; the desk calendar opens it (D-245)
+      return withQuery("/desk/calendar", keep(search, ["e"]));
     case "/people":
       return "/desk/team";
     case "/reports":
@@ -281,7 +293,7 @@ function headRouteFor(pathname: string, search: string): string | null {
       return DESK_PROFILE;
   }
   let match = new RegExp(`^/tasks/${ID}$`).exec(path);
-  if (match) return withQuery(DESK_HOME.manager, new URLSearchParams({ id: match[1] }));
+  if (match) return withQuery(HEAD_TASKS, new URLSearchParams({ id: match[1] }));
   match = new RegExp(`^/people/${ID}/edit$`).exec(path);
   if (match) return withQuery(`/desk/team/${match[1]}`, new URLSearchParams({ edit: "1" }));
   match = new RegExp(`^/people/${ID}$`).exec(path);

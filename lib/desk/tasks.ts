@@ -22,7 +22,7 @@ import {
   type Section,
 } from "@/lib/tasks/overview";
 import { receiptLine, type DeliveryRow } from "@/lib/tasks/receipts";
-import { isOverdue, pluralRu, wordText, type TaskStatus } from "@/lib/tasks/status-text";
+import { isOverdue, pluralRu, TEXT, wordText, type TaskStatus } from "@/lib/tasks/status-text";
 import { toneOf, type Tone } from "@/lib/tasks/tone";
 
 /**
@@ -135,6 +135,25 @@ export const STATUS_FILTERS: readonly StatusFilter[] = ["sent", "accepted", "rew
  * One word per status on the desk, the director's: the phone's `STATUS_LABEL` speaks to the
  * employee too («На проверке у директора»), and three words for one status read as three states.
  */
+const ROW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The tasks whose push receipts «Доставка» reads: not accepted yet, and already rows of the database —
+ * a task just given stands on screen under a temporary id (`pending:<request>:0`) until the server
+ * answers; sent in `task_id=in.(…)` it would fail the whole read (400).
+ */
+export function receiptIds(tasks: readonly { id: string; status: TaskStatus }[]): string[] {
+  return tasks.filter((task) => task.status === "sent" && ROW_ID.test(task.id)).map((task) => task.id);
+}
+
+/**
+ * The question of «Отозвать» (D-128): the task stays in history, and «Стереть без следа — «Удалить»»
+ * is said only to whom «Удалить» is given — not a head of a department (D-229, D-245).
+ */
+export function revokeQuestion(canRemove: boolean): string {
+  return canRemove ? TEXT.revokeConfirm : TEXT.revokeConfirm.replace(/\.\s*Стереть без следа — «Удалить»\s*$/, "");
+}
+
 export const DESK_STATUS_LABEL: Record<TaskStatus, string> = {
   scheduled: "Отложена",
   sent: "Не принята",

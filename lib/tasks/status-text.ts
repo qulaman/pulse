@@ -157,6 +157,14 @@ export function subtaskOpenWords(doer: string | null | undefined): string {
 }
 
 /**
+ * The question of «Отозвать» (D-128): «Стереть без следа — «Удалить»» is said only to whom «Удалить» is
+ * given — the director, not a head of a department (D-222).
+ */
+export function revokeWords(canRemove: boolean): string {
+  return canRemove ? TEXT.revokeConfirm : TEXT.revokeConfirm.replace(/\.\s*Стереть без следа — «Удалить»\s*$/, "");
+}
+
+/**
  * «Удалить» in words: the task goes without a trace; with work passed down the subtask goes with it
  * all the way down (`delete_task`) — said by the name of who does it (D-223).
  */

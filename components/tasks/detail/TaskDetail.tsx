@@ -26,6 +26,7 @@ import { usePushHealth } from "@/lib/push/health-query";
 import { noPushIds } from "@/lib/tasks/attention";
 import { firstMoveOf, type DeskAction } from "@/lib/tasks/reasons";
 import { BUTTON } from "@/lib/tasks/status-text";
+import { closedThreadNote } from "@/lib/tasks/thread";
 
 import { TaskAbout } from "./TaskAbout";
 import { TaskStatusCard } from "./TaskStatusCard";
@@ -203,8 +204,9 @@ export function TaskDetail({
         userId={me.userId}
         actions={actions}
         isDirector={runs}
-        // taken back: nobody is on the other end of this thread any more (D-142)
-        closedNote={task.status === "revoked" ? "Задача отозвана — переписка закрыта" : null}
+        // taken back or passed on: nobody is on the other end of this thread any more (D-142, D-226)
+        closedNote={closedThreadNote(task)}
+        boss={task}
       />
 
       {runs ? director.sheets : employee.sheets}

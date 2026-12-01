@@ -1,6 +1,6 @@
 import { guardDesk } from "@/lib/desk/guard";
 
-/** «Сегодня» — the director's: the server turns any other role home before the section is drawn (D-229). */
+/** «Сегодня» — the director's and a head's own (D-245): the server turns any other role home before the section is drawn (D-229). */
 export default async function Layout({ children }: { children: React.ReactNode }) {
   await guardDesk("/desk/today");
   return children;

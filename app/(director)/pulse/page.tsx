@@ -80,6 +80,7 @@ import { useIngestStore, type IngestError } from "@/lib/store/ingest";
 import { isDepartmentTask } from "@/lib/tasks/department";
 import { fromName } from "@/lib/tasks/issued";
 import { useTaskActions } from "@/lib/tasks/mutations";
+import { useBossWords } from "@/lib/tasks/department-queries";
 import { useMe, useOwnBoard } from "@/lib/tasks/queries";
 import { firstNameOf } from "@/lib/text/normalize";
 import { useComeback } from "@/lib/useComeback";
@@ -286,9 +287,15 @@ export default function PulsePage() {
   const [wakeKey, setWakeKey] = useState(0);
   // the thread opens over the board; Пульс underneath is never unmounted, so the deck,
   // the balls and the mascot are where they were when the sheet closes (D-64 §5)
-  const [thread, setThread] = useState<{ id: string; title: string } | null>(null);
-  const openThread = useCallback((task: BoardTask) => setThread({ id: task.id, title: task.title }), []);
+  // with whose department it is and who holds it: a department's status lines name its head (D-222)
+  const [thread, setThread] = useState<{ id: string; title: string; department_id: string | null; assignee_id: string } | null>(null);
+  const openThread = useCallback(
+    (task: BoardTask) => setThread({ id: task.id, title: task.title, department_id: task.department_id, assignee_id: task.assignee_id }),
+    [],
+  );
   const closeThread = useCallback(() => setThread(null), []);
+  // which head runs a department's task, for those lines: the tree the director's board reads already
+  useBossWords(thread?.department_id != null);
 
   // every open task on the ball (in work included), coloured by the worst of them; messages are counted apart
   const taskCount = counts.overdue + counts.declined + counts.review + counts.work;
@@ -1100,6 +1107,7 @@ export default function PulsePage() {
         userId={meId || undefined}
         actions={actions}
         isDirector
+        boss={thread}
       />
     </HomeStage>
   );

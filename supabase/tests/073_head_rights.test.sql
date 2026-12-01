@@ -189,7 +189,7 @@ select is(
 select is(
   (select array_agg(m.type::text || ':' || m.content order by m.seq) from task_messages m
     where m.task_id = (select (r->>'new_task_id')::uuid from r073 where k = 't1')),
-  array['system:Передана от Марат', 'text:Срочно, пожалуйста'],
+  array['system:Передал Марат', 'text:Срочно, пожалуйста'],
   'the copy reads who passed it, and his word'
 );
 select is(

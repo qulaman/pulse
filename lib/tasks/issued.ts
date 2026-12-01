@@ -209,7 +209,8 @@ export function directorBylineParts(
   if (delegate) return { before: null, holder, after: `· делает ${shortName(delegate.assignee?.full_name) || "сотрудник"}` };
   if (isDepartmentTask(task)) {
     const head = shortName(task.author?.full_name);
-    if (!head || (groupHead && head === groupHead)) return null;
+    // the reader's own order on his «Отдел» names its holder only, as the director's own do (D-222)
+    if (!head || (groupHead && head === groupHead) || (readerId && task.author_id === readerId)) return null;
     return { before: `${head} →`, holder, after: null };
   }
   const giver = readerId && task.author_id && task.author_id !== readerId ? shortName(task.author?.full_name) : "";

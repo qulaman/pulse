@@ -105,12 +105,15 @@ export function DayEther({
   now,
   onAnnounce,
   index,
+  allWords = "ознакомились все",
 }: {
   pin: DayPin | null;
   /** today's other announcements, waiting or gone */
   more: number;
-  /** the people working now; not read yet — the count alone, never «3 из 0» */
+  /** the people working now; not read yet — the count alone, never «3 из 0». A head's — his branch (D-245) */
   team: readonly TeamPerson[] | null;
+  /** everybody counted has read it: a head's card says «в отделе ознакомились все» (D-245) */
+  allWords?: string;
   director: boolean;
   loading: boolean;
   /** the block's failure or staleness, said by the screen */
@@ -141,7 +144,7 @@ export function DayEther({
         ) : null}
       </Head>
       {note}
-      {loading ? <RowsBone rows={2} height={34} /> : <Pinned pin={pin} team={team} now={now} />}
+      {loading ? <RowsBone rows={2} height={34} /> : <Pinned pin={pin} team={team} now={now} allWords={allWords} />}
       {more > 0 && !loading ? (
         <Link href="/desk/ether" prefetch={false} className="day-more desk-focus" data-testid="home-ether-more">
           ещё {more} {pluralRu(more, ["объявление", "объявления", "объявлений"])} сегодня
@@ -156,7 +159,7 @@ export function DayEther({
  * Mounted once the announcements are in: what stands then is the first paint and stays still; an
  * announcement that comes later unfolds, a new one in its place lights once.
  */
-function Pinned({ pin, team, now }: { pin: DayPin | null; team: readonly TeamPerson[] | null; now: Date }) {
+function Pinned({ pin, team, now, allWords }: { pin: DayPin | null; team: readonly TeamPerson[] | null; now: Date; allWords: string }) {
   const fresh = useArrivals(useMemo(() => (pin ? [pin.item.id] : []), [pin]));
 
   const reach = pin && team ? reachOf(pin.item.acks, team) : null;
@@ -193,7 +196,7 @@ function Pinned({ pin, team, now }: { pin: DayPin | null; team: readonly TeamPer
                     уйдёт {humanAqtobe(new Date(pin.until), now)}
                   </span>
                 ) : all ? (
-                  <span className="day-air-all">ознакомились все</span>
+                  <span className="day-air-all">{allWords}</span>
                 ) : of ? (
                   <span className="nums">
                     ознакомились {seen} из {of}

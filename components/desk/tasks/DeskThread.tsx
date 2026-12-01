@@ -23,7 +23,7 @@ import type { TaskActions } from "@/lib/tasks/mutations";
 import { fetchEarlierMessages, isPendingMessage, prependMessages, THREAD_PAGE, type Me, type TaskMessage } from "@/lib/tasks/queries";
 import { receiptLine, useThreadReceipt } from "@/lib/tasks/receipts";
 import { TEXT, type TaskStatus } from "@/lib/tasks/status-text";
-import { dayLabel, messageState, startsNewDay, withoutPassedRevoke } from "@/lib/tasks/thread";
+import { dayLabel, messageState, startsNewDay, systemWords, withoutPassedRevoke } from "@/lib/tasks/thread";
 import { fitHeight } from "@/lib/ui/fitHeight";
 import { useUpdateHold } from "@/lib/update/client";
 
@@ -72,7 +72,8 @@ function keptHere(message: TaskMessage): boolean {
 /** «Принята · 14:41» — a line of the order's own history in the same feed (D-64 §4). */
 function HistoryLine({ message }: { message: TaskMessage }) {
   const status = messageFlags(message).newStatus as TaskStatus | null;
-  const label = message.type === "system" ? (message.content ?? "Изменение") : status ? (DESK_STATUS_LABEL[status] ?? status) : "Статус изменён";
+  // «Передал Глеб» — a name with no case to decline; the old rows said «Передана от Глеб» (D-226, `systemWords`)
+  const label = message.type === "system" ? systemWords(message.content) : status ? (DESK_STATUS_LABEL[status] ?? status) : "Статус изменён";
   const Mark = (status && EVENT_ICON[status]) || CircleDot;
   return (
     <p className="tasks-event flex items-baseline gap-2 py-1 text-[12px] leading-4 text-muted" data-testid="system-row" data-status={status ?? undefined}>

@@ -6,6 +6,8 @@ import {
   delegateWords,
   departmentFolded,
   departmentGroups,
+  doerWords,
+  parentWords,
   departmentKey,
   departmentLine,
   departmentsReached,
@@ -157,6 +159,15 @@ describe("a department's line", () => {
     expect(departmentLine(store, DEPTS, null, none).rest).toBe("Без руководителя · нет открытых задач");
   });
 
+  it("counts his order a head passed down by the one who does it: «не принята» until he takes it (D-194, D-245)", () => {
+    const none = { department_id: "store", open: 0, in_work: 0, waiting: 0, overdue: 0, stale: 0, direct_open: 0, direct_in_work: 0, direct_waiting: 0 };
+    const order = task("order", null, { assignee_id: "bekzat", status: "accepted" });
+    const untaken = laneByDepartment([order], placeOf, new Map([["order", { status: "sent" as const }]]));
+    expect(departmentLine(store, DEPTS, null, none, untaken.get("store")).rest).toBe("Без руководителя · 1 не принята · от вас");
+    const taken = laneByDepartment([order], placeOf, new Map([["order", { status: "accepted" as const }]]));
+    expect(departmentLine(store, DEPTS, null, none, taken.get("store")).rest).toBe("Без руководителя · 1 в работе · от вас");
+  });
+
   it("is red only while something there is late", () => {
     expect(departmentTone({ overdue: 1 })).toBe("danger");
     expect(departmentTone({ overdue: 0 })).toBe("muted");
@@ -248,3 +259,22 @@ describe("many rows of several departments", () => {
   });
 });
 
+
+describe("who does a task passed down (D-223, D-245)", () => {
+  it("names the person, and says so while he has not taken it", () => {
+    expect(doerWords(null)).toBeNull();
+    expect(doerWords({ status: "sent", assignee: { full_name: "Бекзат Алиев" } })).toBe("делает Бекзат · ещё не принял");
+    expect(doerWords({ status: "accepted", assignee: { full_name: "Бекзат Алиев" } })).toBe("делает Бекзат");
+    expect(doerWords({ status: "accepted", assignee: null })).toBe("делает сотрудник");
+  });
+});
+
+describe("whose the task a subtask came from is (D-223, live pass 2026-12-01)", () => {
+  it("the director's — only his lane's order; a head's — a department's task or a subtask; unknown — «Поручение выше»", () => {
+    expect(parentWords({ department_id: null, delegated_from: null })).toBe("Задача директора");
+    expect(parentWords({ department_id: "sales", delegated_from: null })).toBe("Задача руководителя");
+    expect(parentWords({ department_id: "sales", delegated_from: "order" })).toBe("Задача руководителя");
+    expect(parentWords(null)).toBe("Поручение выше");
+    expect(parentWords(undefined)).toBe("Поручение выше");
+  });
+});

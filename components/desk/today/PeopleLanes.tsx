@@ -19,6 +19,7 @@ export function PeopleLanes<P extends OrgPerson, R extends { id: string }>({
   tiles,
   chosenId,
   card,
+  meId = null,
 }: {
   lanes: readonly CrewLane<P, R>[];
   /** the block's own grid of circles for a lane's people */
@@ -26,6 +27,8 @@ export function PeopleLanes<P extends OrgPerson, R extends { id: string }>({
   chosenId: string | null;
   /** the chosen person's card, already in its frame; null — none open */
   card: ReactNode;
+  /** who looks: a head's own department says «вы» in its head's place (D-245) */
+  meId?: string | null;
 }) {
   // a department at the top with its groups: one section, a rule between sections
   const sections: CrewLane<P, R>[][] = [];
@@ -44,7 +47,7 @@ export function PeopleLanes<P extends OrgPerson, R extends { id: string }>({
           <section key={top.top} className="day-crew-dept" aria-label={top.department ? `Отдел ${top.title}` : top.title} data-testid="today-dept" data-department={top.key}>
             {section.map((lane) => (
               <Fragment key={lane.key}>
-                <Lane lane={lane} tiles={tiles} />
+                <Lane lane={lane} tiles={tiles} meId={meId} />
                 {card && holder === lane.key ? card : null}
               </Fragment>
             ))}
@@ -57,7 +60,7 @@ export function PeopleLanes<P extends OrgPerson, R extends { id: string }>({
   );
 }
 
-function Lane<P extends OrgPerson, R extends { id: string }>({ lane, tiles }: { lane: CrewLane<P, R>; tiles: (rows: readonly R[]) => ReactNode }) {
+function Lane<P extends OrgPerson, R extends { id: string }>({ lane, tiles, meId }: { lane: CrewLane<P, R>; tiles: (rows: readonly R[]) => ReactNode; meId: string | null }) {
   const facts = laneFacts(lane);
   // each piece whole: the line breaks between them, never inside «2 просрочки»
   const parts = [
@@ -80,7 +83,7 @@ function Lane<P extends OrgPerson, R extends { id: string }>({ lane, tiles }: { 
         {lane.department ? (
           lane.head ? (
             <p className="day-crew-who" title={`${lane.head.full_name} · руководитель`} data-testid="today-lane-head">
-              {lane.head.full_name}
+              {lane.head.id === meId ? "Руководитель — вы" : lane.head.full_name}
             </p>
           ) : (
             <p className="day-crew-who" data-vacant="" data-testid="today-lane-vacant">

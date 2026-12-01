@@ -13,10 +13,10 @@ import { usePassedReactions, useReactionPrices, useTaskReactions } from "@/lib/p
 import { usePointsEnabled } from "@/lib/points/queries";
 import type { BoardTask } from "@/lib/pulse/board";
 import { canDelegate } from "@/lib/tasks/department";
-import type { Delegate } from "@/lib/tasks/issued";
+import { useDepartmentsKey, type Delegate } from "@/lib/tasks/issued";
 import { compareTasks } from "@/lib/tasks/grouping";
 import type { TaskActions } from "@/lib/tasks/mutations";
-import { closedSections, employeeScreen, employeeTabOf, workingSections, type EmployeeTab, type Section } from "@/lib/tasks/overview";
+import { closedSections, employeeScreen, employeeTabOf, reviewTitleOf, workingSections, type EmployeeTab, type Section } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue } from "@/lib/tasks/status-text";
 
@@ -25,6 +25,7 @@ import { EmployeeTaskCard } from "./EmployeeTaskCard";
 import { StatusScreen } from "./StatusScreen";
 import { TabColumnBox, Tabs } from "./Tabs";
 import { TaskColumn, useAccordion, useRevealOpen } from "./TaskList";
+import { useFirstLook } from "./useFirstLook";
 import { useEmployeeControls } from "./useEmployeeControls";
 import { dateLineRu } from "@/lib/ai/time";
 
@@ -66,6 +67,7 @@ export function EmployeeTasksView({
   switcher,
   head,
   passer = false,
+  fresh = true,
 }: {
   meId: string;
   companyId: string;
@@ -86,6 +88,8 @@ export function EmployeeTasksView({
   head?: { branch: ReadonlySet<string>; delegates: ReadonlyMap<string, Delegate> };
   /** The reader is a manager: «Не могу → Это не ко мне» hands the order over himself (D-226). */
   passer?: boolean;
+  /** The list has been read from the server since the screen opened: the first look is decided on it (D-173); absent — it is. */
+  fresh?: boolean;
 }) {
   // the director's reactions (D-133): a gold outline and a badge on the card
   const reactions = useTaskReactions();
@@ -95,7 +99,10 @@ export function EmployeeTasksView({
   const pointsEnabled = usePointsEnabled().data === true;
 
   const rows = useMemo(() => new Map(board.map((row) => [row.id, row] as [string, BoardTask])), [board]);
-  const screen = useMemo(() => employeeScreen(all, now), [all, now]);
+  // the words of who checks the work handed in turn once the company's departments are known (D-222)
+  const bossKey = useDepartmentsKey();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey: the departments behind the words
+  const screen = useMemo(() => employeeScreen(all, now), [all, now, bossKey]);
 
   const piles = useMemo(() => {
     const byTab: Record<EmployeeTab, TaskWithPeople[]> = { new: [], working: [], closed: [] };
@@ -110,7 +117,8 @@ export function EmployeeTasksView({
   );
 
   // the first look opens on what waits for «Принял»; after that the tab is theirs
-  const [tab, setTab] = useState<EmployeeTab>(() => (piles.new.length > 0 ? "new" : "working"));
+  // — decided again by the first fresh read, while the person has not picked a tab (D-127 copy)
+  const [tab, setTab] = useFirstLook<EmployeeTab>(piles.new.length > 0 ? "new" : "working", fresh);
   // until the person picks a tab, «В работе» opens its most urgent card by itself (D-173)
   const [firstLook, setFirstLook] = useState(true);
   const current = tab;
@@ -121,9 +129,11 @@ export function EmployeeTasksView({
 
   const sections: Section<TaskWithPeople>[] = useMemo(() => {
     if (current === "new") return piles.new.length ? [{ key: "new", title: "", tone: "warn", tasks: [...piles.new].sort(compareTasks) }] : [];
-    if (current === "working") return workingSections(piles.working, now);
+    // who checks the work handed in: the director, or a department's head (D-222)
+    if (current === "working") return workingSections(piles.working, now, { reviewTitle: reviewTitleOf(piles.working.filter((task) => task.status === "pending_review")) });
     return closedSections(piles.closed, now);
-  }, [current, piles, now]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey: the departments behind «На проверке у …»
+  }, [current, piles, now, bossKey]);
 
   const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
   // «В работе» leads with the late, then the nearest; handed-in work at its foot is not the person's move

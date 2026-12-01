@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { userSupabase, withAuth } from "@/lib/api/handler";
 import { apiError, apiOk, NO_ACCESS, rpcFailure, rpcResult } from "@/lib/api/respond";
-import { openTasksRefusal, type DepartmentOpen } from "@/lib/people/org";
+import { departmentBranch, headedBy, openTasksRefusal, type DepartmentOpen } from "@/lib/people/org";
 import { createServiceSupabase } from "@/lib/supabase/service";
 import { fromDirectorLane } from "@/lib/tasks/department";
 
@@ -53,11 +53,43 @@ async function openTasksOf(departmentId: string, companyId: string): Promise<Dep
 }
 
 /**
- * A department deleted (D-221): its people stay without a department — they answer to the director
- * — and the departments under it go to its parent. Refused while a task of the department is still
- * open: that work has a head to answer to; the refusal says how many and, by the caller's role,
- * what to do. A head of a department deletes a group under their own (D-229) — never their own
- * department; the SQL decides.
+ * May this caller ask about this department: one of the caller's company; a head — only a group of
+ * his own tree (D-229), the departments he may delete. Read under the service role, filtered by the
+ * company (principle 6).
+ */
+async function mayAsk(departmentId: string, companyId: string, userId: string, role: string): Promise<boolean> {
+  const { data, error } = await createServiceSupabase().from("departments").select("*").eq("company_id", companyId);
+  if (error) throw new Error(`departments read failed: ${error.message}`);
+  const departments = data ?? [];
+  if (!departments.some((d) => d.id === departmentId)) return false;
+  if (role !== "manager") return true;
+  const own = headedBy(userId, departments);
+  return Boolean(own) && own?.id !== departmentId && departmentBranch(own!.id, departments).has(departmentId);
+}
+
+/**
+ * What keeps a department from going, asked when «Удалить отдел» opens (live finding 8): the same
+ * counts and words as the refusal, before the press — numbers only, by the caller's company and
+ * reach. `open: null` — the count did not come; the delete still asks the database itself.
+ */
+export const GET = withAuth(
+  ["director", "secretary", "manager"],
+  async ({ params, profile }) => {
+    if (!(await mayAsk(params.id, profile.companyId, profile.userId, profile.role))) return apiError(404, "department_not_found", "Отдел не найден");
+    const open = await openTasksOf(params.id, profile.companyId);
+    return apiOk({ open, words: open && open.total > 0 ? openTasksRefusal(profile.role, open) : null });
+  },
+  undefined,
+  { id: { code: "department_not_found", message: "Отдел не найден" } },
+);
+
+/**
+ * A department deleted (D-221): the departments under it go to its parent, and its people with
+ * them when it has one (a group: one step up, whoever deletes it); a top department's people stay
+ * without one — they answer to the director (live finding 19). Refused while a task of the
+ * department is still open: that work has a head to answer to; the refusal says how many and, by
+ * the caller's role, what to do. A head of a department deletes a group under their own (D-229) —
+ * never their own department; the SQL decides.
  */
 export const DELETE = withAuth<z.infer<typeof BodySchema>>(
   ["director", "secretary", "manager"],

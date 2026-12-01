@@ -4,6 +4,8 @@ import { shortName } from "@/lib/people/names";
 import { attentionOf, isStaleUnaccepted, type AttentionVerdict } from "./attention";
 import { REASON_ORDER, reasonOf, type DeskReason } from "./reasons";
 import { compareTasks, groupTasks, mostUrgent, nearestDeadline, type Bucket, type Groupable } from "./grouping";
+import { doerStatus } from "./department";
+import { runnerOf } from "./issued";
 import { awaitsMyMove } from "./my-move";
 import { isOverdue, pluralRu, SHORT_STATUS, type TaskStatus } from "./status-text";
 import type { BarTone, Tone } from "./tone";
@@ -28,7 +30,25 @@ export type ListTask = Groupable & {
   scheduled_send_at: string | null;
   /** D-128: a reassigned task knows who took over; its end is «передана», not «отозвана» */
   passed_to?: string | null;
+  /** D-222: a department's task is handed in to its head, not the director */
+  department_id?: string | null;
 };
+
+/**
+ * Who checks the work handed in, said over several tasks (D-222): «у директора» when the director runs
+ * every one, «у руководителя» when heads run every one, nothing of who when they are mixed.
+ */
+export function reviewerOf(tasks: readonly { department_id?: string | null; assignee_id: string }[]): "director" | "head" | "mixed" {
+  if (tasks.length === 0) return "director";
+  const runners = new Set(tasks.map((task) => runnerOf({ department_id: task.department_id ?? null, assignee_id: task.assignee_id })));
+  return runners.size > 1 ? "mixed" : runners.has("head") ? "head" : "director";
+}
+
+/** «На проверке у директора» / «… у руководителя» / «На проверке» — the section of the work handed in. */
+export function reviewTitleOf(tasks: readonly { department_id?: string | null; assignee_id: string }[]): string {
+  const who = reviewerOf(tasks);
+  return who === "head" ? "На проверке у руководителя" : who === "mixed" ? "На проверке" : "На проверке у директора";
+}
 
 /* -------------------------------------------------------------------------- */
 /* Tabs                                                                        */
@@ -165,6 +185,29 @@ export function workingSections<T extends Groupable & { scheduled_send_at?: stri
   return sections;
 }
 
+/**
+ * The tab of the first look (D-173). It may be built on the phone's copy of the list (D-127) or a
+ * list cached before — a new order would then open on an empty «В работе». The first fresh read
+ * decides it again, once, while the person has not picked a tab himself; a tap makes it his for good.
+ * `settled` — a fresh read has decided it.
+ */
+export type FirstLook<T> = { tab: T; touched: boolean; settled: boolean };
+
+export function firstLookOf<T>(tab: T, fresh: boolean): FirstLook<T> {
+  return { tab, touched: false, settled: fresh };
+}
+
+/** The read is fresh now: the first look as that read says it — unless the person has chosen, or it was decided already. */
+export function lookOnFreshRead<T>(look: FirstLook<T>, fresh: boolean, pick: T): FirstLook<T> {
+  if (!fresh || look.settled) return look;
+  return { ...look, tab: look.touched ? look.tab : pick, settled: true };
+}
+
+/** The person picked a tab (or a tap of theirs moved to one): from now on the tab is theirs. */
+export function lookChosen<T>(look: FirstLook<T>, tab: T): FirstLook<T> {
+  return { ...look, tab, touched: true };
+}
+
 /** When a closed task was closed: the stamp, or its last change for rows closed before it existed. */
 export function closedAtOf(task: { closed_at: string | null; updated_at: string }): string {
   return task.closed_at ?? task.updated_at;
@@ -233,6 +276,11 @@ export type StatusScreen = {
   /** Accepted in the last seven days, today included — the calm screen's second number. */
   closedWeek: number;
   /**
+   * The foot's words with no deadline to meet and nothing closed today; absent — «Сроков нет». The
+   * person's work handed in keeps its date on its card: «Ваших сроков нет — сданное ждёт проверки».
+   */
+  rest?: string;
+  /**
    * The director's verdict (lib/tasks/attention.ts): what needs him besides «Ждут вас» — an order
    * nobody has taken for half an hour, pushes that do not reach, a deadline within the hour. The
    * screen offers the move for `focus` (the loudest task). Absent on the employee's screen.
@@ -263,25 +311,47 @@ export function directorScreen<T extends ListTask>(
   tasks: readonly T[],
   reasons: ReadonlyMap<string, DeskReason>,
   now: Date = new Date(),
-  { noPush }: { noPush?: ReadonlySet<string> } = {},
+  {
+    noPush,
+    doers,
+    seen = [],
+  }: {
+    noPush?: ReadonlySet<string>;
+    /** the live subtask of each task passed down (`delegatesByParent`): the task is at its doer's stage (`doerStatus`, D-194) */
+    doers?: ReadonlyMap<string, { status: TaskStatus }>;
+    /**
+     * the open cards of the screen the reader neither runs nor is called by — the director's orders to a
+     * head's people, a group's work its own head decides (D-222, D-224): counted, never a reason, never an
+     * alarm — so the words never say «Открытых задач нет» over cards that stand there
+     */
+    seen?: readonly T[];
+  } = {},
 ): StatusScreen {
   let overdue = 0;
   let waiting = 0;
   let unseen = 0;
   let working = 0;
   let scheduled = 0;
+  // handed in or refused, and decided by somebody else (a group's own head, the one standing in, D-236)
+  let aside = 0;
   const byReason: Record<DeskReason, number> = { review: 0, time: 0, question: 0, declined: 0, overdue: 0 };
+  const count = (task: T) => {
+    const status = doers ? doerStatus(task, doers.get(task.id)) : task.status;
+    if (status === "scheduled") scheduled += 1;
+    else if (status === "sent") unseen += 1;
+    else if (status === "accepted" || status === "in_progress" || status === "rework") working += 1;
+    else if (status === "pending_review" || status === "declined") aside += 1;
+  };
   for (const task of tasks) {
     const reason = reasons.get(task.id) ?? null;
     if (reason) byReason[reason] += 1;
     if (reason === "overdue") overdue += 1;
     else if (reason) waiting += 1;
-    else if (task.status === "scheduled") scheduled += 1;
-    else if (task.status === "sent") unseen += 1;
-    else if (task.status === "accepted" || task.status === "in_progress" || task.status === "rework") working += 1;
+    else count(task);
   }
+  for (const task of seen) count(task);
   const yours = overdue + waiting;
-  const open = yours + unseen + working + scheduled;
+  const open = yours + unseen + working + scheduled + aside;
   // the bar fills only what is moving: taken work green, the director's move amber, late red; what
   // nobody has answered yet is a hollow segment — a bar of untaken orders reads empty, never full
   const segments: Segment[] = [
@@ -290,6 +360,7 @@ export function directorScreen<T extends ListTask>(
     { key: "working", label: "в работе", count: working, tone: "ok" as BarTone },
     { key: "unseen", label: pluralRu(unseen, ["не принята", "не приняты", "не приняты"]), count: unseen, tone: "wait" as BarTone },
     { key: "scheduled", label: pluralRu(scheduled, ["отложена", "отложены", "отложено"]), count: scheduled, tone: "muted" as BarTone },
+    { key: "aside", label: pluralRu(aside, ["на решении у другого", "на решении у других", "на решении у других"]), count: aside, tone: "wait" as BarTone },
   ].filter((segment) => segment.count > 0);
   const closedToday = closedTodayCount(tasks, now);
   const closedWeek = closedTodayCount(tasks, now, 7);
@@ -393,10 +464,14 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
   let late = 0;
   let working = 0;
   let review = 0;
+  const handedIn: T[] = [];
   for (const task of tasks) {
     if (task.status === "sent") fresh += 1;
     else if (task.status === "rework") rework += 1;
-    else if (task.status === "pending_review") review += 1;
+    else if (task.status === "pending_review") {
+      review += 1;
+      handedIn.push(task);
+    }
     else if (task.status === "accepted" || task.status === "in_progress") {
       if (awaitsMyMove(task, now)) late += 1;
       else working += 1;
@@ -417,7 +492,9 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
   const nearest: Nearest | null = urgent
     ? { id: urgent.task.id, title: urgent.task.title, who: "", at: urgent.task.deadline as string, late: urgent.late }
     : null;
-  const base = { segments, open, nearest, closedToday, closedWeek };
+  // the dates still on the cards are of work handed in: no longer the person's to meet, yet there (D-173)
+  const rest = !nearest && handedIn.some((task) => task.deadline) ? "Ваших сроков нет — сданное ждёт проверки" : undefined;
+  const base = { segments, open, nearest, closedToday, closedWeek, ...(rest ? { rest } : {}) };
 
   if (waiting > 0) {
     const parts: string[] = [];
@@ -444,7 +521,7 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
       tone: "ok",
       value: inWork,
       label: pluralRu(inWork, ["задача в работе", "задачи в работе", "задач в работе"]),
-      detail: review > 0 ? `из них ${review} на проверке у директора` : "",
+      detail: review > 0 ? `из них ${review} ${reviewTitleOf(handedIn).toLowerCase()}` : "",
     };
   }
   if (review > 0) {
@@ -455,7 +532,8 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
       tone: "muted",
       value: null,
       label: `${plural(review, ["задача", "задачи", "задач"])} на проверке`,
-      detail: "директор посмотрит и закроет",
+      // who checks it: the director, a department's head (D-222), or both of them
+      detail: { director: "директор посмотрит и закроет", head: "руководитель посмотрит и закроет", mixed: "посмотрят и закроют" }[reviewerOf(handedIn)],
     };
   }
   // the legend under the empty bar says what got closed today and this week

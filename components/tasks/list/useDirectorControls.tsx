@@ -311,6 +311,7 @@ export function useDirectorControls({
         why={words.why}
         before={ceilingOf(sheetTask)}
         flyTo={cardOf?.(sheetTask.id)}
+        canRemove={canRemove}
         onNeedsDeadline={(passTo, then) => {
           const taskId = sheetTask.id;
           // the picker leaves first, «Срок для …» slides in after it

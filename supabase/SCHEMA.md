@@ -4,7 +4,7 @@
 
 Зачем он нужен. Схема базы — результат всех миграций по порядку. Функция при каждой правке записывается целиком заново, поэтому одно имя встречается в нескольких файлах, а действует только последнее определение. Указатель говорит, где оно лежит. Перед правкой функции открой файл из столбца «Действует» и копируй тело оттуда, а не из первого найденного поиском.
 
-Миграций — 109, строк — 41772. Функций — 257, их определений — 501; устаревших тел — 21049 строк (50 % текста миграций).
+Миграций — 110, строк — 42326. Функций — 261, их определений — 508; устаревших тел — 21366 строк (50 % текста миграций).
 
 ## Функции
 
@@ -17,6 +17,9 @@
 | `auth_role` | `20261014180000_login_sessions.sql:40` | 2 |
 | `auth_session_live` | `20261014180000_login_sessions.sql:29` | 1 |
 | `award_points` | `20261103094500_rpc_guards.sql:354` | 3 |
+| `branch_day_events` | `20261204100000_head_desk.sql:181` | 1 |
+| `branch_push_reach` | `20261204100000_head_desk.sql:141` | 1 |
+| `branch_rating` | `20261204100000_head_desk.sql:55` | 1 |
 | `can_run_task` | `20261129110000_department_tasks.sql:104` | 1 |
 | `can_see_event` | `20260918150000_calendar_events.sql:89` | 1 |
 | `cancel_shop_order` | `20260917170000_shop_fixes.sql:132` | 2 |
@@ -44,7 +47,7 @@
 | `daily_reports_due_missed` | `20261103120000_daily_report_soft_start.sql:458` | 2 |
 | `deadline_reminders_due` | `20260926120000_task_lifecycle.sql:885` | 1 |
 | `delegate_task` | `20261203100000_department_people_work.sql:148` | 4 |
-| `delete_department` | `20261130100000_head_rights.sql:1071` | 3 |
+| `delete_department` | `20261204100000_head_desk.sql:221` | 4 |
 | `delete_event` | `20260923200000_calendar_edit_delete.sql:191` | 1 |
 | `delete_task` | `20261201100000_task_pairs.sql:754` | 2 |
 | `delivery_category` | `20261014120000_points_game.sql:783` | 3 |
@@ -85,6 +88,7 @@
 | `excuse_daily_report` | `20261118120000_daily_report_remind_excuse.sql:74` | 1 |
 | `extend_task_deadline` | `20261129110000_department_tasks.sql:981` | 4 |
 | `fn_rating` | `20261201110000_department_numbers.sql:399` | 5 |
+| `head_desk_branch_head` | `20261204100000_head_desk.sql:33` | 1 |
 | `ingest_batches_owner` | `20261130120000_closures.sql:323` | 1 |
 | `is_event_participant` | `20260918150000_calendar_events.sql:80` | 1 |
 | `issue_login_code` | `20261104130000_ops_console.sql:1510` | 2 |
@@ -163,7 +167,7 @@
 | `ops.take` | `20261104130000_ops_console.sql:159` | 1 |
 | `ops.task_json` | `20261104130000_ops_console.sql:312` | 1 |
 | `overdue_alerts_due` | `20261129120000_department_alerts.sql:482` | 3 |
-| `pass_task` | `20261130100000_head_rights.sql:359` | 1 |
+| `pass_task` | `20261204100000_head_desk.sql:317` | 2 |
 | `person_daily_reports` | `20261202120000_head_reports.sql:609` | 2 |
 | `point_transactions_hold_guard` | `20260917160000_shop.sql:80` | 1 |
 | `points_rule` | `20261014120000_points_game.sql:22` | 1 |
@@ -209,7 +213,7 @@
 | `task_crossed` | `20261201110000_department_numbers.sql:333` | 1 |
 | `task_echo` | `20261201110000_department_numbers.sql:352` | 3 |
 | `task_follows_parent` | `20261129110000_department_tasks.sql:176` | 1 |
-| `task_handover` | `20261201100000_task_pairs.sql:79` | 3 |
+| `task_handover` | `20261204100000_head_desk.sql:452` | 4 |
 | `task_of_my_company` | `20261124180000_tenant_guards_tail.sql:18` | 1 |
 | `task_owner` | `20261202100000_acting_head.sql:35` | 2 |
 | `task_question_answered` | `20261130100000_head_rights.sql:858` | 5 |

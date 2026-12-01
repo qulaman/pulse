@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { chordHref, DESK_NAV, deskAllows, deskDevToolsOpen, deskHomeFor, deskNavActive, deskRouteFor, isDeskRole, mayHaveDeskRoute } from "./routes";
 
 describe("deskHomeFor (D-153)", () => {
-  it("sends the director to his day, the secretary to the errands, a head to his tasks", () => {
+  it("sends the director to his day, the secretary to the errands, a head to his branch's day (D-245)", () => {
     expect(deskHomeFor("director")).toBe("/desk/today");
     expect(deskHomeFor("secretary")).toBe("/desk/errands");
-    expect(deskHomeFor("manager")).toBe("/desk/tasks");
+    expect(deskHomeFor("manager")).toBe("/desk/today");
   });
 
   it("gives the desk to the director, the secretary and a head — nobody else", () => {
@@ -116,8 +116,8 @@ describe("deskRouteFor — the secretary", () => {
 describe("deskRouteFor — the head of a department (D-229)", () => {
   const to = (path: string, search = "") => deskRouteFor(path, search, "manager");
 
-  it("takes his Лента and «Дела» to «Задачи», keeping the part of «Дела» he was on", () => {
-    expect(to("/feed")).toBe("/desk/tasks");
+  it("takes his Лента to his «Сегодня» (D-245) and «Дела» to «Задачи», keeping the part of «Дела» he was on", () => {
+    expect(to("/feed")).toBe("/desk/today");
     expect(to("/tasks")).toBe("/desk/tasks");
     expect(to("/tasks", "?view=department")).toBe("/desk/tasks?view=department");
     expect(to("/tasks/t9")).toBe("/desk/tasks?id=t9");
@@ -132,9 +132,14 @@ describe("deskRouteFor — the head of a department (D-229)", () => {
   });
 
   it("has no desk twin for the director's screens and his phone's other ones", () => {
-    for (const path of ["/pulse", "/sent", "/confirm", "/settings", "/lab", "/admin", "/secretary", "/calendar", "/notes", "/screen", "/rating", "/shop", "/ether", "/report"]) {
+    for (const path of ["/pulse", "/sent", "/confirm", "/settings", "/lab", "/admin", "/secretary", "/notes", "/screen", "/rating", "/shop", "/ether", "/report"]) {
       expect(to(path)).toBeNull();
     }
+  });
+
+  it("opens a meeting's push in his «Календарь» (D-245)", () => {
+    expect(to("/calendar")).toBe("/desk/calendar");
+    expect(to("/calendar", "?e=ev1&x=1")).toBe("/desk/calendar?e=ev1");
   });
 
   it("opens his branch's reports in «Отчёты», keeping the person and the day; «не проверены» is the director's (Q6b)", () => {
@@ -179,24 +184,25 @@ describe("deskAllows and the navigation", () => {
     expect(deskAllows("/desk/tasks", "employee")).toBe(false);
   });
 
-  it("lets the head of a department open his tasks, his team, his branch's reports and his profile — and nothing else (D-229, Q6b)", () => {
-    for (const path of ["/desk", "/desk/tasks", "/desk/tasks/", "/desk/team", "/desk/team/p1", "/desk/reports", "/desk/reports/", "/desk/profile"]) {
+  it("lets the head of a department open his day, his tasks, his team, his branch's reports, his calendar and his profile — and nothing else (D-229, Q6b, D-245)", () => {
+    // «Эфир» stands in no list of his: his day's card leads there, to read (D-245)
+    for (const path of ["/desk", "/desk/today", "/desk/tasks", "/desk/tasks/", "/desk/team", "/desk/team/p1", "/desk/reports", "/desk/reports/", "/desk/calendar", "/desk/ether", "/desk/profile"]) {
       expect(deskAllows(path, "manager")).toBe(true);
     }
     for (const path of [
-      "/desk/today",
+      "/desk/todayx",
+      "/desk/calendarx",
       "/desk/inbox",
       "/desk/team/new",
       "/desk/reportsx",
       "/desk/errands",
       "/desk/rating",
       "/desk/shop",
-      "/desk/calendar",
       "/desk/notes",
       "/desk/notes/b/1",
       "/desk/boards",
       "/desk/boards/1",
-      "/desk/ether",
+      "/desk/etherx",
       "/desk/screen",
       "/desk/settings",
       "/desk/settings/dictionary",
@@ -208,19 +214,24 @@ describe("deskAllows and the navigation", () => {
     ]) {
       expect(deskAllows(path, "manager")).toBe(false);
     }
-    expect(deskHomeFor("manager")).toBe("/desk/tasks");
+    expect(deskHomeFor("manager")).toBe("/desk/today");
     for (const item of DESK_NAV.manager) expect(deskAllows(item.href, "manager")).toBe(true);
-    expect(DESK_NAV.manager.map((item) => item.label)).toEqual(["Задачи", "Команда", "Отчёты"]);
+    expect(DESK_NAV.manager.map((item) => item.label)).toEqual(["Сегодня", "Задачи", "Команда", "Отчёты", "Календарь"]);
     expect(deskNavActive("/desk/team/p1", "manager")).toBe("/desk/team");
     expect(deskNavActive("/desk/reports", "manager")).toBe("/desk/reports");
+    expect(deskNavActive("/desk/today", "manager")).toBe("/desk/today");
+    expect(deskNavActive("/desk/calendar", "manager")).toBe("/desk/calendar");
   });
 
-  it("keys a head's letters to his sections only", () => {
+  it("keys a head's letters to his sections only — the director's letters for the same ones", () => {
+    expect(chordHref("KeyS", "manager")).toBe("/desk/today");
     expect(chordHref("KeyT", "manager")).toBe("/desk/tasks");
     expect(chordHref("KeyK", "manager")).toBe("/desk/team");
     expect(chordHref("KeyO", "manager")).toBe("/desk/reports");
+    expect(chordHref("KeyC", "manager")).toBe("/desk/calendar");
     expect(chordHref("KeyP", "manager")).toBe("/desk/profile");
-    for (const code of ["KeyS", "KeyI", "KeyZ", "KeyC", "KeyN", "KeyD", "KeyA", "KeyE", "KeyH", "KeyR", "KeyM"]) expect(chordHref(code, "manager")).toBeNull();
+    for (const code of ["KeyI", "KeyZ", "KeyN", "KeyD", "KeyA", "KeyE", "KeyH", "KeyR", "KeyM"]) expect(chordHref(code, "manager")).toBeNull();
+    for (const item of DESK_NAV.manager) expect(DESK_NAV.director.find((one) => one.href === item.href)?.key).toBe(item.key);
   });
 
   it("opens the developers' tools to the director of a company with the flag, and to nobody else", () => {

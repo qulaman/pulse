@@ -176,7 +176,7 @@ export function StatusScreen({
                   Сегодня закрыто: <span className="nums text-text">{screen.closedToday}</span>
                 </span>
               ) : (
-                <span>Сроков нет</span>
+                <span>{screen.rest ?? "Сроков нет"}</span>
               )}
             </p>
           )}

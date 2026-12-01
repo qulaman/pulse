@@ -107,12 +107,29 @@ export function WorkRow({
  */
 export type ExtraDecision = {
   key: string;
-  kind: "dispute" | "order";
+  /** `own` — a head's own order waiting for his move as its holder (D-245) */
+  kind: "dispute" | "order" | "own";
   name: string | null | undefined;
   title: string;
   line: string;
   href: string;
   moves: { key: string; label: string; main: boolean; busy: boolean; onPress: () => void }[];
+  /** the row's sign in place of the kind's own (a task's stage) */
+  glyph?: ReactNode;
+};
+
+/**
+ * Where the blocks lead (D-245): the director's «Ждут вас», «Задачи» and the points; a head's day leads
+ * to his «Задачи» — he has no «Ждут вас» screen (`inbox` null hides «Разобрать по одной»).
+ */
+export type WorkLinks = { inbox: string | null; all: string; overdue: string; extras: string; extrasWords: string };
+
+export const DIRECTOR_LINKS: WorkLinks = {
+  inbox: "/desk/inbox",
+  all: "/desk/tasks?tab=yours",
+  overdue: "/desk/tasks?tab=yours&due=overdue",
+  extras: "/desk/rating",
+  extrasWords: "в «Рейтинге» и «Магазине»",
 };
 
 /** How many of them stand on the screen before «…ещё N». */
@@ -158,6 +175,8 @@ export function Decisions({
   extrasNote,
   extrasUnknown,
   watching = false,
+  links = DIRECTOR_LINKS,
+  emptyWords = "Сданная работа, вопросы, просьбы о сроке и отказы встанут сюда",
 }: {
   items: readonly DeskItem[];
   limit: number;
@@ -182,6 +201,9 @@ export function Decisions({
   extrasUnknown: boolean;
   /** «Требует внимания» stands below (lib/tasks/attention.ts): an empty queue says nothing then */
   watching?: boolean;
+  links?: WorkLinks;
+  /** what an empty block says will come into it */
+  emptyWords?: string;
 }) {
   const shown = items.slice(0, limit);
   const moreTasks = items.length - shown.length;
@@ -199,8 +221,8 @@ export function Decisions({
         action={
           items.length > 0 ? (
             <span className="flex items-center gap-4">
-              <BlockLink href="/desk/inbox">Разобрать по одной</BlockLink>
-              <BlockLink href="/desk/tasks?tab=yours">Все в задачах</BlockLink>
+              {links.inbox ? <BlockLink href={links.inbox}>Разобрать по одной</BlockLink> : null}
+              <BlockLink href={links.all}>Все в задачах</BlockLink>
             </span>
           ) : null
         }
@@ -209,7 +231,7 @@ export function Decisions({
       </SectionLabel>
       {!nothing || extrasUnknown ? null : (
         // the moment above has said that nothing waits: the block only says what will come here (D-194)
-        <EmptyState title="Сданная работа, вопросы, просьбы о сроке и отказы встанут сюда" />
+        <EmptyState title={emptyWords} />
       )}
       {nothing ? null : (
         <WorkList testId="today-decisions-list">
@@ -254,16 +276,16 @@ export function Decisions({
             </WorkRow>
           ))}
           {moreTasks > 0 ? (
-            <Link key="more-tasks" href="/desk/inbox" prefetch className="desk-row flex items-center text-[13px] leading-4 text-muted hover:text-text">
-              …ещё {moreTasks} — разобрать по одной
+            <Link key="more-tasks" href={links.inbox ?? links.all} prefetch className="desk-row flex items-center text-[13px] leading-4 text-muted hover:text-text">
+              …ещё {moreTasks} — {links.inbox ? "разобрать по одной" : "в «Задачах»"}
             </Link>
           ) : null}
           {extrasShown.map((extra) => (
             <ExtraRow key={extra.key} extra={extra} compact={compact} />
           ))}
           {moreExtras > 0 ? (
-            <Link key="more-extras" href="/desk/rating" prefetch className="desk-row flex items-center text-[13px] leading-4 text-muted hover:text-text">
-              …ещё {moreExtras} — в «Рейтинге» и «Магазине»
+            <Link key="more-extras" href={links.extras} prefetch className="desk-row flex items-center text-[13px] leading-4 text-muted hover:text-text">
+              …ещё {moreExtras} — {links.extrasWords}
             </Link>
           ) : null}
         </WorkList>
@@ -308,9 +330,13 @@ function ExtraRow({ extra, compact }: { extra: ExtraDecision; compact: boolean }
     <WorkRow testId={`today-${extra.kind}`} twoLines onOpen={() => router.push(extra.href)}>
       <div className={`grid items-start gap-x-3 ${compact ? ROW_COMPACT : ROW_FULL}`}>
         <PersonCell name={extra.name ?? undefined} />
-        <span className="mt-0.5 flex h-4 w-4 items-center justify-center text-warn">
-          <Icon name={extra.kind === "dispute" ? "hand" : "check"} size={14} />
-        </span>
+        {extra.glyph ? (
+          <span className="mt-0.5 flex">{extra.glyph}</span>
+        ) : (
+          <span className="mt-0.5 flex h-4 w-4 items-center justify-center text-warn">
+            <Icon name={extra.kind === "dispute" ? "hand" : "check"} size={14} />
+          </span>
+        )}
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium" title={extra.title}>
             {extra.title}
@@ -434,6 +460,7 @@ export function Overdue({
   onMenu,
   now,
   drafts,
+  href = DIRECTOR_LINKS.overdue,
 }: {
   items: readonly DeskItem[];
   openId: string | null;
@@ -445,11 +472,13 @@ export function Overdue({
   onMenu: (item: DeskItem, event: MouseEvent) => void;
   now: Date;
   drafts: ReadonlySet<string>;
+  /** where «В задачах» leads (`WorkLinks.overdue`) */
+  href?: string;
 }) {
   if (items.length === 0) return null;
   return (
     <section className="@container flex flex-col gap-1" data-testid="today-overdue">
-      <SectionLabel count={items.length} action={<BlockLink href="/desk/tasks?tab=yours&due=overdue">В задачах</BlockLink>}>
+      <SectionLabel count={items.length} action={<BlockLink href={href}>В задачах</BlockLink>}>
         Просрочено
       </SectionLabel>
       <WorkList>

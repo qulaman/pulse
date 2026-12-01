@@ -76,6 +76,30 @@ export function markFailed(messages: TaskMessage[] | undefined, id: string): Tas
 /* -------------------------------------------------------------------------- */
 
 /**
+ * A system line as the screens say it. The database writes the copy of a task passed on as «Передал
+ * {кто передаёт}» (D-226); the rows written before it read «Передана от X», and X there is not always
+ * the one who passed it: a head's «Передать» (`meta.passed_by`) — it is, «Передал X»; a reassign
+ * (`task_handover`, `meta.from_assignee_id` alone) — X is the one who had it, said as that: «Передана.
+ * Прежний исполнитель — X». Any other line as written.
+ */
+export function systemWords(content: string | null, meta?: TaskMessage["meta"]): string {
+  if (!content) return "Изменение";
+  const old = /^Передана от (\S.*)$/.exec(content);
+  if (!old) return content;
+  return typeof metaOf({ meta: meta ?? null }).passed_by === "string" ? `Передал ${old[1]}` : `Передана. Прежний исполнитель — ${old[1]}`;
+}
+
+/**
+ * The line under a thread nobody answers any more (D-142, D-226): a task taken back — «Задача отозвана —
+ * переписка закрыта»; passed on to somebody else — «Задача передана — переписка закрыта». Null — the
+ * thread is open. The phone's task screen and the computer's panels say it alike.
+ */
+export function closedThreadNote(task: { status: string; passed_to?: string | null }): string | null {
+  if (task.status !== "revoked") return null;
+  return task.passed_to ? "Задача передана — переписка закрыта" : "Задача отозвана — переписка закрыта";
+}
+
+/**
  * reassign_task closes the old task with a status line «revoked» and, in the same moment, a
  * line «Передана: Ерлан». The thread keeps the one that tells the truth: the status line of
  * that moment goes. A revoke on its own (no handover beside it) stays as it is.

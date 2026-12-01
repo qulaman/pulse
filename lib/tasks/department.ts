@@ -199,6 +199,21 @@ export function delegatesByParent<T extends Delegate>(tasks: readonly T[]): Map<
   return live;
 }
 
+const HELD_IN_WORK: ReadonlySet<TaskRow["status"]> = new Set(["accepted", "in_progress", "rework"]);
+
+/**
+ * The stage of a task by the one who does it (D-194, D-223): a task its head took and passed down is
+ * «не принята» until the person it went to takes it, and in work once he has — whatever the head's own
+ * row says. Handed back, refused, closed, or not passed down — the task's own status. `delegate` — its
+ * live subtask (`delegatesByParent`). Every count and word «в работе / не принята» of the director's
+ * and a head's screens reads a task through it.
+ */
+export function doerStatus(task: Pick<TaskRow, "status">, delegate: Pick<TaskRow, "status"> | null | undefined): TaskRow["status"] {
+  if (!delegate || !(task.status === "sent" || HELD_IN_WORK.has(task.status))) return task.status;
+  if (delegate.status === "sent" || delegate.status === "scheduled") return "sent";
+  return task.status === "sent" ? "accepted" : task.status;
+}
+
 /** A task's place in a chain of work passed down: its department and the task it came from. */
 export type ChainLink = Pick<TaskRow, "department_id" | "delegated_from">;
 

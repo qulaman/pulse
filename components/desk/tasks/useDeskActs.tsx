@@ -16,7 +16,7 @@ import { takeOverWords } from "@/lib/desk/departments";
 import { grantBlocked, type DeadlineCap } from "@/lib/desk/deadline-cap";
 import { handoverAsksDeadline } from "@/lib/tasks/parent-deadline";
 import { outsideWords, suggestionFit } from "@/lib/desk/head";
-import { ACT_LABEL, isDangerAction, keyOfAction, rowKeys } from "@/lib/desk/tasks";
+import { ACT_LABEL, isDangerAction, keyOfAction, revokeQuestion, rowKeys } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
 import { useDepartments } from "@/lib/people/org-queries";
 import { peopleQuery } from "@/lib/people/queries";
@@ -415,7 +415,8 @@ export function useDeskActs({
       node = (
         <Dialog open onClose={close} title={remove ? BUTTON.remove : count > 1 ? `Отозвать ${count} ${pluralRu(count, ["задачу", "задачи", "задач"])}` : BUTTON.revoke} width="sm">
           <p className="text-[14px] leading-5 text-muted">
-            {remove ? TEXT.removeConfirm : count > 1 ? "Исполнители увидят, что задачи отозваны, а задачи останутся в истории. Отменить можно сразу — в уведомлении." : TEXT.revokeConfirm}
+            {/* «Стереть без следа — «Удалить»» only to whom «Удалить» is given — not a head (D-245) */}
+            {remove ? TEXT.removeConfirm : count > 1 ? "Исполнители увидят, что задачи отозваны, а задачи останутся в истории. Отменить можно сразу — в уведомлении." : revokeQuestion(!limits?.hide?.includes("remove"))}
           </p>
           {count === 1 ? <p className="mt-2 line-clamp-2 text-[14px] font-medium leading-5">«{first.title}»</p> : null}
           {/* the deletion takes the subtasks down the chain with it (R4): said before the press */}

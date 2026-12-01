@@ -37,8 +37,11 @@ function toneOf(tasks: readonly TaskWithPeople[], ymd: Ymd, today: Ymd, now: Dat
   return ymd === today ? "warn" : "muted";
 }
 
-/** The marks of the days on screen, by day, in the order of the clock. */
-export function deadlineMarks(tasks: readonly TaskWithPeople[], days: readonly Ymd[], today: Ymd, now: Date): Map<Ymd, DeadlineMark[]> {
+/**
+ * The marks of the days on screen, by day, in the order of the clock. `meId` — a task the reader holds
+ * himself (a head's own order, D-245) is said «Вы», not his own name.
+ */
+export function deadlineMarks(tasks: readonly TaskWithPeople[], days: readonly Ymd[], today: Ymd, now: Date, { meId = null }: { meId?: string | null } = {}): Map<Ymd, DeadlineMark[]> {
   const shown = new Set(days);
   const groups = new Map<string, TaskWithPeople[]>();
   for (const task of tasks) {
@@ -59,7 +62,7 @@ export function deadlineMarks(tasks: readonly TaskWithPeople[], days: readonly Y
       ymd,
       minutes,
       time: `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`,
-      who: list.length === 1 ? (first.assignee?.full_name ?? null) : null,
+      who: list.length === 1 ? (meId && first.assignee_id === meId ? "Вы" : (first.assignee?.full_name ?? null)) : null,
       count: list.length,
       title: first.title.trim(),
       tone: toneOf(list, ymd, today, now),

@@ -13,7 +13,7 @@ import { onKeyboard, readKeyboard, useKeyboardDock } from "@/lib/ui/keyboard";
 import { Composer } from "./Composer";
 import { DaySeparator } from "./DaySeparator";
 import { MessageRow } from "./MessageRow";
-import { SystemRow } from "./SystemRow";
+import { SystemRow, type ThreadBoss } from "./SystemRow";
 
 const RECEIPT_TONE = { ok: "var(--ok)", warn: "var(--warn)", muted: "var(--text-muted)" } as const;
 /** The last word stands this far above the field. */
@@ -50,6 +50,8 @@ export type ThreadViewProps = {
   compact?: boolean;
   /** A line in place of the composer: the thread is over (a recalled task, D-142). */
   closedNote?: string | null;
+  /** The task: its status lines say who runs it — the director or a department's head (D-222). */
+  boss?: ThreadBoss | null;
 };
 
 /**
@@ -57,7 +59,7 @@ export type ThreadViewProps = {
  * scroll, separated by days. The tail loads first (THREAD_PAGE messages) and «Показать
  * раньше» walks back a page at a time — a year-old task must open as fast as a new one.
  */
-export function ThreadView({ taskId, companyId, messages, loading, userId, actions, isDirector = false, compact = false, closedNote = null }: ThreadViewProps) {
+export function ThreadView({ taskId, companyId, messages, loading, userId, actions, isDirector = false, compact = false, closedNote = null, boss = null }: ThreadViewProps) {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const section = useRef<HTMLElement>(null);
@@ -212,8 +214,9 @@ export function ThreadView({ taskId, companyId, messages, loading, userId, actio
           {loading && rows.length === 0 ? (
             <p className="text-[14px] leading-[18px] text-muted"><MiniMark state="busy" tone="var(--accent)" className="mr-2" />Загружаю переписку…</p>
           ) : rows.length === 0 ? (
-            // the day's report has its own place (D-152): the thread does not invite it (D-173)
-            <p className="text-[14px] leading-[18px] text-muted">Сообщений пока нет. Вопрос или голосовое — сюда</p>
+            // the day's report has its own place (D-152): the thread does not invite it (D-173); a closed
+            // thread invites nothing — its own line under it says so
+            closedNote ? null : <p className="text-[14px] leading-[18px] text-muted">Сообщений пока нет. Вопрос или голосовое — сюда</p>
           ) : (
             rows.map((message, index) => {
               const system = message.type === "status_change" || message.type === "system";
@@ -221,7 +224,7 @@ export function ThreadView({ taskId, companyId, messages, loading, userId, actio
                 <div key={message.id} data-row={message.id}>
                   {startsNewDay(rows[index - 1], message) ? <DaySeparator label={dayLabel(message.created_at)} /> : null}
                   {system ? (
-                    <SystemRow message={message} />
+                    <SystemRow message={message} boss={boss} />
                   ) : (
                     <MessageRow message={message} mine={message.sender_id === userId} onRetry={retry} />
                   )}

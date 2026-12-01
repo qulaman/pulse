@@ -116,7 +116,16 @@ const RACERS = 3;
  * who breathes one gold ring. «На экран» puts the week's five on the wall. Only where the company
  * plays the points game; no points this week — a capsule of the quiet strip (TodayScreen).
  */
-export function WeekTile({ rows, index }: { rows: readonly RatingRow[]; index: number }) {
+export function WeekTile({
+  rows,
+  index,
+  branch = false,
+}: {
+  rows: readonly RatingRow[];
+  index: number;
+  /** a head's «Неделя отдела» (D-245): his branch's race, no «На экран», no way into «Рейтинг» */
+  branch?: boolean;
+}) {
   const control = useTvControl();
   const racers = useMemo(() => topOf(rows, RACERS), [rows]);
   const top = Math.max(1, racers[0]?.points ?? 1);
@@ -132,8 +141,8 @@ export function WeekTile({ rows, index }: { rows: readonly RatingRow[]; index: n
   }, [onWall]);
   return (
     <Card ink="gold" index={index} testId="home-rating">
-      <Head icon={Trophy} sign="rating" title="Неделя" href="/desk/rating">
-        <Ghost
+      <Head icon={Trophy} sign="rating" title={branch ? "Неделя отдела" : "Неделя"} href={branch ? undefined : "/desk/rating"}>
+        {branch ? null : <Ghost
           icon={onWall ? Check : MonitorUp}
           done={onWall}
           disabled={control.isPending}
@@ -152,7 +161,7 @@ export function WeekTile({ rows, index }: { rows: readonly RatingRow[]; index: n
           testId="home-rating-wall"
         >
           {onWall ? "На стене" : "На экран"}
-        </Ghost>
+        </Ghost>}
       </Head>
       <LayoutGroup id="today-week">
         <ol className="flex flex-col gap-1.5 pb-1" data-testid="home-rating-list">

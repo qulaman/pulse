@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { Check, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
@@ -43,8 +44,8 @@ const PEOPLE: [string, string, string] = ["человек", "человека", 
  */
 export type StructureActions = {
   save: (input: SaveDepartment) => Promise<unknown>;
-  /** `lift` — a head's group: its people go one step up with it (D-229) */
-  remove: (input: { id: string; client_request_id: string; lift?: boolean }) => Promise<unknown>;
+  /** a department removed: the departments under it, and its people when it is a group, one step up (live finding 19) */
+  remove: (input: { id: string; client_request_id: string }) => Promise<unknown>;
   join: (input: { ids: string[]; departmentId: string }) => Promise<unknown>;
 };
 
@@ -147,8 +148,13 @@ export function DepartmentDialog({
   const former = was?.head_id && was.head_id !== (headId || null) ? (people.find((p) => p.id === was.head_id && p.is_active) ?? null) : null;
   // what he passed down to his people goes over to the new head (D-236) — counted for whoever reads cards (D-104);
   // a head changing his group's head has no such read: the line is not said
-  const formerWork = useStanding(former?.id ?? "", Boolean(former) && !scope).data?.open;
+  // read as the dialog opens, for the head it has now (live finding 20): by the time another is
+  // picked the count is in hand — asked only at the pick, it came after a quick «Сохранить»
+  const current = was?.head_id ? (people.find((p) => p.id === was.head_id && p.is_active) ?? null) : null;
+  const standing = useStanding(current?.id ?? "", Boolean(current) && !scope);
+  const formerWork = former ? standing.data?.open : undefined;
   const takesOver = former ? takeOverWords(takeOverOf(formerWork), former.full_name, head?.full_name) : null;
+  const counting = Boolean(former && head && standing.isPending && standing.fetchStatus !== "idle");
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -262,6 +268,10 @@ export function DepartmentDialog({
             <span className="text-[12px] leading-4 text-muted" data-testid="department-takes-over">
               {takesOver}
             </span>
+          ) : counting && former ? (
+            <span className="text-[12px] leading-4 text-muted" data-testid="department-takes-over-wait">
+              Считаю задачи, которые делегированы людям отдела…
+            </span>
           ) : null}
         </label>
 
@@ -326,18 +336,38 @@ function namesLine(people: readonly Person[], shown = 4): string {
  * director's «Закрытые», without a department (as it is now; the owner's question, A-5).
  */
 function historyWords(parent: string | null, viewer: "director" | "secretary" | "manager", group: boolean): string {
+  // a department under another one: the people's line says its closed tasks go up with them
+  if (parent) return "Очки и отчёты людей — как были.";
   const tasks = group ? "Закрытые задачи группы" : "Закрытые задачи отдела";
-  if (parent) return `${tasks} перейдут в ${parent} и останутся его историей. Очки и отчёты людей — как были.`;
   return `${tasks} перейдут в ${viewer === "director" ? "ваши «Закрытые»" : "«Закрытые» директора"} — без отдела. Очки и отчёты людей — как были.`;
 }
 
+/** What keeps a department from going, asked as its dialog opens (live finding 8): the counts and the refusal's words. */
+type OpenAnswer = { open: DepartmentOpen | null; words: string | null };
+
+function useDepartmentOpen(departmentId: string) {
+  return useQuery({
+    queryKey: ["department-open", departmentId],
+    staleTime: 0,
+    retry: false,
+    queryFn: async (): Promise<OpenAnswer> => {
+      const res = await fetch(`/api/departments/${departmentId}`, { credentials: "include" });
+      if (!res.ok) throw new Error("department open read failed");
+      return (await res.json()) as OpenAnswer;
+    },
+  });
+}
+
 /**
- * «Удалить отдел…» (D-221): the dialog says before the button what happens — its people stay
- * without a department and answer to the director, the departments under it go up a step, its head
- * stops being one (A-5, E-4), its closed tasks go to the department above (R6). A department with
- * open work of its own is refused (`has_open_tasks`): the words — how many and what to do — are the
- * server's by the viewer's role; the director is led to the department's tasks, a head to his
- * «Отдел», the secretary nowhere — she neither sees nor runs them (principle 3).
+ * «Удалить отдел…» (D-221): the dialog says before the button what happens — the departments under
+ * it go up a step; its people and its closed tasks go to the department above when it has one (a
+ * group: one step up, whoever deletes it), else the people stay without a department and answer to
+ * the director (live finding 19); its head stops being one (A-5, E-4). A department with open work
+ * of its own cannot go (`has_open_tasks`): asked as the dialog opens, said before the press and the
+ * button held back (live finding 8) — the words, how many and what to do, are the server's by the
+ * viewer's role; the director is led to the department's tasks, a head to his «Отдел», the
+ * secretary nowhere — she neither sees nor runs them (principle 3). Nothing is drawn gone before
+ * the server says yes.
  */
 export function DeleteDepartmentDialog({
   department,
@@ -366,8 +396,13 @@ export function DeleteDepartmentDialog({
   const parent = outcome.parent ? `«${departmentPath(outcome.parent, departments)}»` : null;
   // the head stops being one: the SQL makes him an employee (`departments_head_left`, D-229)
   const head = department.head_id ? (people.find((p) => p.id === department.head_id && p.is_active) ?? null) : null;
+  // what keeps it, asked before the press (live finding 8); a count that did not come holds nothing back
+  const ahead = useDepartmentOpen(department.id).data;
+  const blocked = Boolean(ahead?.open && ahead.open.total > 0);
   // where the refusal leads: the list that holds what keeps the department (E-4), by the counts it carries
-  const openTasks = error?.code === "has_open_tasks" ? openTasksLink(viewer, (error.extra.open as DepartmentOpen | undefined) ?? null, department.name) : null;
+  const refusedOpen = error?.code === "has_open_tasks" ? ((error.extra.open as DepartmentOpen | undefined) ?? null) : null;
+  const openTasks = error?.code === "has_open_tasks" || blocked ? openTasksLink(viewer, refusedOpen ?? ahead?.open ?? null, department.name) : null;
+  const refusal = error ? error.message : blocked ? ahead?.words : null;
   const children = group
     ? outcome.children.length === 1
       ? `Вложенная группа «${outcome.children[0].name}» перейдёт в ${parent ?? "ваш отдел"}.`
@@ -375,20 +410,21 @@ export function DeleteDepartmentDialog({
     : outcome.children.length === 1
       ? `Вложенный отдел «${outcome.children[0].name}» ${parent ? `перейдёт в ${parent}` : "станет отделом верхнего уровня — под директором"}.`
       : `Вложенные отделы ${outcome.children.map((d) => `«${d.name}»`).join(", ")} ${parent ? `перейдут в ${parent}` : "станут отделами верхнего уровня — под директором"}.`;
-  const peopleWords =
-    outcome.people.length === 0
-      ? group
-        ? "В группе никого нет."
-        : "В отделе никого нет."
-      : group
-        ? `${counted(outcome.people.length, PEOPLE)} перейдут в ${parent ?? "ваш отдел"} и останутся в вашей команде: ${namesLine(outcome.people)}.`
-        : `${counted(outcome.people.length, PEOPLE)} останутся без отдела и будут подчиняться директору: ${namesLine(outcome.people)}.`;
+  // the same words whoever deletes (live finding 19): a department under another one sends its
+  // people and its closed tasks up; a top one leaves its people without a department
+  const peopleWords = parent
+    ? outcome.people.length === 0
+      ? `${group ? "В группе" : "В отделе"} никого нет. Закрытые задачи перейдут в ${parent}.`
+      : `${counted(outcome.people.length, PEOPLE)} ${outcome.people.length % 10 === 1 && outcome.people.length % 100 !== 11 ? "перейдёт" : "перейдут"} в ${parent}, закрытые задачи — тоже: ${namesLine(outcome.people)}.`
+    : outcome.people.length === 0
+      ? `${group ? "В группе" : "В отделе"} никого нет.`
+      : `${counted(outcome.people.length, PEOPLE)} останутся без отдела и будут подчиняться директору: ${namesLine(outcome.people)}.`;
 
   const confirm = async () => {
     setBusy(true);
     setError(null);
     try {
-      await actions.remove({ id: department.id, client_request_id: requestId, lift: group });
+      await actions.remove({ id: department.id, client_request_id: requestId });
       toast(`${group ? "Группа" : "Отдел"} «${department.name}» ${group ? "удалена" : "удалён"}`);
       onClose();
     } catch (refusal) {
@@ -424,9 +460,9 @@ export function DeleteDepartmentDialog({
         <p className="text-[13px] leading-[18px] text-muted" data-testid="department-delete-history">
           {historyWords(parent, viewer, group)}
         </p>
-        {error ? (
+        {refusal ? (
           <p role="alert" className="text-[13px] font-medium leading-[18px] text-danger" data-testid="department-error">
-            {error.message}
+            {refusal}
             {openTasks ? (
               <>
                 {" "}
@@ -441,7 +477,7 @@ export function DeleteDepartmentDialog({
           <Button size="sm" variant="ghost" disabled={busy} onClick={onClose} data-autofocus data-testid="department-cancel">
             Отмена
           </Button>
-          <Button size="sm" variant="danger" loading={busy} onClick={() => void confirm()} data-testid="department-delete-confirm">
+          <Button size="sm" variant="danger" loading={busy} disabled={blocked && !busy} onClick={() => void confirm()} data-testid="department-delete-confirm">
             Удалить
           </Button>
         </div>

@@ -66,7 +66,12 @@ function useOverdueDays(enabled: boolean) {
  * them (`useSentTasks`); those of a department's people count in its row, quietly, and stand in it
  * unfolded beside the work its head runs. They stay in his list above as well — he runs them.
  */
-export function useDirectorDepartments(enabled = true, lane: readonly TaskWithPeople[] = NO_TASKS): DirectorDepartments {
+export function useDirectorDepartments(
+  enabled = true,
+  lane: readonly TaskWithPeople[] = NO_TASKS,
+  /** the live subtask of each of his tasks a head passed down (`useOwnBoard().delegates`): counted by the one who does it (D-194) */
+  doers?: ReadonlyMap<string, { status: TaskWithPeople["status"] }>,
+): DirectorDepartments {
   const departments = useDepartments(enabled);
   const list = departments.data ?? NO_DEPARTMENTS;
   const has = enabled && list.length > 0;
@@ -89,9 +94,9 @@ export function useDirectorDepartments(enabled = true, lane: readonly TaskWithPe
   }, [has, lane, people.data]);
   const laneCounts = useMemo(() => {
     const counts = new Map<string, LaneFigures>();
-    for (const [id, tasks] of laneWork) if (id) counts.set(id, laneFigures(tasks));
+    for (const [id, tasks] of laneWork) if (id) counts.set(id, laneFigures(tasks, doers));
     return counts;
-  }, [laneWork]);
+  }, [laneWork, doers]);
   const lines = useMemo(() => (has ? departmentLines(list, overview.data, people.data ?? [], laneCounts) : []), [has, list, overview.data, people.data, laneCounts]);
   const mine = openId ? (laneWork.get(openId) ?? NO_TASKS) : NO_TASKS;
   const openTasks = useMemo(() => (open.data ? [...mine.filter((task) => !isClosed(task)), ...open.data].sort(newestFirst) : undefined), [mine, open.data]);

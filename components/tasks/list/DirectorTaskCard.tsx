@@ -9,7 +9,8 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
-import { delegatedPath, handoffSteps } from "@/lib/tasks/handoffs";
+import { useSubtasks } from "@/lib/tasks/department-queries";
+import { delegatedPath, handoffSteps, wordAuthorOf } from "@/lib/tasks/handoffs";
 import { HANDOFF_CHOICE, outsideBranch } from "@/lib/tasks/head-view";
 import { grantLabel, grantNote, type BoundOwner } from "@/lib/tasks/parent-deadline";
 import { useDeadlineCeiling } from "@/lib/tasks/task-cache";
@@ -400,6 +401,11 @@ export function DirectorTaskCard({
   const request = row?.time_request && isWorking(task.status) ? row.time_request : null;
   // a subtask's request past its order's date is no one-press «Согласовать» (D-242)
   const ceiling = useDeadlineCeiling(task);
+  // an open card says how the work went down, as the task's screen does (D-226): the newest subtask
+  // whatever its state — the work accepted below is still «Делегировал» on the path, and its report
+  // is its doer's. Read only while the card is open
+  const subtasks = useSubtasks(task.id, open && !quiet);
+  const lastSubtask = subtasks.data?.[0] ?? null;
   const suggestion = task.status === "declined" ? (row?.suggestion ?? null) : null;
   const flags: CardFlags = { question: Boolean(question), request: Boolean(request), suggestion: Boolean(suggestion) };
   const unread = row ? hasUnread(row, meId) : false;
@@ -416,7 +422,7 @@ export function DirectorTaskCard({
   const closed = task.status === "done" || task.status === "revoked";
   const last = row?.last_message ?? null;
   const lastText = last ? wordText(last) : "";
-  const lastName = last ? (last.sender_id === meId ? "Вы" : (task.assignee?.full_name ?? "Сотрудник")) : "";
+  const lastName = last ? wordAuthorOf(last, task, meId, subtasks.data ?? []) : "";
   // who gave it and who does it (D-222, D-223, D-224): «Асхат → Ерлан», «Марат · делает Мади», «Ерлан · Склад ·
   // без руководителя» — in parts, so a narrow row cuts the giver before the holder; null — the holder as always
   const byline = quiet ? `${shortName(task.assignee?.full_name) || "без исполнителя"} · ${quiet}` : withTail(directorBylineParts(task, delegate, vacant, groupHead, meId), task, tail);
@@ -501,7 +507,11 @@ export function DirectorTaskCard({
 
       <div className="mt-4">
         {/* the date is the head's; the steps say how much of the time is gone (D-187) */}
-        <TaskPath {...delegatedPath(stepsOf(task, now), delegate ? handoffSteps({ delegate, holder: task.assignee?.full_name ?? null }) : [])} now={now} clock={pathClockOf(task, now)} />
+        <TaskPath
+          {...delegatedPath(stepsOf(task, now), lastSubtask || delegate ? handoffSteps({ delegate: lastSubtask ?? delegate, holder: task.assignee?.full_name ?? null }) : [])}
+          now={now}
+          clock={pathClockOf(task, now)}
+        />
       </div>
 
       {/* D-32: until it is accepted, the push receipt in words — «не открывал с 9:14» */}

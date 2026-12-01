@@ -4,16 +4,18 @@ import { CornerLeftUp, GitBranch, UserRoundPen } from "lucide-react";
 
 import { useAvatars } from "@/components/desk/ui/Face";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
+import { parentWords } from "@/lib/desk/departments";
 import { DESK_STATUS_LABEL } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
 import { isDepartmentTask } from "@/lib/tasks/department";
 import { delegatedAtOf, handoffLine, handoffSteps, passedByHolderOf, passedFromOf } from "@/lib/tasks/handoffs";
-import { useTask, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
+import type { TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue } from "@/lib/tasks/status-text";
 
 import { FaceName } from "./Face";
 import { Field } from "./TaskParts";
 import { useDelegation } from "./useDelegation";
+import { useParentTask } from "./useParentCap";
 
 const LINK =
   "tasks-field-button -ml-1.5 inline-flex min-w-0 items-center gap-1.5 rounded-[2px] px-1.5 transition-colors duration-[140ms] hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40";
@@ -91,8 +93,10 @@ export function HandoffBranch({ task, messages, now }: { task: TaskWithPeople; m
 }
 
 /**
- * The line over a subtask's title (D-223): «Задача директора · «…»» — the task that stays on the
- * head, a click away in the same panel. Gone (deleted) or not for this reader: no line, never a guess.
+ * The line over a subtask's title (D-223): «Задача директора · «…»» or «Задача руководителя · «…»» —
+ * the task that stays on the head above, a click away in the same panel. Not there for this reader (a
+ * group's head does not see the director's order his own head passed down), gone, or not read yet —
+ * «Поручение выше», with no name and no link: never a guess, never a link that opens nothing.
  */
 export function ParentCrumb({ task, onOpen }: { task: TaskWithPeople; onOpen: (id: string) => void }) {
   if (!task.delegated_from) return null;
@@ -100,11 +104,18 @@ export function ParentCrumb({ task, onOpen }: { task: TaskWithPeople; onOpen: (i
 }
 
 function ParentLink({ parentId, onOpen }: { parentId: string; onOpen: (id: string) => void }) {
-  const parent = useTask(parentId);
-  const title = parent.data?.title;
-  if (!title && !parent.isLoading) return null;
-  // the task it came from is the director's or a head's above: say whose
-  const whose = parent.data && isDepartmentTask(parent.data) ? "Задача руководителя" : "Задача директора";
+  // one row with `maybeSingle`: «0 rows» is «not for this reader», not a failure asked again
+  const parent = useParentTask(parentId).data;
+  const whose = parentWords(parent);
+  if (!parent) {
+    return (
+      <span className="tasks-crumb -ml-1 mb-1 inline-flex max-w-full items-center gap-1.5 self-start px-1 text-[13px] leading-5 text-muted" data-testid="desk-task-parent" data-known="false">
+        <CornerLeftUp aria-hidden size={14} className="tasks-ico shrink-0" />
+        <span className="shrink-0">{whose}</span>
+      </span>
+    );
+  }
+  const title = parent.title;
   return (
     <button
       type="button"

@@ -11,6 +11,7 @@ import { PHOTO_MIME, shrinkPhoto, uploadPhotoBlob } from "@/lib/files/photo";
 import { claimMedia, dropMedia, handOverMedia, keepMedia, releaseMedia } from "@/lib/media/pending";
 import { quickQuestionsFor } from "@/lib/tasks/answers";
 import { bossText } from "@/lib/tasks/issued";
+import { splitReason } from "@/lib/tasks/kept-moves";
 import { CANT_REASONS, NOT_MINE, requestButtonLabel, timeChoices } from "@/lib/tasks/lifecycle";
 import { BUTTON, TEXT, type TaskStatus } from "@/lib/tasks/status-text";
 
@@ -103,7 +104,10 @@ export function CantSheet({
   onDecline,
   onPass,
   boss = null,
+  initialWords = null,
 }: BaseProps & {
+  /** the reason of a refusal the server failed (D-130): the words open with it */
+  initialWords?: string | null;
   status: TaskStatus;
   deadline: string | null;
   timeOnly?: boolean;
@@ -118,7 +122,7 @@ export function CantSheet({
   return (
     <Sheet open={open} onClose={onClose} title={timeOnly ? TEXT.cantTime : TEXT.cantTitle}>
       {/* born with every opening: the chips count from the clock and the deadline of this moment */}
-      <CantBody status={status} deadline={deadline} timeOnly={timeOnly} onTime={onTime} onDecline={onDecline} onPass={onPass} onClose={onClose} boss={boss} />
+      <CantBody status={status} deadline={deadline} timeOnly={timeOnly} onTime={onTime} onDecline={onDecline} onPass={onPass} onClose={onClose} boss={boss} initialWords={initialWords} />
     </Sheet>
   );
 }
@@ -132,11 +136,13 @@ function CantBody({
   onPass,
   onClose,
   boss,
+  initialWords,
 }: {
   status: TaskStatus;
   deadline: string | null;
   timeOnly: boolean;
   boss: { department_id: string | null } | null;
+  initialWords: string | null;
   onTime: (iso: string, words: string) => void;
   onDecline: (reason: string) => void;
   onPass: (words: string) => void;
@@ -144,10 +150,12 @@ function CantBody({
 }) {
   const [now] = useState(() => new Date());
   const choices = useMemo(() => timeChoices(now, deadline), [now, deadline]);
-  const [pick, setPick] = useState<CantPick | null>(null);
+  // a refusal the server failed comes back as it was chosen: its reason picked, its words typed (D-130)
+  const [kept] = useState(() => (initialWords ? splitReason(initialWords, [NOT_MINE, ...CANT_REASONS]) : null));
+  const [pick, setPick] = useState<CantPick | null>(kept?.chip ? { kind: "decline", reason: kept.chip } : null);
   const [custom, setCustom] = useState(false);
   const [customIso, setCustomIso] = useState<string | null>(null);
-  const [words, setWords] = useState("");
+  const [words, setWords] = useState(kept?.words ?? "");
 
   const customAhead = customIso !== null && new Date(customIso).getTime() > now.getTime();
   const isTime = (iso: string) => !custom && pick?.kind === "time" && pick.iso === iso;
@@ -279,7 +287,10 @@ export function ReportSheet({
   onClose,
   onSubmit,
   keep,
+  initialText = null,
 }: BaseProps & {
+  /** the report of a hand-in the server failed (D-130): the field opens with it, nothing typed is lost */
+  initialText?: string | null;
   onSubmit: (text: string, filePath: string | null, partial: boolean) => void;
   /**
    * The handover with a photo is kept on the phone before the upload (D-130): no network at
@@ -288,8 +299,14 @@ export function ReportSheet({
    */
   keep?: { taskId: string; companyId: string; userId: string; onKept: (partial: boolean) => void };
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
   const [partial, setPartial] = useState(false);
+  // the sheet stays mounted between openings: a kept report is given back on the next opening
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open && initialText && !text) setText(initialText);
+  }
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -443,8 +460,13 @@ export function ReworkSheet({
   open,
   onClose,
   onSubmit,
-}: BaseProps & { onSubmit: (comment: string) => void }) {
-  const [text, setText] = useState("");
+  initialText = null,
+}: BaseProps & {
+  onSubmit: (comment: string) => void;
+  /** the comment of a return the server failed (D-130): the sheet opens with it */
+  initialText?: string | null;
+}) {
+  const [text, setText] = useState(initialText ?? "");
 
   const submit = () => {
     const value = text.trim();

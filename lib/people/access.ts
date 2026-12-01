@@ -80,6 +80,19 @@ export function canHeadEdit(editor: Who, target: Who & { is_active?: boolean }, 
 }
 
 /**
+ * Whether this viewer's screen may ask about a person's way in at all — the routes answer only
+ * them (live pass 2026-12-01: a head's cards asked on every mount and got 403): the login itself
+ * (`/api/people/[id]/login`) — the director and the secretary; the last code
+ * (`/api/people/[id]/login-code`) — they, and anybody about themselves (a code for one's own
+ * other device). Who of them may then change it is `canResetLogin`, the route's own rule.
+ */
+export function mayAskLogin(viewer: { userId: string; role: string } | null | undefined, targetId: string, what: "login" | "code"): boolean {
+  if (!viewer) return false;
+  if (viewer.role === "director" || viewer.role === "secretary") return true;
+  return what === "code" && viewer.userId === targetId;
+}
+
+/**
  * Login (password and email): the director — anyone but another director; the secretary —
  * anyone but a director. Taking over a director's login is the one escalation that matters.
  */

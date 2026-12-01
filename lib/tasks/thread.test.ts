@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TaskMessage } from "./queries";
-import { applyMessageUpdate, dayLabel, markFailed, messageState, startsNewDay, withoutPassedRevoke } from "./thread";
+import { applyMessageUpdate, closedThreadNote, dayLabel, markFailed, messageState, startsNewDay, withoutPassedRevoke } from "./thread";
 
 function said(id: string, content: string, meta: TaskMessage["meta"] = {}): TaskMessage {
   return {
@@ -93,5 +93,14 @@ describe("a handed-over task (D-128)", () => {
   it("a plain revoke stays", () => {
     const thread = [revoked];
     expect(withoutPassedRevoke(thread)).toBe(thread);
+  });
+});
+
+describe("the line under a closed thread (D-142, D-226)", () => {
+  it("says taken back, or passed on — and nothing while the thread is open", () => {
+    expect(closedThreadNote({ status: "revoked", passed_to: null })).toBe("Задача отозвана — переписка закрыта");
+    expect(closedThreadNote({ status: "revoked", passed_to: "gleb" })).toBe("Задача передана — переписка закрыта");
+    expect(closedThreadNote({ status: "accepted", passed_to: null })).toBeNull();
+    expect(closedThreadNote({ status: "done" })).toBeNull();
   });
 });

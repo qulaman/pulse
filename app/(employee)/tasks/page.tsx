@@ -8,6 +8,7 @@ import { GiveSheet } from "@/components/tasks/give/GiveSheet";
 import { DirectorTasksView } from "@/components/tasks/list/DirectorTasksView";
 import { EmployeeTasksView } from "@/components/tasks/list/EmployeeTasksView";
 import { HeadSwitch } from "@/components/tasks/list/HeadSwitch";
+import { useReadSinceOpen } from "@/components/tasks/list/useFirstLook";
 
 import { TasksSkeleton } from "@/components/ui/PageSkeletons";
 import { useNamesKey } from "@/lib/people/names";
@@ -15,6 +16,7 @@ import { useMyBranch } from "@/lib/people/org-queries";
 import { delegatesByParent } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import { awayNotice, decisionsOf, defaultHeadView, departmentLane, hasDepartmentView, headViewOf, standInsOf, type HeadView } from "@/lib/tasks/head-view";
+import { firstLookOf, lookOnFreshRead, type FirstLook } from "@/lib/tasks/overview";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
@@ -34,6 +36,8 @@ export default function TasksPage() {
   useNamesKey();
   const me = useMe();
   const tasks = useMyTasks(me.data?.userId);
+  // read since the screen opened — not the phone’s copy: the first look is decided on it (D-127, D-173)
+  const tasksFresh = useReadSinceOpen(tasks.dataUpdatedAt);
   const board = usePulseBoard(me.data);
   const actions = useTaskActions(me.data);
   const now = useNow();
@@ -42,6 +46,7 @@ export default function TasksPage() {
   const { department, branch, reach, isLoading: branchLoading } = useMyBranch(me.data?.userId, role === "manager");
   const head = hasDepartmentView(me.data, department);
   const headRows = useHeadTasks(me.data?.userId, reach, head);
+  const headFresh = useReadSinceOpen(headRows.dataUpdatedAt);
   // who the nearest head of each task is (D-224): a group's own head is called by its work, not the head above
   const tree = useHeadTree(head);
   // «у руководителя» or «у директора» follows the department tree, for whoever holds a department's task (D-222)
@@ -60,15 +65,20 @@ export default function TasksPage() {
   const router = useRouter();
   const pathname = usePathname();
   const chosen = headViewOf(params.get("view"));
-  // the first look is decided once the department's work is read, and kept: a decision arriving later
-  // does not throw the head out of «Мои дела» from under the finger
-  const [firstLook, setFirstLook] = useState<HeadView | null>(null);
+  // the first look is decided once the department's work is read — again by the first fresh read when
+  // the first was the phone's copy (D-127) — and kept: a decision arriving later does not throw the
+  // head out of «Мои дела» from under the finger; his own pick is the address (`chosen`)
+  const [firstLook, setFirstLook] = useState<FirstLook<HeadView> | null>(null);
   // «Новая задача» open, with the person it was opened for
   const [giving, setGiving] = useState<{ preset: string | null } | null>(null);
   // a read that failed or waits for the network (D-127) opens on the head's own orders
   const laneSettled = lane !== null || headRows.isError || headRows.fetchStatus === "paused";
-  if (head && firstLook === null && who && laneSettled) setFirstLook(lane ? defaultHeadView(lane.all, who, reach, tree) : "mine");
-  const view: HeadView = chosen ?? firstLook ?? "mine";
+  if (head && who && laneSettled && (firstLook === null || (!firstLook.settled && headFresh))) {
+    const pick: HeadView = lane ? defaultHeadView(lane.all, who, reach, tree) : "mine";
+    const next = firstLook === null ? firstLookOf(pick, headFresh) : lookOnFreshRead(firstLook, headFresh, pick);
+    if (next !== firstLook) setFirstLook(next);
+  }
+  const view: HeadView = chosen ?? firstLook?.tab ?? "mine";
   const choose = (next: HeadView) => router.replace(`${pathname}?view=${next}`, { scroll: false });
 
   // the board only adds the director's last word: the list does not wait for it; a head's switch
@@ -105,6 +115,7 @@ export default function TasksPage() {
         switcher={switcher}
         onlyIds={branch}
         onGive={(personId) => setGiving({ preset: personId })}
+        fresh={headFresh}
       />
       {/* «Новая задача» (D-227): by hand, to the people of the branch */}
       <GiveSheet
@@ -133,6 +144,8 @@ export default function TasksPage() {
       head={headProps}
       // «Передать» is a head's (D-226): a manager who heads no department has nobody to answer for (A-4)
       passer={head}
+      // the first look waits for the list read now, not the phone's copy of it (D-127, D-173)
+      fresh={tasksFresh}
     />
   );
 }

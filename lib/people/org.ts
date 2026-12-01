@@ -223,7 +223,11 @@ export function successorOptions<P extends OrgPerson>(department: Department, le
     .sort((a, b) => Number(b.department_id === department.id) - Number(a.department_id === department.id) || byName(a, b));
 }
 
-/** What deleting a department does (`delete_department`): its people stay without one, the departments under it go to its parent. */
+/**
+ * What deleting a department does (`delete_department`, D-221, live finding 19): the departments
+ * under it go to its parent; its people go there too when it has one (a group: one step up, whoever
+ * deletes it), and stay without a department when it stood at the top.
+ */
 export type DeleteOutcome<P extends OrgPerson = OrgPerson> = { people: P[]; children: Department[]; parent: Department | null };
 
 export function deleteOutcome<P extends OrgPerson>(departmentId: string, people: readonly P[], departments: readonly Department[]): DeleteOutcome<P> {
@@ -279,18 +283,14 @@ export function applySave<P extends OrgPerson>(departments: readonly Department[
 }
 
 /**
- * The structure once `delete_department` has run: the departments under it one step up; its people
- * without a department — or, a head's group (`lift`, D-229), one step up with them, still his.
+ * The structure once `delete_department` has run: the departments under it one step up, and its
+ * people with them — a group's into the department above, whoever deleted it; a top department's
+ * without one (live finding 19, the same rule as the SQL).
  */
-export function applyDelete<P extends OrgPerson>(
-  departments: readonly Department[],
-  people: readonly P[],
-  departmentId: string,
-  { lift = false }: { lift?: boolean } = {},
-): { departments: Department[]; people: P[] } {
+export function applyDelete<P extends OrgPerson>(departments: readonly Department[], people: readonly P[], departmentId: string): { departments: Department[]; people: P[] } {
   const gone = departments.find((d) => d.id === departmentId);
   if (!gone) return { departments: [...departments], people: [...people] };
-  const to = lift ? gone.parent_id : null;
+  const to = gone.parent_id && departments.some((d) => d.id === gone.parent_id) ? gone.parent_id : null;
   return {
     departments: departments.filter((d) => d.id !== departmentId).map((d) => (d.parent_id === departmentId ? { ...d, parent_id: gone.parent_id } : d)),
     people: people.map((p) => (p.department_id === departmentId ? { ...p, department_id: to } : p)),
@@ -384,7 +384,9 @@ export function openTasksRefusal(role: string, open: DepartmentOpen | null): str
   const what = role === "manager" ? "В группе" : "В отделе";
   const n = open?.total ?? 0;
   const head = n > 0 ? `${what} ${n} ${pluralRu(n, ["незакрытая задача", "незакрытые задачи", "незакрытых задач"])}` : `${what} есть незакрытые задачи`;
-  if (role === "secretary") return `${head}. Закрыть их может руководитель отдела или директор`;
+  // one task is «её», several (or a count that did not come) — «их»
+  const them = n === 1 ? "её" : "их";
+  if (role === "secretary") return `${head}. Закрыть ${them} может руководитель отдела или директор`;
   const notes: string[] = [];
   if (open && role === "director" && open.mine > 0) {
     const m = open.mine;
@@ -395,7 +397,7 @@ export function openTasksRefusal(role: string, open: DepartmentOpen | null): str
     const m = open.morning;
     notes.push(`${m} ${pluralRu(m, ["ждёт", "ждут", "ждут"])} утра — ${pluralRu(m, ["её", "их", "их"])} видит только тот, кто ${pluralRu(m, ["её", "их", "их"])} выдал`);
   }
-  return [`${head} — сначала закройте или передайте их`, ...notes].join(". ");
+  return [`${head} — сначала закройте или передайте ${them}`, ...notes].join(". ");
 }
 
 /**

@@ -235,17 +235,17 @@ describe("pickers of the structure", () => {
     expect(handed.people.find((p) => p.id === "marat")).toMatchObject({ department_id: "sales", role: "manager" });
   });
 
-  it("a delete leaves the people without a department and lifts the departments under it", () => {
+  it("a top department's delete leaves its people without a department and lifts the departments under it", () => {
     const after = applyDelete(departments, people, "sales");
     expect(after.departments.map((d) => d.id)).toEqual(["opt", "store"]);
     expect(after.departments.find((d) => d.id === "opt")?.parent_id).toBeNull();
     expect(after.people.filter((p) => p.department_id === "sales")).toEqual([]);
-    expect(applyDelete(departments, people, "opt").departments.find((d) => d.id === "sales")?.parent_id).toBeNull();
+    expect(after.people.find((p) => p.id === "erlan")?.department_id).toBeNull();
     expect(applyDelete(departments, people, "nope").departments).toHaveLength(3);
   });
 
-  it("a head's group goes with its people one step up, still in his tree", () => {
-    const after = applyDelete(departments, people, "opt", { lift: true });
+  it("a group's people go one step up with it, whoever deletes it (live finding 19)", () => {
+    const after = applyDelete(departments, people, "opt");
     expect(after.people.filter((p) => p.department_id === "sales").map((p) => p.id).sort()).toEqual(["aigul", "dina", "erlan", "gone", "marat"]);
     expect(after.departments.map((d) => d.id)).toEqual(["sales", "store"]);
   });
@@ -290,7 +290,8 @@ describe("pickers of the structure", () => {
   it("says the refusal of a department with open work in the words of who asked (E-4)", () => {
     const plain = (total: number) => ({ total, mine: 0, morning: 0 });
     expect(openTasksRefusal("director", plain(3))).toBe("В отделе 3 незакрытые задачи — сначала закройте или передайте их");
-    expect(openTasksRefusal("director", plain(1))).toBe("В отделе 1 незакрытая задача — сначала закройте или передайте их");
+    expect(openTasksRefusal("director", plain(1))).toBe("В отделе 1 незакрытая задача — сначала закройте или передайте её");
+    expect(openTasksRefusal("secretary", plain(1))).toBe("В отделе 1 незакрытая задача. Закрыть её может руководитель отдела или директор");
     expect(openTasksRefusal("director", plain(11))).toBe("В отделе 11 незакрытых задач — сначала закройте или передайте их");
     expect(openTasksRefusal("director", null)).toBe("В отделе есть незакрытые задачи — сначала закройте или передайте их");
     expect(openTasksRefusal("manager", plain(2))).toBe("В группе 2 незакрытые задачи — сначала закройте или передайте их");
@@ -301,7 +302,7 @@ describe("pickers of the structure", () => {
   it("tells the director which of the open tasks are his own orders and which wait for the morning — out of the department's list", () => {
     // his order to Марат, delegated to Айгуль of «Склад»: the only open task there
     expect(openTasksRefusal("director", { total: 1, mine: 1, morning: 0 })).toBe(
-      "В отделе 1 незакрытая задача — сначала закройте или передайте их. Это ваше поручение, его делают люди отдела: оно в «Мои»",
+      "В отделе 1 незакрытая задача — сначала закройте или передайте её. Это ваше поручение, его делают люди отдела: оно в «Мои»",
     );
     expect(openTasksRefusal("director", { total: 4, mine: 2, morning: 1 })).toBe(
       "В отделе 4 незакрытые задачи — сначала закройте или передайте их. 2 из них — ваши поручения, их делают люди отдела: они в «Мои». 1 ждёт утра — её видит только тот, кто её выдал",

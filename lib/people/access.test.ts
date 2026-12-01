@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assignableRoles, canChangeAccess, canDeletePerson, canEditPerson, canHeadEdit, canResetLogin, headEditable, managerByStructure } from "./access";
+import { assignableRoles, canChangeAccess, canDeletePerson, canEditPerson, canHeadEdit, canResetLogin, headEditable, managerByStructure, mayAskLogin } from "./access";
 
 const director = { id: "d1", role: "director" as const };
 const director2 = { id: "d2", role: "director" as const };
@@ -41,6 +41,21 @@ describe("assignableRoles", () => {
   it("gives nothing to anyone else", () => {
     expect(assignableRoles("employee", "employee")).toEqual([]);
     expect(assignableRoles("manager", null)).toEqual([]);
+  });
+});
+
+describe("mayAskLogin (live pass 2026-12-01)", () => {
+  it("the director and the secretary ask about anybody's way in", () => {
+    expect(mayAskLogin({ userId: "d1", role: "director" }, "e1", "login")).toBe(true);
+    expect(mayAskLogin({ userId: "s1", role: "secretary" }, "e1", "code")).toBe(true);
+  });
+
+  it("a head or an employee never asks about somebody else's; about one's own code — yes", () => {
+    expect(mayAskLogin({ userId: "m1", role: "manager" }, "e1", "login")).toBe(false);
+    expect(mayAskLogin({ userId: "m1", role: "manager" }, "e1", "code")).toBe(false);
+    expect(mayAskLogin({ userId: "e1", role: "employee" }, "e1", "code")).toBe(true);
+    expect(mayAskLogin({ userId: "e1", role: "employee" }, "e1", "login")).toBe(false);
+    expect(mayAskLogin(undefined, "e1", "code")).toBe(false);
   });
 });
 

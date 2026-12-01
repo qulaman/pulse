@@ -8,6 +8,9 @@ import { useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 
+import { taskKeys } from "@/lib/tasks/query-core";
+
+import { mayAskLogin } from "./access";
 import { CLOSED_WINDOW_MS, SUBTASKS_SELECT } from "./counts";
 import { usePeopleLive } from "./live";
 import { countTeam, teamOf, type TeamCount } from "./team";
@@ -236,11 +239,28 @@ async function failure(res: Response, fallback: string): Promise<Error> {
 
 export type PersonLogin = { email: string | null; last_sign_in_at: string | null };
 
-/** The email a person signs in with and their last sign-in — for whoever may reset it (D-104). */
+/**
+ * Who reads — `useMe`'s own query (`["me"]`, the same read and the same five minutes), shared with
+ * it: `useMe` lives in lib/tasks, which itself reads this module, so it is not imported here.
+ */
+function useViewer(): { userId: string; role: string } | undefined {
+  return useQuery({
+    queryKey: taskKeys.me(),
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<{ userId: string; role: string }> => {
+      const res = await fetch("/api/me", { credentials: "include" });
+      if (!res.ok) throw new Error("me failed");
+      return ((await res.json()) as { profile: { userId: string; role: string } }).profile;
+    },
+  }).data;
+}
+
+/** The email a person signs in with and their last sign-in — for whoever may reset it (D-104); never asked by anybody else. */
 export function usePersonLogin(id: string, enabled: boolean) {
+  const viewer = useViewer();
   return useQuery({
     queryKey: ["people", id, "login"],
-    enabled,
+    enabled: enabled && mayAskLogin(viewer, id, "login"),
     queryFn: async (): Promise<PersonLogin> => {
       const res = await fetch(`/api/people/${id}/login`, { credentials: "include" });
       if (!res.ok) throw await failure(res, "Не удалось прочитать вход");
@@ -286,10 +306,12 @@ export function useIssueLoginCode() {
  * the sign-in — two seconds, so the issuer sees it land while the person is still in front of them.
  */
 export function useLoginCodeStatus(id: string, enabled: boolean, poll: boolean) {
+  // only whoever the route answers: the director, the secretary, the person about themselves
+  const allowed = mayAskLogin(useViewer(), id, "code");
   return useQuery({
     queryKey: ["people", id, "login-code"],
-    enabled,
-    refetchInterval: poll ? 2000 : false,
+    enabled: enabled && allowed,
+    refetchInterval: poll && allowed ? 2000 : false,
     queryFn: async (): Promise<LoginCodeStatus> => {
       const res = await fetch(`/api/people/${id}/login-code`, { credentials: "include" });
       if (!res.ok) throw await failure(res, "Не удалось прочитать код входа");

@@ -26,7 +26,7 @@ import { DESK_WORDS, useEditEvent } from "@/lib/calendar/mutations";
 import { calendarScreen, isRunning, type CalendarScreen } from "@/lib/calendar/overview";
 import { useCalendar, useCalendarMonth, useEvent, warmCalendarMonth, type CalendarEvent } from "@/lib/calendar/queries";
 import { addDays, addMonths, compareYmd, monthOf, parseYmd, todayYmd, ymdOf, type Ymd } from "@/lib/datetime/calendar";
-import { useCompanySettings } from "@/lib/dictionary-queries";
+import { useReportSettings } from "@/lib/daily-report/queries";
 import { useNamesKey } from "@/lib/people/names";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { useMe, useSentTasks } from "@/lib/tasks/queries";
@@ -44,6 +44,7 @@ import { QuickCreate } from "./QuickCreate";
 import { daysOf, monthTitle, weekTitle, type CalendarView } from "./range";
 import type { Slot } from "./slots";
 import { useDirectorBusy } from "./useDirectorBusy";
+import { useHeadDeadlines } from "./useHeadDeadlines";
 import { eventsByDay } from "./week";
 import { WeekHours } from "./WeekHours";
 import { DirectorWindows, WindowsSide } from "./Windows";
@@ -91,6 +92,9 @@ function stateLine(screen: CalendarScreen, running: boolean): { text: string; to
  * A click or a drag over an empty stretch makes a meeting with the quick card beside its ghost;
  * a drag of his own meeting moves it after 5 s that «Отменить» can stop (everyone gets «Перенос»).
  * The secretary's week is «Окна директора»: when he is busy and free, never what with (D-158 §5).
+ * A head of a department reads the director's week and month (D-245): his own meetings — the ones he
+ * is in, as RLS gives them — with «Буду / Не смогу» on an invitation, and «Сроки задач» of the work he
+ * answers for (`useHeadDeadlines`); nothing is made, moved, changed or put on the wall.
  * A failed read says so and offers «Повторить» — never an empty week that looks free (D-158).
  */
 export function DeskCalendar() {
@@ -98,13 +102,18 @@ export function DeskCalendar() {
   useNamesKey();
   const { role } = useDeskScope();
   const isDirector = role === "director";
+  // a head reads his calendar (D-245): the director's week and month, his meetings and the deadlines
+  // of his branch — nothing made, moved or put on the wall from here
+  const isHead = role === "manager";
+  const reads = isDirector || isHead;
   const me = useMe();
   const meId = me.data?.userId ?? "";
   const now = useNow();
   const today = todayYmd(now);
   const queryClient = useQueryClient();
   const online = useOnline();
-  const settings = useCompanySettings();
+  // read as a head may too (`useReportSettings`): `/api/settings` would answer him 403 (D-245)
+  const settings = useReportSettings();
   // the company's working days live with the daily report (D-155 §7): one list for the whole product
   const workdays = settings.data?.daily_report.workdays ?? WORKDAYS;
 
@@ -114,8 +123,8 @@ export function DeskCalendar() {
   const asked = params.get("d");
   const anchor: Ymd = asked && parseYmd(asked) ? asked : today;
   const month = monthOf(anchor);
-  // the layer of deadlines is the director's: his orders, by his own hand
-  const showDeadlines = isDirector && params.get("deadlines") === "1";
+  // the layer of deadlines: the director's orders, by his own hand; a head's — the work he answers for
+  const showDeadlines = reads && params.get("deadlines") === "1";
   const openId = params.get("e");
 
   /**
@@ -178,7 +187,9 @@ export function DeskCalendar() {
 
   // the director's open orders due on the days on screen — counted for the switch even while it is off
   const sent = useSentTasks(isDirector ? meId || undefined : undefined);
-  const marks = deadlineMarks(isDirector ? (sent.data ?? []) : [], days, today, now);
+  // a head's: the branch's work he runs and his own orders, his own said «Вы» (D-245)
+  const headDeadlines = useHeadDeadlines(isHead ? me.data : undefined);
+  const marks = deadlineMarks(isDirector ? (sent.data ?? []) : isHead ? headDeadlines : [], days, today, now, { meId: isHead ? meId : null });
   const marksShown = markCount(marks);
   const marksTone = loudest([...marks.values()].flat());
 
@@ -316,7 +327,7 @@ export function DeskCalendar() {
     const code = event.code;
     const arrow = code === "ArrowLeft" || code === "ArrowRight";
     if (event.shiftKey) {
-      if (arrow && isDirector) {
+      if (arrow && reads) {
         stepDay(code === "ArrowLeft" ? -1 : 1);
         return true;
       }
@@ -325,8 +336,8 @@ export function DeskCalendar() {
     if (arrow) step(code === "ArrowLeft" ? -1 : 1, true);
     else if (code === "KeyT") go({ d: today, day: null });
     else if (code === "KeyW") setView(isSecretary && view === "week" ? "month" : "week");
-    else if (code === "KeyM" && isDirector) setView("month");
-    else if (code === "KeyD" && isDirector) toggleDeadlines();
+    else if (code === "KeyM" && reads) setView("month");
+    else if (code === "KeyD" && reads) toggleDeadlines();
     else if (code === "KeyN" && isDirector) newMeeting();
     else if (code === "KeyE" && isDirector && openId && opened.data) editOpen();
     else if (code === "Escape" && openId) close();
@@ -336,15 +347,15 @@ export function DeskCalendar() {
 
   useShortcuts("Календарь", [
     { keys: ["←", "→"], label: view === "week" ? "Прошлая и следующая неделя" : "Прошлый и следующий месяц" },
-    ...(isDirector && view === "week" ? [{ keys: ["Shift", "←", "→"], label: "День крупно — соседний" }] : []),
+    ...(reads && view === "week" ? [{ keys: ["Shift", "←", "→"], label: "День крупно — соседний" }] : []),
     { keys: ["T"], label: "Сегодня" },
-    ...(isDirector
+    ...(reads
       ? [
           { keys: ["W"], label: "Неделя" },
           { keys: ["M"], label: "Месяц" },
-          { keys: ["N"], label: "Новая встреча" },
+          ...(isDirector ? [{ keys: ["N"], label: "Новая встреча" }] : []),
           { keys: ["D"], label: "Сроки задач на календаре" },
-          { keys: ["E"], label: "Изменить открытую встречу" },
+          ...(isDirector ? [{ keys: ["E"], label: "Изменить открытую встречу" }] : []),
         ]
       : [{ keys: ["W"], label: "Окна директора · месяц" }]),
     { keys: ["Tab", "Enter"], label: "К встрече и открыть её" },
@@ -454,13 +465,13 @@ export function DeskCalendar() {
               </Tooltip>
               <IconButton label={view === "week" ? "Следующая неделя" : "Следующий месяц"} keys={["→"]} icon={<ChevronRight size={16} aria-hidden />} onClick={() => step(1)} testId="desk-calendar-next" />
             </div>
-            {isDirector ? <DeadlinesToggle on={showDeadlines} count={marksShown} tone={marksTone} onToggle={toggleDeadlines} /> : null}
+            {reads ? <DeadlinesToggle on={showDeadlines} count={marksShown} tone={marksTone} onToggle={toggleDeadlines} /> : null}
             <SegmentTabs<CalendarView>
               aria-label="Вид календаря"
               value={view}
               onChange={setView}
               items={
-                isDirector
+                reads
                   ? [
                       { value: "week", label: <KeyLabel label="Неделя" hint="W" /> },
                       { value: "month", label: <KeyLabel label="Месяц" hint="M" /> },
@@ -539,7 +550,7 @@ export function DeskCalendar() {
 }
 
 /**
- * «Сроки задач»: the director's open orders on the calendar, on and off — a word of the head with
+ * «Сроки задач»: the director's open orders (a head's — the work he answers for) on the calendar, on and off — a word of the head with
  * how many are due on the days on screen, red while one of them is already late.
  */
 function DeadlinesToggle({ on, count, tone, onToggle }: { on: boolean; count: number; tone: "danger" | "warn" | "muted"; onToggle: () => void }) {

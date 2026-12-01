@@ -2711,6 +2711,36 @@ export type Database = {
         }
         Returns: Json
       }
+      branch_day_events: {
+        Args: { p_from: string; p_limit?: number }
+        Returns: {
+          created_at: string
+          id: string
+          kind: string
+          payload: Json
+          payload_guest: Json
+          task_id: string
+        }[]
+      }
+      branch_push_reach: {
+        Args: never
+        Returns: {
+          unreachable: boolean
+          user_id: string
+        }[]
+      }
+      branch_rating: {
+        Args: never
+        Returns: {
+          delta_vs_prev: number
+          display_name: string
+          is_me: boolean
+          on_time_pct: number
+          points: number
+          rank: number
+          user_id: string
+        }[]
+      }
       can_run_task: {
         Args: { p_task: Database["public"]["Tables"]["tasks"]["Row"] }
         Returns: boolean
@@ -3032,6 +3062,7 @@ export type Database = {
           user_id: string
         }[]
       }
+      head_desk_branch_head: { Args: never; Returns: string }
       is_event_participant: { Args: { p_event: string }; Returns: boolean }
       issue_login_code: {
         Args: {

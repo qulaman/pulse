@@ -108,7 +108,7 @@ function caseOf(name: string): { me: Me; task: TaskWithPeople; subtasks: TaskWit
         me: { userId: CAST.aigul.id, companyId: "company", role: "employee", isActive: true, fullName: CAST.aigul.full_name },
         task: task("h-copy", { title: KP, by: "director", to: "aigul", status: "sent", created: -1, audio: true }),
         subtasks: [],
-        extra: (t) => [system(t.id, "Передана от " + CAST.marat.full_name, { passed_from: "h-parent", from_assignee_id: CAST.marat.id }, CAST.marat, -1)],
+        extra: (t) => [system(t.id, "Передал " + CAST.marat.full_name.split(" ")[0], { passed_from: "h-parent", from_assignee_id: CAST.marat.id }, CAST.marat, -1)],
         caption: "Переданная задача у нового исполнителя — «передал Марат»",
       };
     case "head-refused":
@@ -294,6 +294,9 @@ function TasksSandbox({ view: first, away = null }: { view: HeadView; away?: "gr
     // the group «Опт» (Ерлан) inside «Продажи»: its hand-in calls Ерлан, Марат sees it «У отдела» (D-224)
     task("g-review", { title: "Отгрузить заказ «Опт-Строй»", by: "erlan", to: "aigul", status: "pending_review", dept: "dept-opt", accepted: -6, completed: -0.5 }),
     task("g-question", { title: "Пересчитать скидки оптовикам", by: "erlan", to: "madi", status: "accepted", dept: "dept-opt", accepted: -2 }),
+    // Марат's order to Ерлан, passed down by Ерлан to Айгуль and handed in to him: one work, one card (D-234)
+    task("g-passed", { title: "Провести инвентаризацию инструмента", by: "marat", to: "erlan", status: "accepted", dept: "dept-sales", accepted: -8 }),
+    task("g-passed-child", { title: "Провести инвентаризацию инструмента", by: "erlan", to: "aigul", status: "pending_review", dept: "dept-opt", from: "g-passed", created: -7, accepted: -6, completed: -0.4 }),
   ]);
   const patch = (taskId: string, change: Partial<TaskWithPeople>) => setRows((list) => list.map((row) => (row.id === taskId ? { ...row, ...change } : row)));
   const actions = memoryActions(patch);

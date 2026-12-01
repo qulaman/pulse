@@ -1,8 +1,9 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { useCompanySettings } from "@/lib/dictionary-queries";
+import { fetchSettings, settingsKey } from "@/lib/settings-query";
 import { overdueDaysOf, staleLine } from "@/lib/tasks/department-lines";
 import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople, type Person } from "@/lib/people/queries";
@@ -42,7 +43,8 @@ export function useDeskDepartments(enabled = true): DeskDepartments {
   const has = list.length > 0;
   const overview = useDepartmentsOverview(enabled && has);
   const people = usePeople(enabled && has);
-  const settings = useCompanySettings();
+  // the settings' own cache, read only where the lanes are (the director's): `/api/settings` answers a head 403
+  const settings = useQuery({ queryKey: settingsKey, queryFn: fetchSettings, enabled: enabled && has });
   const days = overdueDaysOf(settings.data);
   const answered = (query: { data: unknown; isError: boolean; fetchStatus: string }) => query.data !== undefined || query.isError || query.fetchStatus === "paused";
   // with departments, the roster too: where each person works puts the director's own tasks in their departments (D-241)

@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { DirectorTasksView } from "@/components/tasks/list/DirectorTasksView";
 import { useDirectorDepartments } from "@/components/tasks/list/useDirectorDepartments";
+import { useReadSinceOpen } from "@/components/tasks/list/useFirstLook";
 
 import { SentSkeleton } from "@/components/ui/PageSkeletons";
 import { useNamesKey } from "@/lib/people/names";
@@ -21,9 +22,11 @@ export default function SentPage() {
   useNamesKey();
   const me = useMe();
   const tasks = useSentTasks(me.data?.userId);
+  // read since the screen opened — not the phone’s copy: the first look is decided on it (D-127, D-173)
+  const tasksFresh = useReadSinceOpen(tasks.dataUpdatedAt);
   // the board, and of it what waits for the director though it is not his order: a department's task
   // handed in or refused where nobody heads the branch (`vacant`, D-224) — it joins «Ждут вас»
-  const { board, vacant } = useOwnBoard(me.data);
+  const { board, vacant, delegates } = useOwnBoard(me.data);
   const actions = useTaskActions(me.data);
   const purge = usePurgeClosed();
   const now = useNow();
@@ -35,7 +38,8 @@ export default function SentPage() {
   // the departments under «У команды» (D-224): they stand at the foot of the tab, so the screen
   // does not wait for them — arriving later they push nothing. A department is the work of its people
   // (D-241): the director's own tasks to them count and stand in it too
-  const departments = useDirectorDepartments(Boolean(me.data), tasks.data);
+  // — each by the one who does it: a task a head passed down is «не принята» until his person takes it (D-194)
+  const departments = useDirectorDepartments(Boolean(me.data), tasks.data, delegates);
 
   // isPending, not isLoading: a query enabled in this very render has not started fetching yet
   if (me.isPending || tasks.isPending || board.isPending || !rulesSettled || !me.data) return <SentSkeleton />;
@@ -52,6 +56,8 @@ export default function SentPage() {
       purging={purge.isPending}
       onPurge={(done) => purge.mutate(undefined, { onSettled: done })}
       departments={departments}
+      // the first look waits for the list read now, not the phone's copy of it (D-127, D-173)
+      fresh={tasksFresh}
       closedPages={{
         total: pages.total,
         loading: loadingMore,

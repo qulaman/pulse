@@ -178,6 +178,23 @@ export function handoffTime(iso: string, now: Date): string {
   return text.startsWith("сегодня ") ? text.slice("сегодня ".length) : text;
 }
 
+/**
+ * Who wrote a card's last word (D-223, D-226): «Вы»; the name the read brought with it; the holder; the
+ * person the work was passed down to (`doers` — the task's subtasks) — the holder's name never stands
+ * over somebody else's words (a report passed up is its doer's). Nobody known — «Сотрудник».
+ */
+export function wordAuthorOf(
+  last: { sender_id: string; sender?: { full_name: string } | null },
+  task: { assignee_id: string; assignee?: { full_name: string } | null },
+  meId: string,
+  doers: readonly ({ assignee_id?: string; assignee?: { full_name: string } | null } | null | undefined)[] = [],
+): string {
+  if (last.sender_id === meId) return "Вы";
+  if (last.sender?.full_name) return last.sender.full_name;
+  if (last.sender_id === task.assignee_id) return task.assignee?.full_name ?? "Сотрудник";
+  return doers.find((doer) => doer?.assignee_id === last.sender_id)?.assignee?.full_name ?? "Сотрудник";
+}
+
 /** «Делегировал Стасу · 11:49» — one step in words. */
 export function handoffLine(step: HandoffStep, now: Date): string {
   return step.at ? `${step.text} · ${handoffTime(step.at, now)}` : step.text;

@@ -31,6 +31,7 @@ import { queueOf } from "@/lib/tasks/desk";
 import { usePurgeClosed, useTaskActions } from "@/lib/tasks/mutations";
 import { closedAtOf, directorScreen, directorTabOf, matchesQuery, peopleLoad, type DirectorTab, type Section } from "@/lib/tasks/overview";
 import { useClosedPages, useMe, useSentTasks, useTaskArchive, useTaskSearch, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { delegatesByParent, doerStatus } from "@/lib/tasks/department";
 import { useDepartmentClosedPages, useEveryDepartmentTask } from "@/lib/tasks/department-queries";
 import {
   departmentFolded,
@@ -39,6 +40,7 @@ import {
   departmentsReached,
   departmentTone,
   deskTabOf,
+  doerWords,
   fitsWhose,
   issuerWord,
   laneByDepartment,
@@ -61,6 +63,7 @@ import {
   parseDue,
   parseStatus,
   parseTab,
+  receiptIds,
   rowKeys,
   rowMoves,
   TABS,
@@ -311,7 +314,8 @@ export function TasksView({
   const placeOf = departments.placeOf;
   const lane = useMemo(() => whoseRows(whose, mine, theirs, vacantIds, placeOf), [whose, mine, theirs, vacantIds, placeOf]);
   // «Доставка»: the push receipts of every not yet accepted task — one query, one channel
-  const sentIds = useMemo(() => lane.filter((task) => task.status === "sent").map((task) => task.id), [lane]);
+  // a task just given has a temporary id until the server answers: never sent in the read (D-245)
+  const sentIds = useMemo(() => receiptIds(lane), [lane]);
   const receipts = useTaskReceipts(sentIds);
   // a vacant branch's hand-in waits in «Ждут вас»; in the departments' lane (no such tab) it stays with its department
   const tabOf = useCallback(
@@ -326,21 +330,25 @@ export function TasksView({
   const health = usePushHealth();
   const noPush = useMemo(() => noPushIds(health.data), [health.data]);
   const reach = useCallFirst();
-  const screen = useMemo(() => directorScreen(scopedOwn, reasons, now, { noPush }), [scopedOwn, reasons, now, noPush]);
+  // his order a head took and passed down is at the stage of the one who does it (D-194, D-223): «не
+  // принята» until that person takes it — the moment, the lines and the cards read it alike (`doerStatus`)
+  const delegates = useMemo(() => delegatesByParent(board), [board]);
+  const statusOf = useCallback((task: TaskWithPeople) => doerStatus(task, delegates.get(task.id)), [delegates]);
+  const screen = useMemo(() => directorScreen(scopedOwn, reasons, now, { noPush, doers: delegates }), [scopedOwn, reasons, now, noPush, delegates]);
   // the moment counts the person's piles before the filters of the tool bar — the director's own
   const counts = useMemo(() => {
     const open = scopedOwn.filter((task) => tabOf(task) !== "closed");
     return {
       yours: open.filter((task) => tabOf(task) === "yours").length,
-      // taken work only: an order nobody has accepted is no «в работе», and never green (D-194)
-      working: open.filter((task) => tabOf(task) === "working" && task.status !== "sent" && task.status !== HELD_STATUS).length,
-      untaken: open.filter((task) => tabOf(task) === "working" && task.status === "sent").length,
+      // taken work only — taken by the one who does it: an order nobody has accepted is no «в работе», and never green (D-194)
+      working: open.filter((task) => tabOf(task) === "working" && statusOf(task) !== "sent" && task.status !== HELD_STATUS).length,
+      untaken: open.filter((task) => tabOf(task) === "working" && statusOf(task) === "sent").length,
       today: open.filter((task) => matchesDue(task, "today", now)).length,
       overdue: open.filter((task) => isOverdue(task, now)).length,
       held: scopedOwn.filter((task) => task.status === HELD_STATUS).length,
       todayYours: open.some((task) => tabOf(task) === "yours" && matchesDue(task, "today", now)),
     };
-  }, [scopedOwn, tabOf, now]);
+  }, [scopedOwn, tabOf, statusOf, now]);
   // the board holds the company: the director's move is his own lane's (CONTRACT §4)
   const queue = useMemo(() => queueOf(own, now).length, [own, now]);
 
@@ -420,7 +428,7 @@ export function TasksView({
     return archived.length > 0 ? [...own, { key: "archive", title: "В архиве", tone: "muted", tasks: archived }] : own;
   }, [byDepartment, shown, departments.list, departments.figures, archiveTab, tab, group, archived, reasons, now, placeOf]);
   // his own open tasks to each department's people: the group's line says them too, quietly (D-241)
-  const laneFigures = useMemo(() => laneByDepartment(mine.filter((task) => tabOf(task) !== "closed"), placeOf), [mine, tabOf, placeOf]);
+  const laneFigures = useMemo(() => laneByDepartment(mine.filter((task) => tabOf(task) !== "closed"), placeOf, delegates), [mine, tabOf, placeOf, delegates]);
   const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
   // every row a table may show; a loaded list's own copy wins
   const byId = useMemo(() => new Map([...archiveRows, ...searchRows, ...lane].map((task) => [task.id, task])), [archiveRows, searchRows, lane]);
@@ -699,6 +707,8 @@ export function TasksView({
   // «Выдал» (D-224): who issued a row where a department's task stands beside the director's; among the
   // departments' work his own task says «от вас» (D-241)
   const issuerOf = (task: TaskWithPeople) => issuerWord(task, me.userId, { mark: whose === "departments" || byDepartment });
+  // «делает Бекзат» — his order a head passed down: the live subtask on the company's board (D-223, D-245)
+  const doerOf = (task: TaskWithPeople) => doerWords(delegates.get(task.id));
 
   /* ---- the table: 34 px rows, columns as wide as their words ---- */
   const { columns, tight } = taskColumns({
@@ -940,6 +950,10 @@ export function TasksView({
               goneIds={goneIds}
               drafts={drafts}
               issuer={whose === "mine" ? null : issuerOf}
+              // his order a head passed down says who does the work, as the phone's card (D-223, D-245),
+              // and stands at that person's stage: «не принята» until he takes it (D-194)
+              noteOf={doerOf}
+              statusOf={statusOf}
               // under «Просрочено» or «Отказы» a card does not say that word again (D-240)
               byReason={group === "reason"}
               onPick={(id) => {

@@ -41,7 +41,7 @@ export const EMPTY_INBOX: DirectorInbox = { overdue: [], declined: [], questions
  * of the thread (one row) and the caller's read cursor (their own row, by RLS).
  */
 export const BOARD_SELECT =
-  `${TASK_SELECT}, notes:task_messages(id, content, meta, created_at, sender_id), last:task_messages(id, content, type, sender_id, seq, created_at), reads:task_reads(last_seq)` as const;
+  `${TASK_SELECT}, notes:task_messages(id, content, meta, created_at, sender_id), last:task_messages(id, content, type, sender_id, seq, created_at, sender:profiles!task_messages_sender_id_fkey(full_name)), reads:task_reads(last_seq)` as const;
 
 /** The words of the thread the board reads (see `fetchBoard`) — a head's «Отдел» reads the same ones (D-222). */
 export const BOARD_NOTES =

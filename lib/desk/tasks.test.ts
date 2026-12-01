@@ -6,6 +6,8 @@ import type { DeliveryRow } from "@/lib/tasks/receipts";
 
 import {
   ACT_LABEL,
+  receiptIds,
+  revokeQuestion,
   attentionLine,
   archiveStatusOf,
   bulkPlan,
@@ -744,5 +746,27 @@ describe("attentionLine — what «Требует внимания» says of a r
   it("decisions and late ones keep their own lines", () => {
     expect(attentionLine("decision", { created_at: at("2026-11-03T03:00:00Z"), deadline: null }, NOW)).toBeNull();
     expect(attentionLine("overdue", { created_at: at("2026-11-03T03:00:00Z"), deadline: null }, NOW)).toBeNull();
+  });
+});
+
+describe("«Отозвать» asks as the hand may (D-245)", () => {
+  it("names «Удалить» only to whom it is given — never to a head", () => {
+    expect(revokeQuestion(true)).toContain("Стереть без следа — «Удалить»");
+    const head = revokeQuestion(false);
+    expect(head).not.toContain("Удалить");
+    expect(head).toBe("Отозвать задачу? Исполнитель увидит, что она отозвана, а задача останется в истории");
+  });
+});
+
+describe("«Доставка» reads only rows of the database (D-245)", () => {
+  it("leaves out a task given a moment ago, still under its temporary id, and every task not «sent»", () => {
+    const row = "6338bb18-5c48-40df-ad77-75c961e3ae71";
+    expect(
+      receiptIds([
+        { id: row, status: "sent" },
+        { id: "pending:533f3954-518a-47d9-ba52-198c993bb5db:0", status: "sent" },
+        { id: "6a08828c-9d0d-4dd5-8b1c-3abb48b1d419", status: "accepted" },
+      ]),
+    ).toEqual([row]);
   });
 });

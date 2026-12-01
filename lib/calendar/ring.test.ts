@@ -56,12 +56,13 @@ describe("the toast", () => {
     expect(ringWords(meeting("q", "2026-11-17T09:04:30Z", [], { title: "Звонок" }), NOW)).toBe("Через 5 мин: Звонок");
   });
 
-  it("opens the meeting on the desk's calendar", () => {
+  it("opens the meeting on the desk's calendar — a head's too, his to read (D-245)", () => {
     expect(ringHref({ id: "abc" }, "director")).toBe("/desk/calendar?e=abc");
     expect(ringHref({ id: "abc" }, "secretary")).toBe("/desk/calendar?e=abc");
+    expect(ringHref({ id: "abc" }, "manager")).toBe("/desk/calendar?e=abc");
   });
 
-  it("opens it on the phone's calendar for a head, whose desk has none (E-3)", () => {
-    expect(ringHref({ id: "abc" }, "manager")).toBe("/calendar?e=abc");
+  it("opens it on the phone's calendar for anybody without a desk", () => {
+    expect(ringHref({ id: "abc" }, "employee")).toBe("/calendar?e=abc");
   });
 });

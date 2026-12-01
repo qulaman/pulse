@@ -13,6 +13,7 @@ import type { Tone } from "@/components/desk/ui/tone";
 import { When } from "@/components/desk/ui/When";
 import { CrewCircle, IdleCircle } from "@/components/pulse/CrewCircle";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
+import { Button } from "@/components/ui/Button";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { humanAqtobe } from "@/lib/ai/time";
 import { busyFirst, crewLanes } from "@/lib/desk/crew-lanes";
@@ -163,11 +164,17 @@ export function PeopleNowView({
   card,
   people,
   departments,
+  meId = null,
+  empty = null,
 }: PeopleNowProps & {
   /** the cards behind the rows: who sits in which department; the director and the wall are no rows */
   people: readonly OrgPerson[];
   /** the company's departments; null or none — the flat block */
   departments: readonly Department[] | null;
+  /** who looks: a head's own department says «вы» in its head's place (D-245) */
+  meId?: string | null;
+  /** the block with nobody in it, in the viewer's words (a head's branch); null — the director's */
+  empty?: ReactNode;
 }) {
   const lanes = useMemo(() => crewLanes(rows, people, departments, { order: crewOrder, lateOf }), [rows, people, departments]);
   const busy = rows.filter(isBusy).sort((a, b) => a.name.localeCompare(b.name, "ru"));
@@ -213,9 +220,9 @@ export function PeopleNowView({
           <PeopleBone />
         </SkeletonGroup>
       ) : rows.length === 0 ? (
-        <EmptyState title="В команде пока никого" hint="Сотрудники появятся здесь со своими делами — добавить можно в «Команде» (N)" />
+        (empty ?? <EmptyState title="В команде пока никого" hint="Сотрудники появятся здесь со своими делами — добавить можно в «Команде» (N)" />)
       ) : lanes ? (
-        <PeopleLanes lanes={lanes} tiles={tiles} chosenId={chosenId} card={sheetNode} />
+        <PeopleLanes lanes={lanes} tiles={tiles} chosenId={chosenId} card={sheetNode} meId={meId} />
       ) : (
         <>
           {busy.length > 0 ? (
@@ -310,8 +317,14 @@ export function PersonHome({
   menuOf,
   onMenu,
   onClose,
+  branch,
 }: {
   person: Person;
+  /**
+   * A head's people (D-245): his moves on them are his own (D-229) — «Изменить» his people's cards,
+   * «Отчёты человека» — and «Дать задачу» opens his «Новая задача» (`onGive`), not the order line
+   */
+  branch?: ReadonlySet<string>;
   /** what the tile says about them; none while the team's load is unknown */
   row: PersonRow | null;
   tasks: readonly TaskWithPeople[];
@@ -327,7 +340,7 @@ export function PersonHome({
   onMenu: (task: TaskWithPeople, event: MouseEvent) => void;
   onClose: () => void;
 }) {
-  const moves = usePersonMoves("today");
+  const moves = usePersonMoves("today", branch);
   const away = person.availability !== "active";
   const extra = row ? [row.report, row.push ? `${row.push} — задачи увидит, только открыв Pulse` : null].filter(Boolean).join(" · ") : "";
   // a group per issuer, the most first: «Выдал: Марат»
@@ -405,7 +418,15 @@ export function PersonHome({
           ) : null}
         </div>
         {/* the same moves in the same order as every desk card (D-194); T gives from the screen's own keys */}
-        <PersonMovesBar person={person} moves={moves} handlers={onGive ? { give: onGive } : undefined} testId="today-person" onClose={onClose} />
+        <div className="flex flex-wrap items-center gap-2">
+          {/* a head gives with his «Новая задача» (D-229, D-245): the card's moves have no order line for him */}
+          {branch && onGive ? (
+            <Button size="sm" onClick={onGive} title="Новая задача этому человеку · T" data-testid="today-person-give">
+              Дать задачу
+            </Button>
+          ) : null}
+          <PersonMovesBar person={person} moves={moves} handlers={onGive ? { give: onGive } : undefined} testId="today-person" onClose={onClose} />
+        </div>
       </div>
       <section className="flex flex-col gap-1">
         <SectionLabel count={tasks.length}>Задачи от вас</SectionLabel>

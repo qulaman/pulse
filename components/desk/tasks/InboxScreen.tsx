@@ -28,6 +28,7 @@ import { nearestDeadline } from "@/lib/tasks/grouping";
 import { useTaskActions, type TaskActions } from "@/lib/tasks/mutations";
 import { REASON_TONE, REASON_WORD } from "@/lib/tasks/overview";
 import { useMe, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { closedThreadNote } from "@/lib/tasks/thread";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNow } from "@/lib/useNow";
 
@@ -585,8 +586,9 @@ function InboxCard({
           <DeskThread taskId={task.id} me={me} messages={desk.messages} loading={desk.messagesLoading} load={desk.threadLoad} onRetry={desk.retry} actions={desk.acts.actions} />
         </div>
         {task.status === "revoked" ? (
+          // taken back or passed on: the phone's words (D-142, D-226)
           <p className="text-[13px] leading-5 text-muted" data-testid="thread-closed">
-            Задача отозвана — переписка закрыта
+            {closedThreadNote(task)}
           </p>
         ) : (
           // the answer field rides at the window's foot while the thread scrolls

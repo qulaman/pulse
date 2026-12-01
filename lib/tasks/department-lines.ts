@@ -1,8 +1,9 @@
 import { shortName } from "@/lib/people/names";
 import { departmentPath, type Department } from "@/lib/people/org";
 
+import { doerStatus } from "./department";
 import type { DepartmentOverview } from "./department-queries";
-import { pluralRu } from "./status-text";
+import { pluralRu, type TaskStatus } from "./status-text";
 
 /**
  * How the director's screens say a department (D-224), the phone and the computer alike: its line
@@ -49,14 +50,21 @@ export type LaneFigures = { open: number; in_work: number; untaken: number; back
 
 const LANE_IN_WORK = new Set(["accepted", "in_progress", "rework"]);
 
-/** The figures of the director's open tasks given to a department's people (`scheduled` waits for the morning: not open yet). */
-export function laneFigures(tasks: readonly { status: string }[]): LaneFigures {
+/**
+ * The figures of the director's open tasks given to a department's people (`scheduled` waits for the
+ * morning: not open yet). `doers` — the live subtask of each task a head passed down, by task id
+ * (`delegatesByParent`): such a task is counted by the one who does it (`doerStatus`, D-194) — «не
+ * принята» until he takes it, though the head took it.
+ */
+export function laneFigures(tasks: readonly { id?: string; status: string }[], doers?: ReadonlyMap<string, { status: TaskStatus }>): LaneFigures {
   const figures: LaneFigures = { open: 0, in_work: 0, untaken: 0, back: 0 };
   for (const task of tasks) {
-    if (task.status === "done" || task.status === "revoked" || task.status === "scheduled") continue;
+    const delegate = task.id ? doers?.get(task.id) : undefined;
+    const status: string = delegate ? doerStatus(task as { status: TaskStatus }, delegate) : task.status;
+    if (status === "done" || status === "revoked" || status === "scheduled") continue;
     figures.open += 1;
-    if (LANE_IN_WORK.has(task.status)) figures.in_work += 1;
-    else if (task.status === "sent") figures.untaken += 1;
+    if (LANE_IN_WORK.has(status)) figures.in_work += 1;
+    else if (status === "sent") figures.untaken += 1;
     else figures.back += 1;
   }
   return figures;

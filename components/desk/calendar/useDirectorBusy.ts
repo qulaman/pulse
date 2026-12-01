@@ -5,7 +5,7 @@ import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react
 import { useCallback, useMemo } from "react";
 
 import { ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
-import { useCompanySettings } from "@/lib/dictionary-queries";
+import { useReportSettings } from "@/lib/daily-report/queries";
 import { busyByDay, busyChunks, daysFromTo, mergeSpans, type BusyBlock, type BusySpan } from "@/lib/desk/busy";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
@@ -27,7 +27,9 @@ const DAY_TO = WEEK_TO * 60;
  * one — the hour a caller may be offered. Defaults until the settings come.
  */
 export function useWorkHours(): { from: number; to: number } {
-  const settings = useCompanySettings();
+  // the report's section of the settings, as every role of the desk may read it: `/api/settings` is the
+  // director's and the secretary's, a head reads the company row (D-245) — never a 403 asked again
+  const settings = useReportSettings();
   const start = settings.data?.daily_report.work_start;
   return useMemo(() => {
     const h = start && /^\d{2}:\d{2}$/.test(start) ? Number(start.slice(0, 2)) : null;

@@ -72,9 +72,9 @@ export function ringWords(event: Pick<CalendarEvent, "starts_at" | "title" | "lo
 }
 
 /**
- * Where «Открыть» leads: the meeting on the desk's calendar — for a role whose desk has no calendar
- * (a head, D-229) the phone's calendar with the meeting open, which the proxy leaves as it is (E-3):
- * the desk's address would only bounce him back to his «Задачи».
+ * Where «Открыть» leads: the meeting on the desk's calendar — the director's, the secretary's and a
+ * head's (D-245, his to read); for a role whose desk has no calendar the phone's calendar with the
+ * meeting open, which the proxy leaves as it is (E-3): the desk's address would only bounce it home.
  */
 export function ringHref(event: Pick<CalendarEvent, "id">, role: Role | undefined): string {
   const id = encodeURIComponent(event.id);

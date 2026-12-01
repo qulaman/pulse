@@ -9,6 +9,7 @@ import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import type { BoardTask } from "@/lib/pulse/board";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { Me } from "@/lib/tasks/queries";
+import { closedThreadNote } from "@/lib/tasks/thread";
 
 import { DeskComposer, DeskThread } from "./DeskThread";
 import { LoadFailure } from "./LoadState";
@@ -234,8 +235,9 @@ export function TaskPanel({
           thread shows below the field (D-194) */}
       <div className="tasks-dock sticky -bottom-6 z-[1] -mx-5 -mb-6 bg-surface px-5 pb-7 pt-2">
         {desk.readOnly ? null : task.status === "revoked" ? (
+          // taken back or passed on: the phone's words (D-142, D-226)
           <p className="pb-2 text-[13px] leading-5 text-muted" data-testid="thread-closed">
-            Задача отозвана — переписка закрыта
+            {closedThreadNote(task)}
           </p>
         ) : (
           <DeskComposer taskId={task.id} me={me} actions={desk.acts.actions} placeholder={desk.signals.question ? "Ответить на вопрос…" : "Написать…"} />

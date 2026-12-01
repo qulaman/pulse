@@ -20,14 +20,15 @@ import { useEmployeeControls } from "@/components/tasks/list/useEmployeeControls
 import { Button } from "@/components/ui/Button";
 import { apartFromDirector, firstHeadTab, headPartFor, headReasons, headTabOf, ownMainMove, ownSections, OWN_TAB_LABEL, OWN_TABS, parseOwnTab, suggestionFit } from "@/lib/desk/head";
 import { deadlineCap, grantBlocked } from "@/lib/desk/deadline-cap";
-import { rowKeys, rowMoves, tableSections, groupOf, loadStateOf, type Move } from "@/lib/desk/tasks";
+import { doerWords } from "@/lib/desk/departments";
+import { receiptIds, rowKeys, rowMoves, tableSections, groupOf, loadStateOf, type Move } from "@/lib/desk/tasks";
 import { isPlainKey } from "@/lib/desk/keys";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { useGoneIds, usePeople } from "@/lib/people/queries";
 import { useDelegatingStore } from "@/lib/tasks/delegating";
-import { delegatesByParent } from "@/lib/tasks/department";
+import { delegatesByParent, doerStatus } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import { awayNotice, decisionsOf, defaultHeadView, departmentLane, HEAD_TAB_LABEL, headViewOf, standInsOf, type HeadView } from "@/lib/tasks/head-view";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
@@ -49,6 +50,7 @@ import { taggedActions, usePanelFlow, useWidthBucket, writeParams } from "./flow
 import { HeadOwnPanel, ownMenu, type OwnDoing } from "./HeadOwnPanel";
 import { FailedScreen, LoadFailure } from "./LoadState";
 import { NewTaskDialog } from "./NewTaskDialog";
+import { useHolderReactions } from "./ReactionMark";
 import { MiniButton, MoreButton } from "./RowMoves";
 import { TaskCards } from "./TaskCards";
 import { TasksSkeleton } from "./TasksScreen";
@@ -262,6 +264,7 @@ function HeadMine({
   const params = useDeskParams();
   const openId = params.get("id");
   const [selected, setSelected] = useState<string | null>(null);
+  const reactions = useHolderReactions();
   const firstTab: EmployeeTab = own.some((task) => employeeTabOf(task) === "new") ? "new" : "working";
   const tab = parseOwnTab(params.get("tab")) ?? firstTab;
   const sections = useMemo(() => ownSections(own, tab, now), [own, tab, now]);
@@ -308,7 +311,7 @@ function HeadMine({
             <span className="min-w-0 truncate font-medium" title={task.title}>
               {task.title}
             </span>
-            {doer ? <span className="shrink-0 text-[13px] text-muted">· делает {shortName(doer.assignee?.full_name)}</span> : null}
+            {doer ? <span className="shrink-0 text-[13px] text-muted">· {doerWords(doer)}</span> : null}
             {move ? (
               <span className="tasks-cell-moves pointer-events-none ml-auto hidden shrink-0 items-center [.desk-row:hover_&]:pointer-events-auto [.desk-row:hover_&]:flex">
                 <MiniButton
@@ -418,11 +421,18 @@ function HeadMine({
               drafts={NONE}
               pickable={false}
               faceOf={(task) => ({ id: task.author_id, name: task.author?.full_name })}
-              stageWordOf={(task) => statusWord(task, "employee", now)}
-              noteOf={(task) => {
-                const doer = delegates.get(task.id);
-                return doer ? `делает ${shortName(doer.assignee?.full_name)}` : null;
+              // his order passed down stands at its doer's stage, as the director's card and the phone say it
+              // (D-194, `doerStatus`): «не принята · делает Бекзат · ещё не принял» until the person takes it
+              statusOf={(task) => doerStatus(task, delegates.get(task.id))}
+              stageWordOf={(task) => {
+                const shown = doerStatus(task, delegates.get(task.id));
+                return shown !== task.status ? statusWord({ ...task, status: shown }, "director", now) : statusWord(task, "employee", now);
               }}
+              noteOf={(task) => doerWords(delegates.get(task.id))}
+              // the director's reaction (D-133, D-237): gold on his own; on one passed down the doer's —
+              // «делает Бекзат · ❤️» while the subtask lives, «❤️ Бекзату» once the work is accepted
+              markOf={(task) => reactions.lead(task, delegates.has(task.id))}
+              tailOf={(task) => reactions.tail(task, delegates.has(task.id))}
               ownMoves={(task) => {
                 const move = ownMainMove(task, doingOf(task.id) !== null);
                 return move ? <MiniButton label={move === "accept" ? "Принял" : "Выполнено"} main onPress={() => controls.press(move, task)} testId={`desk-own-${move}`} /> : null;
@@ -504,6 +514,8 @@ function HeadDepartment({
   const standIns = useMemo(() => standInsOf(all, who, tree), [all, who, tree]);
   const notice = useMemo(() => awayNotice(who, tree), [who, tree]);
   const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  // a group's task its head passed down stands at its doer's stage (D-194, `doerStatus`), as on the director's desk
+  const doers = useMemo(() => delegatesByParent(rows), [rows]);
   const tabOf = useCallback((task: TaskWithPeople) => headTabOf(task, reasons.get(task.id) ?? null), [reasons]);
 
   const who_ = params.get("who");
@@ -560,7 +572,8 @@ function HeadDepartment({
     },
     limits,
   });
-  const sentIds = useMemo(() => all.filter((task) => task.status === "sent").map((task) => task.id), [all]);
+  // a task just given has a temporary id until the server answers: never sent in the read (D-245)
+  const sentIds = useMemo(() => receiptIds(all), [all]);
   const receipts = useTaskReceipts(sentIds);
 
   const movesOf = (task: TaskWithPeople): Move[] => {
@@ -717,6 +730,8 @@ function HeadDepartment({
               goneIds={goneIds}
               drafts={NONE}
               issuer={issuerOf}
+              statusOf={(task) => doerStatus(task, doers.get(task.id))}
+              noteOf={(task) => doerWords(doers.get(task.id))}
               byReason={group === "reason"}
               pickable={false}
               quietIds={quiet}

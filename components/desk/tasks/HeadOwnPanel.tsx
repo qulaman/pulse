@@ -20,10 +20,12 @@ import { STAGE_WORD } from "@/lib/tasks/issued";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { statusWord } from "@/lib/tasks/overview";
 import { useTaskThread, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { closedThreadNote } from "@/lib/tasks/thread";
 import { BUTTON, deadlineLabel } from "@/lib/tasks/status-text";
 
 import { DeskComposer, DeskThread } from "./DeskThread";
 import { LoadFailure } from "./LoadState";
+import { HolderReaction } from "./ReactionMark";
 import { Field, MORE_WORD } from "./TaskParts";
 import { HandoffBranch, ParentCrumb, TaskLineage } from "./TaskLineage";
 
@@ -216,6 +218,8 @@ export function HeadOwnPanel({
           </Field>
         </dl>
         <HandoffBranch task={data} messages={messages.data} now={now} />
+        {/* the director's reaction, as the phone's screen of the task says it (D-237, D-245) */}
+        <HolderReaction taskId={data.id} className="mt-3 self-start" />
       </header>
 
       <div className="tasks-keys flex items-start gap-2">
@@ -272,7 +276,10 @@ export function HeadOwnPanel({
       </div>
       <div className="tasks-dock sticky -bottom-6 z-[1] -mx-5 -mb-6 bg-surface px-5 pb-7 pt-2">
         {data.status === "revoked" ? (
-          <p className="pb-2 text-[13px] leading-5 text-muted">Задача закрыта — переписка закрыта</p>
+          // taken back or passed on: the phone's words (D-142, D-226)
+          <p className="pb-2 text-[13px] leading-5 text-muted" data-testid="thread-closed">
+            {closedThreadNote(data)}
+          </p>
         ) : (
           <DeskComposer taskId={data.id} me={me} actions={actions} placeholder="Написать…" />
         )}

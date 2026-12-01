@@ -59,7 +59,16 @@ export type BoardTask = TaskWithPeople & {
 export type BoardNote = { id: string; content: string | null; meta: Json; created_at: string; sender_id?: string | null };
 
 /** The last real message of a thread, as the board keeps it. */
-export type BoardMessage = { id: string; content: string | null; type: string; sender_id: string; seq: number; created_at: string };
+export type BoardMessage = {
+  id: string;
+  content: string | null;
+  type: string;
+  sender_id: string;
+  seq: number;
+  created_at: string;
+  /** who wrote it, when the read brought the name (D-223: a report passed up is its doer's, not the holder's) */
+  sender?: { full_name: string } | null;
+};
 
 /** Messages that are part of the conversation — the status lines and system notes are not. */
 export const CHAT_TYPES: readonly string[] = ["text", "voice", "photo"];

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useFlightTarget } from "@/components/feed/FlightTarget";
 import { PeoplePicker } from "@/components/people/PeoplePicker";
@@ -17,6 +17,7 @@ import { useMyBranch } from "@/lib/people/org-queries";
 import { useRoster } from "@/lib/people/roster";
 import type { BoardTask } from "@/lib/pulse/board";
 import { delegateNoteOf, lastReworkWords } from "@/lib/tasks/head-view";
+import { sayDone, useKeptWords } from "@/lib/tasks/kept-moves";
 import { bossText } from "@/lib/tasks/issued";
 import { NOT_MINE, requestToast } from "@/lib/tasks/lifecycle";
 import { sameInstant } from "@/lib/tasks/deadline-choices";
@@ -105,6 +106,9 @@ export function useEmployeeControls({
   // the task the sheets were last opened for: they stay mounted while they slide away
   const [heldId, setHeldId] = useState<string | null>(null);
   const sheetTask = tasks.find((task) => task.id === (sheet?.taskId ?? heldId)) ?? null;
+  // what a hand-in or a refusal the server failed carried (D-130): the sheets open with it
+  const keptReport = useKeptWords(sheetTask?.id, "pending_review");
+  const keptReason = useKeptWords(sheetTask?.id, "declined");
 
   // …and the shape it was opened in: a «Не могу» from the capsule keeps its one group while it leaves
   const [heldTimeOnly, setHeldTimeOnly] = useState(false);
@@ -217,6 +221,7 @@ export function useEmployeeControls({
           deadline={sheetTask.deadline}
           boss={sheetTask}
           timeOnly={sheet?.name === "cant" ? Boolean(sheet.timeOnly) : heldTimeOnly}
+          initialWords={keptReason}
           onTime={(iso, words) => {
             haptic(12);
             actions.requestTime({ taskId: sheetTask.id, fromStatus: sheetTask.status, proposedIso: iso, words: words || undefined });
@@ -224,7 +229,8 @@ export function useEmployeeControls({
           }}
           onDecline={(reason) => {
             actions.transition({ taskId: sheetTask.id, toStatus: "declined", reason });
-            toast(bossText(reason.startsWith(NOT_MINE) ? "Вернул директору" : "Сообщил директору", sheetTask));
+            // said before the server answers: a failure takes the words back (D-130)
+            sayDone(sheetTask.id, toast(bossText(reason.startsWith(NOT_MINE) ? "Вернул директору" : "Сообщил директору", sheetTask)));
           }}
           onPass={(words) => {
             // the sheet leaves first, the picker slides in after it (as «Все действия» does); a head
@@ -259,6 +265,7 @@ export function useEmployeeControls({
       ) : null}
       <ReportSheet
         open={sheet?.name === "report"}
+        initialText={keptReport}
         onClose={() => setSheet(null)}
         keep={
           sheetTask?.assignee_id
@@ -289,7 +296,7 @@ export function useEmployeeControls({
           handedIn(sheetTask.id);
           haptic(15);
           // on Лента the copy rising to the director says it (D-167); elsewhere the toast does
-          if (!flight) toast(partial ? "Сдано на проверку · не всё" : bossText("Сдано на проверку директору", sheetTask));
+          if (!flight) sayDone(sheetTask.id, toast(partial ? "Сдано на проверку · не всё" : bossText("Сдано на проверку директору", sheetTask)));
         }}
       />
     </>
@@ -327,6 +334,29 @@ function DueField({ orderIso, owner, value, onChange }: { orderIso: string | nul
       onChange(null);
     }
   };
+  // the panel folds on any tap outside it (`useDismiss`) — a tap on a name above too: its room stays
+  // until that tap is over, so the name under the finger stays under it and the one tap delegates.
+  // On the window, in capture: before the panel's own listener on the document folds it
+  const room = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const hold = (event: PointerEvent) => {
+      const box = room.current;
+      if (!box || box.contains(event.target as Node)) return;
+      box.style.minHeight = `${box.offsetHeight}px`;
+      const free = () => {
+        window.removeEventListener("click", free, true);
+        window.removeEventListener("pointercancel", free, true);
+        requestAnimationFrame(() => {
+          box.style.minHeight = "";
+        });
+      };
+      window.addEventListener("click", free, true);
+      window.addEventListener("pointercancel", free, true);
+    };
+    window.addEventListener("pointerdown", hold, true);
+    return () => window.removeEventListener("pointerdown", hold, true);
+  }, [open]);
   const whose = owner === "head" ? "руководителя" : "директора";
   const shown = value ?? orderIso;
   return (
@@ -354,8 +384,9 @@ function DueField({ orderIso, owner, value, onChange }: { orderIso: string | nul
         )}
       </div>
       {open ? (
-        <div className="mt-1">
-          <DateTimeField value={draft} onChange={pick} now={now} />
+        <div className="mt-1" ref={room}>
+          {/* a date past the order's is dimmed, not cut silently (D-242) */}
+          <DateTimeField value={draft} onChange={pick} now={now} max={orderIso} />
           <p className={`mt-1 px-1 text-[13px] leading-4 ${note ? "text-warn" : "text-muted"}`} data-testid="delegate-due-bound">
             {note ?? (orderIso ? ceilingWords(orderIso, now, owner) : "Можно без срока")}
           </p>

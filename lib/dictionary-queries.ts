@@ -18,10 +18,19 @@ import { postJson } from "@/lib/api/client";
 import { isNetworkError } from "@/lib/net";
 import { peopleKeys, type Person } from "@/lib/people/queries";
 import type { CompanySettings } from "@/lib/settings";
-import { fetchSettings, settingsKey } from "@/lib/settings-query";
+import { fetchSettings, fetchSettingsRow, settingsKey, settingsRowKey, settingsSourceOf } from "@/lib/settings-query";
+import { useMe } from "@/lib/tasks/queries";
 
+/**
+ * The company's settings for whoever reads (`settingsSourceOf`): the director and the secretary
+ * through `/api/settings`, as before; anybody else from the company's row under RLS — the route is
+ * theirs only, and a head's screens asked it again on every mount (live pass 2026-12-01).
+ */
 export function useCompanySettings() {
-  return useQuery({ queryKey: settingsKey, queryFn: fetchSettings });
+  const source = settingsSourceOf(useMe().data?.role);
+  const api = useQuery({ queryKey: settingsKey, queryFn: fetchSettings, enabled: source === "api" });
+  const row = useQuery({ queryKey: settingsRowKey, queryFn: fetchSettingsRow, enabled: source === "row", staleTime: 60_000 });
+  return source === "row" ? row : api;
 }
 
 export type Edit = { add?: string[]; remove?: string[] };

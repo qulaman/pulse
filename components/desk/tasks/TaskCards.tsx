@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, useIsPresent, type HTMLMotionProps } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import type { Group } from "@/components/desk/ui/DataGrid";
 import type { MenuItem } from "@/components/desk/ui/Menu";
@@ -19,7 +19,7 @@ import type { DeskReason } from "@/lib/tasks/desk";
 import { closedAtOf, spanRu } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import type { DeliveryRow } from "@/lib/tasks/receipts";
-import { deadlineLabel, isOverdue, TEXT } from "@/lib/tasks/status-text";
+import { deadlineLabel, isOverdue, TEXT, type TaskStatus } from "@/lib/tasks/status-text";
 
 import { FaceName } from "./Face";
 import { DraftMark, MoreButton, MoveRow } from "./RowMoves";
@@ -56,6 +56,12 @@ export type TaskCardsInput = {
   stageWordOf?: (task: TaskWithPeople) => string;
   /** a word more for the quiet line — «делает Стас» */
   noteOf?: (task: TaskWithPeople) => string | null;
+  /** a mark at the head of that line — the director's reaction to its holder (D-237, D-245) */
+  markOf?: (task: TaskWithPeople) => ReactNode;
+  /** a mark right after the note — the doer's reaction as a glyph: «делает Бекзат · ❤️» (D-245) */
+  tailOf?: (task: TaskWithPeople) => ReactNode;
+  /** the status the card's ring and stage read — an order passed down, its doer's (`doerStatus`, D-194); the task's own unless said */
+  statusOf?: (task: TaskWithPeople) => TaskStatus;
   /** the card's own buttons in place of `movesOf` — a holder's «Принял», «Выполнено»; always in sight */
   ownMoves?: (task: TaskWithPeople) => ReactNode;
   /** the mark's checkbox: the card is marked (or not) and becomes the chosen one */
@@ -143,6 +149,9 @@ export function TaskCards({
   faceOf,
   stageWordOf,
   noteOf,
+  markOf,
+  tailOf,
+  statusOf,
   ownMoves,
   onPick,
   movesOf,
@@ -328,7 +337,9 @@ export function TaskCards({
           const selected = key === selectedKey;
           const on = picked.has(task.id);
           const closed = task.status === "done" || task.status === "revoked" || archivedIds.has(task.id);
-          const stage = stageWordOf ? { text: stageWordOf(task) } : stageOf(task, reason, now);
+          // the stage as the one who does it stands (an order passed down: its doer's, D-194)
+          const shown = statusOf ? statusOf(task) : task.status;
+          const stage = stageWordOf ? { text: stageWordOf(task) } : stageOf(shown === task.status ? task : { ...task, status: shown }, reason, now);
           const overdue = isOverdue(task, now);
           const unread = row ? hasUnread(row, meId) : false;
           const own = ownMoves ? ownMoves(task) : null;
@@ -349,7 +360,10 @@ export function TaskCards({
           // «за Ерлана: в отпуске» (D-236) and «от вас» — his own among the departments' work (D-241) —
           // are words of their own; a name is «Выдал: Марат»
           const issuedWords = issued && issued !== "Вы" ? (issued.startsWith("за ") || issued === OWN_MARK ? issued : `Выдал: ${issued}`) : null;
-          const said = [issuedWords, noteOf?.(task) ?? null, words.said].filter(Boolean).join(" · ") || null;
+          const note = noteOf?.(task) ?? null;
+          const said = [issuedWords, note, words.said].filter(Boolean).join(" · ") || null;
+          // the line in pieces: a mark at its head, one right after the note («делает Бекзат · ❤️»)
+          const pieces = [markOf?.(task) ?? null, issuedWords, note, note ? (tailOf?.(task) ?? null) : null, words.said].filter((piece) => piece !== null && piece !== "");
           const due = deadlineLabel(task, now);
           const urgent = !task.deadline && task.priority === "high";
           // the deadline as a figure (D-240); a closed card of «В архиве» says when it closed
@@ -435,16 +449,21 @@ export function TaskCards({
 
               {/* the stage by its ring, and beside it what is new — never the group's own word again */}
               <p className="tasks-card-fact" title={`${stage.text}${words.fact !== stage.text ? ` · ${words.fact}` : ""}`}>
-                <span className="shrink-0" data-testid="desk-glyph" data-status={task.status}>
-                  <StatusGlyph status={task.status} overdue={overdue} size={14} />
+                <span className="shrink-0" data-testid="desk-glyph" data-status={shown}>
+                  <StatusGlyph status={shown} overdue={overdue} size={14} />
                 </span>
                 <span className="truncate" data-testid="desk-stage" data-late={overdue ? "" : undefined}>
                   {words.fact}
                 </span>
               </p>
-              {said ? (
-                <p className="tasks-card-said" title={said} data-testid={issuedWords ? "desk-row-issuer" : undefined}>
-                  {said}
+              {pieces.length > 0 ? (
+                <p className="tasks-card-said" title={said ?? undefined} data-testid={issuedWords ? "desk-row-issuer" : undefined}>
+                  {pieces.map((piece, at) => (
+                    <Fragment key={at}>
+                      {at > 0 ? " · " : null}
+                      {piece}
+                    </Fragment>
+                  ))}
                 </p>
               ) : null}
 

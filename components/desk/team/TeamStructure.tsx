@@ -234,7 +234,12 @@ function PersonDot({ person, state, faded, chosen, open, onOpen, onCard }: { per
   );
 }
 
-/** The head on the department's head line: their circle and name — a person of the tree like any other. */
+/**
+ * The head on the department's head line: their circle and name — a person of the tree like any
+ * other, but the circle carries no transition name (live finding 18): when the head changes, the
+ * former head's chip and his new circle among the people are drawn in one update, and two circles
+ * under one name break the screen's view transitions. The card under the node opens as it does.
+ */
 function HeadChip({ person, state, faded, chosen, open, onOpen, onCard }: { person: Person; state: TileState | undefined; faded: boolean; chosen: boolean; open: boolean; onOpen: () => void; onCard: () => void }) {
   return (
     <button
@@ -250,9 +255,7 @@ function HeadChip({ person, state, faded, chosen, open, onOpen, onCard }: { pers
       onDoubleClick={onCard}
       data-testid="org-head"
     >
-      <Morph part="face" id={person.id} off={open}>
-        <TileFace person={person} size={28} state={state} />
-      </Morph>
+      <TileFace person={person} size={28} state={state} />
       <span className="org-head-name">{shortName(person.full_name)}</span>
       <span className="org-head-role">руководитель</span>
     </button>
@@ -448,7 +451,10 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
   const nodes = head ? (own?.children ?? []) : tree.roots;
   const loose = head ? (own?.members ?? []) : tree.loose;
   const shaped = head ? departments.filter((d) => head.tree.has(d.id) && d.id !== head.department.id) : departments;
-  const team = head ? (own ? branchSize(own) - (own.head ? 1 : 0) : 0) : tree.loose.length + tree.roots.reduce((sum, node) => sum + branchSize(node), 0);
+  // the same people «Команда» counts above (`isTeamMember`, live finding 22): everybody in the tree and
+  // the secretary at its top beside the director — never the director, the wall or who left; a head's
+  // «Команда» is he and his branch, so he is counted too
+  const team = head ? (own ? branchSize(own) : 0) : tree.loose.length + tree.roots.reduce((sum, node) => sum + branchSize(node), 0) + directors.filter((p) => p.role === "secretary").length;
   const vacant = shaped.filter((d) => !d.head_id || !people.some((p) => p.id === d.head_id && p.is_active)).length;
   const folding = shaped.length > 0;
   const allShut = folding && shaped.every((d) => folded.has(d.id));

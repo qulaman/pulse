@@ -1,8 +1,9 @@
 "use client";
 
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
-import { toast } from "@/components/ui/Toast";
+import { dismissToast, toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { ApiError, GENERIC_ERROR, postJson, type ApiErrorBody } from "@/lib/api/client";
 import { isNetworkError, NetworkError } from "@/lib/net";
@@ -17,6 +18,7 @@ import { forgetHold, holdForUndo, Undone } from "./grace";
 import { useDelegatingStore } from "./delegating";
 import { giveBody, giveReceipt, pendingGiven, reissueBody, type GiveDraft } from "./give";
 import { heldKeys } from "./held";
+import { failedMoveWords, forgetMove, isServerFailure, keepMove, restoreKeptMoves, unsayDone, type KeptMove } from "./kept-moves";
 import { NUDGE_EVERY_MS } from "./lifecycle";
 import { taskKeys, type Me, type TaskWithPeople } from "./query-core";
 import { receiptKeys } from "./receipts";
@@ -114,8 +116,10 @@ export type Report = { text?: string; file_path?: string; partial?: boolean };
 
 export function useTransition() {
   const queryClient = useQueryClient();
+  // «Повторить» of a move the server failed: the same call, its key kept (принцип 7)
+  const again = useRef<(input: TransitionInput) => void>(() => undefined);
 
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: async (input: TransitionInput) => {
       const path = `/api/tasks/${input.taskId}/transition`;
       const payload = {
@@ -140,10 +144,25 @@ export function useTransition() {
       if (input.undo) overlays.set(input.requestId, patch);
       return { snapshot };
     },
+    onSuccess: (_data, input) => {
+      forgetMove(input.taskId);
+      unsayDone(input.taskId);
+    },
     onError: (error, input, context) => {
       takeBack(queryClient, input, context?.snapshot);
       if (input.alsoMove && context?.snapshot) rollbackTask(queryClient, context.snapshot, input.alsoMove.taskId);
       if (error instanceof Undone) return;
+      // the server failed without a word of why (D-130): the task is back as it was, the screen says the
+      // move did not happen, the words typed stay for the sheet, and «Повторить» sends the very same call
+      if (isServerFailure(error)) {
+        const move: KeptMove = { taskId: input.taskId, toStatus: input.toStatus, requestId: input.requestId, reason: input.reason, comment: input.comment, report: input.report };
+        keepMove(move);
+        // the «сдано» said at the tap is taken back: it did not happen
+        const said = unsayDone(input.taskId);
+        if (said !== undefined) dismissToast(said);
+        toast(failedMoveWords(move), { action: { label: "Повторить", onClick: () => again.current({ ...input, undo: undefined }) }, lifetimeMs: 15_000 });
+        return;
+      }
       toastError(error);
     },
     onSettled: (_data, _error, input) => {
@@ -152,6 +171,12 @@ export function useTransition() {
       if (input.alsoMove) invalidateTasks(queryClient, input.alsoMove.taskId);
     },
   });
+  useEffect(() => {
+    again.current = (input) => mutation.mutate(input);
+  });
+  // the words of a move the server failed in an earlier session (D-130)
+  useEffect(() => restoreKeptMoves(), []);
+  return mutation;
 }
 
 /* -------------------------------------------------------------------------- */

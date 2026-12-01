@@ -6,6 +6,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react
 import { isNetworkError } from "@/lib/net";
 import { keepQueries, restoreQueries } from "@/lib/offline/persist";
 import { registerServiceWorker } from "@/lib/offline/worker";
+import { retryQuery } from "@/lib/query-retry";
 
 /** A day: data brought back from the phone stays for the screens opened later (D-127). */
 const KEEP_IN_MEMORY_MS = 86_400_000;
@@ -16,7 +17,8 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 30_000, gcTime: KEEP_IN_MEMORY_MS, retry: 1, refetchOnWindowFocus: false },
+          // a read is asked again once — never after 401/403: who asks does not change on a retry
+          queries: { staleTime: 30_000, gcTime: KEEP_IN_MEMORY_MS, retry: retryQuery, refetchOnWindowFocus: false },
           // DoD «Оффлайн»: a tap without network waits, then lands once the phone is back —
           // only a dead network is retried, every other failure surfaces at once
           mutations: {

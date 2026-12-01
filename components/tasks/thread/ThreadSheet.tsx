@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { Sheet } from "@/components/ui/Sheet";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { useTaskMessages } from "@/lib/tasks/queries";
+import type { ThreadBoss } from "./SystemRow";
 import { ThreadView } from "./ThreadView";
 
 /**
@@ -28,6 +29,7 @@ export function ThreadSheet({
   userId,
   actions,
   isDirector = false,
+  boss = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -37,6 +39,8 @@ export function ThreadSheet({
   userId: string | undefined;
   actions: TaskActions;
   isDirector?: boolean;
+  /** the task: its status lines say who runs it (D-222) */
+  boss?: ThreadBoss | null;
 }) {
   // the thread is fetched only while the sheet is up
   const messages = useTaskMessages(taskId ?? "", open && Boolean(taskId));
@@ -76,6 +80,7 @@ export function ThreadSheet({
           userId={userId}
           actions={actions}
           isDirector={isDirector}
+          boss={boss}
           compact
         />
       </div>

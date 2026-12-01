@@ -123,6 +123,8 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
     accepted?: number;
     completed?: number;
     closed?: number;
+    /** the words the director said it with (D-245: «Что сказал директор» to anybody but him) */
+    heard?: string;
   }): TaskWithPeople => {
     const created = at(f.created ?? -24 * 60) as string;
     return {
@@ -149,7 +151,7 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
       scheduled_send_at: null,
       source: "typed",
       source_audio_path: null,
-      source_transcript: null,
+      source_transcript: f.heard ?? null,
       recurrence_rule_id: null,
       recurrence_on: null,
       assignee: { full_name: NAME[f.to] },
@@ -158,19 +160,21 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
   };
 
   // the director's own orders — to people of departments, to a head, to people of none
-  const kassa = task({ title: "Проверить кассу филиала", by: "director", to: "bekzat", status: "accepted", accepted: -200, created: -260, deadline: 5 * 60 });
+  const kassa = task({ title: "Проверить кассу филиала", by: "director", to: "bekzat", status: "accepted", accepted: -200, created: -260, deadline: 5 * 60, heard: "Бекзат, проверь кассу филиала сегодня до обеда и напиши, что нашёл" });
   const stock = task({ title: "Сверить остатки по плитке", by: "director", to: "bekzat", status: "sent", created: -40, deadline: 24 * 60 });
   const showcase = task({ title: "Инвентаризация витрины", by: "director", to: "erbol", status: "accepted", accepted: -300, created: -320, deadline: 24 * 60 });
   // not passed down yet: Ербол's «Делегировать…» offers a date no later than this one (D-242)
   const report = task({ title: "Отчёт филиала за ноябрь", by: "director", to: "erbol", status: "accepted", accepted: -60, created: -80, deadline: 2 * 24 * 60 });
   // an order due already, passed down: «Передать…» of its subtask asks no date — the copy keeps its own (D-242)
   const cashbook = task({ title: "Сдать кассовую книгу", by: "director", to: "erbol", status: "accepted", accepted: -400, created: -420, deadline: -60 });
-  const cashbookSub = task({ title: cashbook.title, by: "erbol", to: "bekzat", status: "accepted", dept: DEPT.kaz, from: cashbook.id, accepted: -380, created: -390, deadline: -60 });
+  const cashbookSub = task({ title: cashbook.title, by: "erbol", to: "bekzat", status: "sent", dept: DEPT.kaz, from: cashbook.id, created: -390, deadline: -60 });
+  // Бекзат has not taken it yet: on the director's desk the order stands «не принята», not «в работе» (D-194, D-245)
   const mine = [
     kassa,
     stock,
     showcase,
     report,
+    cashbook,
     task({ title: "Договор с «Арман-Металл»", by: "director", to: "marat", status: "pending_review", accepted: -900, completed: -60, created: -1500 }),
     task({ title: "Отчёт по продажам за ноябрь", by: "director", to: "stas", status: "accepted", accepted: -2000, created: -2900, deadline: -90 }),
     task({ title: "Заказать воду в офис", by: "director", to: "erlan", status: "accepted", accepted: -100, created: -140, deadline: 3 * 60 }),
@@ -187,6 +191,8 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
     ? []
     : [
         task({ title: "Выложить новую коллекцию", by: "erbol", to: "bekzat", status: "accepted", dept: DEPT.kaz, accepted: -500, created: -600, deadline: 2 * 24 * 60 }),
+        // recalled by Ербол after a refusal (D-245: «Отозвано руководителем», not «директором»)
+        task({ title: "Собрать акты сверки", by: "erbol", to: "aizhan", status: "revoked", dept: DEPT.kaz, created: -300, closed: -20 }),
         task({ title: "Отгрузить заказ 1184", by: "marat", to: "stas", status: "accepted", dept: DEPT.sales, accepted: -5000, created: -5200, deadline: -3 * 24 * 60 }),
         invoice,
         invoiceSub,
@@ -234,6 +240,8 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
   const theirs = work.filter((row) => row.id !== showcaseSub.id);
   // Ербол's desk: his own order, and the work of his branch — his subtask, the director's tasks to Бекзат
   const head = { own: [showcase, report, cashbook], rows: [showcaseSub, cashbookSub, ...work.filter((row) => row.department_id === DEPT.kaz), kassa, stock].map(board) };
-  const all = [...mine, ...work, showcaseSub, cashbook, cashbookSub];
-  return { mine, theirs, board: all.map(board), overview, head, all, messages, showcase, showcaseSub };
+  const all = [...mine, ...work, showcaseSub, cashbookSub];
+  // the director's reactions as Ербол reads them (D-237): gold on his own order, Бекзат's on the one he passed down
+  const reactions = { byTask: { [report.id]: "fire" as const }, passed: { [showcase.id]: { code: "heart" as const, doer: NAME.bekzat } } };
+  return { mine, theirs, board: all.map(board), overview, head, all, messages, showcase, showcaseSub, reactions };
 }

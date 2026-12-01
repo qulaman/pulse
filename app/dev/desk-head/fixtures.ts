@@ -201,7 +201,7 @@ export function fixtures(now: number = Date.now()) {
     ],
     [kpChild.id]: [message(kpChild.id, "marat", -191, "Делегирована от Марат", { delegated_from: kp.id }, "system", 1), message(kpChild.id, "stas", -55, "Готово, КП во вложении к письму", { report: true }, "text", 2)],
     [passed.id]: [message(passed.id, "marat", -300, `Передана: ${NAME.aigul}`, { reassigned_to: P.aigul }, "system", 1)],
-    [copy.id]: [message(copy.id, "marat", -300, `Передана от ${NAME.marat}`, { passed_from: passed.id, from_assignee_id: P.marat }, "system", 1)],
+    [copy.id]: [message(copy.id, "marat", -300, `Передал ${NAME.marat}`, { passed_from: passed.id, from_assignee_id: P.marat }, "system", 1)],
   };
 
   const board = (row: TaskWithPeople): BoardTask =>

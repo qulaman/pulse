@@ -462,7 +462,8 @@ select pg_temp.login(1);
 select lives_ok($$ select save_department(pg_temp.d('Продажи'), 'Продажи', pg_temp.u(3), null) $$, 'and leads it again');
 
 -- ---------------------------------------------------------------------------
--- 9. delete_department: the people stay without a department, the departments under it go up
+-- 9. delete_department: a group's people go up, a top department's stay without one; the departments
+--    under it go up
 -- ---------------------------------------------------------------------------
 -- the secretary asked into a department stays in none (20261202100000), and deletes it
 select lives_ok($$ update profiles set department_id = pg_temp.d('Опт') where id = pg_temp.u(2) $$, 'the director puts the secretary in «Опт» — she stays in none');
@@ -477,15 +478,17 @@ select is(
 select throws_ok($$ select delete_department(pg_temp.d('Опт')) $$, 'P0001', 'department_not_found', 'a new request finds it gone');
 reset role;
 select is(
-  (select count(*)::int from profiles where id in (pg_temp.u(2), pg_temp.u(5), pg_temp.u(6)) and department_id is null),
-  3, 'its people are without a department, the secretary among them'
+  (select count(*)::int from profiles
+    where (id = pg_temp.u(2) and department_id is null)
+       or (id in (pg_temp.u(5), pg_temp.u(6)) and department_id = pg_temp.d('Продажи'))),
+  3, 'the group''s people go to «Продажи», the department above, whoever removes it (D-245); the secretary is in none'
 );
 select is((select parent_id from departments where id = pg_temp.d('Розница')), pg_temp.d('Продажи'), '«Розница» goes to the parent of «Опт»');
 select pg_temp.login(3);
 select set_eq(
   $$ select subordinates(pg_temp.u(3)) $$,
-  $$ values (pg_temp.u(4)), (pg_temp.u(9)), (pg_temp.u(7)) $$,
-  'the branch of «Продажи» is what is left in it'
+  $$ values (pg_temp.u(4)), (pg_temp.u(9)), (pg_temp.u(7)), (pg_temp.u(5)), (pg_temp.u(6)) $$,
+  'the branch of «Продажи» is what is left in it and the people of «Опт»'
 );
 select pg_temp.login(1);
 select lives_ok($$ select delete_department(pg_temp.d('Продажи')) $$, 'the director deletes «Продажи» with its head in it');

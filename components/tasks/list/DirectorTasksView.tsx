@@ -39,7 +39,7 @@ import { purgeWords } from "@/lib/tasks/status-text";
 import { useSearchHold } from "@/lib/ui/searchHold";
 
 import { delegatesByParent, doerBelow, isDirectorTask } from "@/lib/tasks/department";
-import { HEAD_TAB_LABEL, headScreen, quietWord } from "@/lib/tasks/head-view";
+import { HEAD_TAB_LABEL, headScreen, oneCardPerWork, quietWord } from "@/lib/tasks/head-view";
 import type { Me } from "@/lib/tasks/queries";
 
 import { DepartmentsBlock } from "./DepartmentsBlock";
@@ -49,6 +49,7 @@ import { StatusScreen } from "./StatusScreen";
 import { TabColumnBox, Tabs } from "./Tabs";
 import { TaskColumn, useAccordion, useRevealOpen } from "./TaskList";
 import { useDirectorControls } from "./useDirectorControls";
+import { useFirstLook } from "./useFirstLook";
 import type { DirectorDepartments } from "./useDirectorDepartments";
 import { dateLineRu } from "@/lib/ai/time";
 
@@ -94,6 +95,7 @@ export function DirectorTasksView({
   switcher,
   onlyIds = null,
   onGive,
+  fresh = true,
 }: {
   meId: string;
   companyId: string;
@@ -149,6 +151,8 @@ export function DirectorTasksView({
   onlyIds?: ReadonlySet<string> | null;
   /** A head's «+» (D-227): «Новая задача», with the person the list is narrowed to, if any. */
   onGive?: (personId: string | null) => void;
+  /** The list has been read from the server since the screen opened: the first look is decided on it (D-173); absent — it is. */
+  fresh?: boolean;
 }) {
   const head = viewer?.role === "manager";
   const labels = head ? HEAD_TAB_LABEL : DIRECTOR_TAB_LABEL;
@@ -199,17 +203,24 @@ export function DirectorTasksView({
   const noPush = useMemo(() => noPushIds(health.data), [health.data]);
   const phones = usePhones();
 
-  const people = useMemo(() => peopleLoad(all, reasons), [all, reasons]);
-  const scoped = useMemo(() => (personId ? all.filter((task) => task.assignee_id === personId) : all), [all, personId]);
+  // a head's «Отдел»: a task and its subtask are one work — one card, the one above (D-234)
+  const listed = useMemo(() => (head ? oneCardPerWork(all, (id) => reasons.has(id)) : all), [head, all, reasons]);
+  const people = useMemo(() => peopleLoad(listed, reasons), [listed, reasons]);
+  const scoped = useMemo(() => (personId ? listed.filter((task) => task.assignee_id === personId) : listed), [listed, personId]);
   // the verdict counts only what the reader runs and is called by (D-224): the director's orders to a
   // head's people are seen, not heard; a group's work its own head is called by is not the head above's alarm.
   // A head away (D-236) is called by none of it, yet it is his department's: the screen counts it, calmly
+  // What is seen and not heard still stands on the screen: counted, calmly — the words never say «нет»
+  // over cards that are there. Each task at the stage of the one who does it (D-194)
   const screen = useMemo(() => {
     const away = Boolean(notice);
-    const heard = quiet.size > 0 || far.size > 0 ? scoped.filter((task) => !quiet.has(task.id) && (away || !far.has(task.id))) : scoped;
-    const said = directorScreen(heard, reasons, now, { noPush });
+    const isHeard = (task: TaskWithPeople) => !quiet.has(task.id) && (away || !far.has(task.id));
+    const split = quiet.size > 0 || far.size > 0;
+    const heard = split ? scoped.filter(isHeard) : scoped;
+    const seen = split ? scoped.filter((task) => !isHeard(task)) : [];
+    const said = directorScreen(heard, reasons, now, { noPush, doers: delegates, seen });
     return head ? headScreen(said) : said;
-  }, [scoped, reasons, now, noPush, quiet, far, head, notice]);
+  }, [scoped, reasons, now, noPush, quiet, far, head, notice, delegates]);
   const found = useMemo(() => scoped.filter((task) => matchesQuery(task, query)), [scoped, query]);
 
   const piles = useMemo(() => {
@@ -219,7 +230,8 @@ export function DirectorTasksView({
   }, [found, reasons]);
 
   // the first look opens where the director's move is; after that the tab is theirs
-  const [tab, setTab] = useState<DirectorTab>(() => (piles.yours.length > 0 ? "yours" : "working"));
+  // — decided again by the first fresh read, while the reader has not picked a tab (D-127 copy)
+  const [tab, setTab] = useFirstLook<DirectorTab>(piles.yours.length > 0 ? "yours" : "working", fresh);
   const current = tab;
   // «В отделах: …» was tapped: «У команды» is up, and its departments are brought into view
   const [reveal, setReveal] = useState(0);

@@ -129,6 +129,18 @@ export function headWaitingCount(
   return own.filter((task) => awaitsMyMove(task, now)).length + decisionsOf(department, me, reach, tree).length;
 }
 
+/**
+ * One work, one card on a head's «Отдел» (D-223, D-234): a task and its subtask both in the list are the
+ * same work — «Марат · делает Ерлан» already says who does it — so the subtask goes, all the way down a
+ * chain; unless it calls the reader himself (`callsMe` — it has his reason: handed in to him, refused
+ * to him, a question to him), when it stands as the card with his keys. Rows keep their order.
+ */
+export function oneCardPerWork<T extends { id: string; delegated_from?: string | null }>(rows: readonly T[], callsMe: (id: string) => boolean): T[] {
+  const ids = new Set(rows.map((row) => row.id));
+  const shown = rows.filter((row) => !row.delegated_from || !ids.has(row.delegated_from) || callsMe(row.id));
+  return shown.length === rows.length ? (rows as T[]) : shown;
+}
+
 /** The director's status screen said for a department: «у отдела», not «у команды». */
 export function headScreen(screen: StatusScreen): StatusScreen {
   const words = (text: string) => text.replace(/у команды/g, "у отдела");

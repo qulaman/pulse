@@ -227,7 +227,10 @@ export function DayFeed({
   onOpenTask,
   etherHrefOf,
   index,
+  emptyWords = "Здесь встанет день компании: кто взял задачу, кто сдал, кому начислены очки",
 }: {
+  /** what an empty day will hold — a head's day is his department's (D-245) */
+  emptyWords?: string;
   /** the day's events of the wall (`useTvDay`); another day's are left out here */
   events: readonly TvEvent[];
   loading: boolean;
@@ -270,7 +273,7 @@ export function DayFeed({
       {ready && moves.length === 0 ? (
         <p className="py-2 text-[13px] leading-5" data-testid="today-feed-empty">
           <span className="font-medium">Пока тихо</span>
-          <span className="day-muted block text-[12px] leading-4">Здесь встанет день компании: кто взял задачу, кто сдал, кому начислены очки</span>
+          <span className="day-muted block text-[12px] leading-4">{emptyWords}</span>
         </p>
       ) : null}
     </Card>

@@ -101,24 +101,22 @@ export function useSaveDepartment() {
 }
 
 /**
- * «Удалить отдел» (D-221): `delete_department` through `DELETE /api/departments/[id]` — its people
- * without a department, the departments under it one step up, at once; back if the server refuses
- * (`has_open_tasks`).
+ * «Удалить отдел» (D-221): `delete_department` through `DELETE /api/departments/[id]` — the
+ * departments under it one step up, its people too when it is a group (`applyDelete`). Drawn once
+ * the server has said yes, not at the tap (live finding 8): a department with open work is refused
+ * (`has_open_tasks`), and a picture of it gone for the seconds the answer takes was a lie.
  */
 export function useDeleteDepartment() {
   const queryClient = useQueryClient();
-  // `lift` — a head's group (D-229): the SQL moves its people one step up, still his; drawn so at once
-  return useMutation<void, DepartmentRefusal, { id: string; client_request_id: string; lift?: boolean }, Snapshot>({
+  return useMutation<void, DepartmentRefusal, { id: string; client_request_id: string }>({
     mutationFn: async ({ id, client_request_id }) => {
       await send(`/api/departments/${id}`, "DELETE", { client_request_id }, "Не получилось удалить отдел");
     },
-    onMutate: async ({ id, lift }) => {
+    onSuccess: async (_result, { id }) => {
       const before = await snapshot(queryClient);
-      const next = applyDelete(before.departments ?? [], before.people ?? [], id, { lift });
+      const next = applyDelete(before.departments ?? [], before.people ?? [], id);
       put(queryClient, { departments: before.departments ? next.departments : undefined, people: before.people ? next.people : undefined });
-      return before;
     },
-    onError: (_error, _input, before) => restore(queryClient, before),
     onSettled: () => reread(queryClient),
   });
 }

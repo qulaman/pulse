@@ -18,6 +18,7 @@ import { parseWhose } from "@/lib/desk/departments";
 import { DESK_THEME_KEY } from "@/lib/desk/theme";
 import { departmentKeys } from "@/lib/people/org-queries";
 import { peopleKeys } from "@/lib/people/queries";
+import { reactionKeys } from "@/lib/points/game";
 import { rosterKey } from "@/lib/people/roster";
 import { departmentTaskKeys } from "@/lib/tasks/department-queries";
 import { taskKeys } from "@/lib/tasks/queries";
@@ -57,6 +58,9 @@ function Sandbox({ as, onlyDirector, theme }: Props) {
     for (const task of made.all) queryClient.setQueryData(taskKeys.detail(task.id), task);
     for (const [taskId, list] of Object.entries(made.messages)) queryClient.setQueryData(taskKeys.thread(taskId), list);
     queryClient.setQueryData(departmentTaskKeys.subtasks(made.showcase.id), [made.showcaseSub]);
+    // the director's reactions as the reader sees them, and the points game on (D-237, D-245)
+    if (as === "head") queryClient.setQueryData(reactionKeys.all, made.reactions);
+    queryClient.setQueryData(["company", "points_enabled"], true);
     return made;
   });
 
