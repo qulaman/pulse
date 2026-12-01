@@ -13,7 +13,6 @@ import { TableChips } from "@/components/admin/tables";
 import { Mascot } from "@/components/brand/Mascot";
 import { PeriodChips } from "@/components/rating/PeriodChips";
 import { ShopRow } from "@/components/rating/ShopRow";
-import { SettingsTiles } from "@/components/settings/SettingsTiles";
 import { Tabs } from "@/components/tasks/list/Tabs";
 import { HeadButtonBone } from "@/components/ui/HeadButton";
 import { PageHead } from "@/components/ui/PageHead";
@@ -27,7 +26,6 @@ import {
   RatingRowBone,
   RowListBone,
   SectionBone,
-  SettingsSectionsBone,
   SkeletonGroup,
   StatBone,
 } from "./Skeleton";
@@ -264,22 +262,6 @@ export function PersonSkeleton() {
           </div>
         </div>
       </SkeletonGroup>
-    </main>
-  );
-}
-
-/**
- * «Настройки»: the four tiles themselves (they are the screen's chrome; «Компания» lit, the
- * tab of a plain /settings), then the closed sections of whichever tab opens.
- */
-export function SettingsSkeleton() {
-  return (
-    <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-36">
-      <PageHead title="Настройки" />
-      <SettingsTiles tab="company" />
-      <div className="mt-5">
-        <SettingsSectionsBone count={3} />
-      </div>
     </main>
   );
 }

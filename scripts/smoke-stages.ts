@@ -55,7 +55,7 @@ const ACCOUNTS: Account[] = [
     password: demoPassword(DIRECTOR_EMAIL),
     routes: (ids) => [
       "/pulse", "/sent", "/calendar", "/notes", ids.board && `/notes/b/${ids.board}`, "/screen", "/confirm",
-      "/settings", "/settings/dictionary", "/profile", "/profile/notifications", "/lab", "/lab/mascot", "/admin",
+      "/settings", "/settings/dictionary", "/profile", "/profile/notifications", "/profile/access", "/profile/sound", "/lab", "/lab/mascot", "/admin",
       "/people", ids.person && `/people/${ids.person}`, ids.person && `/people/${ids.person}/edit`, "/people/new",
       "/ether", "/rating", "/shop", "/secretary", ids.task && `/tasks/${ids.task}`,
     ].filter(Boolean) as string[],

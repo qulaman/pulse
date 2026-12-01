@@ -150,8 +150,9 @@ export function RatingList({
           {isDirector ? (
             <>
               Очки выключены.{" "}
-              <Link href="/settings?tab=team" className="underline underline-offset-2">
-                Включить в Настройках
+              {/* `tab` is the desk's twin of the address, `focus` — the rule in the phone's list (D-244) */}
+              <Link href="/settings?tab=team&focus=points" className="underline underline-offset-2">
+                Включить в «Компании»
               </Link>
             </>
           ) : (

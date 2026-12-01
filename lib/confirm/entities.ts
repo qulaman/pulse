@@ -27,7 +27,7 @@ export function whyNothingToSend(entities: PostprocessedEntity[], pointsEnabled 
   if (entities.length === 0 || entities.some((entity) => isSendable(entity, pointsEnabled))) return "";
   if (entities.some((entity) => entity.blocked === "assignee_unmatched")) return "Не хватает исполнителя.";
   if (entities.some((entity) => entity.blocked === "time_missing")) return "Не хватает времени встречи.";
-  if (entities.some((entity) => entity.kind === "points" && !pointsEnabled)) return "Очки выключены в Настройках.";
+  if (entities.some((entity) => entity.kind === "points" && !pointsEnabled)) return "Очки в компании выключены.";
   if (entities.some((entity) => entity.blocked === "points_blocked")) return "Очки из пересланного текста не начисляются.";
   return "Отправлять нечего.";
 }

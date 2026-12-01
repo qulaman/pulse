@@ -110,7 +110,7 @@ function PromptCard({ state }: { state: ParserLabState }) {
         </ol>
       </Disclosure>
       <div className="card flex flex-col divide-y divide-border">
-        <Link href="/settings?tab=ai" className="flex min-h-[52px] items-center justify-between gap-3 px-4">
+        <Link href="/settings?tab=ai&focus=voice" className="flex min-h-[52px] items-center justify-between gap-3 px-4">
           <span className="text-[15px] leading-5">Модели и слова о сроках</span>
           <span aria-hidden className="text-[18px] text-muted">›</span>
         </Link>

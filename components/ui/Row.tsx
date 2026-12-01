@@ -25,6 +25,8 @@ export function RowGroup({ children, className = "" }: { children: ReactNode; cl
 type Props = {
   icon: ReactNode;
   title: string;
+  /** A quiet second line under the title: what is behind the row («команда, разделы, правила»). */
+  sub?: ReactNode;
   /** Right-hand state: «включены», «сменить», a count. Never a second sentence. */
   value?: ReactNode;
   valueColor?: string;
@@ -81,9 +83,9 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void
 /**
  * A list row (docs/DESIGN.md §2): a tinted 32px icon tile, the label in body size, the
  * current state on the right, a chevron only where a tap leads somewhere. Tap target
- * 58px, press = a surface tint, never a shadow. Used by Профиль and Настройки.
+ * 58px, press = a surface tint, never a shadow. Used by Профиль and Компания.
  */
-export function Row({ icon, title, value, valueColor, tone = "accent", href, onClick, disabled, busy, toggle }: Props) {
+export function Row({ icon, title, sub, value, valueColor, tone = "accent", href, onClick, disabled, busy, toggle }: Props) {
   const tile = TILE[tone];
   if (toggle) {
     return (
@@ -109,12 +111,21 @@ export function Row({ icon, title, value, valueColor, tone = "accent", href, onC
       >
         {icon}
       </span>
-      <span
-        className="min-w-0 flex-1 truncate text-[16px] leading-[22px]"
-        style={tone === "danger" ? { color: "var(--danger)" } : undefined}
-      >
-        {title}
-      </span>
+      {sub ? (
+        <span className="flex min-w-0 flex-1 flex-col py-2">
+          <span className="truncate text-[16px] leading-[22px]" style={tone === "danger" ? { color: "var(--danger)" } : undefined}>
+            {title}
+          </span>
+          <span className="truncate text-[13px] leading-4 text-muted">{sub}</span>
+        </span>
+      ) : (
+        <span
+          className="min-w-0 flex-1 truncate text-[16px] leading-[22px]"
+          style={tone === "danger" ? { color: "var(--danger)" } : undefined}
+        >
+          {title}
+        </span>
+      )}
       {value !== undefined ? (
         <span
           className="max-w-[46%] shrink-0 truncate text-right text-[13px] leading-4 text-muted"

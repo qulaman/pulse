@@ -185,10 +185,14 @@ function SectionRowBone() {
   );
 }
 
-/** The settings screen is a stack of closed sections — the same picture before and after. */
-export function SettingsSectionsBone({ count = 6 }: { count?: number }) {
+/**
+ * The settings screen is a stack of closed sections — the same picture before and after.
+ * `grow={false}` — the count is the screen's own, known before the data (the phone's «Компания»,
+ * D-244): the bones stand for exactly these sections and nothing below may move.
+ */
+export function SettingsSectionsBone({ count = 6, grow = true }: { count?: number; grow?: boolean }) {
   return (
-    <SkeletonGroup grow className="flex flex-col gap-2">
+    <SkeletonGroup grow={grow} className="flex flex-col gap-2">
       {Array.from({ length: count }, (_, i) => (
         <SectionRowBone key={i} />
       ))}

@@ -124,7 +124,7 @@ const EMPLOYEE_TABS: Tab[] = [
 ];
 
 /**
- * The admin screens — «Настройки», «Лаб», the team, the shop's orders — are the computer's work
+ * The admin screens — «Компания», «Лаб», the team, the shop's orders — are the computer's work
  * (D-153 §11): on the phone they open from «Профиль» and light its tab.
  */
 const ADMIN_HOME = "/profile";
@@ -151,7 +151,7 @@ const TABS: Record<TabRole, Tab[]> = {
  * docs/FRONTEND.md).
  */
 const SECTIONS: Record<TabRole, Record<string, string>> = {
-  // «Данные», «Рейтинг», «Заявки» open from the director's «Настройки» rows, which live in «Профиль»
+  // «Данные», «Рейтинг», «Заявки» open from the rows of the director's «Компания», which lives in «Профиль»
   // (D-113: «Назад» leads there)
   director: {
     "/tasks": "/sent",

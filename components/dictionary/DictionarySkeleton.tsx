@@ -68,13 +68,9 @@ export function DictionarySkeleton() {
 
 /**
  * The head of the screen (D-113) is static text: it renders at once and is never a bone
- * (DESIGN §2, rule 2). «‹ Настройки» / «‹ Сотрудники» leads to the tab the page was opened from.
+ * (DESIGN §2, rule 2). «‹ Компания» leads back to the dictionary's row in the list (D-244); `tab`
+ * is the desk's twin of that address.
  */
-export function DictionaryHead({ from }: { from?: "team" }) {
-  return (
-    <PageHead
-      back={from === "team" ? { href: "/settings?tab=team", label: "Очки и отчёты" } : { href: "/settings?tab=ai", label: "Настройки" }}
-      title="Словарь"
-    />
-  );
+export function DictionaryHead() {
+  return <PageHead back={{ href: "/settings?tab=ai&focus=dictionary", label: "Компания" }} title="Словарь" />;
 }

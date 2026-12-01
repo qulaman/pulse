@@ -83,7 +83,7 @@ describe("whyNothingToSend — the face says the real reason (D-137)", () => {
     expect(whyNothingToSend([points(-10)], true)).toBe("");
   });
   it("points while the company has them off", () => {
-    expect(whyNothingToSend([points(-10)], false)).toBe("Очки выключены в Настройках.");
+    expect(whyNothingToSend([points(-10)], false)).toBe("Очки в компании выключены.");
   });
   it("points from shared text", () => {
     expect(whyNothingToSend([points(10, "points_blocked")], true)).toBe("Очки из пересланного текста не начисляются.");

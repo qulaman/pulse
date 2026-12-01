@@ -2,14 +2,11 @@ import { redirect } from "next/navigation";
 
 import { ReportIcon } from "@/components/daily-report/icons";
 import { PulseMark } from "@/components/brand/PulseMark";
-import { HapticsRow } from "@/components/profile/HapticsRow";
-import { SoundRow } from "@/components/profile/SoundRow";
+import { SoundHapticsRow } from "@/components/profile/SoundHapticsRow";
 import { NotificationsRow } from "@/components/profile/NotificationsRow";
 import { AfterPoints } from "@/components/profile/AfterPoints";
 import { DeskRows } from "@/components/profile/DeskRows";
-import { OtherDeviceRow } from "@/components/profile/OtherDeviceRow";
-import { SignOutOthersRow } from "@/components/profile/SignOutOthersRow";
-import { PasswordRow } from "@/components/profile/PasswordRow";
+import { BuildingIcon, KeyIcon } from "@/components/settings/icons";
 import { PointsCard } from "@/components/profile/PointsCard";
 import { ProfileCard } from "@/components/profile/ProfileCard";
 import { SetupRow } from "@/components/setup/SetupRow";
@@ -18,6 +15,7 @@ import { Row, RowGroup } from "@/components/ui/Row";
 import { SignOutRow } from "@/components/profile/SignOutRow";
 import { VersionRow } from "@/components/profile/VersionRow";
 import { getSessionProfile } from "@/lib/auth";
+import { loadBrand } from "@/lib/brand";
 import { canManageTeam, isTeamRole } from "@/lib/routes";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { BUILD, versionLabel } from "@/lib/version";
@@ -30,19 +28,23 @@ async function signOut() {
 }
 
 /**
- * Профиль: the large title (D-113), who is signed in (the card, as the account card of
- * iOS Settings), the points card for an
- * employee, then the short list of everything this person can actually change about
- * themselves. Company configuration is the director's and the secretary's screen (D-104) —
- * here it is one row, not a second settings page.
+ * Профиль (D-244): the person and this device — nothing of the company's. The large title (D-113),
+ * who is signed in (the card, as the account card of iOS Settings), the points card for an
+ * employee; then three short groups, each one question: «Это устройство» (does it ring, sound and
+ * run the current build), «Аккаунт» (how I sign in — one row, the three actions are a tap away),
+ * and for the director and the secretary «На компьютере». Everything of the company — its
+ * sections and its rules — is one row on top, «Компания» (D-104, D-153): not a second settings
+ * page inside the profile.
  */
 export default async function ProfilePage() {
   const profile = await getSessionProfile();
   const director = profile.role === "director";
-  // read here, not in the browser: whether points exist at all decides the page's shape
-  const supabase = await createServerSupabase();
-  const company = await supabase.from("companies").select("settings").limit(1).maybeSingle();
-  const pointsEnabled = (company.data?.settings as { points_enabled?: boolean } | null)?.points_enabled === true;
+  const admin = canManageTeam(profile.role);
+  // the company row the shell has already read (cached): whether points exist at all decides the
+  // page's shape, and the reports decide whether the bar has «Отчёты» (D-219)
+  const brand = await loadBrand(profile.companyId);
+  // with the reports off the bar has no «Отчёты»: the past ones still open from here (D-152)
+  const ownReports = isTeamRole(profile.role) && !brand.reportsEnabled;
 
   return (
     <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-36">
@@ -50,38 +52,41 @@ export default async function ProfilePage() {
       <div className="mt-3">
         <ProfileCard userId={profile.userId} fullName={profile.fullName} role={profile.role} />
       </div>
-      {director ? null : <PointsCard userId={profile.userId} enabled={pointsEnabled} />}
+      {director ? null : <PointsCard userId={profile.userId} enabled={brand.pointsEnabled} />}
 
       <AfterPoints userId={director ? null : profile.userId}>
-        <h2 className="eyebrow mt-6 px-1">Личное</h2>
+        {admin ? (
+          <RowGroup className="mt-4">
+            <Row icon={<BuildingIcon />} title="Компания" sub={director ? "Команда, разделы и правила" : "Команда и правила"} href="/settings" />
+          </RowGroup>
+        ) : null}
+        {ownReports ? (
+          <RowGroup className="mt-4">
+            <Row icon={<ReportIcon />} title="Мои отчёты" value="за день" href="/report" />
+          </RowGroup>
+        ) : null}
+
+        <h2 className="eyebrow mt-6 px-1">Это устройство</h2>
         <RowGroup className="mt-2">
-          {/* the person's own daily reports, today's form on top (D-152) */}
-          {isTeamRole(profile.role) ? <Row icon={<ReportIcon />} title="Мои отчёты" value="за день" href="/report" /> : null}
-          <PasswordRow />
-          <OtherDeviceRow userId={profile.userId} fullName={profile.fullName} />
-          <SignOutOthersRow userId={profile.userId} />
           <NotificationsRow director={director} />
-          <HapticsRow />
-          <SoundRow />
-        </RowGroup>
-
-        {/* the company's settings moved to the computer with «Настройки» off the bar (D-153) */}
-        {canManageTeam(profile.role) ? <DeskRows /> : null}
-
-        <h2 className="eyebrow mt-6 px-1">Приложение</h2>
-        <RowGroup className="mt-2">
+          <SoundHapticsRow />
           {/* «Подключение · 2 из 4» until the phone is set up, then «Проверить телефон» (D-190) —
               the home screen, push, a test push and the microphone in one place */}
           <SetupRow />
-          <VersionRow />
+          <VersionRow label={versionLabel(BUILD)} />
         </RowGroup>
+
+        <h2 className="eyebrow mt-6 px-1">Аккаунт</h2>
+        <RowGroup className="mt-2">
+          <Row icon={<KeyIcon />} title="Вход и устройства" sub="Пароль, код для второго устройства" href="/profile/access" />
+        </RowGroup>
+
+        {admin ? <DeskRows /> : null}
 
         <SignOutRow action={signOut} userId={profile.userId} className="mt-6" />
 
-        <footer className="mt-8 flex flex-col items-center gap-1.5 opacity-45">
+        <footer className="mt-8 flex justify-center opacity-45">
           <PulseMark />
-          {/* the build this page came from — the same one the phone runs (D-115); its hash is for developers, not here */}
-          <p className="nums text-[12px] leading-4 text-muted">версия {versionLabel(BUILD)}</p>
         </footer>
       </AfterPoints>
     </main>

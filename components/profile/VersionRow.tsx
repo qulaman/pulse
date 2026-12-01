@@ -14,9 +14,11 @@ import { useOnline } from "@/lib/useOnline";
 /**
  * Profile row «Версия» (D-115): whether this phone runs the server's build. «актуальная» in
  * green, «обновить» in the accent — one tap updates; otherwise a tap asks the server again.
- * The date of the version itself is in the footer under the list.
+ * Under the title — the build itself, «от 24 сент., 14:05»: the version is said once (D-244);
+ * its hash is for developers, not here. `label` comes from the server page: the build the page
+ * came from, the same words in the server's HTML and in the browser.
  */
-export function VersionRow() {
+export function VersionRow({ label }: { label: string }) {
   const server = useServerVersion();
   const isOnline = useOnline();
   const request = useUpdateRequest((state) => state.request);
@@ -52,6 +54,7 @@ export function VersionRow() {
     <Row
       icon={<UpdateIcon />}
       title="Версия"
+      sub={label}
       value={value}
       valueColor={status === "current" ? "var(--ok)" : due ? "var(--accent)" : undefined}
       busy={checking}

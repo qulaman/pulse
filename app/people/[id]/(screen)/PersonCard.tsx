@@ -195,7 +195,7 @@ export function PersonCard() {
               block
               variant="secondary"
               disabled={!pointsEnabled}
-              title={pointsEnabled ? undefined : "Очки выключены в Настройках"}
+              title={pointsEnabled ? undefined : "Очки выключены — включаются в «Компании»"}
               onClick={() => setAwardTarget({ user_id: p.id, display_name: p.full_name })}
             >
               Поощрить
@@ -208,7 +208,7 @@ export function PersonCard() {
           </div>
         </div>
         {!pointsEnabled ? (
-          <p className="mt-2 text-[12px] leading-4 text-muted">Очки выключены — включаются в Настройках</p>
+          <p className="mt-2 text-[12px] leading-4 text-muted">Очки выключены — включаются в «Компании»</p>
         ) : null}
         {p.aliases.length > 0 ? (
           <p className="mt-3 text-[13px] leading-4 text-muted">В речи: {p.aliases.join(", ")}</p>

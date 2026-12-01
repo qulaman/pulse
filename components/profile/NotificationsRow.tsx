@@ -19,16 +19,19 @@ const LABEL: Record<PushState, string> = {
 const TONE_COLOR = { ok: "var(--ok)", warn: "var(--danger)", muted: undefined } as const;
 
 /**
- * Profile rows of the push channel (D-114). Everybody: where push stands for this browser, one
- * tap to switch it on, and «Проверить» — a real push and whether the phone showed it. The
- * director's row leads to his own rules (/profile/notifications); nobody else has rules — the
- * system decides for them.
+ * The profile's row of the push channel (D-114): where push stands for this browser, one tap to
+ * switch it on. The director's row leads to his own rules (/profile/notifications), where his
+ * devices and «Проверить уведомления» are; nobody else has rules — the system decides for them.
+ * A real test push is a step of «Проверить телефон» right under this row (D-190), so the profile
+ * says «уведомления» once (D-244); a computer has no such row, and there the test stays here.
  */
 export function NotificationsRow({ director = false }: { director?: boolean }) {
   const { state, busy, enable: switchOn } = usePushSwitch();
   const test = usePushTest();
 
   const canEnable = state === "default";
+  // read with the state, after the first paint: the server knows nothing of the device
+  const computer = state !== null && pushPlatform().platform === "other";
 
   const enable = async () => {
     if (!canEnable) {
@@ -59,7 +62,7 @@ export function NotificationsRow({ director = false }: { director?: boolean }) {
           onClick={() => void enable()}
         />
       )}
-      {state === "granted" ? (
+      {state === "granted" && computer && !director ? (
         <Row
           icon={<PulseIcon />}
           title="Проверить уведомления"

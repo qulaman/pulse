@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { SegmentTabs } from "@/components/desk/ui/Toolbar";
 import { useOptionalDraft } from "@/components/settings/draft";
-import { DirtyDot } from "@/components/settings/SettingsTiles";
+import { DirtyDot } from "@/components/settings/tabs";
 
 import { writeParams } from "../tasks/flow";
 

@@ -25,8 +25,8 @@ async function readCompany(): Promise<Company> {
  * «Название и логотип»: the name, a logo, a tagline and an optional accent (D-44 — the
  * only customisation a client gets). Closed, the section says what the header shows today;
  * open, it previews the header live. The accent is honoured only above 4.5:1 on the app
- * background; the readout says so before the director saves. `onDirtyChange` lets the
- * «Компания» tile mark unsaved edits while another tab is open.
+ * background; the readout says so before the director saves. `onDirtyChange` tells the screen
+ * around the form that it holds unsaved edits.
  */
 export function CompanyForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const [company, setCompany] = useState<Company | null>(null);
@@ -133,7 +133,7 @@ export function CompanyForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
-  if (!company) return <SettingsSectionsBone count={1} />;
+  if (!company) return <SettingsSectionsBone count={1} grow={false} />;
 
   return (
     <Disclosure

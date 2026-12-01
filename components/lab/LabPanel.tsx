@@ -189,7 +189,7 @@ function ModelsCard({ settings }: { settings: LabSettings }) {
     <section className="card p-4">
       <h2 className="text-[19px] font-semibold leading-6">Модели</h2>
       <p className="mt-1 text-[13px] leading-4 text-muted">
-        Действует на следующее распознавание. Те же настройки компании, что и на вкладке «Настройки».
+        Действует на следующее распознавание. Это настройки самой компании, не только лаборатории.
       </p>
       <div className="mt-4 flex flex-col gap-4">
         <Field label="Распознавание речи (STT)">

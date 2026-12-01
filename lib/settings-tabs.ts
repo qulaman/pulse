@@ -1,4 +1,4 @@
-/** The four tabs of Настройки in tile order; `?tab=` carries one of these keys (D-85). */
+/** The four tabs of the desk's «Настройки»; `?tab=` carries one of these keys (D-85). The phone has one list (D-244). */
 export const SETTINGS_TABS = ["company", "app", "team", "ai"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 

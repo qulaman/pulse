@@ -19,6 +19,7 @@ export function SignOutOthersRow({ userId }: { userId: string }) {
       <Row
         icon={<ExitIcon />}
         title="Выйти на других устройствах"
+        sub="Здесь вход останется"
         onClick={ask}
       />
       <Sheet open={open} onClose={close} title="Выйти на других устройствах?">

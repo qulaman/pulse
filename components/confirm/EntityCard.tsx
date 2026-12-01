@@ -354,7 +354,7 @@ export function EntityCard({
                   </Chip>
                   {!pointsEnabled ? (
                     <Chip tone="muted" interactive={false}>
-                      Очки выключены · Настройки
+                      Очки выключены · Компания
                     </Chip>
                   ) : null}
                 </>

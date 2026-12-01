@@ -185,14 +185,14 @@ async function main() {
     await page.evaluate(() => window.scrollTo(0, 0));
   }
 
-  // «Настройки» left the phone bar for the desk (D-153): they open from «Профиль», one row away
+  // the company's sections and rules open from «Профиль», one row away: «Компания» (D-153, D-244)
   await measure(page, "директор: вкладка Профиль", async () => {
     await page.getByRole("link", { name: "Профиль" }).click();
     await page.waitForURL((url) => url.pathname === "/profile", { timeout: 10_000 });
     await page.waitForLoadState("networkidle");
   });
-  await measure(page, "директор: Профиль → Настройки", async () => {
-    await page.getByRole("link", { name: /^Настройки, Команда/ }).click();
+  await measure(page, "директор: Профиль → Компания", async () => {
+    await page.getByRole("link", { name: /^Компания/ }).click();
     await page.waitForURL((url) => url.pathname === "/settings", { timeout: 10_000 });
     await page.waitForLoadState("networkidle");
   });

@@ -47,7 +47,7 @@ export function PasswordRow() {
 
   return (
     <>
-      <Row icon={<LockIcon />} title="Пароль" value="сменить" onClick={() => setOpen(true)} />
+      <Row icon={<LockIcon />} title="Пароль" sub="Для входа по почте и паролю" value="сменить" onClick={() => setOpen(true)} />
 
       <Sheet open={open} onClose={close} title="Сменить пароль">
         <form onSubmit={submit} className="flex flex-col gap-3">

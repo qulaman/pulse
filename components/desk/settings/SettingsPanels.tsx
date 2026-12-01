@@ -18,7 +18,7 @@ import { useDeskPanel } from "@/components/desk/ui/DeskPanel";
 import { PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { useDraft, type SectionKey } from "@/components/settings/draft";
-import { SETTINGS_TAB_META } from "@/components/settings/SettingsTiles";
+import { SETTINGS_TAB_META } from "@/components/settings/tabs";
 import { toast } from "@/components/ui/Toast";
 import { Bone } from "@/components/ui/Skeleton";
 import { SWITCH_SWAP } from "@/lib/desk/motion";

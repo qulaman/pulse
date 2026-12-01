@@ -1,8 +1,14 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { createContext, useContext, useRef, type ReactNode } from "react";
 
 import { useGlidingState } from "@/components/ui/motion";
+
+/**
+ * A section a link was aimed at stands open when it comes: the screen that holds the sections
+ * says so from above («Компания» with `?focus=`, D-244), and no section has to know of it.
+ */
+export const DisclosureStartsOpen = createContext(false);
 
 type Props = {
   title: string;
@@ -26,7 +32,8 @@ type Props = {
  */
 export function Disclosure({ title, summary, hint, icon, dirty, defaultOpen = false, children }: Props) {
   const section = useRef<HTMLElement>(null);
-  const [open, setOpen] = useGlidingState(defaultOpen, section);
+  const aimed = useContext(DisclosureStartsOpen);
+  const [open, setOpen] = useGlidingState(defaultOpen || aimed, section);
 
   return (
     <section ref={section} className="card overflow-hidden">

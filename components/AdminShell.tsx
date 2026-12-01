@@ -10,7 +10,7 @@ import { tabScope } from "@/lib/lab/access";
 import { canManageTeam } from "@/lib/routes";
 
 /**
- * Layout of the routes the director shares with the secretary — «Настройки» and «Команда»
+ * Layout of the routes the director shares with the secretary — «Компания» and «Команда»
  * (D-104). The director keeps the full chrome of the (director) group; the secretary gets
  * her own tab bar; everyone else goes home.
  */

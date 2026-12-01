@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 import { VibrateIcon } from "@/components/profile/icons";
 import { HapticSwitch, useIosHapticMode } from "@/components/ui/HapticSwitch";
@@ -28,13 +28,14 @@ const WAYS: { mode: IosHapticMode; title: string; note: string }[] = [
 ];
 
 /**
- * Профиль → «Вибрация» (D-193): the switch for this phone and, on an iPhone, the way its tick is
+ * Профиль → «Звук и вибрация» (D-193, D-244): the switch for this phone and, on an iPhone, the way its tick is
  * carried. Safari has no Vibration API; a hidden switch under the finger ticks, and which of two
  * ways does depends on the iOS version (D-147) — so each way's row carries its own switch: the
  * tap that picks it is the test, and the person keeps the one that clicked. Android ticks by
  * itself; a computer has nothing to choose. «Лаб → Вибрация» stays the developers' bench.
+ * `lead` — a row that stands first in the same card (the sound's switch).
  */
-export function HapticsChoice() {
+export function HapticsChoice({ lead }: { lead?: ReactNode }) {
   const on = useSyncExternalStore(subscribeHaptics, hapticsOn, () => true);
   const mode = useIosHapticMode();
   const platform = usePlatform();
@@ -42,6 +43,7 @@ export function HapticsChoice() {
   return (
     <div className="mt-4">
       <RowGroup>
+        {lead}
         <Row icon={<VibrateIcon />} title="Вибрация при нажатии" toggle={{ on, onChange: setHapticsOn }} />
       </RowGroup>
 

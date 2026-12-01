@@ -3,7 +3,7 @@ import { toAqtobeIso } from "@/lib/ai/time";
 /**
  * The holidays the faces dress for (D-119): a hat for the New Year, a tulip for Наурыз. The
  * calendar is the company's wall clock (Asia/Aqtobe); the switch is `company.settings.mascot_seasons`
- * (on unless turned off in «Настройки → Программа»).
+ * (on unless turned off in «Компания → Маскот»).
  */
 export type MascotSeason = "new_year" | "nauryz";
 

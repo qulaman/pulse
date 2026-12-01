@@ -16,7 +16,7 @@ import { SectionLabel } from "@/components/desk/ui/SectionLabel";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { SearchField } from "@/components/desk/ui/Toolbar";
 import { SettingsDraftProvider, useDirtySections } from "@/components/settings/draft";
-import { DirtyDot, SETTINGS_TAB_META } from "@/components/settings/SettingsTiles";
+import { DirtyDot, SETTINGS_TAB_META } from "@/components/settings/tabs";
 import { parseSettingsTab, SETTINGS_TABS, type SettingsTab } from "@/lib/settings-tabs";
 
 /**
