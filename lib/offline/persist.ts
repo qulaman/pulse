@@ -24,10 +24,14 @@ const NOT_KEPT = new Set(["admin", "lab"]);
 
 export type Snapshot = { build: string; savedAt: number; state: DehydratedState };
 
-/** What goes into the snapshot: settled data of any screen but the heavy desk tools. */
-export function shouldKeep(query: Pick<Query, "queryKey" | "state" | "meta">): boolean {
+/**
+ * What goes into the snapshot: settled data of any screen but the heavy desk tools — and never a read
+ * that asks not to outlive its screen (`gcTime: 0`, `meta.keep: false`): the read cursor frozen at a
+ * task's opening, kept and brought back, would make words already read «новое» again.
+ */
+export function shouldKeep(query: Pick<Query, "queryKey" | "state" | "meta"> & { gcTime?: number }): boolean {
   if (query.state.status !== "success") return false;
-  if (query.meta?.keep === false) return false;
+  if (query.meta?.keep === false || query.gcTime === 0) return false;
   const head = query.queryKey[0];
   return !(typeof head === "string" && NOT_KEPT.has(head));
 }
@@ -131,16 +135,56 @@ export function afterHydration(): Promise<void> {
 }
 
 /**
- * Put the kept data into the cache once the page has hydrated. `hydrate` never overwrites data
- * fetched meanwhile; screens opened later find their data at once.
+ * Put the kept data into the cache once the page has hydrated (`restoreSnapshot`); screens opened
+ * later find their data at once, and read it again.
  */
 export async function restoreQueries(client: QueryClient): Promise<void> {
   try {
     const [snapshot] = await Promise.all([readSnapshot(), afterHydration()]);
-    if (isUsable(snapshot, BUILD.id, Date.now())) hydrate(client, snapshot.state);
+    if (isUsable(snapshot, BUILD.id, Date.now())) restoreSnapshot(client, snapshot.state);
   } catch {
     // no IndexedDB (a private window): the screens simply load
   }
+}
+
+/**
+ * The kept data into the cache as what it is — a copy of what the phone saw then (D-127):
+ *   - only where the cache holds nothing newer: `hydrate` never writes over data read meanwhile;
+ *   - never as fresh: a kept entry carries the time anything last touched it on the phone, which can be
+ *     seconds before the reload while the rows themselves are an hour old — restored as is, a screen
+ *     opening right after took it for fresh (`staleTime`), asked the network nothing, and stayed on the
+ *     old list until the socket's snapshot, or for good with no socket (a new order unseen for 30 s and
+ *     more). Every query the copy filled is marked stale at once: the ones on screen are read from the
+ *     network now, the rest when their screen opens. Without network the read waits and the copy stays
+ *     on screen;
+ *   - a read already under way (begun before the copy came, or waiting for the network) starts again
+ *     over the copy: a read keeps the state it began from as the point to go back to, and that was the
+ *     empty cache — the first tap's `cancelQueries` (an optimistic move) then took every list off the
+ *     screen and left it empty and idle until the network came back.
+ * Returns the queries the copy filled.
+ */
+export function restoreSnapshot(client: QueryClient, state: DehydratedState): Query[] {
+  hydrate(client, state);
+  const cache = client.getQueryCache();
+  const filled = new Set<Query>();
+  for (const kept of state.queries) {
+    const query = cache.get(kept.queryHash);
+    // the copy went in only where the cache had nothing newer: then the query holds the kept data itself
+    if (query && query.state.data !== undefined && query.state.data === kept.state.data && query.state.dataUpdatedAt === kept.state.dataUpdatedAt) {
+      filled.add(query);
+    }
+  }
+  if (filled.size === 0) return [];
+  const predicate = (query: Query) => filled.has(query);
+  // stale first — so a read begun now starts from a copy marked stale, and a rollback to it stays stale
+  void client.invalidateQueries({ predicate, refetchType: "none" });
+  // a read under way begins anew from the copy: a silent cancel and the same read again
+  for (const query of filled) {
+    if (query.state.fetchStatus !== "idle") query.fetch(undefined, { cancelRefetch: true }).catch(() => undefined);
+  }
+  // the ones on screen read now; a read just begun is joined, not repeated
+  void client.refetchQueries({ predicate, type: "active" }, { cancelRefetch: false });
+  return [...filled];
 }
 
 /** Keep the cache on the phone as it changes; returns the stop. */

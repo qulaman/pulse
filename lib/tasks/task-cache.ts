@@ -1,12 +1,12 @@
 "use client";
 
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { notifyManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import type { BoardTask } from "@/lib/pulse/board";
 
 import { doerBelow } from "./department";
 import { boundOwner, deadlineCeiling, type BoundOwner } from "./parent-deadline";
-import { taskKeys, type TaskRow, type TaskWithPeople } from "./query-core";
+import { setChangedQueries, taskKeys, type TaskRow, type TaskWithPeople } from "./query-core";
 
 /* -------------------------------------------------------------------------- */
 /* Optimistic patching across every cached shape that holds tasks              */
@@ -24,7 +24,9 @@ function patchOne<T extends TaskWithPeople>(task: T, taskId: string, patch: Task
 /** The task's row patched wherever a cache holds it: in a list, or as the task's own object. */
 export function patchCached(old: unknown, taskId: string, patch: TaskPatch): unknown {
   if (Array.isArray(old)) {
-    return (old as TaskWithPeople[]).map((task) => patchOne(task, taskId, patch));
+    // a list without the task stays the very list: nothing in it changed (`setChangedQueries`)
+    const list = old as TaskWithPeople[];
+    return list.some((task) => task?.id === taskId) ? list.map((task) => patchOne(task, taskId, patch)) : old;
   }
   if (old && typeof old === "object") {
     const record = old as Record<string, unknown>;
@@ -80,8 +82,11 @@ export function snapshotTasks(queryClient: QueryClient) {
   return queryClient.getQueriesData({ queryKey: taskKeys.root });
 }
 
+/** Every task cache back to a snapshot — written only where it differs: an untouched list keeps its stamp (`setChangedQueries`). */
 export function restoreTasks(queryClient: QueryClient, snapshot: TaskSnapshot) {
-  for (const [key, data] of snapshot) queryClient.setQueryData(key, data);
+  notifyManager.batch(() => {
+    for (const [key, data] of snapshot) if (queryClient.getQueryData(key) !== data) queryClient.setQueryData(key, data);
+  });
 }
 
 /**
@@ -92,7 +97,7 @@ export function restoreTasks(queryClient: QueryClient, snapshot: TaskSnapshot) {
 export async function optimistic(queryClient: QueryClient, patch?: (old: unknown) => unknown): Promise<TaskSnapshot> {
   await queryClient.cancelQueries({ queryKey: taskKeys.root });
   const snapshot = snapshotTasks(queryClient);
-  if (patch) queryClient.setQueriesData({ queryKey: taskKeys.root }, patch);
+  if (patch) setChangedQueries(queryClient, { queryKey: taskKeys.root }, patch);
   return snapshot;
 }
 
@@ -103,6 +108,8 @@ export function restoreOne(before: unknown, now: unknown, taskId: string): unkno
     if (index === -1) return now;
     const row = before[index];
     const at = (now as TaskWithPeople[]).findIndex((task) => task?.id === taskId);
+    // the row is back already: the very list
+    if (at >= 0 && now[at] === row) return now;
     const copy = [...now];
     if (at >= 0) copy[at] = row;
     else copy.splice(Math.min(index, copy.length), 0, row);
@@ -118,14 +125,46 @@ export function restoreOne(before: unknown, now: unknown, taskId: string): unkno
  * socket brought meanwhile.
  */
 export function rollbackTask(queryClient: QueryClient, snapshot: TaskSnapshot, taskId: string) {
-  for (const [key, before] of snapshot) queryClient.setQueryData(key, (now: unknown) => restoreOne(before, now, taskId));
+  notifyManager.batch(() => {
+    for (const [key, before] of snapshot) {
+      const now = queryClient.getQueryData(key);
+      const back = restoreOne(before, now, taskId);
+      // only a list the move changed is written: the others keep their stamp
+      if (back !== now && back !== undefined) queryClient.setQueryData(key, back);
+    }
+  });
 }
 
 /** The board row carries what the task row does not — a request for time, a reminder (D-128). */
 export function patchBoard(queryClient: QueryClient, taskId: string, patch: Partial<BoardTask>) {
-  queryClient.setQueryData<BoardTask[]>(taskKeys.board(), (old) =>
-    old ? old.map((row) => (row.id === taskId ? { ...row, ...patch } : row)) : old,
+  setChangedQueries(queryClient, { queryKey: taskKeys.board(), exact: true }, (old) =>
+    Array.isArray(old) && old.some((row) => (row as BoardTask | null)?.id === taskId)
+      ? (old as BoardTask[]).map((row) => (row.id === taskId ? { ...row, ...patch } : row))
+      : old,
   );
+}
+
+/** A task gone from every list that holds it (`delete_task`); a list without it stays the very list. */
+export function dropCached(old: unknown, taskId: string): unknown {
+  if (Array.isArray(old) && old.some((task) => (task as TaskWithPeople | null)?.id === taskId)) {
+    return (old as TaskWithPeople[]).filter((task) => task?.id !== taskId);
+  }
+  return old;
+}
+
+/** Only a held task changes its status; a task already out only lets its held words go. A cache without it stays as it is. */
+export function releaseCached(old: unknown, taskId: string, at: string): unknown {
+  const held = (task: unknown) => (task as TaskWithPeople | null)?.id === taskId && (task as TaskWithPeople).status === "scheduled";
+  const release = (task: TaskWithPeople): TaskWithPeople => (held(task) ? { ...task, status: "sent", scheduled_send_at: at } : task);
+  if (Array.isArray(old)) return old.some(held) ? (old as TaskWithPeople[]).map(release) : old;
+  if (!old || typeof old !== "object") return old;
+  if (typeof (old as { id?: unknown }).id === "string") return held(old) ? release(old as TaskWithPeople) : old;
+  // the board keeps its lanes as arrays inside one object — the task's screen shows it from
+  // there (placeholderData) until its own fetch lands, so it must move there too
+  const entries = Object.entries(old as Record<string, unknown>);
+  const holds = (value: unknown) => Array.isArray(value) && value.some(held);
+  if (!entries.some(([, value]) => holds(value))) return old;
+  return Object.fromEntries(entries.map(([key, value]) => [key, holds(value) ? (value as TaskWithPeople[]).map(release) : value]));
 }
 
 /**

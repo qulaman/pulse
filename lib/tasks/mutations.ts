@@ -20,12 +20,14 @@ import { giveBody, giveReceipt, pendingGiven, reissueBody, type GiveDraft } from
 import { heldKeys } from "./held";
 import { failedMoveWords, forgetMove, isServerFailure, keepMove, restoreKeptMoves, unsayDone, type KeptMove } from "./kept-moves";
 import { NUDGE_EVERY_MS } from "./lifecycle";
-import { taskKeys, type Me, type TaskWithPeople } from "./query-core";
+import { setChangedQueries, taskKeys, type Me, type TaskWithPeople } from "./query-core";
 import { receiptKeys } from "./receipts";
 import type { TaskStatus } from "./status-text";
 import {
+  dropCached,
   invalidateTasks,
   optimistic,
+  releaseCached,
   patchBoard,
   patchCached,
   restoreTasks,
@@ -209,7 +211,7 @@ export function useGiveTask() {
     onMutate: async (input) => {
       const rows = pendingGiven(input.draft, { ...input, now: new Date() });
       await queryClient.cancelQueries({ queryKey: [...taskKeys.root, "head"] });
-      queryClient.setQueriesData({ queryKey: [...taskKeys.root, "head"] }, (old: unknown) => (Array.isArray(old) ? [...rows, ...old] : old));
+      setChangedQueries(queryClient, { queryKey: [...taskKeys.root, "head"] }, (old: unknown) => (Array.isArray(old) ? [...rows, ...old] : old));
       toast(giveReceipt(input.draft.assigneeIds.map((id) => input.people.find((person) => person.id === id)?.full_name ?? "")));
       return { ids: rows.map((row) => row.id) };
     },
@@ -217,8 +219,8 @@ export function useGiveTask() {
       const offline = isNetworkError(error) || error instanceof NetworkError;
       if (offline) return;
       const gone = new Set(context?.ids ?? []);
-      queryClient.setQueriesData({ queryKey: [...taskKeys.root, "head"] }, (old: unknown) =>
-        Array.isArray(old) ? old.filter((row) => !gone.has((row as { id?: string }).id ?? "")) : old,
+      setChangedQueries(queryClient, { queryKey: [...taskKeys.root, "head"] }, (old: unknown) =>
+        Array.isArray(old) && old.some((row) => gone.has((row as { id?: string }).id ?? "")) ? old.filter((row) => !gone.has((row as { id?: string }).id ?? "")) : old,
       );
       toastError(error);
     },
@@ -377,21 +379,6 @@ export function useRevoke() {
       invalidateTasks(queryClient, taskId);
     },
   });
-}
-
-/** Only a held task changes its status; a task already out only lets its held words go. */
-function releaseCached(old: unknown, taskId: string, at: string): unknown {
-  const held = (task: unknown) => (task as TaskWithPeople | null)?.id === taskId && (task as TaskWithPeople).status === "scheduled";
-  const release = (task: TaskWithPeople): TaskWithPeople => (held(task) ? { ...task, status: "sent", scheduled_send_at: at } : task);
-  if (Array.isArray(old)) return (old as TaskWithPeople[]).map(release);
-  if (!old || typeof old !== "object") return old;
-  if (typeof (old as { id?: unknown }).id === "string") return release(old as TaskWithPeople);
-  // the board keeps its lanes as arrays inside one object — the task's screen shows it from
-  // there (placeholderData) until its own fetch lands, so it must move there too
-  const entries = Object.entries(old as Record<string, unknown>);
-  const holds = (value: unknown) => Array.isArray(value) && value.some(held);
-  if (!entries.some(([, value]) => holds(value))) return old;
-  return Object.fromEntries(entries.map(([key, value]) => [key, holds(value) ? (value as TaskWithPeople[]).map(release) : value]));
 }
 
 /** The task's assignee as a screen names them (D-146), from whatever list holds the task — for the toast. */
@@ -768,11 +755,6 @@ export function useMarkRead(me: Me | undefined) {
 /* Cleanup — hard deletes, the director's only (delete_task / purge_closed_tasks) */
 /* -------------------------------------------------------------------------- */
 
-function dropCached(old: unknown, taskId: string): unknown {
-  if (Array.isArray(old)) return (old as TaskWithPeople[]).filter((task) => task.id !== taskId);
-  return old;
-}
-
 /**
  * «Удалить»: the order leaves every list at once; the server call follows the «Отменить»
  * window (D-139). The key rides in the body only to be the outbox's key — the route has no
@@ -932,7 +914,7 @@ export { useSendMessage, type SendMessageInput };
  * (components/MediaReplay.tsx) makes it true on the server and the next snapshot agrees.
  */
 export function showHandedIn(queryClient: QueryClient, taskId: string): void {
-  queryClient.setQueriesData({ queryKey: taskKeys.root }, (old: unknown) => patchCached(old, taskId, { status: "pending_review" }));
+  setChangedQueries(queryClient, { queryKey: taskKeys.root }, (old: unknown) => patchCached(old, taskId, { status: "pending_review" }));
 }
 
 /* -------------------------------------------------------------------------- */

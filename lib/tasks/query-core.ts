@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQueryClient, type QueryClient, type QueryFilters } from "@tanstack/react-query";
 
 import { useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
 import type { Database } from "@/lib/supabase/types";
@@ -52,6 +52,21 @@ export const CLOSED_PAGE = 100;
 export const CLOSED_STATUSES = ["done", "declined", "revoked"] as const;
 
 /**
+ * `setQueriesData` for the lists a change really touches. TanStack stamps every query it sets as read
+ * «now» even when the updater hands back the very same data, so a patch for one task made every task
+ * list on the phone pass for fresh — a list an hour old, kept (D-127) and restored, then asked the
+ * network nothing for `staleTime`. Here an updater that returns its input leaves that query alone.
+ */
+export function setChangedQueries(queryClient: QueryClient, filters: QueryFilters, updater: (old: unknown) => unknown): void {
+  notifyManager.batch(() => {
+    for (const [queryKey, old] of queryClient.getQueriesData<unknown>(filters)) {
+      const next = updater(old);
+      if (next !== old && next !== undefined) queryClient.setQueryData(queryKey, next);
+    }
+  });
+}
+
+/**
  * A deleted task leaves every cached list at once, the way «Удалить» on the author's own phone
  * does it. Realtime delivers no DELETE to a filtered channel, and the employee's lists listen on
  * `assignee_id=eq.<me>` — so without this channel an order deleted on the director's phone stays
@@ -67,7 +82,7 @@ export function useTaskDeletes(enabled: boolean) {
     (payload) => {
       const id = (payload.old as Partial<TaskRow> | undefined)?.id;
       if (!id) return;
-      queryClient.setQueriesData({ queryKey: taskKeys.root }, (old: unknown) =>
+      setChangedQueries(queryClient, { queryKey: taskKeys.root }, (old: unknown) =>
         Array.isArray(old) && old.some((row) => (row as { id?: string } | null)?.id === id)
           ? old.filter((row) => (row as { id?: string } | null)?.id !== id)
           : old,

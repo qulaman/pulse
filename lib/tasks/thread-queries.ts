@@ -171,5 +171,7 @@ export function useOwnReadSeq(taskId: string, userId: string | undefined, enable
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
+    // frozen at the opening: never kept on the phone (D-127) — brought back, it would be an old cursor
+    meta: { keep: false },
   });
 }
