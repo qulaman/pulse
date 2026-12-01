@@ -13,13 +13,11 @@ import { haptic } from "@/lib/haptics";
 import s from "./device.module.css";
 
 /**
- * The parts of a physical remote, as components. The page composes them; nothing here
- * knows about `tv_state`.
+ * The parts of the remote, as components. The page composes them; nothing here knows about `tv_state`.
  *
- * Why hardware and not a settings list: the director holds this while looking away
- * from the wall. Keys that sink under the thumb, a lens that blinks while the command
- * travels and an LCD that states what is on the wall let the hand work without the eyes
- * — the same reason a real remote has no touchscreen.
+ * Flat planes in the wall's and the phone's own language (D-247): a key is a rounded plane that sinks a little
+ * under the finger with a tick of the haptics, the lit one stands in the accent's frame — the way the wall marks
+ * «today»; the receipt is one dot that blinks while a command travels.
  */
 
 export function Body({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -34,10 +32,10 @@ const LED_COLOR: Record<LedTone, string> = {
   danger: "var(--danger)",
   muted: "var(--text-muted)",
   accent: "var(--accent)",
-  off: "rgba(255,255,255,.12)",
+  off: "transparent",
 };
 
-/** One LED. `blink` while a command is in flight — the only animation on the device. */
+/** The receipt dot. `blink` while a command is in flight — the only looped animation on the remote. */
 export function Led({ tone, blink = false, className = "" }: { tone: LedTone; blink?: boolean; className?: string }) {
   return (
     <span
@@ -48,20 +46,11 @@ export function Led({ tone, blink = false, className = "" }: { tone: LedTone; bl
   );
 }
 
-/** The dark glass at the top with the receipt LED behind it. */
-export function Lens({ tone, blink }: { tone: LedTone; blink?: boolean }) {
-  return (
-    <div className={s.lens}>
-      <Led tone={tone} blink={blink} />
-    </div>
-  );
-}
-
 export function Lcd({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`${s.lcd} ${className}`}>{children}</div>;
 }
 
-/** Text on the LCD that is not the headline: the eyebrow, the clock, a hint. */
+/** Text on the «now» plane that is not the headline: the eyebrow, a hint. */
 export function LcdDim({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <span className={`${s.lcdDim} ${className}`}>{children}</span>;
 }
@@ -84,9 +73,9 @@ type KeyProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type"> & {
 };
 
 /**
- * A rubber key. Press state is tracked by hand rather than with `:active`: iOS does not
- * apply `:active` to a button without a touch listener, and the haptic tick belongs to
- * the moment the face drops, not to the click that comes on release.
+ * A key. Press state is tracked by hand rather than with `:active`: iOS does not apply `:active` to a button
+ * without a touch listener, and the haptic tick belongs to the moment the key sinks, not to the click that
+ * comes on release.
  */
 export function Key({
   on = false,
@@ -149,30 +138,36 @@ export function Key({
   );
 }
 
-/** The indicator under a key: lit when that key's state is the current one; red only for overdue work. */
+/** A small dot of state beside a word. */
 export function Dot({ on, tone = "accent" }: { on: boolean; tone?: "accent" | "danger" }) {
   return <span aria-hidden className={`${s.dot} ${on ? (tone === "danger" ? s.dotDanger : s.dotOn) : ""}`} />;
 }
 
 /**
- * A slide switch in a recessed panel. The whole row is the control: title, value and
- * knob toggle together, so the thumb does not have to find the 30px track.
+ * A switch row. The whole row is the control: title, value and knob toggle together, so the thumb does not
+ * have to find the track. `tone` is what «on» means: `warn` — a state to remember to switch off (a guest in the
+ * office, the wall kept awake at night), `accent` — a mode that is simply on (the round).
  */
 export function Switch({
   on,
   title,
   value,
   icon,
+  tone = "warn",
   disabled,
   onToggle,
+  ...rest
 }: {
   on: boolean;
   title: string;
   value: string;
   icon?: ReactNode;
+  tone?: "warn" | "accent";
   disabled?: boolean;
   onToggle: (next: boolean) => void;
+  [data: `data-${string}`]: string | undefined;
 }) {
+  const lit = tone === "warn" ? "var(--warn)" : "var(--accent)";
   return (
     <button
       type="button"
@@ -180,22 +175,21 @@ export function Switch({
       aria-checked={on}
       disabled={disabled}
       className={s.panel}
+      style={{ ["--switch" as string]: lit }}
       onPointerDown={() => {
         if (!disabled) haptic([8, 20, 8]);
       }}
       onClick={() => onToggle(!on)}
+      {...rest}
     >
       {icon ? (
-        <span aria-hidden className="inline-flex shrink-0" style={{ color: on ? "var(--warn)" : "var(--text-muted)" }}>
+        <span aria-hidden className="inline-flex shrink-0" style={{ color: on ? lit : "var(--text-muted)" }}>
           {icon}
         </span>
       ) : null}
       <span className="min-w-0 flex-1">
         <span className="block font-display text-[15px] font-semibold leading-5 tracking-[-0.01em]">{title}</span>
-        <span
-          className="block truncate text-[13px] leading-4"
-          style={{ color: on ? "var(--warn)" : "var(--text-muted)" }}
-        >
+        <span className="block truncate text-[13px] leading-4" style={{ color: on && tone === "warn" ? lit : "var(--text-muted)" }}>
           {value}
         </span>
       </span>
@@ -206,22 +200,22 @@ export function Switch({
   );
 }
 
-/** A groove across the body and a label printed on it: the seam before the channel keys. */
+/** A section of the remote: air above it and its name. */
 export function Seam({ label }: { label: string }) {
   return (
     <>
       <div className={s.seam} aria-hidden />
-      <p className={`${s.print} mt-3 px-1`}>{label}</p>
+      <p className={`${s.print} px-1`}>{label}</p>
     </>
   );
 }
 
-/** The recessed search slot; the input is the caller's, the well is the body's. */
+/** The search slot; the input is the caller's. */
 export function Slot({ children }: { children: ReactNode }) {
   return <label className={s.slot}>{children}</label>;
 }
 
-/** The keypad grid and the parts of a person key. */
+/** The people keypad's grid and the parts of a person key. */
 export const padClass = s.pad;
 export const personKeyClass = s.person;
 

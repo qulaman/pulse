@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 
@@ -12,13 +13,17 @@ import { Button } from "@/components/ui/Button";
 import { ANSWERS } from "@/components/visits/VisitAsk";
 import type { MindBoard } from "@/lib/mindboard/queries";
 import { shortName, useNamesKey } from "@/lib/people/names";
+import type { Department } from "@/lib/people/org";
 import type { Person } from "@/lib/people/queries";
 import { ROLE_LABEL } from "@/lib/people/queries";
+import { teamOf } from "@/lib/people/team";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { SHORT_STATUS } from "@/lib/tasks/status-text";
 import { countLine, type BoardCount } from "@/lib/tv/presenter";
 import type { Visit, VisitAnswer } from "@/lib/visits/queries";
 import { waitedSince } from "@/lib/visits/text";
+
+import { pickGroups } from "@/lib/desk/screen-people";
 
 /** Rows a pick list shows before the search narrows it. */
 const PICK_ROWS = 8;
@@ -27,13 +32,17 @@ const ON_WALL = new Set(["sent", "accepted", "in_progress", "rework", "pending_r
 
 const lower = (text: string) => text.toLowerCase().replace(/ё/g, "е");
 
-/** A block of the panel: the section's label over a rule of print, its controls under the rule — in «Графит» a card. */
-export function Section({ title, children, testId, end }: { title: string; children: ReactNode; testId?: string; end?: ReactNode }) {
+/**
+ * A block of the panel: the section's label over a rule of print, its controls under the rule — in
+ * «Графит» a card. `note` — one quiet line under the label that says what the block does.
+ */
+export function Section({ title, children, testId, end, note }: { title: string; children: ReactNode; testId?: string; end?: ReactNode; note?: ReactNode }) {
   return (
     <section className="screen-card flex flex-col" data-testid={testId}>
       <SectionLabel action={end} className="screen-card-title mb-0.5">
         {title}
       </SectionLabel>
+      {note ? <p className="screen-card-note text-[12px] leading-4 text-muted">{note}</p> : null}
       <div className="screen-card-body desk-list">{children}</div>
     </section>
   );
@@ -87,8 +96,27 @@ function MinutesRing({ minutes }: { minutes: number }) {
   );
 }
 
-/** A row of a pick list: the thing, and the word of what it is doing on the wall. */
-function PickRow({ children, lit, onClick, testId, note, minutes }: { children: ReactNode; lit: boolean; onClick: () => void; testId: string; note?: string | null; minutes?: number }) {
+/**
+ * A row of a pick list: the thing, and the word of what it is doing on the wall. `away` — the person
+ * is not here: the row is quieter and says why in the note's place; a click still puts them up.
+ */
+function PickRow({
+  children,
+  lit,
+  onClick,
+  testId,
+  note,
+  minutes,
+  away = false,
+}: {
+  children: ReactNode;
+  lit: boolean;
+  onClick: () => void;
+  testId: string;
+  note?: string | null;
+  minutes?: number;
+  away?: boolean;
+}) {
   return (
     <button
       type="button"
@@ -96,9 +124,10 @@ function PickRow({ children, lit, onClick, testId, note, minutes }: { children: 
       data-testid={testId}
       aria-pressed={lit}
       data-lit={lit ? "" : undefined}
+      data-away={away ? "" : undefined}
       className={`screen-pick-row flex min-h-9 w-full items-center gap-2 border-b border-border/60 pr-1 text-left transition-colors duration-[140ms] last:border-b-0 hover:bg-surface-2/60 ${lit ? "bg-accent/[0.08] pl-2 shadow-[inset_2px_0_0_var(--accent)]" : "pl-0"}`}
     >
-      <span className="min-w-0 flex-1">{children}</span>
+      <span className="screen-pick-what min-w-0 flex-1">{children}</span>
       {note ? (
         <span className={`screen-pick-note nums flex shrink-0 items-center gap-1.5 text-[12px] leading-4 ${lit ? "text-accent" : "text-muted"}`}>
           {lit && minutes !== undefined ? <MinutesRing minutes={minutes} /> : null}
@@ -127,25 +156,57 @@ function PersonPickLine({ person }: { person: Person }) {
   );
 }
 
-/** «Кого показать»: a person's tasks on the wall for ten minutes, a second click — ten more. */
-export function PeoplePick({ people, activeId, minutes, onPick }: { people: Person[]; activeId: string | null; minutes: number; onPick: (person: Person) => void }) {
+/**
+ * «Кого показать»: a person's tasks on the wall for ten minutes, a second click — ten more. The team
+ * of a company of fifty in one scrolling list (`pickGroups`): who is here first, the absent after them
+ * with the reason, by department where the company has them; the search on top.
+ */
+export function PeoplePick({
+  people,
+  departments,
+  now,
+  activeId,
+  minutes,
+  onPick,
+}: {
+  people: Person[];
+  departments: readonly Department[] | null;
+  now: Date;
+  activeId: string | null;
+  minutes: number;
+  onPick: (person: Person) => void;
+}) {
   const [query, setQuery] = useState("");
-  const roster = useMemo(() => people.filter((person) => person.is_active && person.role !== "tv"), [people]);
-  const needle = lower(query.trim());
-  const shown = roster.filter((person) => !needle || lower(`${person.full_name} ${person.position ?? ""}`).includes(needle));
+  // the team only (D-194): the people who are given work — never the director himself or another director
+  const roster = useMemo(() => teamOf(people), [people]);
+  const minute = Math.floor(now.getTime() / 60_000);
+  // «не на месте до 14:00» runs out by the clock: the groups are drawn again once a minute
+  const groups = useMemo(() => pickGroups(people, departments, query, minute * 60_000), [people, departments, query, minute]);
   return (
     <>
-      {roster.length > PICK_ROWS ? <SearchField value={query} onChange={setQuery} placeholder="Имя или должность" width={360} /> : null}
-      <div className="no-bar flex max-h-[324px] flex-col overflow-y-auto" data-testid="desk-screen-people">
-        {shown.map((person) => {
-          const lit = person.id === activeId;
-          return (
-            <PickRow key={person.id} lit={lit} testId="desk-screen-person" note={lit ? `на стене · ${minutes} мин` : null} minutes={minutes} onClick={() => onPick(person)}>
-              <PersonPickLine person={person} />
-            </PickRow>
-          );
-        })}
-        {shown.length === 0 ? <p className="px-2 py-2 text-[13px] leading-[18px] text-muted">Никого не нашёл</p> : null}
+      {roster.length > PICK_ROWS ? <SearchField value={query} onChange={setQuery} placeholder="Имя, должность или отдел" width={360} /> : null}
+      <div className="screen-pick-list flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="desk-screen-people">
+        {groups.map((group) => (
+          <div key={group.key} role={group.title ? "group" : undefined} aria-label={group.title ?? undefined} className="screen-pick-group">
+            {group.title ? (
+              <p className="screen-pick-head flex items-baseline gap-1.5 text-[12px] font-medium leading-4 text-muted" title={group.title}>
+                <span className="min-w-0 truncate">{group.title}</span>
+                <span className="nums shrink-0 opacity-70">{group.rows.length}</span>
+              </p>
+            ) : null}
+            <div className="screen-pick-rows">
+              {group.rows.map(({ person, away }) => {
+                const lit = person.id === activeId;
+                return (
+                  <PickRow key={person.id} lit={lit} away={away !== null && !lit} testId="desk-screen-person" note={lit ? `на стене · ${minutes} мин` : away} minutes={minutes} onClick={() => onPick(person)}>
+                    <PersonPickLine person={person} />
+                  </PickRow>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        {groups.length === 0 ? <p className="px-2 py-2 text-[13px] leading-[18px] text-muted">{query.trim() ? "Никого не нашёл" : "В команде пока никого"}</p> : null}
       </div>
     </>
   );
@@ -160,7 +221,7 @@ export function TaskPick({ tasks, activeId, minutes, onPick }: { tasks: TaskWith
   return (
     <>
       <SearchField value={query} onChange={setQuery} placeholder="Найти задачу" width={360} />
-      <div className="flex flex-col" data-testid="desk-screen-tasks">
+      <div className="screen-pick-list flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="desk-screen-tasks">
         {shown.map((task) => {
           const lit = task.id === activeId;
           return (
@@ -180,7 +241,8 @@ export function TaskPick({ tasks, activeId, minutes, onPick }: { tasks: TaskWith
 
 /**
  * The director's boards for the wall (D-102, D-140, D-144): «На стену» till the evening, and the
- * week's board — one board in the round of screensavers till Sunday night.
+ * week's board — one board in the round of screensavers till Sunday night. With no board yet — the
+ * phone's «Новая доска на стену» (D-140): one press makes a board, puts it up and opens it.
  */
 export function BoardsPick({
   boards,
@@ -188,26 +250,37 @@ export function BoardsPick({
   wallId,
   weekId,
   weekBusy,
+  loading,
+  creating,
   onPut,
   onWeek,
+  onNew,
 }: {
   boards: MindBoard[];
   counts: Map<string, BoardCount>;
   wallId: string | null;
   weekId: string | null;
   weekBusy: boolean;
+  /** the boards are on their way: no «нет досок» before they come */
+  loading: boolean;
+  creating: boolean;
   onPut: (board: MindBoard) => void;
   onWeek: (board: MindBoard, on: boolean) => void;
+  onNew: () => void;
 }) {
   if (boards.length === 0) {
+    if (loading) return null;
     return (
-      <p className="text-[13px] leading-[18px] text-muted">
-        Досок пока нет — <Link href="/desk/boards" className="font-medium text-text underline underline-offset-2">доски</Link>
-      </p>
+      <div className="flex flex-col items-start gap-2 py-1" data-testid="desk-screen-boards-empty">
+        <p className="text-[13px] leading-[18px] text-muted">Досок пока нет. Новая — сразу на стене: пункты появляются в кабинете, пока вы их пишете</p>
+        <Button size="sm" variant="secondary" icon={<Plus aria-hidden size={16} />} disabled={creating} onClick={onNew} data-testid="desk-screen-board-new">
+          Новая доска на стену
+        </Button>
+      </div>
     );
   }
   return (
-    <ul className="no-bar flex max-h-[324px] flex-col overflow-y-auto" data-testid="desk-screen-boards">
+    <ul className="screen-pick-list flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="desk-screen-boards">
       {boards.map((board) => {
         const lit = board.id === wallId;
         const week = board.id === weekId;

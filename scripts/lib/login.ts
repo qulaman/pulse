@@ -69,6 +69,7 @@ export async function signIn(page: Page, appUrl: string, account: Account) {
 
 /** RPCs that only read; any other RPC writes and is answered in the browser. */
 const READ_RPC = new Set([
+  "departments_overview",
   "fn_rating",
   "push_health",
   "director_busy",

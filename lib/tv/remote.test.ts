@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TvState } from "./queries";
-import { SCENE_LABEL, keyLabels, uncover, wallNow, wallReceipt } from "./remote";
+import { SCENE_LABEL, keyLabels, uncover, wallNext, wallNow, wallReceipt } from "./remote";
 
 const NOW = new Date("2026-09-18T09:00:00Z"); // 14:00 в Актобе
 
@@ -75,14 +75,14 @@ describe("wallReceipt", () => {
 });
 
 describe("wallNow", () => {
-  it("называет сцену эфира", () => {
-    expect(wallNow(state(), PEOPLE, NOW)).toBe("Эфир · сегодня");
-    expect(wallNow(state({ scene: "clock" }), PEOPLE, NOW)).toBe("Эфир · часы");
-    expect(wallNow(state({ scene: "team" }), PEOPLE, NOW)).toBe("Эфир · команда");
-    expect(wallNow(state({ scene: "calendar" }), PEOPLE, NOW)).toBe("Эфир · календарь");
-    expect(wallNow(state({ scene: "calendar", calendar_view: "month" }), PEOPLE, NOW)).toBe("Эфир · календарь · месяц");
+  it("называет заставку без слова «эфир»: эфир в продукте — объявления", () => {
+    expect(wallNow(state(), PEOPLE, NOW)).toBe("Сегодня");
+    expect(wallNow(state({ scene: "clock" }), PEOPLE, NOW)).toBe("Часы");
+    expect(wallNow(state({ scene: "team" }), PEOPLE, NOW)).toBe("Команда");
+    expect(wallNow(state({ scene: "calendar" }), PEOPLE, NOW)).toBe("Календарь");
+    expect(wallNow(state({ scene: "calendar", calendar_view: "month" }), PEOPLE, NOW)).toBe("Календарь · месяц");
     // a wall nobody has set yet goes round — the remote says so, as the wall does it
-    expect(wallNow(null, PEOPLE, NOW)).toMatch(/^Эфир · .+ · по кругу$/);
+    expect(wallNow(null, PEOPLE, NOW)).toMatch(/^.+ · по кругу$/);
   });
 
   it("называет доску на стене и до скольки она там (D-102)", () => {
@@ -90,7 +90,7 @@ describe("wallNow", () => {
     expect(wallNow(row, PEOPLE, NOW, [{ id: "b-1", title: "Планёрка" }])).toBe("Доска «Планёрка» · до 21:00");
     expect(wallNow(row, PEOPLE, NOW)).toBe("Доска · до 21:00");
     // истёкшая доска — снова лицо
-    expect(wallNow(state({ scene: "board", board_id: "b-1", board_until: "2026-09-18T08:00:00Z" }), PEOPLE, NOW)).toBe("Эфир · сегодня");
+    expect(wallNow(state({ scene: "board", board_id: "b-1", board_until: "2026-09-18T08:00:00Z" }), PEOPLE, NOW)).toBe("Сегодня");
   });
 
   describe("доска с ведущим (D-121)", () => {
@@ -148,13 +148,13 @@ describe("wallNow", () => {
 
   it("истёкший фокус — уже эфир", () => {
     const row = state({ mode: "employee", employee_id: "e1", expires_at: "2026-09-18T08:55:00Z" });
-    expect(wallNow(row, PEOPLE, NOW)).toBe("Эфир · сегодня");
+    expect(wallNow(row, PEOPLE, NOW)).toBe("Сегодня");
   });
 
   it("ночью спящая стена — тусклые часы, разбуженная — снова сцена (D-105)", () => {
     const night = new Date("2026-09-18T17:00:00Z"); // 22:00 в Актобе
     expect(wallNow(state({ scene: "team" }), PEOPLE, night)).toBe("Ночь · тусклые часы");
-    expect(wallNow(state({ scene: "team", awake_until: "2026-09-18T19:00:00Z" }), PEOPLE, night)).toBe("Эфир · команда");
+    expect(wallNow(state({ scene: "team", awake_until: "2026-09-18T19:00:00Z" }), PEOPLE, night)).toBe("Команда");
     // человек на стене ночь перебивает и без пульта
     const focus = state({ mode: "employee", employee_id: "e1", expires_at: "2026-09-18T17:07:00Z" });
     expect(wallNow(focus, PEOPLE, night)).toBe("Марат Ахметов · ещё 7 мин");
@@ -184,10 +184,10 @@ describe("keyLabels", () => {
 
 describe("wallNow — стена v4 (D-123)", () => {
   it("рейтинг недели и месяца", () => {
-    expect(wallNow(state({ scene: "rating" }), PEOPLE, NOW)).toBe("Эфир · рейтинг недели");
-    expect(wallNow(state({ scene: "rating", rating_view: "month" }), PEOPLE, NOW)).toBe("Эфир · рейтинг месяца");
+    expect(wallNow(state({ scene: "rating" }), PEOPLE, NOW)).toBe("Рейтинг недели");
+    expect(wallNow(state({ scene: "rating", rating_view: "month" }), PEOPLE, NOW)).toBe("Рейтинг месяца");
     // очки выключены — на стене лицо, и пульт говорит то же
-    expect(wallNow(state({ scene: "rating" }), PEOPLE, NOW, [], { points: false })).toBe("Эфир · сегодня");
+    expect(wallNow(state({ scene: "rating" }), PEOPLE, NOW, [], { points: false })).toBe("Сегодня");
   });
 
   it("одно дело — название и сколько осталось", () => {
@@ -198,7 +198,59 @@ describe("wallNow — стена v4 (D-123)", () => {
 
   it("круг заставок — сцена и «по кругу»", () => {
     const text = wallNow(state({ carousel: true }), PEOPLE, NOW);
-    expect(text).toMatch(/^Эфир · .+ · по кругу$/);
+    expect(text).toMatch(/^.+ · по кругу$/);
+  });
+});
+
+describe("гость в кабинете виден на дисплее", () => {
+  it("вместо «Сегодня» стена показывает приветствие — дисплей так и говорит, круг не обещает", () => {
+    expect(wallNow(state({ guest: true }), PEOPLE, NOW, [], { guest: true })).toBe("Гость в кабинете · приветствие");
+    expect(wallNow(state({ guest: true, carousel: true }), PEOPLE, NOW, [], { guest: true })).toBe("Гость в кабинете · приветствие");
+  });
+
+  it("на другой заставке — заставка и что имена скрыты", () => {
+    expect(wallNow(state({ guest: true, scene: "team" }), PEOPLE, NOW, [], { guest: true })).toBe("Команда · гость: имена скрыты");
+    expect(wallNow(state({ guest: true, scene: "calendar", calendar_view: "month" }), PEOPLE, NOW, [], { guest: true })).toBe("Календарь · месяц · гость: имена скрыты");
+    // the wall hides a rating put up by hand from a guest (D-33)
+    expect(wallNow(state({ guest: true, scene: "rating" }), PEOPLE, NOW, [], { guest: true })).toBe("Рейтинг · скрыт от гостя");
+  });
+});
+
+describe("wallNext — что стена сделает дальше", () => {
+  it("человек или дело поверх заставок: когда уйдёт и что вернётся — раньше, чем слова о круге", () => {
+    const person = state({ mode: "employee", employee_id: "e1", expires_at: "2026-09-18T09:07:00Z", carousel: true });
+    expect(wallNext(person, NOW)).toBe("В 14:07 стена сама вернётся к заставкам по кругу");
+    const task = state({ mode: "task", task_id: "t1", expires_at: "2026-09-18T09:07:00Z", carousel: false, scene: "calendar" });
+    expect(wallNext(task, NOW)).toBe("В 14:07 стена сама вернётся к заставке «Календарь»");
+  });
+
+  it("ночью человек со стены уходит в тусклые часы, а не в заставки; разбуженная стена — в заставки", () => {
+    const late = new Date("2026-09-18T17:00:00Z"); // 22:00 в Актобе
+    const person = state({ mode: "employee", employee_id: "e1", expires_at: "2026-09-18T17:10:00Z", carousel: true });
+    expect(wallNext(person, late)).toBe("В 22:10 стена снова уснёт — тусклые часы до 08:00");
+    expect(wallNext({ ...person, awake_until: "2026-09-18T19:00:00Z" }, late)).toBe("В 22:10 стена сама вернётся к заставкам по кругу");
+  });
+
+  it("круг: из чего он и что следующим", () => {
+    const text = wallNext(state({ carousel: true }), NOW);
+    expect(text).toMatch(/^Дальше — .+ в \d\d:\d\d · между «Сегодня»: рейтинг, календарь, команда и фото$/);
+    expect(wallNext(state({ carousel: true }), NOW, { points: false })).toMatch(/между «Сегодня»: календарь, команда и фото$/);
+    expect(wallNext(state({ carousel: true }), NOW, { week: true })).toMatch(/команда, фото и доска/);
+    // a phone's line: what is next, without the round's make-up
+    expect(wallNext(state({ carousel: true }), NOW, { brief: true })).toMatch(/^Дальше — [а-яё]+ в \d\d:\d\d$/);
+  });
+
+  it("заставка, поставленная руками, стоит — и пульт говорит, что вернёт смену", () => {
+    expect(wallNext(state({ carousel: false, scene: "calendar" }), NOW)).toBe("Заставка стоит · «По кругу» вернёт смену");
+  });
+
+  it("гость: до скольки скрыты имена", () => {
+    expect(wallNext(state({ guest: true, guest_until: "2026-09-18T10:00:00Z" }), NOW, { guest: true })).toBe("Имена скрыты до 15:00");
+    expect(wallNext(state({ guest: true }), NOW, { guest: true })).toBe("Имена скрыты, пока гость не выключен");
+  });
+
+  it("доска: дисплей уже сказал, до скольки она стоит", () => {
+    expect(wallNext(state({ scene: "board", board_id: "b-1", board_until: "2026-09-18T16:00:00Z" }), NOW)).toBe("");
   });
 });
 

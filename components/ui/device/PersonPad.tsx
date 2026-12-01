@@ -2,37 +2,31 @@
 
 import { useMemo, useState } from "react";
 
+import { PeoplePicker } from "@/components/people/PeoplePicker";
 import { keyLabels } from "@/lib/people/labels";
-import { ROLE_LABEL, type Person } from "@/lib/people/queries";
-
-import { Avatar, Dot, Key, PersonName, Slot, padClass, personKeyClass } from "./Device";
 import { initialsOf } from "@/lib/people/names";
+import type { Person } from "@/lib/people/queries";
+import { absenceOf, type Absence } from "@/lib/people/team";
+
+import { Avatar, Key, PersonName, padClass, personKeyClass } from "./Device";
 
 /**
- * The people keypad: one rubber key per person, on the body of a device. Tap a key —
- * the caller decides what that person means (on the wall, a filter). One tap, no
- * confirmation sheet (principle 1: value = actions removed). The active person's key
- * is lit, like the active scene; what a second tap does is the caller's.
+ * The people keypad of the remote: one key per person. A press — the caller decides what that person means (on the
+ * wall for ten minutes). One press, no confirmation sheet (principle 1: value = actions removed). The active person's
+ * key is lit, like the scene on the wall; what a second press does is the caller's.
  *
- * Keys keep their order whoever is active, so the thumb learns where Marat is.
- * Search appears only when the keypad outgrows three rows: a company of ten does not
- * need a field between the switch and the keys. A screen with a search field of its own
- * («Задачи») turns this one off and hands its query in. Role `tv` and inactive people
- * are excluded — the kiosk is not a person.
+ * A small team is all here, four across, in the order it came (the thumb learns where Marat is), the people who are
+ * away last and dimmed. A team larger than two rows shows the people who are here — as many as fit two rows — and
+ * «Вся команда · N» as the last key: it opens the app's one people picker (D-108), with its search. Whoever is on
+ * the wall always has a key, so the lit one is never out of sight.
+ *
+ * The caller hands in the people it means (the remote — the team, `teamOf`): the pad draws whoever it is given.
  */
 
-/** Three rows of four: past this the thumb stops scanning and starts typing. */
-const SEARCH_FROM = 12;
+/** Two rows of four: past this the pad stops being a glance. */
+const PAD_KEYS = 8;
 
-function normalise(s: string): string {
-  return s.toLowerCase().replace(/ё/g, "е").trim();
-}
-
-function matches(person: Person, query: string): boolean {
-  if (!query) return true;
-  const hay = normalise([person.full_name, person.position ?? "", ...person.aliases, ROLE_LABEL[person.role]].join(" "));
-  return query.split(/\s+/).every((word) => hay.includes(word));
-}
+const AWAY: Record<Absence, string> = { vacation: "в отпуске", sick: "на больничном", out: "не на месте" };
 
 export function PersonPad({
   people,
@@ -40,81 +34,81 @@ export function PersonPad({
   onPick,
   groupLabel,
   ariaFor,
-  searchable = true,
-  query: outerQuery,
-  dotFor,
+  now,
 }: {
   people: Person[];
   /** Whose key is lit right now. */
   activeId: string | null;
   onPick: (person: Person) => void;
-  /** Accessible name of the keypad: what picking a person does («Кого показать»). */
+  /** Accessible name of the keypad and the picker's title: what picking a person does («Кого показать»). */
   groupLabel: string;
   /** Accessible name of one key, lit or not. */
   ariaFor: (person: Person, active: boolean) => string;
-  /** Off where the screen already has a search field; its text comes in as `query`. */
-  searchable?: boolean;
-  query?: string;
-  /** A dot under each key, lit for the people the caller marks. Without it — no dot row. */
-  dotFor?: (person: Person) => "accent" | "danger" | null;
+  /** The remote's clock: who is away is told by it. */
+  now: Date;
 }) {
-  const [ownQuery, setQuery] = useState("");
-  const q = normalise(searchable ? ownQuery : (outerQuery ?? ""));
+  const [picking, setPicking] = useState(false);
+  const labels = useMemo(() => keyLabels(people), [people]);
+  const ids = useMemo(() => new Set(people.map((person) => person.id)), [people]);
+  // the people who are here first, the absent after them — each group in the order it came
+  const at = now.getTime();
+  const ordered = useMemo(
+    () => [...people.filter((person) => absenceOf(person, at) === null), ...people.filter((person) => absenceOf(person, at) !== null)],
+    [people, at],
+  );
+  const many = ordered.length > PAD_KEYS;
+  const keys = useMemo(() => {
+    if (!many) return ordered;
+    const shown = ordered.slice(0, PAD_KEYS - 1);
+    const active = activeId ? ordered.find((person) => person.id === activeId) : undefined;
+    // the one on the wall takes the last place of the row when they are not among the first
+    return active && !shown.includes(active) ? [...shown.slice(0, PAD_KEYS - 2), active] : shown;
+  }, [ordered, many, activeId]);
 
-  const roster = useMemo(() => people.filter((p) => p.is_active && p.role !== "tv"), [people]);
-  const labels = useMemo(() => keyLabels(roster), [roster]);
-  const list = useMemo(() => roster.filter((p) => matches(p, q)), [roster, q]);
+  if (people.length === 0) return <p className="py-3 text-center text-[14px] leading-[18px] text-muted">В команде пока никого</p>;
 
   return (
-    <div>
-      {searchable && roster.length > SEARCH_FROM ? (
-        <div className="mb-3">
-          <Slot>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <input
-              type="search"
-              value={ownQuery}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Имя или должность"
-              aria-label="Поиск по команде"
-            />
-          </Slot>
-        </div>
+    <>
+      <div className={padClass} role="group" aria-label={groupLabel} data-testid="remote-people">
+        {keys.map((person) => {
+          const active = person.id === activeId;
+          const away = absenceOf(person, at);
+          return (
+            <Key
+              key={person.id}
+              on={active}
+              className={personKeyClass}
+              aria-label={ariaFor(person, active)}
+              title={[person.position, away ? AWAY[away] : null].filter(Boolean).join(" · ") || undefined}
+              style={away && !active ? { opacity: 0.5 } : undefined}
+              data-testid="remote-person"
+              onClick={() => onPick(person)}
+            >
+              <Avatar initials={initialsOf(person.full_name)} />
+              <PersonName>{labels.get(person.id) ?? person.full_name}</PersonName>
+            </Key>
+          );
+        })}
+        {many ? (
+          <Key className={personKeyClass} data-testid="remote-people-all" onClick={() => setPicking(true)}>
+            <Avatar initials={String(people.length)} />
+            <PersonName>Вся команда</PersonName>
+          </Key>
+        ) : null}
+      </div>
+      {many ? (
+        <PeoplePicker
+          open={picking}
+          onClose={() => setPicking(false)}
+          title={groupLabel}
+          onlyIds={ids}
+          currentId={activeId}
+          onPick={(picked) => {
+            const person = people.find((p) => p.id === picked.id);
+            if (person) onPick(person);
+          }}
+        />
       ) : null}
-
-      {list.length === 0 ? (
-        <p className="py-3 text-center text-[14px] leading-[18px] text-muted">Никого не нашёл</p>
-      ) : (
-        <div className={padClass} role="group" aria-label={groupLabel}>
-          {list.map((person) => {
-            const active = person.id === activeId;
-            const key = (
-              <Key
-                key={person.id}
-                on={active}
-                className={personKeyClass}
-                aria-label={ariaFor(person, active)}
-                title={person.position ?? undefined}
-                onClick={() => onPick(person)}
-              >
-                <Avatar initials={initialsOf(person.full_name)} />
-                <PersonName>{labels.get(person.id) ?? person.full_name}</PersonName>
-              </Key>
-            );
-            if (!dotFor) return key;
-            const dot = dotFor(person);
-            return (
-              <div key={person.id} className="flex flex-col items-center gap-1.5">
-                {key}
-                <Dot on={dot !== null} tone={dot ?? "accent"} />
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    </>
   );
 }

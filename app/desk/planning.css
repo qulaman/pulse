@@ -6,8 +6,9 @@
    - The calendar's frame and head live here; its parts in files of their own (D-180): the week grid
      and its blocks in cal-grid.css, the side (the day, the open meeting) in cal-side.css, the month
      and «Окна директора» in cal-month.css. «Заметки» and «Доски» are in notes.css and boards.css.
-   - «Экран» is the monitor of the room: the live wall in a bezel with its diode, the scenes as
-     cards with a sketch of what each puts up, the remote's settings as a settings card.
+   - «Экран» is the monitor of the room: the live wall in a bezel, growing with a wide monitor, the
+     line of what is on it under the bezel, the scenes as cards with a picture of what each puts up,
+     the remote's panel as two cards — what to show, and how the wall looks.
    The base rules lay the screens out; the «Графит» block below gives them depth, colour and motion.
    ========================================================================================== */
 html[data-surface="desk"][data-journal] {
@@ -170,8 +171,21 @@ html[data-surface="desk"][data-journal] {
   }
 }
 
-/* ---- «Экран»: the scenes as cards ---- */
+/* ---- «Экран»: the wall's column and the panel; the scenes as cards ---- */
 html[data-surface="desk"][data-journal] {
+  /* The wall is the one thing here worth making large. Its column: at least two thirds of a reading
+     measure (1440 × 900 as it always was); on a wide monitor as wide as the window's height lets the
+     wall stand whole with the line and the scenes under it (`--screen-around` — the room they and the
+     page's margins take, the bezel's 20 px added back), the panel keeping 400 px beside it; never so
+     wide that the panel goes under 340. */
+  .screen-layout {
+    --screen-gap: 32px;
+    --screen-around: 480px;
+    --screen-fit: calc((100dvh - var(--desk-main-top, 56px) - var(--screen-around)) * 16 / 9 + 20px);
+    grid-template-columns:
+      minmax(0, min(100% - var(--screen-gap) - 340px, max((min(100%, 1200px) - var(--screen-gap)) * 2 / 3, min(var(--screen-fit), 100% - var(--screen-gap) - 400px))))
+      minmax(340px, 1fr);
+  }
   .screen-scenes {
     flex-wrap: wrap;
   }
@@ -190,16 +204,27 @@ html[data-surface="desk"][data-journal] {
 
 :root[data-surface="desk"][data-journal][data-graphite] {
   /* ==== «Экран»: the monitor of the room ================================================= */
-  /* the wall in a bezel: a television's dark frame in either theme, the screen inset in it */
+  /* the screen fills the window to its bottom (the wall's column, the panel's list): the page's
+     bottom margin is the gutter of its sides, not a reading screen's 56 */
+  .desk-page:has(> .screen-layout) {
+    padding-bottom: var(--gutter);
+  }
+  /* the wall in a bezel: a television's dark frame in either theme, the screen inset in it. On
+     «Экран» no words on it — the receipt heads the line under it; the board's «Ведущий» keeps the
+     receipt on the bezel's chin (`data-chin`) */
   .screen-bezel {
-    padding: 10px 10px 0;
+    padding: 10px;
     border-radius: 16px;
     background: linear-gradient(180deg, #1c1e23, #0c0d10);
     box-shadow:
       0 0 0 1px rgb(255 255 255 / 0.08),
       inset 0 1px 0 rgb(255 255 255 / 0.09),
       0 26px 50px -26px rgb(0 0 0 / 0.75);
-    animation: screen-rise 360ms var(--ease-snap) backwards;
+    animation: screen-rise 320ms var(--ease-snap) backwards;
+
+    &[data-chin] {
+      padding-bottom: 0;
+    }
   }
   &[data-desk-theme="light"] .screen-bezel {
     box-shadow:
@@ -220,6 +245,7 @@ html[data-surface="desk"][data-journal] {
       pointer-events: none;
     }
   }
+  /* the bezel's chin (the board's «Ведущий»): the receipt in words beside its steady diode */
   .screen-chin {
     column-gap: 9px;
     /* 11 + 18 + 11: the one line of a wall that answers is 40 px high */
@@ -250,19 +276,22 @@ html[data-surface="desk"][data-journal] {
     box-shadow: 0 0 8px color-mix(in srgb, var(--phone-danger) 65%, transparent);
   }
 
-  /* what is on the wall now: a card with the live line, the scenes as small screens under it */
+  /* what is on the wall now: a card under the bezel — the receipt at its head, the live line and what
+     comes next, the moves of the moment, the scenes as small screens under it */
   .screen-now,
   .screen-cartridge {
     padding: 14px 16px 16px;
     border-radius: 12px;
     background: var(--raise);
     box-shadow: var(--shadow-card);
-    animation: screen-rise 360ms var(--ease-snap) 60ms backwards;
+    animation: screen-rise 320ms var(--ease-snap) 60ms backwards;
   }
-  .screen-now-label h2 {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
+  /* a wall that went silent says so in red at the head of the line, its advice under it */
+  .screen-now[data-tone="warn"] .screen-now-label {
+    color: var(--pencil);
+  }
+  .screen-now > .screen-help {
+    margin-top: 2px;
   }
   .screen-now-dot {
     width: 7px;
@@ -457,13 +486,13 @@ html[data-surface="desk"][data-journal] {
     box-shadow: var(--shadow-card);
   }
 
-  /* the remote's panel: two settings cards */
+  /* the remote's panel: «Показать на стене», then «Вид на стене» */
   .screen-card {
     padding: 14px 16px 10px;
     border-radius: 12px;
     background: var(--raise);
     box-shadow: var(--shadow-card);
-    animation: screen-rise 360ms var(--ease-snap) 90ms backwards;
+    animation: screen-rise 320ms var(--ease-snap) 90ms backwards;
 
     & + .screen-card {
       animation-delay: 140ms;
@@ -471,6 +500,9 @@ html[data-surface="desk"][data-journal] {
   }
   .screen-card-title {
     margin-bottom: 4px;
+  }
+  .screen-card-note {
+    margin: -2px 0 4px;
   }
   .screen-card-body {
     border-top: 0;
@@ -483,7 +515,7 @@ html[data-surface="desk"][data-journal] {
     }
   }
   .screen-setting {
-    min-height: 46px;
+    min-height: 42px;
 
     > span:first-child > span:first-child {
       font-weight: 500;
@@ -531,6 +563,40 @@ html[data-surface="desk"][data-journal] {
   [data-testid="desk-screen-pick"] {
     border-bottom: 0;
     padding-bottom: 4px;
+  }
+  /* the list of «Показать»: down to the window's bottom (`useRoom`), its own quiet scrollbar; the
+     search stays above it */
+  .screen-pick-list {
+    margin-right: -8px;
+    padding-right: 8px;
+  }
+  .screen-pick > .desk-search {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .desk-search + .screen-pick-list {
+    margin-top: 6px;
+  }
+  /* a department's group: its name stays at the top while its people scroll under it */
+  .screen-pick-head {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    padding: 10px 6px 4px;
+    background: var(--raise);
+  }
+  .screen-pick-group:first-child .screen-pick-head {
+    padding-top: 4px;
+  }
+  /* a wide panel (a wide monitor) lays the people out two in a row */
+  .screen-pick-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    column-gap: 8px;
+  }
+  /* not here — on leave, on sick leave, out till a time: quieter, the reason in the note's place */
+  .screen-pick-row[data-away] .screen-pick-what {
+    opacity: 0.5;
   }
   .screen-pick-row,
   .screen-board-row {

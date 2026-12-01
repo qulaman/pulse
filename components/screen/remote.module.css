@@ -1,0 +1,77 @@
+/*
+ * The phone remote's own parts (`/screen`, D-247): the wall as a small picture, a scene tile. Keys, switches and
+ * the «now» plane are the kit's (components/ui/device).
+ */
+
+/* the wall in small: a picture of what is on it, rounded like the wall's own planes */
+.wall {
+  flex: none;
+  width: 132px;
+  overflow: hidden;
+  border-radius: 10px;
+  /* a hairline keeps the dark picture apart from the dark plane it lies on */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-muted) 22%, transparent);
+}
+
+/* a scene tile: the kit's key holding a picture of the scene over its name; `> span` is the key's face */
+.tile.tile > span {
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 6px 6px 8px;
+}
+.tilePicture {
+  overflow: hidden;
+  border-radius: 9px;
+}
+.tileName {
+  display: block;
+  text-align: center;
+  font-size: 13px;
+  line-height: 16px;
+}
+/* the scene's view under its name: «неделя», «стрелки» — or what a second press does */
+.tileView {
+  display: block;
+  text-align: center;
+  font-family: var(--font-sans, inherit);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+/* a quiet row at the foot of the remote: what is needed once a month */
+.quiet.quiet {
+  min-height: 48px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 26%, transparent);
+}
+.quiet.quiet > span {
+  flex-direction: row;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+/* a key of the settings sheet: the sheet is a plane itself, so its keys are one step above it; the saved view
+   of a pair is marked the kit's way */
+.choice.choice {
+  background: var(--surface-2);
+}
+.choice.choice[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+}
+.choice.choice > span {
+  flex-direction: row;
+  gap: 8px;
+}
+
+/* a compact key inside «Стена сейчас»: as tall as the two lines it stands in place of */
+.chip.chip {
+  min-height: 40px;
+  border-radius: 12px;
+}
+.chip.chip > span {
+  padding: 4px 6px;
+}

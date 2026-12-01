@@ -19,26 +19,27 @@ import { useWallBoard } from "@/components/screen/useWallBoard";
 import { Button } from "@/components/ui/Button";
 import { Bone } from "@/components/ui/Skeleton";
 import { toast } from "@/components/ui/Toast";
-import { splitBoards } from "@/lib/mindboard/list";
 import { isPlainKey, isTypingTarget } from "@/lib/desk/keys";
+import { defaultTitle, splitBoards } from "@/lib/mindboard/list";
+import { useCreateBoard } from "@/lib/mindboard/mutations";
 import { useBoards } from "@/lib/mindboard/queries";
 import { useNotes } from "@/lib/notes/queries";
+import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
 import { useMe, useSentTasks } from "@/lib/tasks/queries";
 import { tvTime } from "@/lib/tv/clock";
 import { useTvBoardControl, useTvControl, useTvWeekBoard, type TvControlInput } from "@/lib/tv/mutations";
 import { cartridgeLine } from "@/lib/tv/presenter";
 import { tvKeys, useTvState, type TvState } from "@/lib/tv/queries";
-import { CALENDAR_LABEL, CLOCK_LABEL, RATING_LABEL, SCENE_LABEL, uncover, wallNow, wallReceipt } from "@/lib/tv/remote";
+import { CALENDAR_LABEL, CLOCK_LABEL, RATING_LABEL, SCENE_LABEL, uncover, wallNext, wallNow, wallReceipt } from "@/lib/tv/remote";
 import {
   afterBoard,
   awakeUntil,
   boardExtendTo,
+  boardUntilFrom,
   CALENDAR_VIEWS,
   calendarViewOf,
   CAROUSEL_WORDS,
-  carouselNext,
-  carouselScenes,
   CLOCK_STYLES,
   clockStyleOf,
   effectiveMode,
@@ -64,6 +65,7 @@ import { awaitingDirector, unreadMessages } from "@/lib/visits/text";
 
 import { SceneCards, type SceneKey } from "./SceneCards";
 import { BoardsPick, ConnectDialog, PeoplePick, Section, SettingRow, Switch, TaskPick, Visits } from "./ScreenParts";
+import { useRoom } from "./useRoom";
 import { WallFrame } from "./WallFrame";
 
 /** «ещё N мин» melts by itself: every ten seconds is enough, the minute is never late. */
@@ -76,21 +78,26 @@ function useTick(): Date {
   return now;
 }
 
-/** Nothing of a row is lit: the thing is not on the wall right now. */
-const NONE = "none";
-
 type Pick = "people" | "task" | "board";
+
+/** The pick list never shrinks under about six rows and its search: on a low window the page scrolls instead. */
+const PICK_MIN = 300;
 
 /**
  * «Экран» of the desk (D-153, D-154, D-76): the wall in the office as it is — the live `/tv` in a
- * bezel with the receipt on its chin, two thirds of the screen — and under it what is on the wall
- * now with the row of scenes and «По кругу», the board's presenter while a board is up, the
- * secretary's visitor and messages. On the right: how the clock, the calendar and the rating
- * look and the guest, then «Показать на стене» — a person, an order or a board. The service keys
- * («Перезапустить», «Подключить экран») sit by the title. The keyboard is a remote too (wave 3):
- * 1–6 — the scenes and «По кругу», E — the ether back, Ctrl+F — the search of «Показать», and
- * while a board is up ←/→ (or a presentation clicker's PageUp/PageDown) lead the meeting. No
- * queue: without network a command says so (D-76 §3).
+ * bezel, two thirds of the screen at 1440 and as large as the window's height allows on a wide
+ * monitor (planning.css) — the secretary's visitor and messages, which lie over everything on the
+ * wall, and one line under it: the wall's receipt, what is on the wall now, what it does next
+ * (`wallNext`) and the moves of the moment — «Убрать со стены» and «Ещё 10 мин» while a person or an
+ * order is up, «Гость ушёл» while a guest is in the office; under that the row of scenes and «По
+ * кругу», and the board with its presenter while a board is up. On the
+ * right: «Показать на стене» — a person (the daily job: a list that runs down to the window's
+ * bottom), an order or a board — and under it «Вид на стене»: how the clock, the calendar and the
+ * rating look (settings — the saved choice is always lit, a click changes the look only) and the
+ * guest. The service keys («Перезапустить», «Подключить экран») sit by the title. The keyboard is a
+ * remote too (wave 3): 1–6 — the scenes and «По кругу», E — takes a person or an order down, Ctrl+F
+ * — the search of «Показать», and while a board is up ←/→ (or a presentation clicker's
+ * PageUp/PageDown) lead the meeting. No queue: without network a command says so (D-76 §3).
  */
 export function DeskScreen() {
   const now = useTick();
@@ -100,9 +107,11 @@ export function DeskScreen() {
   const me = useMe();
   const state = useTvState();
   const people = usePeople();
+  const departments = useDepartments();
   const control = useTvControl();
   const boardControl = useTvBoardControl();
   const weekBoard = useTvWeekBoard();
+  const createBoard = useCreateBoard(me.data);
   const visits = useVisits();
   const answer = useAnswerVisit();
   const boards = useBoards(me.data?.userId);
@@ -111,16 +120,14 @@ export function DeskScreen() {
   const wall = useWallBoard(state.data ?? null, now);
   const [connecting, setConnecting] = useState(false);
   const [pick, setPick] = useState<Pick | null>(null);
+  const [pickBox, pickRoom] = useRoom<HTMLDivElement>(PICK_MIN);
 
   const row = state.data ?? null;
   const mode = effectiveMode(row, now);
   const guest = guestOf(row, false, now);
   const scene = sceneOf(row, now, points, guest);
   const round = roundOn(row, now);
-  // a guest takes the rating out of the round (D-33): the panel counts the same round as the wall
-  const roundPoints = points && !guest;
   const week = weekInRound(row, now, guest);
-  const next = carouselNext(now, roundPoints, week, guest);
   const sceneKeys = TV_SCENES.filter((value) => value !== "rating" || points);
   const clock = clockStyleOf(row);
   const calendarView = calendarViewOf(row);
@@ -140,8 +147,9 @@ export function DeskScreen() {
   const weekId = row && weekBoardLive(row, now) ? row.week_board_id : null;
   const mine = wall.board !== null && wall.board.deleted_at === null;
   const until = row?.board_until ? new Date(row.board_until) : null;
-  // a person or an order over the screensaver: a scene, a view or a board picked here takes them
-  // down in the same command (`uncover`, D-76) — the wall moves at once
+  // a person or an order over the screensaver: a scene or a board picked here takes them down in the
+  // same command (`uncover`, D-76) — the wall moves at once; a view of the clock, the calendar or the
+  // rating changes the look only and leaves them up
   const covered = mode !== "ether";
   const takeDown = uncover(row, now);
 
@@ -153,13 +161,30 @@ export function DeskScreen() {
 
   const loading = state.isLoading || people.isLoading;
   const connected = Boolean(row?.seen_at);
+  const tone = loading ? "muted" : receipt.tone;
+  // the receipt heads the line under the wall, said once: «Сейчас на стене» while the wall answers,
+  // otherwise what is wrong — «Отправлено, экран ещё не показал», «Экран не отвечает с 16:50»
+  const head = !connected ? "Экран" : receipt.tone === "ok" ? "Сейчас на стене" : receipt.text;
+  const screenName = screens.length === 1 ? screens[0].full_name : screens.length > 1 ? `${screens.length} экрана` : null;
+  const next = connected ? wallNext(row, now, { points, guest, week }) : "Войдите на телевизоре под пользователем роли «ТВ-экран» — «Подключить экран» даст код";
   // the list of «Показать на стене» opens on what is up there now
   const shownPick: Pick = pick ?? (taskId ? "task" : wall.boardId ? "board" : "people");
+
+  /** «Убрать со стены»: the person or the order goes, the screensavers come back. */
+  const takeOff = () => show({ mode: "ether" }, "Убрано со стены");
+  /** «Ещё 10 мин»: the same command that put them up — the wall keeps them ten minutes from now. */
+  const moreTime = () => {
+    if (personId) show({ mode: "employee", employeeId: personId }, "Ещё 10 минут");
+    else if (taskId) show({ mode: "task", taskId }, "Ещё 10 минут");
+  };
 
   const sceneValue: SceneKey = round ? "round" : scene;
   const pickScene = (value: SceneKey) => {
     if (value === "round") {
-      if (!round || covered) show({ ...takeDown, carousel: true }, `Заставки меняются по кругу · ${CAROUSEL_WORDS}`);
+      // a second click on the lit round stops it on «Сегодня» (a round a run-out board left, D-144,
+      // stops as well); under a person or an order the click puts the round up, it does not stop it
+      if (round && !covered) show({ carousel: false, scene: "face" }, "Заставки больше не меняются");
+      else show({ ...takeDown, carousel: true }, `Заставки меняются по кругу · ${CAROUSEL_WORDS}`);
       return;
     }
     if (round || scene !== value || covered) show({ ...takeDown, scene: value }, `Заставка: ${SCENE_LABEL[value].toLowerCase()}`);
@@ -167,8 +192,43 @@ export function DeskScreen() {
   // the row of scenes in its order: what the digits pick
   const sceneOrder: SceneKey[] = [...sceneKeys, "round"];
 
+  // the views are settings: the saved one is lit, a click changes the look only — no scene goes up,
+  // the round keeps turning, a person on the wall stays (tv_control alters the view alone)
+  const onWallNow = (value: SceneKey) => connected && !covered && scene === value;
+  const setClock = (value: ClockStyle) => {
+    if (value !== clock) show({ clock: value }, value === "analog" ? "Часы: стрелки" : "Часы: цифры");
+  };
+  const setCalendar = (value: CalendarView) => {
+    if (value === calendarView) return;
+    show({ calendar: value }, onWallNow("calendar") ? `На стене — ${value === "month" ? "месяц" : "неделя"}` : `Календарь: ${CALENDAR_LABEL[value].toLowerCase()}`);
+  };
+  const setRating = (value: RatingView) => {
+    if (value === ratingView) return;
+    show({ rating: value }, onWallNow("rating") ? `На стене — рейтинг ${value === "month" ? "месяца" : "недели"}` : `Рейтинг: ${RATING_LABEL[value].toLowerCase()}`);
+  };
+
+  // «Новая доска на стену» (D-140), as on the phone: the board is made, goes up and opens
+  const newBoard = () => {
+    if (!navigator.onLine) {
+      toast("Нет связи — новую доску на стену не поставить");
+      return;
+    }
+    const id = crypto.randomUUID();
+    createBoard.mutate(
+      { id, title: defaultTitle(new Date()), client_request_id: crypto.randomUUID() },
+      {
+        // the row as the cache holds it now: a person put up meanwhile goes down with the same command
+        onSuccess: () =>
+          show({ ...uncover(queryClient.getQueryData<TvState | null>(tvKeys.state) ?? row, new Date()), board: id }, () => {
+            toast("Новая доска на стене — пишите пункты");
+            openBoard(id);
+          }),
+      },
+    );
+  };
+
   // the remote's keys, by the physical key: a digit — a scene (the wall changes at once, as a click
-  // on the segment does), E — the ether back, Ctrl+F — the search of «Показать на стене»
+  // on the card does), E — the person or the order down, Ctrl+F — the search of «Показать на стене»
   const keys = useRef<(event: KeyboardEvent) => boolean>(() => false);
   useEffect(() => {
     keys.current = (event) => {
@@ -187,8 +247,8 @@ export function DeskScreen() {
         pickScene(value);
         return true;
       }
-      if (event.code === "KeyE" && mode !== "ether") {
-        show({ mode: "ether" }, "Вернул эфир");
+      if (event.code === "KeyE" && covered) {
+        takeOff();
         return true;
       }
       return false;
@@ -206,12 +266,12 @@ export function DeskScreen() {
 
   useShortcuts("Экран", [
     { keys: sceneOrder.length > 1 ? ["1", "…", String(sceneOrder.length)] : ["1"], label: `Заставка: ${sceneOrder.map((value) => (value === "round" ? "по кругу" : SCENE_LABEL[value].toLowerCase())).join(", ")}` },
-    { keys: ["E"], label: "Вернуть эфир" },
+    { keys: ["E"], label: "Убрать со стены человека или задачу" },
     { keys: ["Ctrl F"], label: "Найти, что показать на стене" },
   ]);
 
   return (
-    <DeskPage>
+    <DeskPage width="full">
       <PageTitle
         title="Экран"
         actions={
@@ -228,10 +288,11 @@ export function DeskScreen() {
         }
       />
 
-      <div className="screen-layout grid grid-cols-[minmax(0,2fr)_minmax(340px,1fr)] items-start gap-8">
-        <div className="screen-main flex min-w-0 flex-col gap-5">
-          <WallFrame receipt={loading ? null : receipt} label={screens.length === 1 ? screens[0].full_name : screens.length > 1 ? `${screens.length} экрана` : null} />
+      <div className="screen-layout grid items-start gap-8">
+        <div className="screen-main flex min-w-0 flex-col gap-3">
+          <WallFrame />
 
+          {/* the secretary's visitor and her words lie over everything on the wall: said first */}
           <Visits
             visitors={visitors}
             messages={messages}
@@ -240,12 +301,26 @@ export function DeskScreen() {
             onAnswer={(visit, value) => answer.mutate({ id: visit.id, answer: value })}
           />
 
-          <section className="screen-now flex flex-col" data-testid="desk-screen-now" data-tone={loading ? "muted" : receipt.tone} data-mode={mode}>
-            <SectionLabel className="screen-now-label mb-0.5">
-              <span aria-hidden className="screen-now-dot" />
-              Сейчас на стене
-            </SectionLabel>
-            <div className="screen-now-body flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-t border-text pb-2.5 pt-2">
+          {/* one line under the wall: the receipt, what is up, what comes next and the moves of the moment */}
+          <section className="screen-now flex flex-col" data-testid="desk-screen-now" data-tone={tone} data-mode={mode}>
+            <div className="screen-now-head flex min-h-6 items-center gap-x-3" data-testid="desk-wall-receipt" data-tone={tone}>
+              <h2 className="screen-now-label desk-label flex min-w-0 items-center gap-[7px] whitespace-nowrap text-[12px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted">
+                <span aria-hidden className="screen-now-dot shrink-0" />
+                {loading ? <Bone h={12} w={110} /> : <span className="truncate">{head}</span>}
+              </h2>
+              {screenName ? (
+                <span className="ml-auto min-w-0 max-w-[40%] truncate text-[12px] leading-4 text-muted" title={screenName}>
+                  {screenName}
+                </span>
+              ) : null}
+            </div>
+            {tone === "warn" ? (
+              // what to do, not only what broke (D-160): the wall is a browser on a TV
+              <p className="screen-help pl-[14px] text-[12px] leading-4 text-muted" data-testid="desk-wall-help">
+                Проверьте, что телевизор включён, а на нём открыт Pulse — страница «Стена»
+              </p>
+            ) : null}
+            <div className="screen-now-body flex flex-wrap items-end justify-between gap-x-4 gap-y-2 pb-2.5 pt-1.5">
               <div className="min-w-0 flex-1">
                 {loading ? (
                   <Bone h={28} w="55%" />
@@ -256,15 +331,11 @@ export function DeskScreen() {
                       : "Экран ещё не подключался"}
                   </p>
                 )}
-                <p className="mt-0.5 text-[13px] leading-[18px] text-muted">
-                  {!connected && !loading
-                    ? "Войдите на телевизоре под пользователем роли «ТВ-экран» — «Подключить экран» даст код"
-                    : round
-                      ? `${carouselScenes(roundPoints, week, guest).map((value) => SCENE_LABEL[value].toLowerCase()).join(" → ")} · дальше — ${SCENE_LABEL[next.scene].toLowerCase()} в ${tvTime(next.at)}`
-                      : mode !== "ether"
-                        ? "Потом стена сама вернётся к заставке · клик по заставке — сразу"
-                        : "Заставка не меняется — «По кругу» включит смену"}
-                </p>
+                {!loading && next ? (
+                  <p className="mt-0.5 text-[13px] leading-[18px] text-muted" data-testid="desk-screen-next">
+                    {next}
+                  </p>
+                ) : null}
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
                 {/* the night dims the wall to its clock (D-96 §8); a late evening wakes it for two hours (D-105) */}
@@ -279,12 +350,27 @@ export function DeskScreen() {
                     {awake ? `Не спит до ${tvTime(awake)} · усыпить` : "Разбудить на два часа"}
                   </Button>
                 ) : null}
-                {mode !== "ether" ? (
-                  <Tooltip label="Вернуть эфир" keys={["E"]} side="bottom">
-                    <Button size="sm" variant="secondary" onClick={() => show({ mode: "ether" }, "Вернул эфир")} data-testid="desk-screen-ether">
-                      Вернуть эфир
+                {/* a guest switched on by hand stays till a hand switches it off: here, where the director looks */}
+                {guest ? (
+                  <Tooltip label={guestEnds ? `Имена вернутся сами в ${tvTime(guestEnds)}` : "Имена на стене снова будут видны"} side="bottom">
+                    <Button size="sm" variant="secondary" onClick={() => show({ guest: false }, "Гость ушёл: имена снова видны")} data-testid="desk-screen-guest-gone">
+                      Гость ушёл
                     </Button>
                   </Tooltip>
+                ) : null}
+                {covered ? (
+                  <>
+                    <Tooltip label="Ещё 10 минут на стене — с этой минуты" side="bottom">
+                      <Button size="sm" variant="secondary" onClick={moreTime} data-testid="desk-screen-more">
+                        Ещё 10 мин
+                      </Button>
+                    </Tooltip>
+                    <Tooltip label="Убрать со стены — вернутся заставки" keys={["E"]} side="bottom">
+                      <Button size="sm" variant="secondary" onClick={takeOff} data-testid="desk-screen-ether">
+                        Убрать со стены
+                      </Button>
+                    </Tooltip>
+                  </>
                 ) : null}
               </div>
             </div>
@@ -293,6 +379,8 @@ export function DeskScreen() {
                 value={sceneValue}
                 // what the office sees this minute: the screensaver, unless a person, an order or a board is up instead
                 live={connected && mode === "ether" ? scene : null}
+                clock={clock}
+                calendar={calendarView}
                 onPick={pickScene}
                 items={sceneOrder.map((value, index) => ({ value, label: value === "round" ? "По кругу" : SCENE_LABEL[value], hint: String(index + 1) }))}
               />
@@ -350,54 +438,8 @@ export function DeskScreen() {
           ) : null}
         </div>
 
-        <div className="screen-panel flex min-w-0 flex-col gap-6" data-testid="desk-screen-panel">
-          <Section title="Вид на стене" testId="desk-screen-look">
-            <SettingRow label="Часы">
-              <SegmentTabs<ClockStyle>
-                aria-label="Часы на стене"
-                value={clock}
-                onChange={(value) => {
-                  if (value !== clock) show({ clock: value }, value === "analog" ? "Часы: стрелки" : "Часы: цифры");
-                }}
-                items={CLOCK_STYLES.map((value) => ({ value, label: CLOCK_LABEL[value] }))}
-              />
-            </SettingRow>
-            {/* lit while the calendar is up in that view; a click puts it up — the segment is also the way to the scene */}
-            <SettingRow label="Календарь" hint={scene === "calendar" && !covered ? "на стене" : "клик — на стену"}>
-              <SegmentTabs<CalendarView | typeof NONE>
-                aria-label="Календарь на стене"
-                value={scene === "calendar" ? calendarView : NONE}
-                onChange={(value) => {
-                  if (value === NONE || (scene === "calendar" && calendarView === value && !covered)) return;
-                  show({ ...takeDown, scene: "calendar", calendar: value }, value === "month" ? "На стене — месяц" : "На стене — сегодня и неделя");
-                }}
-                items={CALENDAR_VIEWS.map((value) => ({ value, label: CALENDAR_LABEL[value] }))}
-              />
-            </SettingRow>
-            {/* outside the round a click puts the rating up in that period; inside it only the period changes (D-123) */}
-            {points ? (
-              <SettingRow label="Рейтинг" hint={round ? "период в круге" : scene === "rating" && !covered ? "на стене" : "клик — на стену"}>
-                <SegmentTabs<RatingView | typeof NONE>
-                  aria-label="Рейтинг на стене"
-                  value={round || scene === "rating" ? ratingView : NONE}
-                  onChange={(value) => {
-                    if (value === NONE) return;
-                    if (round) {
-                      if (ratingView !== value) show({ rating: value }, value === "month" ? "В круге — рейтинг месяца" : "В круге — рейтинг недели");
-                      return;
-                    }
-                    if (scene === "rating" && ratingView === value && !covered) return;
-                    show({ ...takeDown, scene: "rating", rating: value }, value === "month" ? "На стене — рейтинг месяца" : "На стене — рейтинг недели");
-                  }}
-                  items={RATING_VIEWS.map((value) => ({ value, label: RATING_LABEL[value] }))}
-                />
-              </SettingRow>
-            ) : null}
-            <SettingRow label="Гость в кабинете" hint={guest ? (guestEnds ? `Имена скрыты до ${tvTime(guestEnds)}` : "Имена скрыты") : "Имена на стене видны"}>
-              <Switch on={guest} label="Гость в кабинете" testId="desk-screen-guest" onToggle={() => show({ guest: !guest }, guest ? "Гость ушёл: имена снова видны" : "Гость в кабинете: имена скрыты")} />
-            </SettingRow>
-          </Section>
-
+        <div className="screen-panel flex min-w-0 flex-col gap-4" data-testid="desk-screen-panel">
+          {/* showing a person is the daily job: first, and its list as tall as the window lets it */}
           <Section title="Показать на стене" testId="desk-screen-show">
             <div className="flex flex-col gap-0.5 py-1">
               <SegmentTabs<Pick>
@@ -412,16 +454,18 @@ export function DeskScreen() {
               />
               <p className="pt-1 text-[12px] leading-4 text-muted">
                 {shownPick === "people"
-                  ? "Его дела — на 10 минут, второй клик — ещё 10"
+                  ? "Его задачи, числа недели и фото — на 10 минут"
                   : shownPick === "task"
-                    ? "Одна задача во весь экран — на 10 минут"
-                    : "До вечера; «Неделя» — в круг заставок до воскресенья"}
+                    ? "Задача целиком, её путь и фото — на 10 минут"
+                    : `На стене до ${tvTime(boardUntilFrom(now))}; «Неделя» — в круг до воскресенья`}
               </p>
             </div>
-            <div className="desk-fields [&_label]:!w-full" data-testid="desk-screen-pick">
+            <div ref={pickBox} className="screen-pick desk-fields flex min-h-0 flex-col [&_label]:!w-full" style={pickRoom ? { maxHeight: pickRoom } : undefined} data-testid="desk-screen-pick">
               {shownPick === "people" ? (
                 <PeoplePick
                   people={people.data ?? []}
+                  departments={departments.data ?? null}
+                  now={now}
                   activeId={personId}
                   minutes={minutes}
                   onPick={(person) =>
@@ -442,15 +486,35 @@ export function DeskScreen() {
                   wallId={wall.boardId}
                   weekId={weekId}
                   weekBusy={weekBoard.isPending}
+                  loading={boards.isLoading}
+                  creating={createBoard.isPending}
                   onPut={(board) => show({ ...takeDown, board: board.id }, `На стене — «${board.title}»`)}
                   onWeek={(board, on) =>
                     weekBoard.mutate(on ? board.id : null, {
                       onSuccess: () => toast(on ? "Доска недели — в круге заставок до воскресенья, 21:00" : "Доска ушла из круга заставок"),
                     })
                   }
+                  onNew={newBoard}
                 />
               )}
             </div>
+          </Section>
+
+          <Section title="Вид на стене" testId="desk-screen-look" note="Только вид — на стену заставку ставит её карточка">
+            <SettingRow label="Часы">
+              <SegmentTabs<ClockStyle> aria-label="Часы на стене" value={clock} onChange={setClock} items={CLOCK_STYLES.map((value) => ({ value, label: CLOCK_LABEL[value] }))} />
+            </SettingRow>
+            <SettingRow label="Календарь">
+              <SegmentTabs<CalendarView> aria-label="Календарь на стене" value={calendarView} onChange={setCalendar} items={CALENDAR_VIEWS.map((value) => ({ value, label: CALENDAR_LABEL[value] }))} />
+            </SettingRow>
+            {points ? (
+              <SettingRow label="Рейтинг">
+                <SegmentTabs<RatingView> aria-label="Рейтинг на стене" value={ratingView} onChange={setRating} items={RATING_VIEWS.map((value) => ({ value, label: RATING_LABEL[value] }))} />
+              </SettingRow>
+            ) : null}
+            <SettingRow label="Гость в кабинете" hint={guest ? (guestEnds ? `Имена скрыты до ${tvTime(guestEnds)}` : "Имена скрыты") : "Имена на стене видны"}>
+              <Switch on={guest} label="Гость в кабинете" testId="desk-screen-guest" onToggle={() => show({ guest: !guest }, guest ? "Гость ушёл: имена снова видны" : "Гость в кабинете: имена скрыты")} />
+            </SettingRow>
           </Section>
         </div>
       </div>
@@ -459,4 +523,3 @@ export function DeskScreen() {
     </DeskPage>
   );
 }
-

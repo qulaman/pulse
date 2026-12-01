@@ -2,35 +2,37 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { BoardPresenter, usePresenterBusy } from "@/components/mindboard/BoardPresenter";
 import { BoardSeam } from "@/components/screen/BoardSeam";
 import { ScreenPageSkeleton } from "@/components/screen/RemoteSkeleton";
+import { SceneThumb, type ThumbKind } from "@/components/screen/SceneThumb";
+import r from "@/components/screen/remote.module.css";
 import { useWallBoard } from "@/components/screen/useWallBoard";
 import { LoginCodePanel } from "@/components/people/LoginCodePanel";
 import { PageHead } from "@/components/ui/PageHead";
-import { Body, Dot, Gauge, Key, Lcd, LcdDim, Lens, Seam, Switch, type LedTone } from "@/components/ui/device/Device";
+import { Body, Gauge, Key, Lcd, LcdDim, Led, Seam, Switch, type LedTone } from "@/components/ui/device/Device";
 import { PersonPad } from "@/components/ui/device/PersonPad";
 import { Sheet } from "@/components/ui/Sheet";
 import { toast } from "@/components/ui/Toast";
 import { ANSWERS } from "@/components/visits/VisitAsk";
 import { useBoards } from "@/lib/mindboard/queries";
 import { usePeople } from "@/lib/people/queries";
+import { teamOf } from "@/lib/people/team";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { useMe } from "@/lib/tasks/queries";
 import { tvTime } from "@/lib/tv/clock";
 import { useTvControl } from "@/lib/tv/mutations";
 import { useTvState, type TvState } from "@/lib/tv/queries";
-import { CALENDAR_LABEL, CLOCK_LABEL, RATING_LABEL, SCENE_LABEL, uncover, wallNow, wallReceipt } from "@/lib/tv/remote";
+import { CALENDAR_LABEL, CLOCK_LABEL, keyLabels, RATING_LABEL, SCENE_LABEL, uncover, wallNext, wallNow, wallReceipt } from "@/lib/tv/remote";
 import {
   awakeUntil,
+  boardLive,
   CALENDAR_VIEWS,
   calendarViewOf,
   CAROUSEL_WORDS,
-  carouselNext,
-  carouselScenes,
   CLOCK_STYLES,
   clockStyleOf,
   effectiveMode,
@@ -45,6 +47,7 @@ import {
   sceneOf,
   TV_SCENES,
   WAKE_MS,
+  wallAsleep,
   weekInRound,
   type CalendarView,
   type ClockStyle,
@@ -56,46 +59,31 @@ import { useVisits } from "@/lib/visits/queries";
 import { awaitingDirector, unreadMessages, waitedSince } from "@/lib/visits/text";
 
 /**
- * «Экран в кабинете» — пульт от телевизора в кармане директора (D-76 §10, D-96).
+ * «Экран в кабинете» — the remote of the office TV in the director's pocket (D-76 §10, D-96, look and order D-247).
  *
- * Жест, ради которого он существует: сотрудник зашёл в кабинет — директор нажал
- * его имя — на стене его дела (CONCEPT §9, демо-сцена продажи). Поэтому люди — клавиши
- * на самом пульте и работают в один тап, без листа подтверждения.
+ * The gesture it exists for: somebody walks into the office — the director presses their name — their work is on
+ * the wall (CONCEPT §9). So the remote reads top to bottom by how often a thing is done, and nine presses out of
+ * ten fit the first screen without a scroll:
  *
- * Сам пульт собран как устройство: линза с диодом-квитанцией, дисплей «что на стене»,
- * резиновые клавиши и ползунок. Директор не видит телевизор из кабинета и обязан узнать
- * от пульта, дошла команда или экран висит со вчера (принцип 8 для ТВ): диод мигает,
- * пока команда летит, горит зелёным, когда стена показала, жёлтым — когда экран молчит.
- * Оффлайн-очереди у пульта нет: без сети клавиша честно говорит «нет связи» (D-76 §3).
+ *  1. «Стена сейчас» — a small picture of what is on the wall, its name, the screen's receipt (the director does
+ *     not see the TV from the desk and must learn from the remote whether the command arrived or the screen has
+ *     hung since yesterday — principle 8 for the TV) and what the wall does next. While a person or an order lies
+ *     over the screensavers: «Ещё 10 мин» and «Убрать со стены»; while a guest is in the office: «Гость ушёл». Under
+ *     it, when there is one: the visitor, the secretary's message, the board's presenter (D-121), the night switch
+ *     (D-105).
+ *  2. «Заставки» — the round as a switch (it is a mode, not a scene) and the scenes as tiles with their pictures.
+ *     The lit tile is what is on the wall; a second press on it changes its view (week / month, digits / hands).
+ *     A scene pressed by hand stops the round (D-123) — the line under «Стена сейчас» says so.
+ *  3. «Кого показать» — the team (`teamOf`, D-194) as keys, one press.
+ *  4. «Доска на стене» (D-102, D-140).
+ *  5. «Гость в кабинете» (D-33, D-96).
+ *  6. «Настройки стены» — a sheet with what is changed once a month: the views of the calendar, the rating and the
+ *     clock as plain settings (nothing goes on the wall, the round keeps turning), «Перезапустить экран»,
+ *     «Подключить экран» (D-135).
  *
- * С D-96: четыре заставки (плюс «Календарь»), переключатель часов «Цифры / Стрелки»,
- * «Гость в кабинете» вместо «Посетителя» (посетитель теперь — событие от секретаря) и
- * ответ посетителю прямо с пульта, когда он ждёт.
- *
- * С D-102: шов «Доска на стене» — три последние доски директора клавишами; при госте в
- * кабинете — ползунок «Показать гостю».
- *
- * С D-121: доска на стене — картридж в шве (открыть, убрать, «Все доски» шторкой), а сразу
- * под дисплеем — ведущий: ◀ ✓ ▶ по пунктам, «Снять подсветку», «Список / Карта».
- *
- * С D-105: ночью, с 21:00 до 08:00, под дисплеем ползунок «Разбудить экран» — стена
- * возвращается из тусклых часов в эфир на два часа; тот же ползунок усыпляет её сразу.
- *
- * С D-123: заставка «Рейтинг» (только при включённых очках) и шов «Рейтинг на стене» с
- * «Неделя / Месяц»; клавиша «По кругу» — стена сама меняет лицо, рейтинг, календарь и
- * команду раз в полторы минуты (D-185), любая заставка руками круг останавливает; одно дело во весь
- * экран ставится с экрана задачи, а дисплей пульта называет его.
+ * Every command is one press, no confirmation; the remote has no offline queue — without the network a key says
+ * «нет связи» (D-76 §3).
  */
-
-const SCENE_HINT: Record<TvScene, string> = {
-  face: "Сегодня: число дня, маскот и ближайшая встреча",
-  clock: "Тихие часы: для совещаний",
-  team: "Кто чем занят",
-  calendar: "Неделя вперёд: что запланировано",
-  board: "Пункты директора — до 21:00",
-  rating: "Пятёрка лучших, рост и награды",
-  photos: "Фото из отчётов по сданным задачам",
-};
 
 /** The order on the wall has a name on the remote's display (D-123); the director reads tasks. */
 function useTaskTitle(taskId: string | null) {
@@ -144,8 +132,16 @@ export default function ScreenPage() {
   const people = usePeople();
   // «Подключить экран» (D-135): a code for the wall's kiosk user, typed with the TV's remote
   const screens = (people.data ?? []).filter((p) => p.role === "tv" && p.is_active);
+  const team = useMemo(() => teamOf(people.data ?? []), [people.data]);
+  // the display names a person as their key does («Бекзат», «Айгерим С.»): one line, so putting somebody on the
+  // wall does not make the plane taller and move the keys under the finger
+  const named = useMemo(() => {
+    const labels = keyLabels(team);
+    return (people.data ?? []).map((person) => ({ id: person.id, full_name: labels.get(person.id) ?? person.full_name }));
+  }, [people.data, team]);
   const [connect, setConnect] = useState<{ open: boolean; id: string | null; key: number }>({ open: false, id: null, key: 0 });
   const connectTo = screens.find((p) => p.id === connect.id) ?? (screens.length === 1 ? screens[0] : null);
+  const [settings, setSettings] = useState(false);
   const control = useTvControl();
   const visits = useVisits();
   const answer = useAnswerVisit();
@@ -160,16 +156,13 @@ export default function ScreenPage() {
 
   const row = state.data ?? null;
   const mode = effectiveMode(row, now);
-  // the rating needs points (D-48): the key and the round follow the company switch (D-123)
+  // the rating needs points (D-48): the tile and the round follow the company switch (D-123)
   const points = pointsEnabled.data ?? true;
   const guest = guestOf(row, false, now);
   const scene = sceneOf(row, now, points, guest);
   const round = roundOn(row, now);
-  // a guest takes the rating out of the round (D-33): the remote counts the same round as the wall
-  const roundPoints = points && !guest;
   // the week board takes its turn last in the round (D-144) — the same round as the wall's
   const week = weekInRound(row, now, guest);
-  const next = carouselNext(now, roundPoints, week, guest);
   const ratingView = ratingViewOf(row);
   const sceneKeys = TV_SCENES.filter((value) => value !== "rating" || pointsEnabled.data === true);
   const clock = clockStyleOf(row);
@@ -180,77 +173,119 @@ export default function ScreenPage() {
   const receipt = wallReceipt(row, now);
   const remainingMs = focusRemainingMs(row, now);
   const onScreenId = mode === "employee" ? row?.employee_id ?? null : null;
-  // a person or an order over the screensaver: a scene, a view or a board put up from here takes
-  // them down in the same command (`uncover`), and no scene is lit as «on the wall» meanwhile
+  // a person or an order over the screensaver: a scene or a board put up from here takes them down in the
+  // same command (`uncover`), and no tile is lit as «on the wall» meanwhile
   const covered = mode !== "ether";
   const takeDown = uncover(row, now);
   const visitor = awaitingDirector(visits.data ?? [])[0] ?? null;
   // the secretary's words on the wall (D-116): the newest one, as the wall shows it
   const messages = unreadMessages(visits.data ?? []);
   const message = messages[messages.length - 1] ?? null;
-  // экран ни разу не поднимался: сначала объясняем, как его завести, потом команды
+  // the screen has never come up: first how to bring it up, then the commands
   const neverSeen = !row?.seen_at;
-  // диод мигает, пока команда в пути: от нажатия до того, как киоск отметил её показанной
+  // the dot blinks while a command is on its way: from the press till the kiosk marked it shown
   const inFlight = control.isPending || presenting || (receipt.tone === "muted" && !neverSeen);
   const led: LedTone = inFlight ? "accent" : neverSeen ? "off" : receipt.tone;
+  // the picture of the wall: what lies over the scenes first, then the scene
+  const picture: ThumbKind =
+    mode === "employee" ? "person" : mode === "task" ? "task" : wallAsleep(row, now) ? "night" : boardLive(row, now) ? "board" : guest && scene === "face" ? "welcome" : scene;
+  const overWall = visitor?.status === "waiting" ? "Поверх всего — «К вам посетитель»" : message ? "Поверх всего — сообщение секретаря" : null;
 
   // the receipt of a command: its words in a toast, or (D-140) what the caller does instead
   const show = (input: Parameters<typeof control.mutate>[0], then: string | ((row: TvState) => void)) => {
     control.mutate(input, { onSuccess: (row) => (typeof then === "string" ? toast(then) : then(row)) });
   };
 
+  /** The view a scene has, and the command and the words that change it. */
+  const viewOf = (value: TvScene): { now: string; other: string; turn: () => void } | null => {
+    if (value === "calendar") {
+      const other: CalendarView = calendarView === "month" ? "week" : "month";
+      return { now: CALENDAR_LABEL[calendarView], other: CALENDAR_LABEL[other], turn: () => show({ calendar: other }, `Календарь: ${CALENDAR_LABEL[other].toLowerCase()}`) };
+    }
+    if (value === "rating") {
+      const other: RatingView = ratingView === "month" ? "week" : "month";
+      return { now: RATING_LABEL[ratingView], other: RATING_LABEL[other], turn: () => show({ rating: other }, `Рейтинг: ${RATING_LABEL[other].toLowerCase()}`) };
+    }
+    if (value === "clock") {
+      const other: ClockStyle = clock === "analog" ? "digital" : "analog";
+      return { now: CLOCK_LABEL[clock], other: CLOCK_LABEL[other], turn: () => show({ clock: other }, `Часы: ${CLOCK_LABEL[other].toLowerCase()}`) };
+    }
+    return null;
+  };
+
   return (
     <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-36">
-      {/* the wall's receipt lights the screen (D-117): green on the wall, amber when it does not answer;
-          the words are the LCD's */}
-      <PageHead title="Экран в кабинете" tone={receipt.tone} />
+      {/* the sky is lit only when the screen does not answer (D-117): a wall that simply works is quiet */}
+      <PageHead title="Экран в кабинете" tone={receipt.tone === "warn" ? "warn" : "muted"} />
 
-      <Body className="mx-auto mt-4 w-full max-w-[380px]">
-        <Lens tone={led} blink={inFlight} />
-
-        <Lcd className="mt-3">
-          <div className="flex items-center justify-between gap-3">
-            <LcdDim className="font-display text-[11px] font-semibold uppercase leading-4 tracking-[0.1em]">
-              {neverSeen ? "Экран" : "Сейчас на стене"}
-            </LcdDim>
-            <LcdDim className="nums text-[12px] leading-4">{tvTime(now)}</LcdDim>
+      <Body className="mx-auto mt-3 w-full max-w-[420px]">
+        <Lcd>
+          <div className="flex items-start gap-3" data-testid="remote-now">
+            <div className={r.wall}>
+              <SceneThumb kind={neverSeen ? "night" : picture} clock={clock} calendar={calendarView} />
+            </div>
+            <div className="min-w-0 flex-1">
+              {neverSeen ? (
+                <>
+                  <p className="font-display text-[17px] font-bold leading-[22px] tracking-[-0.02em]">Экран ещё не подключался</p>
+                  <LcdDim className="mt-1 block text-[13px] leading-[18px]">
+                    Откройте Pulse на телевизоре и подключите его: «Настройки стены» внизу → «Подключить экран»
+                  </LcdDim>
+                </>
+              ) : (
+                <>
+                  <p className="flex items-center gap-1.5 text-[13px] leading-[18px]" style={{ color: RECEIPT_COLOR[receipt.tone] }} data-testid="remote-receipt">
+                    <Led tone={led} blink={inFlight} />
+                    <span className="min-w-0 truncate">{receipt.text}</span>
+                  </p>
+                  <p
+                    className="mt-0.5 line-clamp-2 font-display text-[17px] font-bold leading-[22px] tracking-[-0.02em] [overflow-wrap:anywhere]"
+                    data-testid="remote-now-line"
+                  >
+                    {wallNow(row, named, now, boards.data ?? [], {
+                      points,
+                      guest,
+                      taskTitle: taskTitle.data,
+                      boardPoints: wall.points.map((point) => point.id),
+                    })}
+                  </p>
+                  {/* the third block keeps its height whatever is in it — the line of what is next, or the keys that
+                      keep or take down what lies over the screensavers: a press on a person's key must not move the
+                      keys from under the finger (a second press there adds ten minutes) */}
+                  <div className="mt-1 flex min-h-[40px] items-start">
+                    {covered ? (
+                      <div className="grid w-full grid-cols-2 gap-2" data-testid="remote-cover">
+                        <Key
+                          className={r.chip}
+                          data-testid="remote-more"
+                          onClick={() =>
+                            show(mode === "task" && row?.task_id ? { mode: "task", taskId: row.task_id } : { mode: "employee", employeeId: onScreenId ?? undefined }, "Ещё 10 минут")
+                          }
+                        >
+                          Ещё 10 мин
+                        </Key>
+                        <Key className={r.chip} data-testid="remote-take-down" onClick={() => show({ mode: "ether" }, "Убрано со стены")}>
+                          Убрать
+                        </Key>
+                      </div>
+                    ) : guest && !overWall ? (
+                      <Key className={r.chip} data-testid="remote-guest-gone" onClick={() => show({ guest: false }, "Гость ушёл: имена снова видны")}>
+                        Гость ушёл
+                      </Key>
+                    ) : (
+                      <LcdDim className="block text-[13px] leading-[18px]">
+                        <span data-testid="remote-next-line">{overWall ?? wallNext(row, now, { points, guest, week, brief: true })}</span>
+                      </LcdDim>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-          {neverSeen ? (
-            <>
-              <p className="mt-2 font-display text-[19px] font-bold leading-6 tracking-[-0.02em]">Ещё не подключался</p>
-              <LcdDim className="mt-1 block text-[13px] leading-[18px]">
-                Откройте Pulse на телевизоре и подключите его кнопкой «Подключить экран» ниже — он появится здесь
-              </LcdDim>
-            </>
-          ) : (
-            <>
-              <p className="mt-2 line-clamp-2 font-display text-[21px] font-bold leading-7 tracking-[-0.02em] [overflow-wrap:anywhere]">
-                {wallNow(row, people.data ?? [], now, boards.data ?? [], {
-                  points,
-                  guest,
-                  taskTitle: taskTitle.data,
-                  boardPoints: wall.points.map((point) => point.id),
-                })}
-              </p>
-              <p className="mt-1 text-[13px] leading-[18px]" style={{ color: RECEIPT_COLOR[receipt.tone] }}>
-                {receipt.text}
-              </p>
-              {visitor?.status === "waiting" ? (
-                <p className="mt-1 text-[13px] leading-[18px]" style={{ color: "var(--accent)" }}>
-                  Поверх всего — «К вам посетитель»
-                </p>
-              ) : message ? (
-                <p className="mt-1 text-[13px] leading-[18px]" style={{ color: "var(--accent)" }}>
-                  Поверх всего — сообщение секретаря
-                </p>
-              ) : null}
-              {/* the gauge's row stays while nobody is on the wall: a person put up from the pad below
-                  does not push the remote down under the finger — the strip fades in */}
-              <div className="mt-3" style={{ opacity: mode !== "ether" ? 1 : 0, transition: "opacity var(--t-screen) var(--ease-out)" }}>
-                <Gauge ratio={mode !== "ether" ? remainingMs / FOCUS_MS : 0} />
-              </div>
-            </>
-          )}
+          {/* the strip of the ten minutes: its row stays while nobody is on the wall, the strip fades in */}
+          <div className="mt-3" style={{ opacity: covered ? 1 : 0, transition: "opacity var(--t-screen) var(--ease-out)" }}>
+            <Gauge ratio={covered ? remainingMs / FOCUS_MS : 0} />
+          </div>
         </Lcd>
 
         {/* blocks that come and go with the wall's state fade in place, and the remote under them slides
@@ -259,7 +294,7 @@ export default function ScreenPage() {
           {/* the visitor at the secretary's desk: the answer from the remote too (D-96) */}
           {visitor ? (
             <motion.div key="visitor" {...COMES_AND_GOES}>
-              <div className="mt-3 rounded-[14px] p-3" style={{ background: "color-mix(in srgb, var(--accent) 10%, transparent)" }} data-testid="remote-visitor">
+              <div className="mt-3 rounded-[16px] p-3" style={{ background: "color-mix(in srgb, var(--accent) 10%, transparent)" }} data-testid="remote-visitor">
                 <p className="text-[13px] leading-4 text-muted">
                   {visitor.status === "waiting" ? "К вам посетитель" : "Посетитель ждёт"} · {waitedSince(visitor.created_at, now)}
                 </p>
@@ -286,7 +321,7 @@ export default function ScreenPage() {
           {/* the secretary's message on the wall: «Понятно» from the remote takes it down (D-116) */}
           {message ? (
             <motion.div key="message" {...COMES_AND_GOES}>
-              <div className="mt-3 rounded-[14px] p-3" style={{ background: "color-mix(in srgb, var(--accent) 10%, transparent)" }} data-testid="remote-message">
+              <div className="mt-3 rounded-[16px] p-3" style={{ background: "color-mix(in srgb, var(--accent) 10%, transparent)" }} data-testid="remote-message">
                 <p className="text-[13px] leading-4 text-muted">
                   Сообщение · {waitedSince(message.created_at, now)}
                   {messages.length > 1 ? ` · ещё ${messages.length - 1}` : ""}
@@ -307,7 +342,7 @@ export default function ScreenPage() {
             </motion.div>
           ) : null}
 
-          {/* the presenter (D-121): right under the display while the director's board is on the wall —
+          {/* the presenter (D-121): right under «Стена сейчас» while the director's board is on the wall —
               a meeting is run from here without scrolling the remote */}
           {wall.board && !wall.board.deleted_at ? (
             <motion.div key="presenter" {...COMES_AND_GOES}>
@@ -337,171 +372,70 @@ export default function ScreenPage() {
           ) : null}
 
           <motion.div key="keys" layout="position" transition={{ layout: SLIDE }}>
-            <div className="mt-3 flex items-stretch gap-2">
-              <Key
-                icon={<EtherIcon />}
-                disabled={mode === "ether"}
-                onClick={() => show({ mode: "ether" }, "Вернул эфир")}
-              >
-                Вернуть эфир
-              </Key>
-              <Key
-                round
-                icon={<RefreshIcon />}
-                aria-label="Перезапустить экран"
-                onClick={() => show({ reload: true }, "Экран перезапускается")}
-              />
-            </div>
-
-            {/* the scenes three across, the round last; the lit dot under the one on the wall. While
-                the round turns, no scene key is lit — a tap on one pins it and stops the round (D-123) */}
-            <div className="mt-3 grid grid-cols-3 gap-x-2 gap-y-2" data-testid="remote-scenes">
-              {sceneKeys.map((value) => (
-                <div key={value} className="flex flex-col items-stretch gap-1.5">
+            {/* the scenes as tiles with their pictures, the round last. The framed tile is what is on the wall now.
+                A press on another scene puts it up and stops the round (D-123); a second press on the framed one
+                changes its view. The round is a mode, not a scene: its tile is never framed — it says «включён» */}
+            <Seam label="Заставки" />
+            <div className="mt-2 grid grid-cols-3 gap-2" data-testid="remote-scenes">
+              {sceneKeys.map((value) => {
+                const lit = scene === value && !covered;
+                const view = viewOf(value);
+                return (
                   <Key
-                    tall
-                    on={!round && scene === value}
-                    icon={SCENE_ICON[value]}
+                    key={value}
+                    on={lit}
+                    className={r.tile}
+                    aria-label={lit && view && !round ? `${SCENE_LABEL[value]} на стене · ещё раз — ${view.other.toLowerCase()}` : SCENE_LABEL[value]}
                     data-testid={`remote-scene-${value}`}
                     onClick={() => {
-                      if (round || scene !== value || covered) show({ ...takeDown, scene: value }, `Заставка: ${SCENE_LABEL[value].toLowerCase()}`);
+                      // on the wall and standing: a second press turns its view; in the round's turn it pins the scene
+                      if (lit && !round) view?.turn();
+                      else show({ ...takeDown, scene: value }, `Заставка: ${SCENE_LABEL[value].toLowerCase()}`);
                     }}
                   >
-                    {SCENE_LABEL[value]}
+                    <span className={r.tilePicture}>
+                      <SceneThumb kind={value} clock={clock} calendar={calendarView} />
+                    </span>
+                    <span>
+                      <span className={r.tileName}>{SCENE_LABEL[value]}</span>
+                      <span className={r.tileView}>{view ? (lit && !round ? `ещё раз — ${view.other.toLowerCase()}` : view.now.toLowerCase()) : " "}</span>
+                    </span>
                   </Key>
-                  <span className="flex justify-center">
-                    <Dot on={scene === value && !covered} />
-                  </span>
-                </div>
-              ))}
-              <div className="flex flex-col items-stretch gap-1.5">
-                <Key
-                  tall
-                  on={round}
-                  icon={<RoundIcon />}
-                  aria-pressed={round}
-                  data-testid="remote-carousel"
-                  onClick={() =>
-                    show(
-                      // off pins the face: a round that a run-out board left (D-144) stops as well;
-                      // under a person or an order the key puts the round up, it does not stop it
-                      round && !covered ? { carousel: false, scene: "face" } : { ...takeDown, carousel: true },
-                      round && !covered ? "Заставки больше не меняются" : `Заставки меняются по кругу · ${CAROUSEL_WORDS}`,
-                    )
-                  }
-                >
-                  По кругу
-                </Key>
-                <span className="flex justify-center">
-                  <Dot on={round && !covered} />
-                </span>
-              </div>
-            </div>
-            {/* two lines always: «По кругу» spells out the round on two, and the seams below do not jump */}
-            <p className="mt-1 min-h-[36px] px-1 text-center text-[13px] leading-[18px] text-muted">
-              {covered
-                ? `Поверх заставки — ${mode === "task" ? "задача" : "человек"} · тап по заставке покажет её сразу`
-                : round
-                  ? `${carouselScenes(roundPoints, week, guest).map((value) => SCENE_LABEL[value].toLowerCase()).join(" → ")} · дальше — ${SCENE_LABEL[next.scene].toLowerCase()} в ${tvTime(next.at)}`
-                  : SCENE_HINT[scene]}
-            </p>
-
-            {/* the director's boards (D-102, D-121): the one on the wall as a cartridge, the others on a
-                shelf — the first seam under the scenes (D-140): a meeting starts here */}
-            <BoardSeam wall={wall} row={row} now={now} guest={guest} show={show} />
-
-            {/* the rating on the wall (D-123): the week or the month. Outside the round a tap puts the
-                rating up in that period; inside it only the period changes and the round goes on */}
-            {pointsEnabled.data === true ? (
-              <>
-                <Seam label="Рейтинг на стене" />
-                <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Рейтинг на стене">
-                  {RATING_VIEWS.map((value: RatingView) => {
-                    const lit = ratingView === value && (round || scene === "rating");
-                    return (
-                      <Key
-                        key={value}
-                        on={lit}
-                        role="radio"
-                        aria-checked={lit}
-                        icon={value === "month" ? <MonthIcon /> : <WeekIcon />}
-                        onClick={() => {
-                          if (round) {
-                            if (ratingView !== value) show({ rating: value }, value === "month" ? "В круге — рейтинг месяца" : "В круге — рейтинг недели");
-                            return;
-                          }
-                          if (scene === "rating" && ratingView === value && !covered) return;
-                          show({ ...takeDown, scene: "rating", rating: value }, value === "month" ? "На стене — рейтинг месяца" : "На стене — рейтинг недели");
-                        }}
-                      >
-                        {RATING_LABEL[value]}
-                      </Key>
-                    );
-                  })}
-                </div>
-              </>
-            ) : null}
-
-            {/* the calendar on the wall: today with the week, or the month (D-98). One tap puts the
-                calendar up in that view — the key is also the way to the scene */}
-            <Seam label="Календарь на стене" />
-            <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Календарь на стене">
-              {CALENDAR_VIEWS.map((value: CalendarView) => (
-                <Key
-                  key={value}
-                  on={scene === "calendar" && calendarView === value}
-                  role="radio"
-                  aria-checked={scene === "calendar" && calendarView === value}
-                  icon={value === "month" ? <MonthIcon /> : <WeekIcon />}
-                  onClick={() => {
-                    if (scene === "calendar" && calendarView === value && !covered) return;
-                    show({ ...takeDown, scene: "calendar", calendar: value }, value === "month" ? "На стене — месяц" : "На стене — сегодня и неделя");
-                  }}
-                >
-                  {CALENDAR_LABEL[value]}
-                </Key>
-              ))}
-            </div>
-
-            {/* the clock on the wall: digits or hands, everywhere it is drawn (D-96) */}
-            <Seam label="Часы на стене" />
-            <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Часы на стене">
-              {CLOCK_STYLES.map((value: ClockStyle) => (
-                <Key
-                  key={value}
-                  on={clock === value}
-                  role="radio"
-                  aria-checked={clock === value}
-                  icon={value === "analog" ? <HandsIcon /> : <DigitsIcon />}
-                  onClick={() => {
-                    if (clock !== value) show({ clock: value }, value === "analog" ? "Часы: стрелки" : "Часы: цифры");
-                  }}
-                >
-                  {CLOCK_LABEL[value]}
-                </Key>
-              ))}
-            </div>
-
-            <div className="mt-3">
-              <Switch
-                on={guest}
-                icon={<GuestIcon />}
-                title="Гость в кабинете"
-                value={
-                  guest
-                    ? guestEnds
-                      ? `имена скрыты до ${tvTime(guestEnds)}`
-                      : "без фамилий, очков и названий"
-                    : "выключен"
+                );
+              })}
+              <Key
+                className={r.tile}
+                aria-pressed={round}
+                aria-label={round ? `По кругу — включён, ${CAROUSEL_WORDS}` : "По кругу — выключен"}
+                data-testid="remote-carousel"
+                onClick={() =>
+                  show(
+                    // off pins the face: a round that a run-out board left (D-144) stops as well;
+                    // under a person or an order the tile puts the round up, it does not stop it
+                    round && !covered ? { carousel: false, scene: "face" } : { ...takeDown, carousel: true },
+                    round && !covered ? "Заставки больше не меняются" : `Заставки меняются по кругу · ${CAROUSEL_WORDS}`,
+                  )
                 }
-                onToggle={(next) => show({ guest: next }, next ? "Гость в кабинете: имена скрыты" : "Гость ушёл: имена снова видны")}
-              />
+              >
+                <span className={r.tilePicture}>
+                  <SceneThumb kind="round" />
+                </span>
+                <span>
+                  <span className={r.tileName}>По кругу</span>
+                  <span className={r.tileView} style={round ? { color: "var(--accent)", fontWeight: 600 } : undefined}>
+                    {round ? "включён" : "выключен"}
+                  </span>
+                </span>
+              </Key>
             </div>
+
             <Seam label="Кого показать" />
             <div className="mt-2">
               <PersonPad
-                people={people.data ?? []}
+                // the team only (D-194): the people who are given work — never the director himself or another director
+                people={team}
                 activeId={onScreenId}
+                now={now}
                 groupLabel="Кого показать"
                 ariaFor={(person, active) =>
                   active ? `${person.full_name} — на стене, продлить` : `Показать: ${person.full_name}`
@@ -517,20 +451,92 @@ export default function ScreenPage() {
               />
             </div>
 
-            {/* the wall signs in with a code from here: no email typed with a TV remote (D-135) */}
-            <Seam label="Подключение" />
-            <div className="mt-2 flex">
-              <Key
-                icon={<ConnectIcon />}
-                data-testid="remote-connect"
-                onClick={() => setConnect((c) => ({ open: true, id: null, key: c.key + 1 }))}
-              >
-                Подключить экран
+            {/* the director's boards (D-102, D-121): the one on the wall as a cartridge, the others on a shelf */}
+            <BoardSeam wall={wall} row={row} now={now} guest={guest} show={show} />
+
+            <div className="mt-5">
+              <Switch
+                on={guest}
+                icon={<GuestIcon />}
+                title="Гость в кабинете"
+                value={
+                  guest
+                    ? guestEnds
+                      ? `имена скрыты до ${tvTime(guestEnds)}`
+                      : "без фамилий, очков и названий"
+                    : "выключен"
+                }
+                onToggle={(next) => show({ guest: next }, next ? "Гость в кабинете: имена скрыты" : "Гость ушёл: имена снова видны")}
+              />
+            </div>
+
+            {/* what is needed once a month lives one press away, out of the way of the daily keys */}
+            <div className="mt-5 flex">
+              <Key className={r.quiet} icon={<GearIcon />} data-testid="remote-settings" onClick={() => setSettings(true)}>
+                Настройки стены
               </Key>
             </div>
           </motion.div>
         </AnimatePresence>
       </Body>
+
+      <Sheet open={settings} onClose={() => setSettings(false)} title="Настройки стены">
+        <div className="flex flex-col gap-4" data-testid="remote-settings-sheet">
+          <p className="text-[13px] leading-[18px] text-muted">Как стена показывает заставки. Выбор запоминается и ничего не ставит на стену.</p>
+          <Choice
+            label="Календарь"
+            values={CALENDAR_VIEWS}
+            current={calendarView}
+            words={CALENDAR_LABEL}
+            icons={{ week: <WeekIcon />, month: <MonthIcon /> }}
+            onPick={(value) => show({ calendar: value }, `Календарь: ${CALENDAR_LABEL[value].toLowerCase()}`)}
+          />
+          {pointsEnabled.data === true ? (
+            <Choice
+              label="Рейтинг"
+              values={RATING_VIEWS}
+              current={ratingView}
+              words={RATING_LABEL}
+              icons={{ week: <WeekIcon />, month: <MonthIcon /> }}
+              onPick={(value) => show({ rating: value }, `Рейтинг: ${RATING_LABEL[value].toLowerCase()}`)}
+            />
+          ) : null}
+          <Choice
+            label="Часы"
+            values={CLOCK_STYLES}
+            current={clock}
+            words={CLOCK_LABEL}
+            icons={{ digital: <DigitsIcon />, analog: <HandsIcon /> }}
+            onPick={(value) => show({ clock: value }, `Часы: ${CLOCK_LABEL[value].toLowerCase()}`)}
+          />
+          <div className="flex flex-col gap-2">
+            <p className="px-1 font-display text-[13px] font-semibold leading-[18px] text-muted">Экран</p>
+            {/* the wall signs in with a code from here: no email typed with a TV remote (D-135) */}
+            <Key
+              className={r.choice}
+              icon={<ConnectIcon />}
+              data-testid="remote-connect"
+              onClick={() => {
+                setSettings(false);
+                setConnect((c) => ({ open: true, id: null, key: c.key + 1 }));
+              }}
+            >
+              Подключить экран
+            </Key>
+            <Key
+              className={r.choice}
+              icon={<RefreshIcon />}
+              data-testid="remote-reload"
+              onClick={() => {
+                setSettings(false);
+                show({ reload: true }, "Экран перезапускается");
+              }}
+            >
+              Перезапустить экран
+            </Key>
+          </div>
+        </div>
+      </Sheet>
 
       <Sheet
         open={connect.open}
@@ -549,7 +555,7 @@ export default function ScreenPage() {
           <div className="flex flex-col gap-2">
             <p className="text-[14px] leading-[18px] text-muted">Какой экран подключить?</p>
             {screens.map((screen) => (
-              <Key key={screen.id} icon={<ConnectIcon />} onClick={() => setConnect((c) => ({ ...c, id: screen.id }))}>
+              <Key key={screen.id} className={r.choice} icon={<ConnectIcon />} onClick={() => setConnect((c) => ({ ...c, id: screen.id }))}>
                 {screen.full_name}
               </Key>
             ))}
@@ -561,6 +567,49 @@ export default function ScreenPage() {
         )}
       </Sheet>
     </main>
+  );
+}
+
+/**
+ * A pair of views in the settings sheet: a plain setting. The saved one is always marked; a press changes how the
+ * wall draws the scene and nothing else — no scene goes up, the round keeps turning.
+ */
+function Choice<T extends string>({
+  label,
+  values,
+  current,
+  words,
+  icons,
+  onPick,
+}: {
+  label: string;
+  values: readonly T[];
+  current: T;
+  words: Record<T, string>;
+  icons: Record<T, React.ReactNode>;
+  onPick: (value: T) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="px-1 font-display text-[13px] font-semibold leading-[18px] text-muted">{label}</p>
+      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={label}>
+        {values.map((value) => (
+          <Key
+            key={value}
+            className={r.choice}
+            on={current === value}
+            role="radio"
+            aria-checked={current === value}
+            icon={icons[value]}
+            onClick={() => {
+              if (current !== value) onPick(value);
+            }}
+          >
+            {words[value]}
+          </Key>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -581,14 +630,6 @@ const ConnectIcon = () => (
     <rect x="2.5" y="3.5" width="15" height="10" rx="1.6" />
     <path d="M7 16.5h6M10 13.5v3" />
     <path d="M8 8.5h4M10.5 7l1.5 1.5-1.5 1.5" />
-  </svg>
-);
-
-const EtherIcon = () => (
-  <svg {...icon}>
-    <circle cx="10" cy="10" r="1.6" fill="currentColor" stroke="none" />
-    <path d="M6.5 13.5a5 5 0 0 1 0-7M13.5 6.5a5 5 0 0 1 0 7" />
-    <path d="M4 16a8.5 8.5 0 0 1 0-12M16 4a8.5 8.5 0 0 1 0 12" />
   </svg>
 );
 
@@ -643,68 +684,11 @@ const DigitsIcon = () => (
   </svg>
 );
 
-const BoardIcon = () => (
+const GearIcon = () => (
   <svg {...icon}>
-    <rect x="2.8" y="3.4" width="14.4" height="13.2" rx="2.2" />
-    <path d="M6 7.6h.01M8.8 7.6h5.2M6 10.6h.01M8.8 10.6h5.2M6 13.6h.01M8.8 13.6h3.4" strokeWidth="1.8" />
+    <path d="M3.4 6h7.2M14.4 6h2.2M3.4 14h2.2M9.4 14h7.2" />
+    <circle cx="12.5" cy="6" r="1.9" />
+    <circle cx="7.5" cy="14" r="1.9" />
   </svg>
 );
 
-/** A podium: the rating scene and its periods (D-123). */
-const PodiumIcon = () => (
-  <svg {...icon}>
-    <path d="M7.2 16.6V8.6h5.6v8" />
-    <path d="M2.8 16.6v-5h4.4M12.8 16.6v-3.6h4.4v3.6M2.4 16.6h15.2" />
-    <path d="M10 3.4l.8 1.6 1.7.2-1.2 1.2.3 1.7-1.6-.8-1.6.8.3-1.7-1.2-1.2 1.7-.2z" strokeWidth="1.3" />
-  </svg>
-);
-
-/** Two arrows chasing each other: the scenes change by themselves (D-123). */
-const RoundIcon = () => (
-  <svg {...icon}>
-    <path d="M15.6 8.2a6 6 0 0 0-10.8-1.6" />
-    <path d="M4.4 3.8v3.2h3.2" />
-    <path d="M4.4 11.8a6 6 0 0 0 10.8 1.6" />
-    <path d="M15.6 16.2V13h-3.2" />
-  </svg>
-);
-
-const SCENE_ICON: Record<TvScene, React.ReactNode> = {
-  board: <BoardIcon />,
-  photos: (
-    <svg {...icon}>
-      <rect x="3" y="4.4" width="14" height="11.2" rx="2.2" />
-      <circle cx="7.6" cy="8.6" r="1.4" />
-      <path d="M3.4 14.2l4-3.6 3 2.6 2.4-2 3.8 3.2" />
-    </svg>
-  ),
-  rating: <PodiumIcon />,
-  face: (
-    <svg {...icon}>
-      <circle cx="10" cy="10" r="7" />
-      <path d="M7.2 8.2h.01M12.8 8.2h.01" strokeWidth="2.2" />
-      <path d="M7 12a3.6 3.6 0 0 0 6 0" />
-    </svg>
-  ),
-  clock: (
-    <svg {...icon}>
-      <circle cx="10" cy="10" r="7" />
-      <path d="M10 6v4.2l2.8 1.6" />
-    </svg>
-  ),
-  team: (
-    <svg {...icon}>
-      <circle cx="7.2" cy="7.5" r="2.6" />
-      <circle cx="13.6" cy="8.2" r="2.1" />
-      <path d="M2.6 16c0-2.6 2.1-4.2 4.6-4.2s4.6 1.6 4.6 4.2" />
-      <path d="M12.6 15.6h4.8c0-2.2-1.6-3.6-3.8-3.6" />
-    </svg>
-  ),
-  calendar: (
-    <svg {...icon}>
-      <rect x="3" y="4.4" width="14" height="12.4" rx="2.2" />
-      <path d="M3 8.2h14M7 2.8v3M13 2.8v3" />
-      <path d="M6.6 11.4h.01M10 11.4h.01M13.4 11.4h.01M6.6 14h.01M10 14h.01" strokeWidth="2" />
-    </svg>
-  ),
-};

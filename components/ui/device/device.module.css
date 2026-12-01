@@ -1,47 +1,18 @@
 /*
- * The device kit: body, lens, LCD, rubber keys, slide switch, seam, slot, keypad. Shared by the TV remote (`/screen`) and «Задачи».
+ * The remote's parts (`/screen`): the «now» plane, keys, a switch row, a section's label, the search slot,
+ * the people keypad. The look is the wall's and the phone's own (D-247): flat rounded planes one step above
+ * the page, hairlines, the company's accent for what is on the wall now — no bevels, wells or glows.
  *
- * Feel rules: a key is a face sitting in a dark well; pressing it drops the face by
- * 3px (transform only) and nothing else moves. Glows are static box-shadows that change
- * colour, never animate (DESIGN §2 perf contract); the only animation is the LED blink,
- * an opacity pulse.
+ * Feel rules: a key answers the finger by sinking a little (`transform` only) with a tick of the haptics; nothing
+ * else moves. Colours swap, they never tween a shadow or a filter (DESIGN §2 perf contract); the only looped
+ * animation is the receipt dot's blink, an opacity pulse.
  */
 
 .body {
   position: relative;
-  border-radius: 32px;
-  padding: 14px 14px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background:
-    radial-gradient(140% 60% at 50% -12%, rgba(255, 255, 255, 0.07), transparent 60%),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--surface-2) 92%, white) 0%,
-      var(--surface) 46%,
-      color-mix(in srgb, var(--surface) 84%, black) 100%
-    );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.45),
-    0 24px 48px rgba(0, 0, 0, 0.5),
-    0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
-/* the dark glass at the top of every remote; the LED sits behind it */
-.lens {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 64px;
-  height: 14px;
-  margin: 0 auto;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #03060a, #0a1017);
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.95),
-    0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
+/* the receipt dot: the wall's answer in one colour */
 .led {
   display: inline-block;
   width: 8px;
@@ -49,14 +20,10 @@
   flex: none;
   border-radius: 999px;
   background: var(--led);
-  /* a static glow in the LED's own colour; it swaps with the colour, it does not tween */
-  box-shadow:
-    0 0 7px 1px color-mix(in srgb, var(--led) 65%, transparent),
-    inset 0 0 1px rgba(255, 255, 255, 0.55);
   transition: background-color 150ms var(--ease-out);
 }
 .ledOff {
-  box-shadow: inset 0 0 1px rgba(255, 255, 255, 0.2);
+  background: color-mix(in srgb, var(--text-muted) 45%, transparent);
 }
 .blink {
   animation: led-blink 900ms var(--ease-in-out) infinite;
@@ -67,27 +34,29 @@
   }
 }
 
-/* the display window: a recessed pane tinted towards the brand, text reads as backlit */
+/* the plane that says what is on the wall (and the presenter's display) */
 .lcd {
-  border-radius: 18px;
-  padding: 12px 14px 14px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 40%),
-    linear-gradient(180deg, #06110f 0%, #0a1916 55%, #0b1b19 100%);
-  box-shadow:
-    inset 0 3px 9px rgba(0, 0, 0, 0.8),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.045);
-  color: color-mix(in srgb, var(--accent) 78%, white);
+  border-radius: 20px;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--text);
 }
 .lcdDim {
-  color: color-mix(in srgb, var(--accent) 38%, var(--text-muted));
+  color: var(--text-muted);
+}
+/* a key lying on the plane is one step above it */
+.lcd .key {
+  background: var(--surface-2);
+}
+.lcd .keyOn {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
 }
 
 /* the strip that shows how much of the ten minutes is left; scaleX only */
 .gauge {
   height: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
+  background: color-mix(in srgb, var(--text-muted) 22%, transparent);
   overflow: hidden;
 }
 .gaugeFill {
@@ -98,73 +67,55 @@
   transition: transform 600ms var(--ease-out);
 }
 
-/* a key: the button is the well, the face sits on it and drops when pressed */
+/* a key: one flat plane; pressed, it sinks */
 .key {
   position: relative;
   display: block;
   width: 100%;
-  min-height: 60px;
+  min-height: 52px;
   padding: 0;
   border: 0;
-  border-radius: 18px;
-  background: #060a0f;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+  border-radius: 16px;
+  background: var(--surface);
   color: var(--text);
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   cursor: pointer;
+  transition: transform 80ms var(--ease-out);
+  will-change: transform;
 }
 .key:focus-visible {
-  outline: none;
-  box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.9),
-    0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
+.key[data-pressed] {
+  transform: scale(0.96);
 }
 .face {
-  position: absolute;
-  inset: 0 0 4px 0;
   display: flex;
+  min-height: inherit;
+  height: 100%;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  border-radius: 18px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--surface-2) 82%, white) 0%,
-    var(--surface-2) 55%,
-    color-mix(in srgb, var(--surface-2) 86%, black) 100%
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+  padding: 6px 8px;
+  border-radius: inherit;
   font-family: var(--font-display);
   font-size: 13px;
   line-height: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
   transition:
-    transform 80ms var(--ease-out),
     color 120ms var(--ease-out),
     opacity 120ms var(--ease-out);
-  will-change: transform;
 }
-.key[data-pressed] .face {
-  transform: translateY(3px);
-}
-.keyOn .face {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 40%, var(--surface-2)) 0%,
-    color-mix(in srgb, var(--accent) 24%, var(--surface-2)) 55%,
-    color-mix(in srgb, var(--accent) 18%, black) 100%
-  );
-  color: color-mix(in srgb, var(--accent) 88%, white);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+/* lit — this is on the wall now: the plane a step up in the accent's frame, the wall's own «today» */
+.keyOn {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .key:disabled {
   cursor: default;
@@ -174,49 +125,41 @@
   opacity: 0.5;
 }
 .round {
-  width: 60px;
-  min-height: 60px;
+  width: 52px;
+  min-height: 52px;
   flex: none;
   border-radius: 999px;
 }
-.round .face {
-  border-radius: 999px;
-}
 .tall {
-  min-height: 66px;
+  min-height: 60px;
 }
 
-/* indicator dot under a key — lives on the body, not on the face, so it does not move */
+/* a small dot of state beside a word */
 .dot {
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
+  background: color-mix(in srgb, var(--text-muted) 30%, transparent);
   transition: background-color 150ms var(--ease-out);
 }
 .dotOn {
   background: var(--accent);
-  box-shadow: 0 0 5px color-mix(in srgb, var(--accent) 80%, transparent);
 }
 .dotDanger {
   background: var(--danger);
-  box-shadow: 0 0 5px color-mix(in srgb, var(--danger) 80%, transparent);
 }
 
-/* a recessed panel inside the body (the switch row) */
+/* a switch row: the whole plane is the control */
 .panel {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 60px;
-  padding: 10px 12px 10px 14px;
+  min-height: 56px;
+  padding: 8px 12px 8px 14px;
   border: 0;
-  border-radius: 18px;
-  background: rgba(0, 0, 0, 0.3);
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.6),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.035);
+  border-radius: 16px;
+  background: var(--surface);
   color: var(--text);
   text-align: left;
   -webkit-tap-highlight-color: transparent;
@@ -224,67 +167,54 @@
   cursor: pointer;
 }
 .panel:focus-visible {
-  outline: none;
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.6),
-    0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
 }
 
-/* slide switch: dark track, machined knob, warm track when on */
+/* the switch: `--switch` is its colour when on (the row sets it) */
 .track {
   position: relative;
   flex: none;
-  width: 52px;
-  height: 30px;
+  width: 48px;
+  height: 28px;
   border-radius: 999px;
-  background: #060a0f;
-  box-shadow:
-    inset 0 2px 4px rgba(0, 0, 0, 0.85),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  background: var(--surface-2);
   transition: background-color 150ms var(--ease-out);
 }
 .trackOn {
-  background: color-mix(in srgb, var(--warn) 55%, #060a0f);
+  background: var(--switch, var(--accent));
 }
 .knob {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #f3f7fb, #b7c3cf);
-  box-shadow:
-    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
-    0 2px 3px rgba(0, 0, 0, 0.55);
+  background: var(--text);
   transition: transform 150ms var(--ease-out);
   will-change: transform;
 }
 .trackOn .knob {
-  transform: translateX(22px);
+  transform: translateX(20px);
 }
 
-/* a groove across the body, between the control block and the channel keys */
+/* the gap before a section */
 .seam {
-  height: 2px;
-  margin: 16px -2px 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.55) 12%, rgba(0, 0, 0, 0.55) 88%, transparent);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+  height: 0;
+  margin-top: 20px;
 }
 
-/* a label printed on the body */
+/* a section's label */
 .print {
   font-family: var(--font-display);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  color: var(--text-muted);
 }
 
-/* the search slot: a recessed field in the body, same well as the switch panel */
+/* the search slot */
 .slot {
   display: flex;
   align-items: center;
@@ -292,17 +222,12 @@
   min-height: 46px;
   padding: 0 12px 0 14px;
   border-radius: 14px;
-  background: rgba(0, 0, 0, 0.3);
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.6),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.035);
+  background: var(--surface);
   color: var(--text-muted);
-  transition: box-shadow 120ms var(--ease-out);
 }
 .slot:focus-within {
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.6),
-    0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 0;
 }
 .slot input {
   flex: 1;
@@ -318,18 +243,18 @@
   color: var(--text-muted);
 }
 
-/* the channel keys: one per person, as many per row as fit 72px */
+/* the people keys: four across */
 .pad {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 .person {
-  min-height: 84px;
+  min-height: 76px;
 }
 .person .face {
   gap: 6px;
-  padding: 0 4px;
+  padding: 8px 4px;
 }
 .avatar {
   display: flex;
@@ -342,14 +267,12 @@
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
-  color: var(--bg);
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 26%, var(--surface-2));
 }
 .keyOn .avatar {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--bg) 70%, black);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+  color: var(--bg);
+  background: var(--accent);
 }
 .personName {
   display: block;
@@ -360,4 +283,3 @@
   font-size: 12px;
   line-height: 14px;
 }
-
