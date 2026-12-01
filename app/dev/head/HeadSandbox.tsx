@@ -118,6 +118,9 @@ function caseOf(name: string): { me: Me; task: TaskWithPeople; subtasks: TaskWit
     case "child-review":
       // the task it came from is on the phone, held by Марат and in work: the accept sends it up
       return { me: MARAT, task: child("pending_review", { completed: -0.3 }), subtasks: [], caption: "Сданная подзадача у руководителя — «Принять» отправит директору", onPhone: parent("accepted", -3) };
+    case "child-work":
+      // D-242: Марат moves the subtask's date — the choices stop at the director's date (30 h ahead)
+      return { me: MARAT, task: child("accepted"), subtasks: [], caption: "Подзадача в работе у руководителя — срок не позже срока директора", onPhone: parent("accepted", -3) };
     case "dept-director":
       return { me: BOSS, task: task("h-dept", { title: "Обзвонить дилеров по новому прайсу", by: "marat", to: "madi", status: "accepted", dept: "dept-sales", accepted: -3 }), subtasks: [], caption: "Задача отдела глазами директора" };
     case "director-passed":
@@ -157,7 +160,7 @@ function system(taskId: string, content: string, meta: Record<string, unknown>, 
   return { id: `${taskId}-s${content.length}`, task_id: taskId, company_id: "company", sender_id: by.id, type: "system", content, file_path: null, meta, seq: 80, created_at: at(hours) as string, sender: { full_name: by.full_name } } as unknown as TaskMessage;
 }
 
-export const CASES = ["head-new", "head-passed", "head-delegated-in", "head-refused", "head-gave-away", "pass-copy", "child-holder", "child-review", "dept-director", "director-passed", "director-up", "head-reads"] as const;
+export const CASES = ["head-new", "head-passed", "head-delegated-in", "head-refused", "head-gave-away", "pass-copy", "child-holder", "child-review", "child-work", "dept-director", "director-passed", "director-up", "head-reads"] as const;
 
 function useClient() {
   return useSyncExternalStore(

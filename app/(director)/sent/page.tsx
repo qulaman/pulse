@@ -33,8 +33,9 @@ export default function SentPage() {
   const rulesSettled = useRecurrenceRulesSettled();
   const [loadingMore, setLoadingMore] = useState(false);
   // the departments under «У команды» (D-224): they stand at the foot of the tab, so the screen
-  // does not wait for them — arriving later they push nothing
-  const departments = useDirectorDepartments(Boolean(me.data));
+  // does not wait for them — arriving later they push nothing. A department is the work of its people
+  // (D-241): the director's own tasks to them count and stand in it too
+  const departments = useDirectorDepartments(Boolean(me.data), tasks.data);
 
   // isPending, not isLoading: a query enabled in this very render has not started fetching yet
   if (me.isPending || tasks.isPending || board.isPending || !rulesSettled || !me.data) return <SentSkeleton />;

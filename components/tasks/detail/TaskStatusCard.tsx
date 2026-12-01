@@ -21,6 +21,7 @@ import { bossLead, bossText } from "@/lib/tasks/issued";
 import { delegatedPath } from "@/lib/tasks/handoffs";
 import { closedAtOf, stepsOf } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
+import { useDeadlineCeiling } from "@/lib/tasks/task-cache";
 import type { DeskAction, FirstMove } from "@/lib/tasks/reasons";
 import { reworkBannerText, TEXT, wordText } from "@/lib/tasks/status-text";
 import { TONE_VAR } from "@/lib/tasks/tone";
@@ -78,6 +79,8 @@ export function TaskStatusCard({
 }) {
   // the keys and notes of whoever runs the task — the director, or a head on the department's (D-222)
   const { isDirector, runs, mine, question, request, suggestion, waiting, tone, from, to, doing } = model;
+  // a subtask's request past its order's date is no one-press «Согласовать» (D-242)
+  const ceiling = useDeadlineCeiling(task);
 
   return (
     <article
@@ -218,7 +221,7 @@ export function TaskStatusCard({
 
       {/* the buttons of whoever runs it — the same as on the card */}
       {runs ? (
-        <DirectorKeys keys={keys} reason={model.reason} request={request} suggestion={suggestion} now={now} onPress={onDirectorKey} labels={SCREEN_LABEL} reach={reach} onlyIds={onlyIds} />
+        <DirectorKeys keys={keys} reason={model.reason} request={request} suggestion={suggestion} now={now} onPress={onDirectorKey} labels={SCREEN_LABEL} reach={reach} onlyIds={onlyIds} ceiling={ceiling} />
       ) : null}
       {canReact ? <ReactionBar taskId={task.id} pointsEnabled={pointsEnabled} className="mt-3" /> : null}
       {/* only the holder answers: a head opening the director's order to their person reads it, no more */}

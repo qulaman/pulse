@@ -6,6 +6,7 @@ import { MiniMark } from "@/components/brand/MiniMark";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { humanAqtobe } from "@/lib/ai/time";
 import { addDays, addMonths, aqtobeIsoToYmdHm, monthMatrix, monthOf, monthTitleRu, todayYmd, WEEKDAYS_SHORT_RU, type Month } from "@/lib/datetime/calendar";
+import { beyondCap, deadlineProblem, timeWithinCap, type DeadlineCap } from "@/lib/desk/deadline-cap";
 import { deadlinePresets, parseTimeInput, stepHm, wallIso } from "@/lib/desk/tasks";
 import { useTeamLoads } from "@/lib/people/loads";
 import { shortName } from "@/lib/people/names";
@@ -153,6 +154,7 @@ export function DeadlinePicker({
   currentIso,
   now,
   none = true,
+  cap = null,
   onPick,
 }: {
   title: string;
@@ -160,6 +162,11 @@ export function DeadlinePicker({
   currentIso: string | null;
   now: Date;
   none?: boolean;
+  /**
+   * A subtask's cap (D-242): nothing past its parent's deadline is offered — no later preset, no later
+   * day, no «Без срока» — and the words say why («Не позже срока директора: пт 18:00»).
+   */
+  cap?: DeadlineCap | null;
   onPick: (iso: string | null) => void;
 }) {
   const start = aqtobeIsoToYmdHm(currentIso);
@@ -168,17 +175,32 @@ export function DeadlinePicker({
   const [time, setTime] = useState(start?.hm ?? "18:00");
   const [month, setMonth] = useState<Month>(() => monthOf(start?.ymd ?? today, now));
   const box = useOwnFocus<HTMLDivElement>();
-  const presets = deadlinePresets(now, { none });
+  const presets = deadlinePresets(now, { none: none && !cap }).filter((preset) => !beyondCap(preset.iso, cap));
+  const lastDay = cap ? (aqtobeIsoToYmdHm(cap.latest)?.ymd ?? null) : null;
   const hm = parseTimeInput(time);
   const chosen = ymd && hm ? wallIso(ymd, hm) : null;
-  const past = chosen ? new Date(chosen).getTime() <= now.getTime() : false;
-  const same = chosen !== null && currentIso !== null && new Date(chosen).getTime() === new Date(currentIso).getTime();
-  const ready = Boolean(chosen) && !past && !same;
+  // one check for «Готово», Enter and a double click on a day (D-242): gone, past the cap, the same — not sent
+  const problem = chosen ? deadlineProblem(chosen, { now, currentIso, cap }) : null;
+  const past = problem === "past";
+  const same = problem === "same";
+  const late = problem === "late";
+  const ready = Boolean(chosen) && problem === null;
 
-  const choose = (next: string) => {
-    if (next < today) return;
+  const outside = (day: string) => day < today || (lastDay !== null && day > lastDay);
+  // the day whose hour the picker moved down to the cap's: a double click there sends nothing — the
+  // person sees the hour that changed and confirms it with «Готово» or Enter (typing a time clears it)
+  const moved = useRef<string | null>(null);
+  /** the day, and the hour it keeps: on the cap's own day a later hour gives way to the cap's */
+  const choose = (next: string): string | null => {
+    if (outside(next)) return null;
     setYmd(next);
     setMonth(monthOf(next, now));
+    const kept = timeWithinCap(next, hm, cap);
+    if (kept !== hm && kept) {
+      setTime(kept);
+      moved.current = next;
+    } else if (moved.current !== next) moved.current = null;
+    return kept;
   };
   const apply = () => {
     if (ready && chosen) onPick(chosen);
@@ -205,7 +227,7 @@ export function DeadlinePicker({
     if (event.code in step) {
       event.preventDefault();
       const next = addDays(ymd ?? today, ymd ? step[event.code] : 0);
-      choose(next < today ? today : next);
+      choose(next < today ? today : lastDay && next > lastDay ? lastDay : next);
     } else if (event.code === "PageUp" || event.code === "PageDown") {
       event.preventDefault();
       setMonth((was) => addMonths(was, event.code === "PageUp" ? -1 : 1));
@@ -214,7 +236,21 @@ export function DeadlinePicker({
 
   return (
     <div ref={box} tabIndex={-1} onKeyDown={onKey} className="outline-none" data-testid="desk-deadline-picker">
-      <PickerHead title={title} hint={hint}>
+      <PickerHead
+        title={title}
+        hint={
+          cap ? (
+            <>
+              {hint ? <span className="block">{hint}</span> : null}
+              <span className="block" data-testid="deadline-cap">
+                {cap.words}
+              </span>
+            </>
+          ) : (
+            hint
+          )
+        }
+      >
         {currentIso ? <span className="nums shrink-0 text-[12px] leading-4 text-muted">сейчас {humanAqtobe(new Date(currentIso), now)}</span> : null}
       </PickerHead>
 
@@ -241,12 +277,13 @@ export function DeadlinePicker({
           onMonth={setMonth}
           today={today}
           label="Дата"
-          off={(day) => day < today}
+          off={outside}
           on={(day) => day === ymd}
           onDay={choose}
           onDayDouble={(day) => {
-            choose(day);
-            if (hm) onPick(wallIso(day, hm));
+            const kept = choose(day);
+            const iso = kept ? wallIso(day, kept) : null;
+            if (iso && moved.current !== day && deadlineProblem(iso, { now, currentIso, cap }) === null) onPick(iso);
           }}
         />
         <div className="mt-2 flex items-center gap-2">
@@ -256,11 +293,15 @@ export function DeadlinePicker({
           <input
             id="desk-deadline-time"
             value={time}
-            onChange={(event) => setTime(event.target.value)}
+            onChange={(event) => {
+              moved.current = null;
+              setTime(event.target.value);
+            }}
             onBlur={() => hm && setTime(hm)}
             onKeyDown={(event) => {
               if (event.code !== "ArrowUp" && event.code !== "ArrowDown") return;
               event.preventDefault();
+              moved.current = null;
               setTime(stepHm(hm ?? "18:00", event.code === "ArrowUp" ? 15 : -15));
             }}
             inputMode="numeric"
@@ -272,7 +313,7 @@ export function DeadlinePicker({
         </div>
         <div className="mt-3 flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-[12px] leading-4 text-muted">
-            {chosen ? (past ? "Это время уже прошло" : same ? "Тот же срок" : `${dayWords(ymd as string)}, ${hm}`) : "Выберите день"}
+            {chosen ? (past ? "Это время уже прошло" : late && cap ? cap.words : same ? "Тот же срок" : `${dayWords(ymd as string)}, ${hm}`) : "Выберите день"}
           </span>
           <button
             type="button"

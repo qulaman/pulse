@@ -1,5 +1,6 @@
 "use client";
 
+import type { DeadlineCap } from "@/lib/desk/deadline-cap";
 import type { BoardTask } from "@/lib/pulse/board";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
@@ -27,8 +28,11 @@ export function useRowActs({
   onEdit,
   reachOf,
   limits,
+  capOf,
 }: {
   actions: TaskActions;
+  /** a subtask's cap on its deadline (D-242), from the parents this list holds */
+  capOf?: (task: TaskWithPeople) => DeadlineCap | null;
   mark: (taskId: string) => void;
   /** every task these moves may be asked about */
   tasks: readonly TaskWithPeople[];
@@ -70,6 +74,7 @@ export function useRowActs({
     onEdit,
     reachOf,
     limits,
+    capOf,
     onOpen: openTask,
     afterRemove: (id) => {
       if (openId === id) closeTask();

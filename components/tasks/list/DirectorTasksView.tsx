@@ -34,6 +34,7 @@ import {
   type Section,
 } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
+import { compareTasks } from "@/lib/tasks/grouping";
 import { purgeWords } from "@/lib/tasks/status-text";
 import { useSearchHold } from "@/lib/ui/searchHold";
 
@@ -52,6 +53,15 @@ import type { DirectorDepartments } from "./useDirectorDepartments";
 import { dateLineRu } from "@/lib/ai/time";
 
 const NONE: ReadonlySet<string> = new Set();
+
+/** The quiet word on the director's own task standing in a department (D-241). */
+const FROM_YOU = "от вас";
+
+/** A head's «У отдела»: the group of what the director gave the head's people himself (D-241). */
+const FROM_DIRECTOR_TITLE = "От директора";
+
+/** A task under «Отделы» is a card of its own: the same task may stand in the list above (D-241). */
+const departmentCardId = (taskId: string) => `dept:${taskId}`;
 const NO_VACANT: ReadonlyMap<string, string> = new Map();
 
 
@@ -223,9 +233,19 @@ export function DirectorTasksView({
     if (current === "yours") {
       return yoursSections(piles.yours.map((task) => ({ task, reason: reasons.get(task.id) as DeskReason })));
     }
-    if (current === "working") return workingSections(piles.working, now, { reviewTitle: "На проверке", unacceptedFirst: true });
+    if (current === "working") {
+      // a head's «У отдела»: what the director gave his people himself stands apart, quiet, «От директора» —
+      // the director runs it, the head only sees it (D-222, D-241)
+      const fromDirector = head ? piles.working.filter((task) => quiet.has(task.id) && isDirectorTask(task)) : [];
+      if (fromDirector.length === 0) return workingSections(piles.working, now, { reviewTitle: "На проверке", unacceptedFirst: true });
+      const theirs = new Set(fromDirector.map((task) => task.id));
+      return [
+        ...workingSections(piles.working.filter((task) => !theirs.has(task.id)), now, { reviewTitle: "На проверке", unacceptedFirst: true }),
+        { key: "from-director", title: FROM_DIRECTOR_TITLE, tone: "muted" as const, tasks: [...fromDirector].sort(compareTasks) },
+      ];
+    }
     return closedSections(piles.closed, now);
-  }, [current, piles, reasons, now]);
+  }, [current, piles, reasons, now, head, quiet]);
 
   // the departments stand under «У команды» while nothing narrows the list to a person or a search
   const showDepartments = current === "working" && !personId && !query.trim() && (departments?.lines.length ?? 0) > 0;
@@ -235,7 +255,7 @@ export function DirectorTasksView({
   );
   // one card open on the screen (D-83): an unfolded department's cards share the list's accordion
   const ids = useMemo(
-    () => [...sections.flatMap((section) => section.tasks.map((task) => task.id)), ...departmentTasks.map((task) => task.id)],
+    () => [...sections.flatMap((section) => section.tasks.map((task) => task.id)), ...departmentTasks.map((task) => departmentCardId(task.id))],
     [sections, departmentTasks],
   );
   const accordion = useAccordion(ids, {
@@ -264,6 +284,8 @@ export function DirectorTasksView({
     onlyIds,
     // «Удалить» of a task passed down names who does its work — down the chain, from the board
     doerOf: (id) => doerBelow(board, id)?.assignee?.full_name,
+    // a date picked on the copy under «Отделы» flies into that copy, where the finger was (D-241)
+    cardOf: (id) => (accordion.openId === departmentCardId(id) ? departmentCardId(id) : id),
   });
   const { press, answer } = controls;
 
@@ -431,6 +453,9 @@ export function DirectorTasksView({
             departments={departments}
             renderCard={(task, line) => {
               const row = boardById.get(task.id);
+              // the director's own task to a person of the department stands here too (D-241): the same
+              // card and keys as in his list above, a card of its own (one open at a time), «от вас»
+              const cardId = departmentCardId(task.id);
               return (
                 <DirectorTaskCard
                   task={task}
@@ -439,14 +464,17 @@ export function DirectorTasksView({
                   groupHead={line.head || null}
                   reason={reasonFor(task, row?.question, now, Boolean(row?.time_request))}
                   meId={meId}
-                  open={accordion.openId === task.id}
+                  open={accordion.openId === cardId}
                   now={now}
                   noPush={noPush}
                   phone={phones.data?.[task.assignee_id] ?? null}
-                  onToggle={() => accordion.toggle(task.id)}
+                  onToggle={() => accordion.toggle(cardId)}
                   onAction={press}
                   onAnswer={answer}
                   onMore={controls.more}
+                  delegate={delegates.get(task.id) ?? null}
+                  cardId={cardId}
+                  tail={isDirectorTask(task) ? FROM_YOU : null}
                 />
               );
             }}

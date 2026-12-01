@@ -9,6 +9,7 @@ import { Sheet } from "@/components/ui/Sheet";
 import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { reassignNeedsDeadline } from "@/lib/tasks/lifecycle";
+import { handoverAsksDeadline, type BoundOwner } from "@/lib/tasks/parent-deadline";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { BUTTON, removeWords, TEXT } from "@/lib/tasks/status-text";
@@ -37,6 +38,8 @@ export function DirectorSheets({
   onlyIds = null,
   doer = null,
   why = null,
+  before = null,
+  flyTo,
 }: {
   task: TaskWithPeople;
   open: DirectorSheetName | null;
@@ -59,6 +62,10 @@ export function DirectorSheets({
   doer?: string | null;
   /** Why «Кому передать?» opened in place of the one press on the suggested colleague (outside the head's branch). */
   why?: string | null;
+  /** A subtask's bound: no later than its order's date, and whose the order is (D-242); null — none. */
+  before?: { at: string; owner: BoundOwner } | null;
+  /** The card the chosen date flies into — the copy of the task that was pressed (D-241); absent — the task's own. */
+  flyTo?: string;
 }) {
   const [note, setNote] = useState("");
   const now = new Date();
@@ -78,8 +85,10 @@ export function DirectorSheets({
         onClose={onClose}
         currentIso={task.deadline}
         subject={task.title}
-        flyTo={task.id}
+        flyTo={flyTo ?? task.id}
         after={task.status === "scheduled" ? task.scheduled_send_at : null}
+        before={before?.at ?? null}
+        beforeOwner={before?.owner}
         onPick={(iso) => actions.extend({ taskId: task.id, deadlineIso: iso })}
       />
       <PeoplePicker
@@ -106,8 +115,9 @@ export function DirectorSheets({
         onPick={(person) => {
           const word = note.trim();
           setNote("");
-          // a deadline already behind (or all but gone) would reach the new person late at birth
-          if (reassignNeedsDeadline(task.deadline, new Date()) && onNeedsDeadline) {
+          // a deadline already behind (or all but gone) would reach the new person late at birth — unless
+          // the order above is due itself: the copy keeps its date, nothing later may be chosen (D-242)
+          if (handoverAsksDeadline(task.deadline, before?.at ?? null, new Date()) && onNeedsDeadline) {
             onNeedsDeadline({ person, note: word }, "passDeadline");
             return;
           }
@@ -121,6 +131,8 @@ export function DirectorSheets({
         hint={oldLine}
         currentIso={null}
         none
+        before={before?.at ?? null}
+        beforeOwner={before?.owner}
         onPick={(iso) => {
           if (!passTo) return;
           actions.reassign({

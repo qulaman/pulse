@@ -220,13 +220,16 @@ describe("grouping", () => {
     expect(groupOf("working", "person")).toBe("person");
   });
 
-  it("the departments' lane opens by the department, «Все» offers it last, «Мои» never (D-224)", () => {
+  it("the departments' lane opens by the department, «Все» offers it last, «Мои» only in a company with departments (D-224, D-241)", () => {
     expect(groupChoices("working", "departments").map((c) => c.value)).toEqual(["department", "due", "reason", "person"]);
     expect(groupOf("working", null, "departments")).toBe("department");
     expect(groupChoices("closed", "all").map((c) => c.value)).toEqual(["due", "person", "department"]);
     expect(groupOf("working", "department", "all")).toBe("department");
     expect(groupOf("working", "department", "mine")).toBe("due");
     expect(groupChoices("working").some((c) => c.value === "department")).toBe(false);
+    // «Мои» by the department of the person who has the task (D-241)
+    expect(groupChoices("working", "mine", true).map((c) => c.value)).toEqual(["due", "reason", "person", "department"]);
+    expect(groupOf("working", "department", "mine", true)).toBe("department");
   });
 
   it("«Ждут вас» by the reason keeps the queue's order; by the person the loudest person first", () => {
@@ -286,6 +289,13 @@ describe("a row's moves and letters", () => {
       ["Да", "Согласовать срок до завтра 10:00"],
       ["Нет", "Оставить прежний срок"],
     ]);
+    // a subtask asking past its parent's deadline (D-242): «Другой срок» instead of «Да», said why
+    const capped = { request: { proposed: at("2026-11-04T05:00:00Z") }, capWords: "Не позже срока директора: сегодня 18:00" };
+    expect(rowMoves(taken, "time", capped, NOW).map((m) => [m.action, m.label, m.main, m.title ?? null])).toEqual([
+      ["retime", "Другой срок", true, "Не позже срока директора: сегодня 18:00"],
+      ["keep", "Нет", false, "Оставить прежний срок"],
+    ]);
+    expect(stackMoves(taken, "time", capped, NOW).map((m) => m.action)).toEqual(["retime", "keep"]);
     expect(rowMoves({ ...taken, status: "declined" }, "declined", {}, NOW).map((m) => [m.action, m.main])).toEqual([
       ["insist", true],
       ["reassign", false],

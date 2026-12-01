@@ -14,7 +14,9 @@ import {
   fitsWhose,
   handWords,
   issuerWord,
+  laneByDepartment,
   matchesDepartmentName,
+  OUTSIDE_KEY,
   parseWhose,
   takeOverWords,
   whoseRows,
@@ -45,8 +47,15 @@ const task = (id: string, department_id: string | null, extra: Record<string, un
   closed_at: null as string | null,
   updated_at: "2026-11-28T10:00:00Z",
   assignee: { full_name: "Ерлан Беков" },
+  assignee_id: "erlan",
+  author_id: "boss",
+  delegated_from: null as string | null,
   ...extra,
 });
+
+// where the people work (D-241): Бекзат of «Склад», Айгуль of «Опт», the secretary of none
+const PLACE: Record<string, string> = { bekzat: "store", aigul: "whole", erlan: "sales" };
+const placeOf = (id: string) => PLACE[id] ?? null;
 
 describe("the search by a department's name (E-4)", () => {
   it("finds a department's task by its department's own name, any case", () => {
@@ -59,7 +68,12 @@ describe("the search by a department's name (E-4)", () => {
     expect(matchesDepartmentName(task("a", "whole"), "Продажи", DEPTS)).toBe(false);
   });
 
-  it("never matches the director's own task, an unknown department, or an empty search", () => {
+  it("finds the director's own task to a person of the department too (D-241)", () => {
+    expect(matchesDepartmentName(task("own", null, { assignee_id: "bekzat" }), "Склад", DEPTS, placeOf)).toBe(true);
+    expect(matchesDepartmentName(task("sec", null, { assignee_id: "sec" }), "Склад", DEPTS, placeOf)).toBe(false);
+  });
+
+  it("never matches the director's own task to nobody's department, an unknown department, or an empty search", () => {
     expect(matchesDepartmentName(task("a", null), "Склад", DEPTS)).toBe(false);
     expect(matchesDepartmentName(task("a", "gone"), "Склад", DEPTS)).toBe(false);
     expect(matchesDepartmentName(task("a", "store"), "  ", DEPTS)).toBe(false);
@@ -101,17 +115,46 @@ describe("the lane of «Задачи»", () => {
 
   it("a director's list never shows a department's task even if one came in it", () => {
     expect(whoseRows("mine", [task("x", "sales")], []).length).toBe(0);
-    expect(fitsWhose({ department_id: "sales" }, "mine")).toBe(false);
-    expect(fitsWhose({ department_id: null }, "departments")).toBe(false);
-    expect(fitsWhose({ department_id: null }, "all")).toBe(true);
+    expect(fitsWhose({ department_id: "sales", assignee_id: "erlan" }, "mine")).toBe(false);
+    expect(fitsWhose({ department_id: null, assignee_id: "sec" }, "departments", placeOf)).toBe(false);
+    expect(fitsWhose({ department_id: null, assignee_id: "sec" }, "all")).toBe(true);
+  });
+
+  it("«Отделы» is the work of the departments' people: the director's own task to Бекзат of «Склад» stands there too (D-241)", () => {
+    const toBekzat = task("own", null, { assignee_id: "bekzat" });
+    const toSecretary = task("sec", null, { assignee_id: "sec" });
+    const theirs = [task("c", "sales")];
+    expect(whoseRows("departments", [toBekzat, toSecretary], theirs, new Set(), placeOf).map((t) => t.id)).toEqual(["c", "own"]);
+    // only his task: «Отделы» is not empty
+    expect(whoseRows("departments", [toBekzat], [], new Set(), placeOf).map((t) => t.id)).toEqual(["own"]);
+    // «Мои» and «Все» as they were
+    expect(whoseRows("mine", [toBekzat, toSecretary], theirs, new Set(), placeOf).map((t) => t.id)).toEqual(["own", "sec"]);
+    expect(whoseRows("all", [toBekzat, toSecretary], theirs, new Set(), placeOf).map((t) => t.id)).toEqual(["own", "sec", "c"]);
+    expect(fitsWhose(toBekzat, "departments", placeOf)).toBe(true);
+    expect(fitsWhose(toSecretary, "departments", placeOf)).toBe(false);
+  });
+
+  it("in «Отделы», which has no «Ждут вас», his task handed in stands «У команды» with its decision", () => {
+    expect(deskTabOf({ status: "pending_review", department_id: null }, "review", "departments")).toBe("working");
+    expect(deskTabOf({ status: "declined", department_id: null }, "declined", "departments")).toBe("working");
+    expect(deskTabOf({ status: "done", department_id: null }, null, "departments")).toBe("closed");
+    expect(deskTabOf({ status: "pending_review", department_id: null }, "review", "all")).toBe("yours");
   });
 });
 
 describe("a department's line", () => {
   it("names the department by its place, the head by the short name, the vacancy in its word", () => {
-    const line = departmentLine(wholesale, DEPTS, null, { department_id: "whole", open: 4, in_work: 3, waiting: 0, overdue: 0, stale: 0 });
+    const line = departmentLine(wholesale, DEPTS, null, { department_id: "whole", open: 4, in_work: 3, waiting: 0, overdue: 0, stale: 0, direct_open: 0, direct_in_work: 0, direct_waiting: 0 });
     expect(line).toEqual({ name: "Продажи › Опт", rest: "Без руководителя · 3 в работе · 1 не принята" });
     expect(departmentLine(sales, DEPTS, { full_name: "Марат Оспанов" }, undefined).rest).toBe("Марат");
+  });
+
+  it("says the director's own work there too, never «нет открытых задач» over it (D-241)", () => {
+    const none = { department_id: "store", open: 0, in_work: 0, waiting: 0, overdue: 0, stale: 0, direct_open: 0, direct_in_work: 0, direct_waiting: 0 };
+    const lane = laneByDepartment([task("own", null, { assignee_id: "bekzat" }), task("sec", null, { assignee_id: "sec" }), task("dep", "store")], placeOf);
+    expect([...lane.keys()]).toEqual(["store"]);
+    expect(departmentLine(store, DEPTS, null, none, lane.get("store")).rest).toBe("Без руководителя · 1 в работе · от вас");
+    expect(departmentLine(store, DEPTS, null, none).rest).toBe("Без руководителя · нет открытых задач");
   });
 
   it("is red only while something there is late", () => {
@@ -123,8 +166,25 @@ describe("a department's line", () => {
 
 describe("the departments' tasks, a group each", () => {
   it("stands in the order of the structure, a department before the ones under it", () => {
-    const groups = departmentGroups([task("s1", "store"), task("w1", "whole"), task("p1", "sales"), task("me", null)], DEPTS);
+    const groups = departmentGroups([task("s1", "store"), task("w1", "whole"), task("p1", "sales")], DEPTS);
     expect(groups.map((g) => g.key)).toEqual([departmentKey("sales"), departmentKey("whole"), departmentKey("store")]);
+  });
+
+  it("puts the director's task in its holder's department, a holder of no department in «Без отдела» last (D-241)", () => {
+    const groups = departmentGroups([task("me", null, { assignee_id: "sec" }), task("own", null, { assignee_id: "aigul" }), task("p1", "sales")], DEPTS, { placeOf });
+    expect(groups.map((g) => [g.key, g.tasks.map((t) => t.id)])).toEqual([
+      [departmentKey("sales"), ["p1"]],
+      [departmentKey("whole"), ["own"]],
+      [OUTSIDE_KEY, ["me"]],
+    ]);
+    expect(groups.at(-1)).toMatchObject({ outside: true, department: null });
+  });
+
+  it("stands the director's order a head passed down once — as the order, not its subtask too (D-241)", () => {
+    const order = task("order", null, { assignee_id: "erlan" });
+    const sub = task("sub", "sales", { assignee_id: "bekzat", delegated_from: "order" });
+    const groups = departmentGroups([order, sub, task("p1", "sales")], DEPTS, { placeOf });
+    expect(groups.map((g) => [g.key, g.tasks.map((t) => t.id).sort()])).toEqual([[departmentKey("sales"), ["order", "p1"]]]);
   });
 
   it("keeps a task of a department the list does not know yet in a group of its own at the end", () => {
@@ -154,6 +214,9 @@ describe("who issued", () => {
     expect(issuerWord({ author_id: "boss", author: { full_name: "Ерлан Директоров" } }, "boss")).toBe("Вы");
     expect(issuerWord({ author_id: "marat", author: { full_name: "Марат Оспанов" } }, "boss")).toBe("Марат");
     expect(issuerWord({ author_id: "x", author: null }, "boss")).toBe("—");
+    // among the departments' work his own task says so quietly (D-241)
+    expect(issuerWord({ author_id: "boss", author: { full_name: "Ерлан Директоров" } }, "boss", { mark: true })).toBe("от вас");
+    expect(issuerWord({ author_id: "marat", author: { full_name: "Марат Оспанов" } }, "boss", { mark: true })).toBe("Марат");
     expect(handWords({ author: { full_name: "Марат Оспанов" }, assignee: { full_name: "Ерлан Беков" } })).toBe("Марат → Ерлан");
   });
 });

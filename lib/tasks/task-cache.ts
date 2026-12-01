@@ -1,10 +1,11 @@
 "use client";
 
-import type { QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import type { BoardTask } from "@/lib/pulse/board";
 
 import { doerBelow } from "./department";
+import { boundOwner, deadlineCeiling, type BoundOwner } from "./parent-deadline";
 import { taskKeys, type TaskRow, type TaskWithPeople } from "./query-core";
 
 /* -------------------------------------------------------------------------- */
@@ -57,6 +58,22 @@ export function cachedDoer(queryClient: QueryClient, taskId: string): TaskWithPe
     if (Array.isArray(data)) for (const task of data as TaskWithPeople[]) if (task?.delegated_from) rows.push(task);
   }
   return doerBelow(rows, taskId);
+}
+
+/**
+ * The latest a subtask may be due — its order's date as the phone's caches hold the order (D-242);
+ * null — not a subtask, an order with no date, or the order not on the phone (the server then says it).
+ */
+export function useDeadlineCeiling(task: { delegated_from?: string | null }): { at: string; owner: BoundOwner } | null {
+  const queryClient = useQueryClient();
+  return task.delegated_from ? cachedBound(queryClient, task) : null;
+}
+
+/** The same outside a component: the order's date and whose the order is (D-242); null — no bound known. */
+export function cachedBound(queryClient: QueryClient, task: { delegated_from?: string | null }): { at: string; owner: BoundOwner } | null {
+  const parent = task.delegated_from ? cachedTask(queryClient, task.delegated_from) : undefined;
+  const at = deadlineCeiling(task, parent);
+  return at ? { at, owner: boundOwner(parent) } : null;
 }
 
 export function snapshotTasks(queryClient: QueryClient) {

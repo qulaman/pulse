@@ -18,7 +18,8 @@ import { When } from "@/components/desk/ui/When";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { useEmployeeControls } from "@/components/tasks/list/useEmployeeControls";
 import { Button } from "@/components/ui/Button";
-import { firstHeadTab, headPartFor, headReasons, headTabOf, ownMainMove, ownSections, OWN_TAB_LABEL, OWN_TABS, parseOwnTab, suggestionFit } from "@/lib/desk/head";
+import { apartFromDirector, firstHeadTab, headPartFor, headReasons, headTabOf, ownMainMove, ownSections, OWN_TAB_LABEL, OWN_TABS, parseOwnTab, suggestionFit } from "@/lib/desk/head";
+import { deadlineCap, grantBlocked } from "@/lib/desk/deadline-cap";
 import { rowKeys, rowMoves, tableSections, groupOf, loadStateOf, type Move } from "@/lib/desk/tasks";
 import { isPlainKey } from "@/lib/desk/keys";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
@@ -128,6 +129,8 @@ export function HeadTasksView({
   const lane = useMemo(() => (rows ? departmentLane(rows, who, reach, tree) : null), [rows, who, reach, tree]);
   // the head's own orders delegated: who does each (D-223) — the subtasks are his department's work
   const delegates = useMemo(() => delegatesByParent(rows ?? NO_ROWS), [rows]);
+  // a subtask's parent is his own order or a group's task in the lane: its deadline caps the subtask's (D-242)
+  const parents = useMemo(() => new Map<string, TaskWithPeople>([...(rows ?? NO_ROWS), ...own].map((task) => [task.id, task])), [rows, own]);
 
   const chosen = headViewOf(params.get("view"));
   // the first look is decided once the department's work is read, and kept (the phone's rule)
@@ -210,7 +213,7 @@ export function HeadTasksView({
           <LoadFailure what="задачи отдела" offline={false} busy={false} onRetry={onRowsRetry} />
         ) : lane ? (
           // mounted once the work is read: its first tab is decided on what waits (`firstHeadTab`)
-          <HeadDepartment me={me} lane={lane} rows={rows ?? NO_ROWS} reach={reach} tree={tree} branch={branch} actions={actions} now={now} openAnywhere={openTask} />
+          <HeadDepartment me={me} lane={lane} rows={rows ?? NO_ROWS} reach={reach} tree={tree} branch={branch} actions={actions} now={now} openAnywhere={openTask} parents={parents} />
         ) : (
           <p className="px-1 py-6 text-[14px] leading-5 text-muted" data-testid="desk-head-department-loading">
             Загружаю задачи отдела…
@@ -468,6 +471,7 @@ function HeadDepartment({
   actions,
   now,
   openAnywhere,
+  parents,
 }: {
   me: Me;
   lane: { all: BoardTask[]; quiet: ReadonlySet<string> } | null;
@@ -480,6 +484,8 @@ function HeadDepartment({
   now: Date;
   /** a task named from the panel (the head's own order over a subtask): «Мои дела» when it is his */
   openAnywhere: (id: string) => void;
+  /** every task this screen holds by id — his own orders and the lane — the parents of the subtasks among them */
+  parents: ReadonlyMap<string, Pick<TaskWithPeople, "deadline" | "department_id">>;
 }) {
   const params = useDeskParams();
   const panel = useDeskPanel();
@@ -517,7 +523,11 @@ function HeadDepartment({
   const tab: DirectorTab = asked === "yours" || asked === "working" || asked === "closed" ? asked : firstTab;
   const group = groupOf(tab, params.get("group"));
   const shown = piles[tab];
-  const sections = useMemo(() => tableSections(tab, group, shown, reasons, now), [tab, group, shown, reasons, now]);
+  // the director's orders to his people (seen, not run) stand apart at the end: «От директора» (D-241)
+  const sections = useMemo(() => {
+    const built = tableSections(tab, group, shown, reasons, now);
+    return tab === "closed" ? built : apartFromDirector(built, quiet);
+  }, [tab, group, shown, reasons, now, quiet]);
   const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
 
   const openTask = useCallback((id: string) => writeParams({ id }, { type: "desk-pick" }), []);
@@ -527,7 +537,10 @@ function HeadDepartment({
   const [editFor, setEditFor] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const limits = useMemo(() => ({ hide: NO_LIMIT_ACTIONS, people: branch, readOnly: (task: TaskWithPeople) => quiet.has(task.id) }), [branch, quiet]);
+  // a subtask's deadline stays under its parent's (D-242): the parent is his own order or a group's task in the lane
+  const capOf = (task: TaskWithPeople) => deadlineCap(task, task.delegated_from ? parents.get(task.delegated_from) : null, now);
   const acts = useRowActs({
+    capOf,
     actions,
     mark: flow.mark,
     tasks: all,
@@ -555,7 +568,10 @@ function HeadDepartment({
     const row = byId.get(task.id);
     // the colleague a refusal suggests is one press only inside his branch (B-17): else the press asks whom
     const { inside, outside } = suggestionFit(row?.suggestion, branch);
-    return rowMoves(task, reasons.get(task.id) ?? null, { request: row?.time_request, suggestion: inside ?? (outside ? { ...outside, outside: true } : null), nudgedAt: row?.nudged_at }, now);
+    // a subtask asking past its parent's deadline: «Другой срок» instead of «Да» (D-242)
+    const cap = capOf(task);
+    const capWords = grantBlocked(row?.time_request, cap) ? (cap?.words ?? null) : null;
+    return rowMoves(task, reasons.get(task.id) ?? null, { request: row?.time_request, suggestion: inside ?? (outside ? { ...outside, outside: true } : null), nudgedAt: row?.nudged_at, capWords }, now);
   };
   const keysOf = (task: TaskWithPeople) => (quiet.has(task.id) ? [] : rowKeys(task, { request: Boolean(byId.get(task.id)?.time_request) }));
   const menuOf = (task: TaskWithPeople): MenuItem[] => acts.menu(task, { onOpenRow: () => openTask(task.id) });

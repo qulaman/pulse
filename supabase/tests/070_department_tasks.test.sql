@@ -266,9 +266,9 @@ select ok(
   'the helpers are internal'
 );
 select ok(
-  has_function_privilege('authenticated', 'delegate_task(uuid, uuid, text, uuid)', 'execute')
-  and not has_function_privilege('anon', 'delegate_task(uuid, uuid, text, uuid)', 'execute'),
-  'delegate_task is for a signed-in person'
+  has_function_privilege('authenticated', 'delegate_task(uuid, uuid, text, uuid, timestamptz)', 'execute')
+  and not has_function_privilege('anon', 'delegate_task(uuid, uuid, text, uuid, timestamptz)', 'execute'),
+  'delegate_task is for a signed-in person (its deadline argument, 20261203100000)'
 );
 
 -- ---------------------------------------------------------------------------
@@ -1457,10 +1457,10 @@ select is(
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"07000000-0000-0000-0000-0000000000a2","role":"authenticated"}';
 select lives_ok(
-  $$ insert into tasks (id, company_id, author_id, assignee_id, title, delegated_from, status, scheduled_send_at)
+  $$ insert into tasks (id, company_id, author_id, assignee_id, title, delegated_from, status, scheduled_send_at, deadline)
      values ('07000000-0000-0000-0000-000000000143', '07000000-0000-0000-0000-000000000a00',
              '07000000-0000-0000-0000-0000000000a2', '07000000-0000-0000-0000-0000000000a7', 'Передать на утро',
-             '07000000-0000-0000-0000-000000000142', 'scheduled', now() + interval '1 day') $$,
+             '07000000-0000-0000-0000-000000000142', 'scheduled', now() + interval '1 day', now() + interval '3 day') $$,
   'the manager passes the director''s task down to be sent in the morning'
 );
 set local request.jwt.claims = '{"sub":"07000000-0000-0000-0000-0000000000a1","role":"authenticated"}';

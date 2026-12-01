@@ -22,6 +22,8 @@ import {
   ownsNoise,
   runsTask,
   waitsForHead,
+  workByDepartment,
+  workDepartmentOf,
   type Reach,
 } from "./department";
 
@@ -443,5 +445,46 @@ describe("a head away — on vacation or sick leave — is stood in for (D-236)"
     expect(deciderOf("opt", tree, awayDina)).toBe("marat");
     expect(deciderOf("opt", tree, [at("marat"), at("dina")])).toBe("dina");
     expect(deciderOf("sales", tree, [at("marat", "vacation")])).toBeNull();
+  });
+});
+
+describe("a department's work is the work of its people (D-241)", () => {
+  // «Филиал» (Ербол) with Бекзат; «Опт» inside «Продажи»; Тимур of no department
+  const places = new Map<string, string | null>([
+    ["bekzat", "filial"],
+    ["erbol", "filial"],
+    ["aigul", "opt"],
+    ["timur", null],
+  ]);
+  const placeOf = (id: string) => places.get(id);
+  const task = (id: string, department_id: string | null, assignee_id: string, delegated_from: string | null = null) => ({ id, department_id, assignee_id, delegated_from });
+
+  it("the director's task to a person of a department stands in that department; a department's task in its own", () => {
+    expect(workDepartmentOf(task("t", null, "bekzat"), placeOf)).toBe("filial");
+    expect(workDepartmentOf(task("t", "sales", "aigul"), placeOf)).toBe("sales");
+    expect(workDepartmentOf(task("t", null, "timur"), placeOf)).toBeNull();
+    expect(workDepartmentOf(task("t", null, "unknown"), placeOf)).toBeNull();
+  });
+
+  it("one row a work: the subtask of the director's own task stands nowhere, its task does", () => {
+    const rows = [
+      task("own", null, "bekzat"),
+      task("given-to-head", null, "erbol"),
+      task("sub", "filial", "bekzat", "given-to-head"),
+      task("dept", "filial", "bekzat"),
+      task("dept-sub", "opt", "aigul", "dept"),
+      task("free", null, "timur"),
+    ];
+    const work = workByDepartment(rows, placeOf);
+    expect(work.get("filial")?.map((row) => row.id)).toEqual(["own", "given-to-head", "dept"]);
+    expect(work.get("opt")?.map((row) => row.id)).toEqual(["dept-sub"]);
+    expect(work.get(null)?.map((row) => row.id)).toEqual(["free"]);
+  });
+
+  it("the chain read elsewhere: a lookup says whose the subtask is", () => {
+    const sub = task("sub", "filial", "bekzat", "p");
+    expect(workByDepartment([sub], placeOf, (id) => (id === "p" ? { department_id: null, delegated_from: null } : undefined)).size).toBe(0);
+    // the task above not known: the row stays shown
+    expect(workByDepartment([sub], placeOf).get("filial")).toEqual([sub]);
   });
 });

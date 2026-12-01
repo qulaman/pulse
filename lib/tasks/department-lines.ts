@@ -40,6 +40,46 @@ export function figuresWords(figures: Figures | undefined): string {
   return parts.length > 0 ? parts.join(" · ") : "нет открытых задач";
 }
 
+/**
+ * The director's own tasks the people of a department have (D-241): open, in work (taken, redone),
+ * not taken yet, and handed back to him (handed in, refused). He runs them, so they colour nothing
+ * here: a late one is in work, red only in his own list above.
+ */
+export type LaneFigures = { open: number; in_work: number; untaken: number; back: number };
+
+const LANE_IN_WORK = new Set(["accepted", "in_progress", "rework"]);
+
+/** The figures of the director's open tasks given to a department's people (`scheduled` waits for the morning: not open yet). */
+export function laneFigures(tasks: readonly { status: string }[]): LaneFigures {
+  const figures: LaneFigures = { open: 0, in_work: 0, untaken: 0, back: 0 };
+  for (const task of tasks) {
+    if (task.status === "done" || task.status === "revoked" || task.status === "scheduled") continue;
+    figures.open += 1;
+    if (LANE_IN_WORK.has(task.status)) figures.in_work += 1;
+    else if (task.status === "sent") figures.untaken += 1;
+    else figures.back += 1;
+  }
+  return figures;
+}
+
+/**
+ * A department's line with the director's own tasks to its people (D-241), so the line never says
+ * «нет открытых задач» over work there is: only his — «1 в работе · от вас», «2 в работе · 1 не
+ * принята · от вас»; both — the department's words and «ещё 2 от вас». His tasks add no red and no
+ * «просрочена»: what is late of his is red in his own list above, and the line's alarm stays with the
+ * work its head runs (D-224).
+ */
+export function workWords(own: Figures | undefined, lane: LaneFigures | undefined): string {
+  if (!lane || lane.open === 0) return figuresWords(own);
+  if (own && own.open > 0) return `${figuresWords(own)} · ещё ${lane.open} от вас`;
+  const parts = [
+    lane.in_work > 0 ? `${lane.in_work} в работе` : null,
+    lane.untaken > 0 ? `${lane.untaken} ${pluralRu(lane.untaken, ["не принята", "не приняты", "не принято"])}` : null,
+    lane.back > 0 ? `${lane.back} ${pluralRu(lane.back, ["ждёт вас", "ждут вас", "ждут вас"])}` : null,
+  ].filter(Boolean);
+  return `${parts.join(" · ")} · от вас`;
+}
+
 /* -------------------------------------------------------------------------- */
 /* The one line that reaches the director unasked                              */
 /* -------------------------------------------------------------------------- */
@@ -92,12 +132,15 @@ type Named = { id: string; full_name: string };
 /**
  * Every department of the company as a row: the ones with work late past the threshold first,
  * then the rest in the order of the structure («Продажи», «Продажи › Опт», «Склад»). `people` —
- * the roster, for the heads' names; `overview` absent — the figures are not read yet.
+ * the roster, for the heads' names; `overview` absent — the figures are not read yet. `lane` — the
+ * director's own open tasks to each department's people, by department (D-241, `laneFigures`): the
+ * line counts them too, quietly (`workWords`).
  */
 export function departmentLines(
   departments: readonly Department[],
   overview: readonly DepartmentOverview[] | undefined,
   people: readonly Named[] = [],
+  lane?: ReadonlyMap<string, LaneFigures>,
 ): DepartmentLine[] {
   const counts = new Map((overview ?? []).map((row) => [row.department_id, row]));
   const byId = new Map(people.map((person) => [person.id, person]));
@@ -109,8 +152,8 @@ export function departmentLines(
       name: departmentPath(department, departments),
       head: department.head_id && !head ? "" : headWord(head),
       vacant: !department.head_id,
-      figures: overview ? figuresWords(row ?? { open: 0, in_work: 0, waiting: 0, overdue: 0 }) : "",
-      open: row?.open ?? 0,
+      figures: overview ? workWords(row ?? { open: 0, in_work: 0, waiting: 0, overdue: 0 }, lane?.get(department.id)) : "",
+      open: (row?.open ?? 0) + (lane?.get(department.id)?.open ?? 0),
       stale: row?.stale ?? 0,
     };
   });

@@ -9,6 +9,7 @@ import { Kbd } from "@/components/desk/ui/Kbd";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
+import { beyondCap } from "@/lib/desk/deadline-cap";
 import { delegateWords, takeOverWords } from "@/lib/desk/departments";
 import { shortName } from "@/lib/people/names";
 import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
@@ -136,7 +137,12 @@ export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved:
   );
   // a person picked before the work was handed in is not sent once it is (canChangePerson)
   const plan = withoutMove(planOf(task, draft), task);
-  const problem = problemOf(task, draft, new Date());
+  // a subtask's new deadline stays under its parent's (D-242): later, or none at all, is not saved — said at the field
+  const capped = (next: EditDraft) => {
+    const changed = withoutMove(planOf(task, next), task).deadline;
+    return changed !== undefined && beyondCap(changed.iso ?? null, desk.cap) && desk.cap ? { field: "deadline" as const, text: desk.cap.words } : null;
+  };
+  const problem = problemOf(task, draft, new Date()) ?? capped(draft);
   const movable = canChangePerson(task.status);
   const moving = Boolean(plan.assignee) && task.status !== "scheduled";
   const holder = plan.assignee?.id ?? task.assignee_id;
@@ -204,7 +210,7 @@ export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved:
   }, []);
 
   const save = () => {
-    if (!open || !plan.changed || problemOf(task, draft, new Date())) return;
+    if (!open || !plan.changed || problemOf(task, draft, new Date()) || capped(draft)) return;
     const who = shortName(task.assignee?.full_name);
     desk.acts.actions.edit({
       taskId: task.id,
@@ -309,6 +315,11 @@ export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved:
           {problem?.field === "deadline" ? (
             <p className="tasks-edit-problem" data-testid="desk-edit-problem">
               {problem.text}
+            </p>
+          ) : desk.cap ? (
+            // a subtask: how late its deadline may go, said before anybody tries (D-242)
+            <p className="mt-1 text-[12px] leading-4 text-muted" data-testid="desk-edit-cap">
+              {desk.cap.words}
             </p>
           ) : null}
         </div>

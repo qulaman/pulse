@@ -4,7 +4,7 @@
 
 Зачем он нужен. Схема базы — результат всех миграций по порядку. Функция при каждой правке записывается целиком заново, поэтому одно имя встречается в нескольких файлах, а действует только последнее определение. Указатель говорит, где оно лежит. Перед правкой функции открой файл из столбца «Действует» и копируй тело оттуда, а не из первого найденного поиском.
 
-Миграций — 108, строк — 41001. Функций — 257, их определений — 496; устаревших тел — 20470 строк (50 % текста миграций).
+Миграций — 109, строк — 41772. Функций — 257, их определений — 501; устаревших тел — 21049 строк (50 % текста миграций).
 
 ## Функции
 
@@ -43,7 +43,7 @@
 | `daily_report_workday` | `20261124172000_daily_report_period_speed.sql:32` | 3 |
 | `daily_reports_due_missed` | `20261103120000_daily_report_soft_start.sql:458` | 2 |
 | `deadline_reminders_due` | `20260926120000_task_lifecycle.sql:885` | 1 |
-| `delegate_task` | `20261130120000_closures.sql:597` | 3 |
+| `delegate_task` | `20261203100000_department_people_work.sql:148` | 4 |
 | `delete_department` | `20261130100000_head_rights.sql:1071` | 3 |
 | `delete_event` | `20260923200000_calendar_edit_delete.sql:191` | 1 |
 | `delete_task` | `20261201100000_task_pairs.sql:754` | 2 |
@@ -52,7 +52,7 @@
 | `departments_head_left` | `20261130100000_head_rights.sql:1160` | 1 |
 | `departments_history_up` | `20261201100000_task_pairs.sql:727` | 1 |
 | `departments_overdue_days` | `20261129120000_department_alerts.sql:533` | 1 |
-| `departments_overview` | `20261201110000_department_numbers.sql:98` | 2 |
+| `departments_overview` | `20261203100000_department_people_work.sql:47` | 3 |
 | `departments_stale_before` | `20261129120000_department_alerts.sql:548` | 1 |
 | `departments_stale_line` | `20261201110000_department_numbers.sql:57` | 2 |
 | `director_busy` | `20261104121000_director_busy.sql:13` | 1 |
@@ -219,11 +219,11 @@
 | `task_status_message` | `20260907120100_tasks_and_messages.sql:125` | 1 |
 | `task_streak_of` | `20261201110000_department_numbers.sql:372` | 3 |
 | `tasks_board_touch_tv` | `20261021150000_board_live_week.sql:253` | 1 |
-| `tasks_department_stamp` | `20261201100000_task_pairs.sql:191` | 3 |
-| `tasks_field_guard` | `20261202100000_acting_head.sql:104` | 9 |
+| `tasks_department_stamp` | `20261203100000_department_people_work.sql:286` | 4 |
+| `tasks_field_guard` | `20261203100000_department_people_work.sql:400` | 10 |
 | `tasks_late_fine` | `20261202110000_doer_points.sql:241` | 1 |
 | `tasks_points` | `20261202110000_doer_points.sql:273` | 5 |
-| `tasks_subtasks_follow` | `20261129110000_department_tasks.sql:1960` | 1 |
+| `tasks_subtasks_follow` | `20261203100000_department_people_work.sql:568` | 2 |
 | `team_channel_alerts_due` | `20260924160000_push_followups.sql:124` | 1 |
 | `team_daily_report_day` | `20261202120000_head_reports.sql:76` | 5 |
 | `team_daily_report_period` | `20261202120000_head_reports.sql:204` | 7 |

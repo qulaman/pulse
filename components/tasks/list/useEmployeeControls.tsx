@@ -6,8 +6,11 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useFlightTarget } from "@/components/feed/FlightTarget";
 import { PeoplePicker } from "@/components/people/PeoplePicker";
 import { AskSheet, CantSheet, ReportSheet } from "@/components/tasks/TaskSheets";
+import { Icon } from "@/components/tasks/icons";
+import { DateTimeField } from "@/components/ui/datetime/DateTimeField";
 import { SHEET_CLOSE_MS } from "@/components/ui/Sheet";
 import { toast } from "@/components/ui/Toast";
+import { humanAqtobe } from "@/lib/ai/time";
 import { haptic } from "@/lib/haptics";
 import { shortName } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
@@ -16,6 +19,8 @@ import type { BoardTask } from "@/lib/pulse/board";
 import { delegateNoteOf, lastReworkWords } from "@/lib/tasks/head-view";
 import { bossText } from "@/lib/tasks/issued";
 import { NOT_MINE, requestToast } from "@/lib/tasks/lifecycle";
+import { sameInstant } from "@/lib/tasks/deadline-choices";
+import { boundOwner, ceilingWords, type BoundOwner } from "@/lib/tasks/parent-deadline";
 import { showHandedIn, type TaskActions } from "@/lib/tasks/mutations";
 import { taskKeys, type Me, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
 import { TEXT } from "@/lib/tasks/status-text";
@@ -70,6 +75,8 @@ export function useEmployeeControls({
   const [sheet, setSheet] = useState<SheetState>(null);
   // the head's word to the person a task is delegated or passed to, kept while the picker is up
   const [handNote, setHandNote] = useState("");
+  // «Делегировать»: an earlier date than the order's (D-242); null — the subtask is due when the order is
+  const [handDue, setHandDue] = useState<string | null>(null);
   // «Передать» offers the whole team but the reader: the director and the screen are not in it (D-226)
   const roster = useRoster();
   const notTeam = useMemo(
@@ -136,6 +143,7 @@ export function useEmployeeControls({
     if (action === "delegate" || action === "pass") {
       // a task back from the director for rework: his words go down with it, the head may clear them (D-223)
       setHandNote(action === "delegate" ? delegateNoteOf(task, reworkWordsOf(task)) : "");
+      setHandDue(null);
       open({ name: action, taskId: task.id });
       return;
     }
@@ -165,10 +173,21 @@ export function useEmployeeControls({
           hint="Задача останется на вас, человек получит её с вашими словами и голосом"
           onlyIds={branch}
           hideIds={[sheetTask.assignee_id]}
-          footer={<NoteField value={handNote} onChange={setHandNote} label="Слова тому, кому делегируете" testId="delegate-note" />}
+          footer={
+            <>
+              <NoteField value={handNote} onChange={setHandNote} label="Слова тому, кому делегируете" testId="delegate-note" />
+              <DueField orderIso={sheetTask.deadline} owner={boundOwner(sheetTask)} value={handDue} onChange={setHandDue} />
+            </>
+          }
           onPick={(person) => {
             haptic(12);
-            actions.delegate?.({ taskId: sheetTask.id, assigneeId: person.id, assigneeName: person.full_name, note: handNote.trim() || undefined });
+            // the date field keeps only a date within the order's (D-242, `DueField`), so a tap on a name
+            // always delegates — the picker closes on it and nothing typed is lost. The order's own date is not
+            // sent: the subtask takes it anyway, and a database without the rule answers as before; a date
+            // gone by while the sheet stood open falls back to the order's
+            const due = handDue && !sameInstant(handDue, sheetTask.deadline) && Date.parse(handDue) > Date.now() ? handDue : undefined;
+            actions.delegate?.({ taskId: sheetTask.id, assigneeId: person.id, assigneeName: person.full_name, note: handNote.trim() || undefined, deadlineIso: due });
+            setHandDue(null);
             setHandNote("");
           }}
         />
@@ -277,6 +296,80 @@ export function useEmployeeControls({
   );
 
   return { press, sheets, canPass };
+}
+
+/**
+ * The subtask's date in «Делегировать» (D-242): the order's own by default — no tap on the main path;
+ * «Раньше…» opens a date and time, never later than the order's, the bound said under it. An order with
+ * no date: «Без срока», and «Назначить…» gives one.
+ */
+function DueField({ orderIso, owner, value, onChange }: { orderIso: string | null; owner: BoundOwner; value: string | null; onChange: (iso: string | null) => void }) {
+  const [now] = useState(() => new Date());
+  const [open, setOpen] = useState(false);
+  // what the field shows; the subtask's date (`value`) is only ever one that may go: a later date is cut
+  // to the order's (said so), a gone one is not taken (said so) — a tap on a name then never fails
+  const [draft, setDraft] = useState<string | null>(value);
+  const [note, setNote] = useState<string | null>(null);
+  const pick = (iso: string | null) => {
+    const problem = iso ? dueProblem(iso, orderIso, now, owner) : null;
+    if (!iso || !problem) {
+      setDraft(iso);
+      setNote(null);
+      onChange(iso);
+    } else if (Date.parse(iso) <= now.getTime()) {
+      setDraft(iso);
+      setNote(problem);
+      onChange(null);
+    } else {
+      // past the order's date: the order's own, said why
+      setDraft(orderIso);
+      setNote(problem);
+      onChange(null);
+    }
+  };
+  const whose = owner === "head" ? "руководителя" : "директора";
+  const shown = value ?? orderIso;
+  return (
+    <div className="mt-2" data-testid="delegate-due">
+      <div className="flex min-h-[40px] items-center gap-2 px-1 text-[14px] leading-[19px]">
+        <Icon name="clock" size={14} />
+        <span className="min-w-0 flex-1 text-muted">
+          {shown ? (
+            <>
+              Срок: <span className="nums text-text">{humanAqtobe(new Date(shown), now)}</span>
+              {value ? null : orderIso ? ` — как у ${whose}` : null}
+            </>
+          ) : (
+            "Без срока"
+          )}
+        </span>
+        {open || value ? (
+          <button type="button" className="font-semibold text-accent" onClick={() => (onChange(null), setDraft(null), setNote(null), setOpen(false))} data-testid="delegate-due-reset">
+            {orderIso ? `Как у ${whose}` : "Без срока"}
+          </button>
+        ) : (
+          <button type="button" className="font-semibold text-accent" onClick={() => setOpen(true)} data-testid="delegate-due-open">
+            {orderIso ? "Раньше…" : "Назначить…"}
+          </button>
+        )}
+      </div>
+      {open ? (
+        <div className="mt-1">
+          <DateTimeField value={draft} onChange={pick} now={now} />
+          <p className={`mt-1 px-1 text-[13px] leading-4 ${note ? "text-warn" : "text-muted"}`} data-testid="delegate-due-bound">
+            {note ?? (orderIso ? ceilingWords(orderIso, now, owner) : "Можно без срока")}
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Why a date the head picked cannot go (D-242), or null: gone already, or past the order's date. */
+function dueProblem(iso: string, orderIso: string | null, now: Date, owner: BoundOwner): string | null {
+  if (Date.parse(iso) <= now.getTime()) return "Это время уже прошло — выберите позже";
+  if (orderIso && Date.parse(iso) > Date.parse(orderIso)) return ceilingWords(orderIso, now, owner);
+  return null;
 }
 
 /** The word that rides with a hand-on — the subtask's or the new task's first line, and its push. */

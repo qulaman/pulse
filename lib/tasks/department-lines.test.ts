@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Department } from "@/lib/people/org";
 
-import { departmentLines, figuresWords, headWord, lineText, overdueDaysOf, staleLine } from "./department-lines";
+import { departmentLines, figuresWords, headWord, laneFigures, lineText, overdueDaysOf, staleLine, workWords } from "./department-lines";
 
 describe("figuresWords", () => {
   it("says a department's figures in the order: в работе · не приняты · ждут решения · просрочены", () => {
@@ -75,6 +75,9 @@ const row = (department_id: string, figures: Partial<{ open: number; in_work: nu
   waiting: 0,
   overdue: 0,
   stale: 0,
+  direct_open: 0,
+  direct_in_work: 0,
+  direct_waiting: 0,
   ...figures,
 });
 
@@ -118,5 +121,33 @@ describe("departmentLines", () => {
     const sales = departmentLines(departments, [], []).find((l) => l.id === "sales")!;
     expect(sales.head).toBe("");
     expect(sales.vacant).toBe(false);
+  });
+});
+
+describe("a department's line counts the director's own tasks to its people (D-241)", () => {
+  const lane = (statuses: string[]) => laneFigures(statuses.map((status) => ({ status })));
+
+  it("the owner's case: no task of the head, one of the director's in work — «1 в работе · от вас»", () => {
+    expect(workWords({ open: 0, in_work: 0, waiting: 0, overdue: 0 }, lane(["accepted"]))).toBe("1 в работе · от вас");
+    expect(workWords({ open: 0, in_work: 0, waiting: 0, overdue: 0 }, lane(["accepted", "accepted", "sent", "pending_review"]))).toBe(
+      "2 в работе · 1 не принята · 1 ждёт вас · от вас",
+    );
+  });
+
+  it("with the department's own work: its words, then «ещё N от вас», no red of the director's", () => {
+    expect(workWords({ open: 3, in_work: 2, waiting: 0, overdue: 1 }, lane(["accepted", "rework"]))).toBe("2 в работе · 1 не принята · 1 просрочена · ещё 2 от вас");
+  });
+
+  it("closed and held for the morning are not open; nothing of his — the line as it was", () => {
+    expect(lane(["done", "revoked", "scheduled"])).toEqual({ open: 0, in_work: 0, untaken: 0, back: 0 });
+    expect(workWords({ open: 0, in_work: 0, waiting: 0, overdue: 0 }, lane(["done"]))).toBe("нет открытых задач");
+    expect(workWords({ open: 0, in_work: 0, waiting: 0, overdue: 0 }, undefined)).toBe("нет открытых задач");
+  });
+
+  it("the row of the department says it, and counts it open", () => {
+    const filial = dept("filial", "Филиал на Казангапа", "erbol");
+    const lines = departmentLines([filial], [], [{ id: "erbol", full_name: "Ербол Нуров" }], new Map([["filial", lane(["accepted"])]]));
+    expect(lineText(lines[0]!)).toBe("Филиал на Казангапа · Ербол · 1 в работе · от вас");
+    expect(lines[0]!.open).toBe(1);
   });
 });

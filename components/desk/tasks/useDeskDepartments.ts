@@ -8,7 +8,7 @@ import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople, type Person } from "@/lib/people/queries";
 import type { Department } from "@/lib/people/org";
 import type { BoardTask } from "@/lib/pulse/board";
-import { awaitsDirector } from "@/lib/tasks/department";
+import { awaitsDirector, type PlaceOf } from "@/lib/tasks/department";
 import { useDepartmentsOverview, type DepartmentOverview } from "@/lib/tasks/department-queries";
 import { useOwnBoard, type Me } from "@/lib/tasks/queries";
 
@@ -18,13 +18,15 @@ export type DeskDepartments = {
   /** the company's departments; empty — the company has none, or they did not load: the desk is as it was */
   list: readonly Department[];
   has: boolean;
-  /** the list has answered (or will not: an error, no network): a screen may be drawn whole, with or without its lanes */
+  /** the list — and with departments, the roster — has answered (or will not: an error, no network): a screen may be drawn whole, with or without its lanes */
   settled: boolean;
   byId: ReadonlyMap<string, Department>;
   /** how each department stands (`departments_overview`), by its id */
   figures: ReadonlyMap<string, DepartmentOverview>;
   overview: readonly DepartmentOverview[] | undefined;
   headOf: (department: Department | null | undefined) => Person | null;
+  /** Where a person works now (D-241): the department's id, null — none, undefined — not known (the roster not read). */
+  placeOf: PlaceOf;
   /** «В отделах: 2 просрочены больше 2 дней», or null (CONTRACT §0.5) */
   stale: string | null;
 };
@@ -42,7 +44,9 @@ export function useDeskDepartments(enabled = true): DeskDepartments {
   const people = usePeople(enabled && has);
   const settings = useCompanySettings();
   const days = overdueDaysOf(settings.data);
-  const settled = !enabled || departments.data !== undefined || departments.isError || departments.fetchStatus === "paused";
+  const answered = (query: { data: unknown; isError: boolean; fetchStatus: string }) => query.data !== undefined || query.isError || query.fetchStatus === "paused";
+  // with departments, the roster too: where each person works puts the director's own tasks in their departments (D-241)
+  const settled = !enabled || (answered(departments) && (!has || answered(people)));
   return useMemo(() => {
     const byId = new Map(list.map((department) => [department.id, department]));
     const figures = new Map((overview.data ?? []).map((row) => [row.department_id, row]));
@@ -55,6 +59,7 @@ export function useDeskDepartments(enabled = true): DeskDepartments {
       figures,
       overview: overview.data,
       headOf: (department) => (department?.head_id ? (personById.get(department.head_id) ?? null) : null),
+      placeOf: (id) => personById.get(id)?.department_id,
       stale: has ? staleLine(overview.data, days) : null,
     };
   }, [list, has, settled, overview.data, people.data, days]);

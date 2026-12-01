@@ -216,6 +216,16 @@ export function directorBylineParts(
   return giver ? { before: `${giver} →`, holder, after: null } : null;
 }
 
+/**
+ * The people of a card with a quiet word after them — «Бекзат · от вас», «Ербол · делает Бекзат · от
+ * вас»: the director's own task standing in a department's list (D-241). No word — the parts as given.
+ */
+export function withTail(parts: BylineParts | null, task: BylineTask, tail: string | null | undefined): BylineParts | null {
+  if (!tail) return parts;
+  if (!parts) return { before: null, holder: shortName(task.assignee?.full_name) || "без исполнителя", after: `· ${tail}` };
+  return { ...parts, after: parts.after ? `${parts.after} · ${tail}` : `· ${tail}` };
+}
+
 /** The same in one line, where nothing cuts it apart (a tile, a chip). */
 export function directorByline(task: BylineTask, delegate?: Delegate | null, vacant?: string | null): string | null {
   const parts = directorBylineParts(task, delegate, vacant);

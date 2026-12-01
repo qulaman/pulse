@@ -19,7 +19,8 @@ import type { DeskAction } from "@/lib/tasks/reasons";
 import { reassignNeedsDeadline, untilWords, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
 import { approveSendsUp, outsideBranch, reissueNeedsChoice, SENT_UP } from "@/lib/tasks/head-view";
 import { bossText } from "@/lib/tasks/issued";
-import { cachedDoer, cachedTask } from "@/lib/tasks/task-cache";
+import { handoverAsksDeadline, withinCeiling } from "@/lib/tasks/parent-deadline";
+import { cachedBound, cachedDoer, cachedTask } from "@/lib/tasks/task-cache";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 
@@ -72,6 +73,7 @@ export function useDirectorControls({
   viewer = null,
   onlyIds = null,
   doerOf,
+  cardOf,
 }: {
   base: TaskActions;
   companyId: string;
@@ -98,6 +100,8 @@ export function useDirectorControls({
   onlyIds?: ReadonlySet<string> | null;
   /** Who does the work of a task passed down (its full name), as the screen knows it; absent or unknown — the phone's caches are asked. */
   doerOf?: (taskId: string) => string | null | undefined;
+  /** The card a chosen date flies into — the open copy of the task on a screen that shows it twice (D-241); absent — the task's own. */
+  cardOf?: (taskId: string) => string;
 }): {
   actions: TaskActions;
   press: (action: DeskAction, task: TaskWithPeople) => void;
@@ -110,6 +114,8 @@ export function useDirectorControls({
   const queryClient = useQueryClient();
 
   const byId = (id: string) => tasks.find((task) => task.id === id) ?? null;
+  // the latest a subtask may be due: its order's date, as the phone's caches hold the order (D-242)
+  const ceilingOf = (task: TaskWithPeople) => cachedBound(queryClient, task);
   // a task made by a repeating order carries the rule's switch in «Все действия» (D-148)
   const rules = useRecurrenceRules(tasks.some((task) => task.recurrence_rule_id));
   const updateRule = useUpdateRule();
@@ -156,6 +162,13 @@ export function useDirectorControls({
       case "grant":
       case "keep": {
         const request = requestOf(task.id);
+        // a subtask is due no later than its order (D-242): a request past it is answered with a date of
+        // the head's own, the bound said in the sheet
+        const bound = ceilingOf(task);
+        if (action === "grant" && bound && request && !withinCeiling(request.proposed, bound.at)) {
+          setSheet({ name: "extend", taskId: task.id });
+          return;
+        }
         haptic(12);
         actions.answerTime({ taskId: task.id, approve: action === "grant", proposedIso: request?.proposed ?? null });
         toast(named(action === "grant" ? "Срок согласован" : "Срок прежний", task));
@@ -181,7 +194,8 @@ export function useDirectorControls({
           return;
         }
         const person = { id: suggestion.id, full_name: suggestion.name };
-        if (reassignNeedsDeadline(task.deadline, new Date())) {
+        // a date behind asks for a new one — inside the order's frame, or none when the order is due itself (D-242)
+        if (handoverAsksDeadline(task.deadline, ceilingOf(task)?.at ?? null, new Date())) {
           setSheet({ name: "passDeadline", taskId: task.id, passTo: { person, note: "" } });
           return;
         }
@@ -295,6 +309,8 @@ export function useDirectorControls({
         onlyIds={onlyIds}
         doer={words.doer}
         why={words.why}
+        before={ceilingOf(sheetTask)}
+        flyTo={cardOf?.(sheetTask.id)}
         onNeedsDeadline={(passTo, then) => {
           const taskId = sheetTask.id;
           // the picker leaves first, «Срок для …» slides in after it

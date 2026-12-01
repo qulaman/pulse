@@ -11,6 +11,7 @@ import { Icon } from "@/components/tasks/desk/icons";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { humanAqtobe } from "@/lib/ai/time";
 import { cardColumns, cardWords, dueFigure, placeCards } from "@/lib/desk/cards";
+import { OWN_MARK } from "@/lib/desk/departments";
 import { stepSpatial, type Box, type Way } from "@/lib/desk/spatial";
 import { deliveryLine, latestLine, stageOf, underTitle, type Move } from "@/lib/desk/tasks";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
@@ -345,8 +346,9 @@ export function TaskCards({
             byReason,
           });
           const issued = issuer ? issuer(task) : null;
-          // «за Ерлана: в отпуске» (D-236) is a sentence of its own; a name is «Выдал: Марат»
-          const issuedWords = issued && issued !== "Вы" ? (issued.startsWith("за ") ? issued : `Выдал: ${issued}`) : null;
+          // «за Ерлана: в отпуске» (D-236) and «от вас» — his own among the departments' work (D-241) —
+          // are words of their own; a name is «Выдал: Марат»
+          const issuedWords = issued && issued !== "Вы" ? (issued.startsWith("за ") || issued === OWN_MARK ? issued : `Выдал: ${issued}`) : null;
           const said = [issuedWords, noteOf?.(task) ?? null, words.said].filter(Boolean).join(" · ") || null;
           const due = deadlineLabel(task, now);
           const urgent = !task.deadline && task.priority === "high";

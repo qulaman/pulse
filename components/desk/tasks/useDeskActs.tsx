@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { takeOverWords } from "@/lib/desk/departments";
+import { grantBlocked, type DeadlineCap } from "@/lib/desk/deadline-cap";
+import { handoverAsksDeadline } from "@/lib/tasks/parent-deadline";
 import { outsideWords, suggestionFit } from "@/lib/desk/head";
 import { ACT_LABEL, isDangerAction, keyOfAction, rowKeys } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
@@ -88,10 +90,16 @@ export function useDeskActs({
   afterRemove,
   reachOf,
   limits,
+  capOf,
 }: {
   base: TaskActions;
   /** every task these moves may be asked about */
   tasks: readonly TaskWithPeople[];
+  /**
+   * A subtask's cap on its deadline (D-242): the pickers offer nothing past its parent's deadline and
+   * say why; «Да» to a request past it opens the picker instead. None — the database alone refuses.
+   */
+  capOf?: (task: TaskWithPeople) => DeadlineCap | null;
   /**
    * What a move on these tasks reaches beyond the director's own — «из них задачи отделов: Продажи
    * · 2» (D-224): the «sure?» and the date for many say it before the press. None — nothing to say.
@@ -152,8 +160,9 @@ export function useDeskActs({
   };
 
   const reassignTo = (task: TaskWithPeople, person: Picked, note: string, anchor: Anchor) => {
-    // a deadline already behind (or all but gone) would reach the new person late at birth (D-128)
-    if (reassignNeedsDeadline(task.deadline, new Date())) {
+    // a deadline already behind (or all but gone) would reach the new person late at birth (D-128) —
+    // but under an order due itself no date can be chosen: the copy keeps its own, as the database lets it (D-242)
+    if (handoverAsksDeadline(task.deadline, capOf?.(task)?.latest ?? null, new Date())) {
       open({ kind: "deadline", mode: "pass", ids: [task.id], anchor, person, note });
       return;
     }
@@ -200,6 +209,12 @@ export function useDeskActs({
       case "grant":
       case "keep": {
         const request = flagsOf(task.id).request;
+        // a subtask asking past its parent's deadline (D-242): «Да» would be refused — another
+        // deadline within the cap is the answer, the picker says why
+        if (action === "grant" && grantBlocked(request, capOf?.(task))) {
+          open({ kind: "deadline", mode: "extend", ids: [task.id], anchor: anchorFor(task.id, "extend", from) });
+          return;
+        }
         actions.answerTime({ taskId: task.id, approve: action === "grant", proposedIso: request?.proposed ?? null });
         toast(named(action === "grant" ? "Срок согласован" : "Срок прежний", task));
         return;
@@ -356,6 +371,8 @@ export function useDeskActs({
             currentIso={many || ask.mode !== "extend" ? null : first.deadline}
             now={now}
             none={ask.mode === "extend"}
+            // one subtask moved or passed on stays under its parent's deadline (D-242); many — the database says it per task
+            cap={many || ask.mode === "reissue" ? null : (capOf?.(first) ?? null)}
             onPick={(iso) => {
               close();
               if (ask.mode === "pass") {

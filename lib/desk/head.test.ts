@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Reach } from "@/lib/tasks/department";
 
-import { firstHeadTab, headPartFor, headReasons, headTabOf, outsideWords, ownMainMove, ownMoves, ownSections, parseOwnTab, suggestionFit } from "./head";
+import { apartFromDirector, firstHeadTab, FROM_DIRECTOR_GROUP, headPartFor, headReasons, headTabOf, outsideWords, ownMainMove, ownMoves, ownSections, parseOwnTab, suggestionFit } from "./head";
 
 const NOW = new Date("2026-11-30T09:00:00Z");
 const HOUR = 3_600_000;
@@ -101,6 +101,33 @@ describe("the colleague a refusal suggests, in a head's hand (B-17)", () => {
   it("is nothing when the refusal suggests nobody", () => {
     expect(suggestionFit(null, branch)).toEqual({ inside: null, outside: null });
     expect(suggestionFit(undefined, null)).toEqual({ inside: null, outside: null });
+  });
+});
+
+describe("the director's orders to a head's people stand apart in «Отдел» (D-241)", () => {
+  const ours = row("ours");
+  const fromBoss = row("boss-1", { department_id: null, author_id: "boss" });
+  const fromBossLate = row("boss-2", { department_id: null, author_id: "boss", deadline: at(-3) });
+  const above = row("above", { department_id: "top", author_id: "chief" });
+  const quiet = new Set(["boss-1", "boss-2", "above"]);
+
+  it("one quiet group «От директора» at the end, out of the groups of the work he runs", () => {
+    const sections = [
+      { key: "stage-work", title: "В работе", tone: "ok" as const, tasks: [ours, fromBoss, above] },
+      { key: "stage-late", title: "Просрочено", tone: "danger" as const, tasks: [fromBossLate] },
+    ];
+    const out = apartFromDirector(sections, quiet);
+    expect(out.map((section) => [section.key, section.tasks.map((task) => task.id)])).toEqual([
+      // a department above's task stays where it stood
+      ["stage-work", ["ours", "above"]],
+      ["from-director", ["boss-2", "boss-1"]],
+    ]);
+    expect(out.at(-1)).toMatchObject({ key: FROM_DIRECTOR_GROUP, title: "От директора", tone: "muted" });
+  });
+
+  it("no director's order — the groups as they were", () => {
+    const sections = [{ key: "stage-work", title: "В работе", tone: "ok" as const, tasks: [ours] }];
+    expect(apartFromDirector(sections, quiet)).toEqual(sections);
   });
 });
 

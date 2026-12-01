@@ -274,6 +274,8 @@ export type DelegateInput = {
   assigneeName: string;
   /** the head's word to the person, in the subtask and its push */
   note?: string;
+  /** an earlier deadline than the order's (D-242); absent — the subtask is due when the order is */
+  deadlineIso?: string;
   requestId: string;
 };
 
@@ -289,7 +291,12 @@ export function useDelegate() {
   return useMutation({
     mutationFn: async (input: DelegateInput) => {
       const path = `/api/tasks/${input.taskId}/delegate`;
-      const payload = { assignee_id: input.assigneeId, ...(input.note?.trim() ? { note: input.note.trim() } : {}), client_request_id: input.requestId };
+      const payload = {
+        assignee_id: input.assigneeId,
+        ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+        ...(input.deadlineIso ? { deadline_iso: input.deadlineIso } : {}),
+        client_request_id: input.requestId,
+      };
       const who = shortName(input.assigneeName) || input.assigneeName;
       await holdForUndo({ id: input.requestId, path, payload, taskId: input.taskId, text: `Делегировал · ${who}` });
       await postJson(path, payload);

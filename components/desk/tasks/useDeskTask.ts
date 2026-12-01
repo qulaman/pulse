@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { screenKeysFor } from "@/components/tasks/list/DirectorTaskCard";
 import { latestDeclineReason, latestOpenQuestion } from "@/components/tasks/TaskThread";
+import { capKeys, grantBlocked } from "@/lib/desk/deadline-cap";
 import { loadStateOf, rowKeys, type RowKey } from "@/lib/desk/tasks";
 import type { BoardTask } from "@/lib/pulse/board";
 import { clearTaskNotifications } from "@/lib/push/client";
@@ -15,6 +16,7 @@ import { reasonFor } from "@/lib/tasks/overview";
 import { useTaskThread, type Me, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
 
 import { useDeskActs, type DeskLimits } from "./useDeskActs";
+import { useParentCap } from "./useParentCap";
 
 /** What waits on a task besides its status — the board row's when there is one, else read from the thread. */
 export type Signals = {
@@ -86,9 +88,14 @@ export function useDeskTask({
   const reason: DeskReason | null = data ? reasonFor(data, signals.question, now, Boolean(signals.request)) : null;
   // a task a head sees and does not run has no keys; what is not his is never offered (D-229)
   const readOnly = Boolean(data && limits?.readOnly?.(data));
+  // a subtask stays under its parent's deadline (D-242): a request past it is answered by another deadline
+  const cap = useParentCap(data, now);
   const keys: DeskAction[] =
     data && !readOnly
-      ? screenKeysFor(data, { question: Boolean(signals.question), request: Boolean(signals.request), suggestion: Boolean(signals.suggestion) }, now).filter((key) => !limits?.hide?.includes(key))
+      ? capKeys(
+          screenKeysFor(data, { question: Boolean(signals.question), request: Boolean(signals.request), suggestion: Boolean(signals.suggestion) }, now).filter((key) => !limits?.hide?.includes(key)),
+          grantBlocked(signals.request, cap),
+        )
       : [];
   // the panel in its form (D-203): a task of its own — another task opens as itself
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -113,6 +120,7 @@ export function useDeskTask({
     onEdit: (task) => setEditingId(task.id),
     afterRemove: afterRemove ? () => afterRemove() : undefined,
     limits,
+    capOf: () => cap,
   });
 
   const rules = useRecurrenceRules(Boolean(data?.recurrence_rule_id));
@@ -158,6 +166,8 @@ export function useDeskTask({
     setEditing,
     /** a task the reader sees and does not run (a head's view of the director's order, D-229) */
     readOnly,
+    /** a subtask's cap on its deadline — its parent's (D-242); null — none */
+    cap,
     /** the reader heads a department (D-229): no reactions with points, the moves inside his branch */
     head: Boolean(limits),
   };

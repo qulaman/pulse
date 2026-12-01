@@ -290,14 +290,33 @@ export function rules(): Rule[] {
 /* Departments (D-221…D-224): three of them, one without a head, one late      */
 /* -------------------------------------------------------------------------- */
 
-type DeptKey = "sales" | "build" | "store";
+type DeptKey = "sales" | "build" | "store" | "filial";
 
 const DEPARTMENTS: { key: DeptKey; name: string; head: Who | null }[] = [
   { key: "sales", name: "Продажи", head: "marat" },
   { key: "build", name: "Стройка", head: "askhat" },
   // nobody heads it: «Без руководителя»
   { key: "store", name: "Склад", head: null },
+  // the owner's case (D-241): a head with no task of his own (Ербол, set below), and the director's task to
+  // one of its people
+  { key: "filial", name: "Филиал на Казангапа", head: null },
 ];
+
+/** «Филиал на Казангапа»: its head, and the person the director gave a task straight to (D-241). */
+const ERBOL = { id: "u-erbol", full_name: "Ербол Нуров" };
+const BEKZAT = { id: "u-bekzat", full_name: "Бекзат Омаров" };
+
+/** Who is in which department — the profiles' `department_id` (D-241: a department's work is its people's). */
+const PLACES: Record<string, `dept-${DeptKey}`> = {
+  [CAST.marat.id]: "dept-sales",
+  [CAST.madi.id]: "dept-sales",
+  [CAST.aigul.id]: "dept-sales",
+  [CAST.askhat.id]: "dept-build",
+  [CAST.timur.id]: "dept-build",
+  [CAST.dana.id]: "dept-store",
+  [ERBOL.id]: "dept-filial",
+  [BEKZAT.id]: "dept-filial",
+};
 
 type DeptFixture = { title: string; dept: DeptKey; by: Who; who: Who | "madi" | "timur"; status: TaskStatus; deadline?: number | null; created: number; accepted?: number; completed?: number; closed?: number; declineReason?: string; question?: string; names?: { by?: string; who?: string } };
 
@@ -334,8 +353,8 @@ const departmentRow = (key: DeptKey, name: string, head: Who | null) => ({
  */
 export function buildDepartments() {
   const base = build();
-  const departments = DEPARTMENTS.map((d) => departmentRow(d.key, d.name, d.head));
-  const people = [...Object.values(CAST)].map((p) => ({ id: p.id, full_name: p.full_name }));
+  const departments = DEPARTMENTS.map((d) => (d.key === "filial" ? { ...departmentRow(d.key, d.name, null), head_id: ERBOL.id } : departmentRow(d.key, d.name, d.head)));
+  const people = [...Object.values(CAST), ERBOL, BEKZAT].map((p) => ({ id: p.id, full_name: p.full_name, department_id: PLACES[p.id] ?? null }));
   const task = (id: string, f: DeptFixture): TaskWithPeople => ({
     ...base.tasks[0]!,
     id,
@@ -404,16 +423,31 @@ export function buildDepartments() {
   };
   const child = task("dx-child", { title: parent.title, dept: "sales", by: "marat", who: "madi", status: "accepted", deadline: 48, created: -2.5, accepted: -2 });
   child.delegated_from = parent.id;
+  // the owner's case (D-241): the director gave Бекзат of «Филиал на Казангапа» a task himself — the
+  // department's head has none of his own; the department's row and its unfolded list must show it
+  const owner: TaskWithPeople = {
+    ...parent,
+    id: "dx-owner",
+    assignee_id: BEKZAT.id,
+    title: "Дать информацию по технике для объявления",
+    deadline: at(30),
+    accepted_at: at(-5),
+    created_at: at(-6) as string,
+    updated_at: at(-5) as string,
+    assignee: { full_name: BEKZAT.full_name },
+  };
   const open = (t: TaskWithPeople) => t.status !== "done" && t.status !== "revoked";
   const allDept = [...deptTasks, child];
   const board: BoardTask[] = [
     ...base.board,
     rowOf(parent, {}),
+    rowOf(owner, {}),
     ...allDept.filter(open).map((t) => rowOf(t, DEPT_TASKS.find((f) => f.title === t.title) ?? {})),
   ];
   // what `departments_overview()` would count — `stale`: late past two working days, near enough here
   const overview = departments.map((d) => {
-    const mine = allDept.filter((t) => t.department_id === d.id && open(t));
+    // the subtask of the director's own task is his work, not the department's (R8)
+    const mine = allDept.filter((t) => t.department_id === d.id && open(t) && !t.delegated_from);
     const late = mine.filter((t) => t.deadline && new Date(t.deadline).getTime() < Date.now() && ["sent", "accepted", "in_progress", "rework"].includes(t.status));
     return {
       department_id: d.id,
@@ -422,8 +456,12 @@ export function buildDepartments() {
       waiting: mine.filter((t) => t.status === "pending_review" || t.status === "declined").length,
       overdue: late.length,
       stale: late.filter((t) => Date.now() - new Date(t.deadline as string).getTime() > 48 * HOUR).length,
+      // the screens count the director's own work from their lists; the database's figures are not read here (D-241)
+      direct_open: 0,
+      direct_in_work: 0,
+      direct_waiting: 0,
     };
   });
-  return { tasks: [...base.tasks, parent], board, departments, people, deptTasks: allDept, overview };
+  return { tasks: [...base.tasks, parent, owner], board, departments, people, deptTasks: allDept, overview };
 }
 

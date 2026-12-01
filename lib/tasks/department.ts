@@ -220,6 +220,42 @@ export function fromDirectorLane(task: Pick<TaskRow, "delegated_from">, lookup: 
   return false;
 }
 
+/** Where a person works (D-241): the id of their department, or null / undefined — none, or not known. */
+export type PlaceOf = (personId: string) => string | null | undefined;
+
+/**
+ * The department a task's work stands in wherever tasks are shown «по отделу» (D-241): a department's
+ * task — its own department (the one whose head runs it); the director's task — the department of the
+ * person who has it now, null for a person of no department. Only where the work is seen: who runs
+ * the task, and what may alarm whom, stay as they were (D-222, D-224).
+ */
+export function workDepartmentOf(task: Pick<TaskRow, "department_id" | "assignee_id">, placeOf: PlaceOf): string | null {
+  return task.department_id ?? placeOf(task.assignee_id) ?? null;
+}
+
+/**
+ * The work «по отделу» (D-241): every row in the department `workDepartmentOf` says, the key null for
+ * the director's tasks to people of no department. One row a work: the subtask of the director's own
+ * task stands nowhere — its task, with «делает …», is that work (`fromDirectorLane`; `lookup` — the
+ * tasks known up the chain, the rows themselves when not given). Rows keep their order.
+ */
+export function workByDepartment<T extends Pick<TaskRow, "id" | "department_id" | "assignee_id" | "delegated_from">>(
+  rows: readonly T[],
+  placeOf: PlaceOf,
+  lookup?: (id: string) => ChainLink | undefined,
+): Map<string | null, T[]> {
+  const known = lookup ?? ((byId: ReadonlyMap<string, T>) => (id: string) => byId.get(id))(new Map(rows.map((row) => [row.id, row])));
+  const work = new Map<string | null, T[]>();
+  for (const row of rows) {
+    if (row.delegated_from && fromDirectorLane(row, known)) continue;
+    const place = workDepartmentOf(row, placeOf);
+    const list = work.get(place);
+    if (list) list.push(row);
+    else work.set(place, [row]);
+  }
+  return work;
+}
+
 /** The tasks up the chain still to read: what the rows came from and the known ones do not hold, each once. */
 export function linksWanted(rows: readonly Pick<TaskRow, "delegated_from">[], known: ReadonlyMap<string, unknown>): string[] {
   const ids = new Set<string>();

@@ -9,6 +9,7 @@ import { Sheet } from "@/components/ui/Sheet";
 import { humanAqtobe } from "@/lib/ai/time";
 import { haptic } from "@/lib/haptics";
 import { deadlineShifts, isAhead, sameInstant, sheetPresets } from "@/lib/tasks/deadline-choices";
+import { ceilingWords, sameAsWords, type BoundOwner } from "@/lib/tasks/parent-deadline";
 import { flyInto } from "@/lib/ui/flyAway";
 
 type Props = {
@@ -28,6 +29,13 @@ type Props = {
   flyTo?: string;
   /** a task held for later: a deadline before it goes out would reach the person late (D-187) */
   after?: string | null;
+  /**
+   * The latest it may be: a subtask is due no later than its order (D-242) — later choices are not
+   * offered, «Убрать срок» neither, and the bound is said («Не позже срока директора: пт 18:00»)
+   */
+  before?: string | null;
+  /** whose the order is, for the words of the bound: the director's by default */
+  beforeOwner?: BoundOwner;
 };
 
 /**
@@ -37,7 +45,7 @@ type Props = {
  * now: the evening that has passed is not offered, a date in the past cannot be sent. The current
  * deadline is outlined and changes nothing when tapped.
  */
-export function DeadlineSheet({ open, onClose, currentIso, onPick, title = "Когда сдать?", hint, subject, none, flyTo, after }: Props) {
+export function DeadlineSheet({ open, onClose, currentIso, onPick, title = "Когда сдать?", hint, subject, none, flyTo, after, before = null, beforeOwner }: Props) {
   const choose = (iso: string | null) => {
     // the deadline the task has already changes nothing; a sheet that starts from none (a handover's
     // «Срок для …») always answers — its «Без срока» is the choice that sends the task on
@@ -51,7 +59,7 @@ export function DeadlineSheet({ open, onClose, currentIso, onPick, title = "Ко
       {hint ? <p className="-mt-1 mb-3 text-[14px] leading-[19px] text-muted">{hint}</p> : null}
       {/* the body lives inside the sheet so it is born with it: the choices count from this
           moment's clock and from the deadline the task has right now */}
-      <DeadlineBody currentIso={currentIso} none={none ?? currentIso !== null} flyTo={flyTo} after={after ?? null} onChoose={choose} />
+      <DeadlineBody currentIso={currentIso} none={before ? false : (none ?? currentIso !== null)} flyTo={flyTo} after={after ?? null} before={before} beforeOwner={beforeOwner} onChoose={choose} />
     </Sheet>
   );
 }
@@ -75,19 +83,28 @@ function DeadlineBody({
   none,
   flyTo,
   after,
+  before,
+  beforeOwner,
   onChoose,
 }: {
   currentIso: string | null;
   none: boolean;
   flyTo?: string;
   after: string | null;
+  before: string | null;
+  beforeOwner?: BoundOwner;
   onChoose: (iso: string | null) => void;
 }) {
   const [now] = useState(() => new Date());
   // the earliest a deadline may be: now, or the moment a held task goes out
   const [floor] = useState(() => (after && isAhead(after, now) ? new Date(after) : now));
-  const [shifts] = useState(() => deadlineShifts(currentIso, now).filter((shift) => isAhead(shift.iso, floor)));
-  const [presets] = useState(() => sheetPresets(now).filter((preset) => isAhead(preset.iso, floor)));
+  // the latest it may be (D-242): the order's own date stays a choice
+  const fits = (iso: string | null) => !before || (iso !== null && Date.parse(iso) <= Date.parse(before));
+  const [shifts] = useState(() => deadlineShifts(currentIso, now).filter((shift) => isAhead(shift.iso, floor) && fits(shift.iso)));
+  const [presets] = useState(() => {
+    const ahead = sheetPresets(now).filter((preset) => isAhead(preset.iso, floor) && fits(preset.iso));
+    return before && isAhead(before, floor) && !ahead.some((preset) => sameInstant(preset.iso, before)) ? [...ahead, { label: sameAsWords(beforeOwner), iso: before }] : ahead;
+  });
   // a deadline already behind is no starting point: the field starts empty rather than in red
   const [custom, setCustom] = useState<string | null>(() => (isAhead(currentIso, floor) ? currentIso : null));
 
@@ -97,7 +114,7 @@ function DeadlineBody({
     if (from && flyTo && iso && !sameInstant(iso, currentIso)) landOn(from, flyTo);
     onChoose(iso);
   };
-  const customReady = custom !== null && isAhead(custom, floor) && !sameInstant(custom, currentIso);
+  const customReady = custom !== null && isAhead(custom, floor) && fits(custom) && !sameInstant(custom, currentIso);
 
   return (
     <div data-testid="deadline-sheet">
@@ -148,6 +165,10 @@ function DeadlineBody({
       </div>
       {custom !== null && !isAhead(custom, floor) ? (
         <p className="mt-1 text-[13px] leading-4 text-danger">{isAhead(custom, now) ? "Задача уйдёт позже — выберите время после" : "Это время уже прошло"}</p>
+      ) : before ? (
+        <p className={`mt-1 text-[13px] leading-4 ${custom !== null && !fits(custom) ? "text-danger" : "text-muted"}`} data-testid="deadline-ceiling">
+          {ceilingWords(before, now, beforeOwner)}
+        </p>
       ) : null}
       <div className="mt-2">
         <Button block disabled={!customReady} onClick={(event) => pick(custom, event.currentTarget)} data-testid="deadline-custom">

@@ -31,8 +31,6 @@ import { queueOf } from "@/lib/tasks/desk";
 import { usePurgeClosed, useTaskActions } from "@/lib/tasks/mutations";
 import { closedAtOf, directorScreen, directorTabOf, matchesQuery, peopleLoad, type DirectorTab, type Section } from "@/lib/tasks/overview";
 import { useClosedPages, useMe, useSentTasks, useTaskArchive, useTaskSearch, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
-import { isDirectorTask } from "@/lib/tasks/department";
-import { compareTasks } from "@/lib/tasks/grouping";
 import { useDepartmentClosedPages, useEveryDepartmentTask } from "@/lib/tasks/department-queries";
 import {
   departmentFolded,
@@ -43,6 +41,7 @@ import {
   deskTabOf,
   fitsWhose,
   issuerWord,
+  laneByDepartment,
   matchesDepartmentName,
   parseWhose,
   whoseRows,
@@ -50,6 +49,7 @@ import {
 } from "@/lib/desk/departments";
 import { useTaskReceipts } from "@/lib/tasks/receipts";
 import { isOverdue } from "@/lib/tasks/status-text";
+import { deadlineCap } from "@/lib/desk/deadline-cap";
 
 import {
   archiveStatusOf,
@@ -83,9 +83,6 @@ import { useCallFirst } from "./RowMoves";
 import { useRowActs } from "./useRowActs";
 import { rowsOnScreen, useTaskSelection } from "./useTaskSelection";
 import { useDeskDepartments, useDeskOwnBoard, type DeskDepartments } from "./useDeskDepartments";
-
-/** The director's own rows when «Задачи» is grouped by the department (D-224). */
-const OWN_GROUP = "own";
 
 /**
  * The screen's frame while the lists land: the head, the moment (the archive has none), the tool
@@ -219,7 +216,8 @@ type Tile = "yours" | "working" | "untaken" | "today" | "overdue" | "held";
 const NO_TASKS: TaskWithPeople[] = [];
 const NO_PEOPLE: string[] = [];
 
-function TasksView({
+/** The screen on its lists (exported for the /dev/desk-tasks sandbox). */
+export function TasksView({
   me,
   all,
   board,
@@ -309,13 +307,15 @@ function TasksView({
   const { rows, boardById, reasons } = useDirectorBoard(board, mine, me.userId, now);
   // the lane's rows (D-224): the director's own, the departments', or both — the moment and the
   // tab «Ждут вас» stay the director's own whatever the lane (CONTRACT §4)
-  const lane = useMemo(() => whoseRows(whose, mine, theirs, vacantIds), [whose, mine, theirs, vacantIds]);
+  // «Отделы» is the work of the departments' people (D-241): his own tasks to them stand there too
+  const placeOf = departments.placeOf;
+  const lane = useMemo(() => whoseRows(whose, mine, theirs, vacantIds, placeOf), [whose, mine, theirs, vacantIds, placeOf]);
   // «Доставка»: the push receipts of every not yet accepted task — one query, one channel
   const sentIds = useMemo(() => lane.filter((task) => task.status === "sent").map((task) => task.id), [lane]);
   const receipts = useTaskReceipts(sentIds);
   // a vacant branch's hand-in waits in «Ждут вас»; in the departments' lane (no such tab) it stays with its department
   const tabOf = useCallback(
-    (task: TaskWithPeople) => (vacantIds.has(task.id) && whose !== "departments" ? directorTabOf(task, reasons.get(task.id) ?? null) : deskTabOf(task, reasons.get(task.id) ?? null)),
+    (task: TaskWithPeople) => (vacantIds.has(task.id) && whose !== "departments" ? directorTabOf(task, reasons.get(task.id) ?? null) : deskTabOf(task, reasons.get(task.id) ?? null, whose)),
     [reasons, vacantIds, whose],
   );
 
@@ -345,7 +345,10 @@ function TasksView({
   const queue = useMemo(() => queueOf(own, now).length, [own, now]);
 
   // a department's task answers to its department's name too (E-4): `?whose=departments&q=Склад`
-  const fits = useCallback((task: TaskWithPeople) => matchesQuery(task, query) || matchesDepartmentName(task, query, departments.list), [query, departments.list]);
+  const fits = useCallback(
+    (task: TaskWithPeople) => matchesQuery(task, query) || matchesDepartmentName(task, query, departments.list, placeOf),
+    [query, departments.list, placeOf],
+  );
   const found = useMemo(
     () => scoped.filter((task) => fits(task) && matchesStatus(task, status) && matchesDue(task, due, now)),
     [scoped, fits, status, due, now],
@@ -364,8 +367,8 @@ function TasksView({
   // the table swaps its rows as one picture (D-184): «desk-switch» on the grid below
   const setTab = (next: DirectorTab) => writeParams({ tab: next }, { type: "desk-switch" });
   const setWhose = (next: Whose) => writeParams({ whose: next === "mine" ? null : next, group: null }, { type: "desk-switch" });
-  const group = groupOf(tab, params.get("group"), whose);
-  const choices = groupChoices(tab, whose);
+  const group = groupOf(tab, params.get("group"), whose, departments.has);
+  const choices = groupChoices(tab, whose, departments.has);
 
   /* ---- history from the server: the archive on its own tab, the search on the other two ---- */
   const archiveTab = tab === "closed";
@@ -377,8 +380,8 @@ function TasksView({
   const archive = useTaskArchive(me.userId, { range, who, status: archiveStatus, text: query }, archiveTab && whose !== "departments", me.role === "director");
   const search = useTaskSearch({ text: query, assignees: who ? [who] : NO_PEOPLE, closedOnly: true, enabled: !archiveTab });
   const archiveLoad = whose === "departments" ? READY : loadStateOf(archive.query);
-  const archiveRows = useMemo(() => (whose === "departments" ? NO_TASKS : archive.rows.filter((task) => fitsWhose(task, whose))), [archive.rows, whose]);
-  const searchRows = useMemo(() => search.rows.filter((task) => fitsWhose(task, whose)), [search.rows, whose]);
+  const archiveRows = useMemo(() => (whose === "departments" ? NO_TASKS : archive.rows.filter((task) => fitsWhose(task, whose, placeOf))), [archive.rows, whose, placeOf]);
+  const searchRows = useMemo(() => search.rows.filter((task) => fitsWhose(task, whose, placeOf)), [search.rows, whose, placeOf]);
 
   // the server's pages, and what only this screen knows yet: a task closed a second ago, a search
   // that fits a description or a person's name (the server reads titles)
@@ -404,29 +407,20 @@ function TasksView({
   const shown = archiveTab ? closedRows : piles[tab];
   const byDepartment = group === "department";
   const sections: Section<TaskWithPeople>[] = useMemo(() => {
-    // by the department (D-224): the director's own first, then a group a department, folded below
+    // by the department (D-224, D-241): a group a department — the work of its people, his own tasks to
+    // them in it — folded below; his tasks to people of no department last, «Без отдела»
     const own = byDepartment
-      ? [
-          ...(shown.some(isDirectorTask)
-            ? [
-                {
-                  key: OWN_GROUP,
-                  title: "Ваши задачи",
-                  tone: "muted" as const,
-                  tasks: shown.filter(isDirectorTask).sort(archiveTab ? (a, b) => closedAtOf(b).localeCompare(closedAtOf(a)) : compareTasks),
-                },
-              ]
-            : []),
-          ...departmentGroups(shown, departments.list, { closed: archiveTab }).map((one) => ({
-            key: one.key,
-            title: one.department?.name ?? "Отдел",
-            tone: departmentTone(one.department ? departments.figures.get(one.department.id) : undefined),
-            tasks: one.tasks,
-          })),
-        ]
+      ? departmentGroups(shown, departments.list, { closed: archiveTab, placeOf }).map((one) => ({
+          key: one.key,
+          title: one.outside ? "Без отдела" : (one.department?.name ?? "Отдел"),
+          tone: one.outside ? ("muted" as const) : departmentTone(one.department ? departments.figures.get(one.department.id) : undefined),
+          tasks: one.tasks,
+        }))
       : tableSections(tab, group, shown, reasons, now);
     return archived.length > 0 ? [...own, { key: "archive", title: "В архиве", tone: "muted", tasks: archived }] : own;
-  }, [byDepartment, shown, departments.list, departments.figures, archiveTab, tab, group, archived, reasons, now]);
+  }, [byDepartment, shown, departments.list, departments.figures, archiveTab, tab, group, archived, reasons, now, placeOf]);
+  // his own open tasks to each department's people: the group's line says them too, quietly (D-241)
+  const laneFigures = useMemo(() => laneByDepartment(mine.filter((task) => tabOf(task) !== "closed"), placeOf), [mine, tabOf, placeOf]);
   const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
   // every row a table may show; a loaded list's own copy wins
   const byId = useMemo(() => new Map([...archiveRows, ...searchRows, ...lane].map((task) => [task.id, task])), [archiveRows, searchRows, lane]);
@@ -472,6 +466,8 @@ function TasksView({
     mark,
     tasks: known,
     rowOf: (id) => rows.get(id),
+    // a subtask's deadline moved here stays under its parent's (D-242) — the parent is in the lists
+    capOf: (task) => deadlineCap(task, task.delegated_from ? byId.get(task.delegated_from) : null, now),
     now,
     companyId: me.companyId,
     openId,
@@ -700,6 +696,10 @@ function TasksView({
     await Promise.all([leftInArchive > 0 ? archive.more() : null, leftOfTheirs > 0 ? theirPages.more() : null]);
   };
 
+  // «Выдал» (D-224): who issued a row where a department's task stands beside the director's; among the
+  // departments' work his own task says «от вас» (D-241)
+  const issuerOf = (task: TaskWithPeople) => issuerWord(task, me.userId, { mark: whose === "departments" || byDepartment });
+
   /* ---- the table: 34 px rows, columns as wide as their words ---- */
   const { columns, tight } = taskColumns({
     shown,
@@ -720,7 +720,7 @@ function TasksView({
     goneIds,
     drafts,
     // «Выдал» (D-224): who issued a row, in the lanes where a department's task stands beside the director's
-    issuer: whose === "mine" ? null : (task) => issuerWord(task, me.userId),
+    issuer: whose === "mine" ? null : issuerOf,
     onPick: (id) => {
       pickOne(id);
       setSelected(id);
@@ -775,7 +775,7 @@ function TasksView({
   const departmentTitle = (section: Section<TaskWithPeople>) => {
     const department = departments.byId.get(section.key.slice("dept:".length)) ?? null;
     if (!department) return section.title;
-    const line = departmentLine(department, departments.list, departments.headOf(department), departments.figures.get(department.id));
+    const line = departmentLine(department, departments.list, departments.headOf(department), departments.figures.get(department.id), laneFigures.get(department.id));
     return (
       <span className="tasks-group-dept inline-flex min-w-0 items-baseline gap-1.5" data-testid="desk-department-group" data-department={department.id}>
         <span className="truncate">{line.name}</span>
@@ -819,7 +819,8 @@ function TasksView({
       archiveLoad={archiveTab ? archiveLoad : null}
       archiveBusy={archive.query.isFetching}
       onArchiveRetry={() => void archive.query.refetch()}
-      nothingSent={whose === "departments" ? theirs.length === 0 : all.length === 0 && theirs.length === 0}
+      // the departments' lane is the work of their people (D-241): empty only when none of them holds any
+      nothingSent={whose === "departments" ? lane.length === 0 : all.length === 0 && theirs.length === 0}
       filtered={filtered}
       range={range}
       onReset={resetFilters}
@@ -938,7 +939,7 @@ function TasksView({
               avatars={avatars}
               goneIds={goneIds}
               drafts={drafts}
-              issuer={whose === "mine" ? null : (task) => issuerWord(task, me.userId)}
+              issuer={whose === "mine" ? null : issuerOf}
               // under «Просрочено» or «Отказы» a card does not say that word again (D-240)
               byReason={group === "reason"}
               onPick={(id) => {

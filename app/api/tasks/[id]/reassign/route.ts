@@ -2,7 +2,8 @@ import { after } from "next/server";
 import { z } from "zod";
 
 import { TASK_ID, userSupabase, withAuth } from "@/lib/api/handler";
-import { apiOk, BAD_DEADLINE, NO_ACCESS, NO_PERSON, NO_TASK, rpcFailure, rpcResult, STATUS_MOVED } from "@/lib/api/respond";
+import { apiError, apiOk, BAD_DEADLINE, NO_ACCESS, NO_PERSON, NO_TASK, rpcFailure, rpcResult, STATUS_MOVED } from "@/lib/api/respond";
+import { pastParentRefusal } from "@/lib/tasks/parent-deadline";
 import { kickDeliveries } from "@/lib/push/send";
 
 const BodySchema = z.strictObject({
@@ -23,7 +24,7 @@ const BodySchema = z.strictObject({
 export const POST = withAuth<z.infer<typeof BodySchema>>(
   // the head of a department runs the department's tasks too (D-222): `can_run_task()` in the RPC decides
   ["director", "manager"],
-  async ({ req, body, params }) => {
+  async ({ req, body, params, profile }) => {
     const taskId = params.id;
     const supabase = await userSupabase(req);
     const { data, error } = await supabase.rpc("reassign_task", {
@@ -38,6 +39,9 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     });
 
     if (error) {
+      // a subtask is due no later than its order (D-242): said with the order's date
+      const pastParent = await pastParentRefusal(error, supabase, params.id, false, profile.role);
+      if (pastParent) return apiError(409, "deadline_past_parent", pastParent);
       return rpcFailure(
         error,
         {

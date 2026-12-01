@@ -11,7 +11,9 @@ import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
 import { delegatedPath, handoffSteps } from "@/lib/tasks/handoffs";
 import { HANDOFF_CHOICE, outsideBranch } from "@/lib/tasks/head-view";
-import { delegateStage, directorBylineParts, type Delegate } from "@/lib/tasks/issued";
+import { grantLabel, grantNote, type BoundOwner } from "@/lib/tasks/parent-deadline";
+import { useDeadlineCeiling } from "@/lib/tasks/task-cache";
+import { delegateStage, directorBylineParts, withTail, type Delegate } from "@/lib/tasks/issued";
 import { BLIND_NUDGE_HINT, firstMoveOf, isWaiting, keysBesideCall, keysFor, type DeskAction, type DeskReason, type FirstMove } from "@/lib/tasks/reasons";
 import { isWorking, untilWords, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
 import { REASON_TONE, REASON_WORD, statusWord, stepsOf } from "@/lib/tasks/overview";
@@ -170,10 +172,11 @@ export function isPrimaryKey(key: DeskAction, reason: DeskReason | null): boolea
 
 /**
  * The first key that carries its own words (D-128) — «Согласовать · до завтра 10:00»,
- * «Передать · Ерлан» — takes a row of its own; the rest share the row below.
+ * «Передать · Ерлан» — takes a row of its own; the rest share the row below. `ceiling` — a subtask's
+ * bound (D-242): a request past it is «Согласовать срок…», which opens the choice and promises no date.
  */
-export function wideLabelOf(key: DeskAction, request: TimeRequest | null, suggestion: Suggestion | null, now: Date): string | null {
-  if (key === "grant" && request) return `Согласовать · ${untilWords(request.proposed, now)}`;
+export function wideLabelOf(key: DeskAction, request: TimeRequest | null, suggestion: Suggestion | null, now: Date, ceiling: string | null = null): string | null {
+  if (key === "grant" && request) return grantLabel(request.proposed, ceiling, now);
   if (key === "handoff" && suggestion) return `Передать · ${shortName(suggestion.name)}`;
   return null;
 }
@@ -193,6 +196,7 @@ export function DirectorKeys({
   labels: screenLabels,
   reach = null,
   onlyIds = null,
+  ceiling = null,
 }: {
   keys: DeskAction[];
   reason: DeskReason | null;
@@ -205,6 +209,8 @@ export function DirectorKeys({
   reach?: FirstMove;
   /** Whom the reader may give work to — a head's branch (D-222); absent — anybody (the director). */
   onlyIds?: ReadonlySet<string> | null;
+  /** A subtask's bound: no later than its order's date, and whose the order is (D-242); null — none. */
+  ceiling?: { at: string; owner: BoundOwner } | null;
 }) {
   const call = reach?.kind === "call" ? reach : null;
   const keys = call ? keysBesideCall(given) : given;
@@ -212,7 +218,9 @@ export function DirectorKeys({
   // a colleague the head may not give work to: the key does not promise him — «Передать…» opens the choice (D-226)
   const outside = suggestion !== null && outsideBranch(suggestion, onlyIds) !== null;
   const labels = outside ? { ...screenLabels, handoff: HANDOFF_CHOICE } : screenLabels;
-  const wide = !call && keys.length > 0 ? wideLabelOf(keys[0]!, request, outside ? null : suggestion, now) : null;
+  const wide = !call && keys.length > 0 ? wideLabelOf(keys[0]!, request, outside ? null : suggestion, now, ceiling?.at ?? null) : null;
+  // a request past the order's date: the key promised none, the date asked is said quietly beside it (D-242)
+  const asked = request && keys.includes("grant") ? grantNote(request.proposed, ceiling?.at ?? null, now, ceiling?.owner) : null;
   const rest = wide ? keys.slice(1) : keys;
   const button = (key: DeskAction, index: number, label: string, cols: number) => {
     const primary = index === 0 && isPrimaryKey(key, reason);
@@ -254,6 +262,11 @@ export function DirectorKeys({
     <div className="mt-4 flex flex-col gap-2">
       {wide ? <div className="grid">{button(keys[0]!, 0, wide, 1)}</div> : null}
       {rest.length > 0 || call ? grid(rest, (wide ? 1 : 0) + (call ? 1 : 0)) : null}
+      {asked ? (
+        <p className="text-center text-[13px] leading-[18px] text-muted" data-testid="task-grant-note">
+          {asked}
+        </p>
+      ) : null}
       {reach?.kind === "blind" ? (
         <p className="text-center text-[13px] leading-[18px] text-warn" data-testid="task-blind-nudge">
           {BLIND_NUDGE_HINT}
@@ -338,6 +351,8 @@ export function DirectorTaskCard({
   vacant = null,
   groupHead = null,
   onlyIds = null,
+  cardId,
+  tail = null,
 }: {
   task: TaskWithPeople;
   /** The board row: question, refusal reason, last word, read cursor. Closed tasks have none. */
@@ -376,9 +391,15 @@ export function DirectorTaskCard({
   groupHead?: string | null;
   /** Whom the reader may give work to — a head's branch (D-222): a suggested colleague outside it is «Передать…»; absent — anybody. */
   onlyIds?: ReadonlySet<string> | null;
+  /** The card's own id where the same task stands twice on a screen — its copy under «Отделы» (D-241); absent — the task's id. */
+  cardId?: string;
+  /** A quiet word after the people of the card — «от вас»: the director's own task standing in a department (D-241). */
+  tail?: string | null;
 }) {
   const question = row?.question ?? null;
   const request = row?.time_request && isWorking(task.status) ? row.time_request : null;
+  // a subtask's request past its order's date is no one-press «Согласовать» (D-242)
+  const ceiling = useDeadlineCeiling(task);
   const suggestion = task.status === "declined" ? (row?.suggestion ?? null) : null;
   const flags: CardFlags = { question: Boolean(question), request: Boolean(request), suggestion: Boolean(suggestion) };
   const unread = row ? hasUnread(row, meId) : false;
@@ -398,7 +419,7 @@ export function DirectorTaskCard({
   const lastName = last ? (last.sender_id === meId ? "Вы" : (task.assignee?.full_name ?? "Сотрудник")) : "";
   // who gave it and who does it (D-222, D-223, D-224): «Асхат → Ерлан», «Марат · делает Мади», «Ерлан · Склад ·
   // без руководителя» — in parts, so a narrow row cuts the giver before the holder; null — the holder as always
-  const byline = quiet ? `${shortName(task.assignee?.full_name) || "без исполнителя"} · ${quiet}` : directorBylineParts(task, delegate, vacant, groupHead, meId);
+  const byline = quiet ? `${shortName(task.assignee?.full_name) || "без исполнителя"} · ${quiet}` : withTail(directorBylineParts(task, delegate, vacant, groupHead, meId), task, tail);
   // the queue's own word leads the row: «на проверке», «отказ», «просрочена» say what to do;
   // a question keeps the stage and adds its own flag; a task passed down says where its subtask is
   const stage = delegateStage(delegate);
@@ -420,7 +441,7 @@ export function DirectorTaskCard({
 
   return (
     <CardShell
-      id={task.id}
+      id={cardId ?? task.id}
       open={open}
       closed={closed}
       onToggle={onToggle}
@@ -500,6 +521,7 @@ export function DirectorTaskCard({
         labels={whenDoor ? SCREEN_LABEL : undefined}
         reach={reach}
         onlyIds={onlyIds}
+        ceiling={ceiling}
       />
 
       {canReact ? <ReactionBar taskId={task.id} pointsEnabled={pointsEnabled} className="mt-3" /> : null}

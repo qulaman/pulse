@@ -9,8 +9,8 @@ import type { DirectorDepartments } from "@/components/tasks/list/useDirectorDep
 import { toast } from "@/components/ui/Toast";
 import type { BoardTask } from "@/lib/pulse/board";
 import { departmentPath } from "@/lib/people/org";
-import { awaitsDirector, awayHeadOf } from "@/lib/tasks/department";
-import { departmentLines, staleLine } from "@/lib/tasks/department-lines";
+import { awaitsDirector, awayHeadOf, workByDepartment } from "@/lib/tasks/department";
+import { departmentLines, laneFigures, staleLine, type LaneFigures } from "@/lib/tasks/department-lines";
 import { vacancyWords } from "@/lib/tasks/issued";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
@@ -139,19 +139,27 @@ export function Sandbox({ role, empty, departments: withDepartments = false, awa
     }
     return map;
   }, [company, board, away]);
+  // a department is the work of its people (D-241): the director's own tasks to them, by their department,
+  // and the department's own work without the subtasks of his tasks — as `useDirectorDepartments` reads it
+  const places = new Map((company?.people ?? []).map((person) => [person.id, person.department_id]));
+  const placeOf = (id: string) => places.get(id);
+  const work = company ? workByDepartment([...tasks.filter((t) => t.department_id == null), ...company.deptTasks], placeOf) : new Map<string | null, TaskWithPeople[]>();
+  const laneCounts = new Map<string, LaneFigures>();
+  for (const [id, list] of work) if (id) laneCounts.set(id, laneFigures(list.filter((t) => t.department_id == null)));
+  const openOf = (t: TaskWithPeople) => t.status !== "done" && t.status !== "revoked";
   const departments: DirectorDepartments | undefined = company
     ? {
-        lines: departmentLines(company.departments, company.overview, company.people),
+        lines: departmentLines(company.departments, company.overview, company.people, laneCounts),
         stale: staleLine(company.overview, 2),
         openId: openDept,
         onOpen: (id) => {
           setOpenDept(id);
           setClosedShown(false);
         },
-        tasks: openDept ? company.deptTasks.filter((t) => t.department_id === openDept && t.status !== "done" && t.status !== "revoked") : undefined,
+        tasks: openDept ? (work.get(openDept) ?? []).filter(openOf) : undefined,
         closedShown,
         onShowClosed: () => setClosedShown(true),
-        closed: openDept && closedShown ? company.deptTasks.filter((t) => t.department_id === openDept && (t.status === "done" || t.status === "revoked")) : undefined,
+        closed: openDept && closedShown ? (work.get(openDept) ?? []).filter((t) => !openOf(t)) : undefined,
       }
     : undefined;
 

@@ -356,12 +356,14 @@ const BY_DEPARTMENT: GroupChoice = { value: "department", label: "По отде�
 
 /**
  * The groupings a tab offers; the first is the tab's own and the default. The departments' lane
- * opens grouped by the department (its lines are what the director came for); «Все» offers it last.
+ * opens grouped by the department (its lines are what the director came for); «Все» offers it last,
+ * and so does «Мои» in a company with departments (D-241: his tasks by the department of the person
+ * who has them).
  */
-export function groupChoices(tab: DirectorTab, whose: "mine" | "departments" | "all" = "mine"): GroupChoice[] {
+export function groupChoices(tab: DirectorTab, whose: "mine" | "departments" | "all" = "mine", departments = false): GroupChoice[] {
   const own = ownChoices(tab);
   if (whose === "departments") return [BY_DEPARTMENT, ...own];
-  if (whose === "all") return [...own, BY_DEPARTMENT];
+  if (whose === "all" || departments) return [...own, BY_DEPARTMENT];
   return own;
 }
 
@@ -387,8 +389,8 @@ function ownChoices(tab: DirectorTab): GroupChoice[] {
 }
 
 /** The address's grouping when the tab offers it, else the tab's own. */
-export function groupOf(tab: DirectorTab, value: string | null | undefined, whose: "mine" | "departments" | "all" = "mine"): GroupMode {
-  const choices = groupChoices(tab, whose);
+export function groupOf(tab: DirectorTab, value: string | null | undefined, whose: "mine" | "departments" | "all" = "mine", departments = false): GroupMode {
+  const choices = groupChoices(tab, whose, departments);
   return choices.find((choice) => choice.value === value)?.value ?? choices[0].value;
 }
 
@@ -512,7 +514,15 @@ export type MoveFlags = {
   suggestion?: { name: string; outside?: boolean } | null;
   /** the director's last reminder (D-128) */
   nudgedAt?: string | null;
+  /**
+   * A subtask asks past its parent's deadline (D-242): «Да» would be refused — the words of the cap
+   * («Не позже срока директора: пт 18:00»), and «Другой срок» answers instead.
+   */
+  capWords?: string | null;
 };
+
+/** The answer to a request past the cap: another deadline within it, said why under the hand. */
+const capMove = (words: string): Move => ({ action: "retime", label: "Другой срок", main: true, key: "KeyD", title: words });
 
 function nudgeMove(nudgedAt: string | null | undefined, main: boolean, now: Date): Move {
   if (nudgedAt && !canNudgeAgain(nudgedAt, now)) {
@@ -554,7 +564,7 @@ export function rowMoves(
     case "time": {
       const until = flags.request ? untilWords(flags.request.proposed, now) : null;
       return [
-        { action: "grant", label: "Да", main: true, title: until ? `Согласовать срок ${until}` : "Согласовать срок" },
+        flags.capWords ? capMove(flags.capWords) : { action: "grant", label: "Да", main: true, title: until ? `Согласовать срок ${until}` : "Согласовать срок" },
         { action: "keep", label: "Нет", main: false, title: "Оставить прежний срок" },
       ];
     }
@@ -597,11 +607,13 @@ export function stackMoves(
         { action: "cancel", label: "Отменить", main: false },
       ];
     case "time":
-      return [
-        { action: "grant", label: flags.request ? `Согласовать · ${untilWords(flags.request.proposed, now)}` : "Согласовать", main: true },
-        { action: "retime", label: "Другой срок", main: false, key: "KeyD" },
-        { action: "keep", label: "Оставить прежний", main: false },
-      ];
+      return flags.capWords
+        ? [capMove(flags.capWords), { action: "keep", label: "Оставить прежний", main: false }]
+        : [
+            { action: "grant", label: flags.request ? `Согласовать · ${untilWords(flags.request.proposed, now)}` : "Согласовать", main: true },
+            { action: "retime", label: "Другой срок", main: false, key: "KeyD" },
+            { action: "keep", label: "Оставить прежний", main: false },
+          ];
     case "overdue": {
       const [nudge, extend] = rowMoves(task, reason, flags, now);
       // a reminder already on its way: the new date is the move

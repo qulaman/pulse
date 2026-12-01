@@ -137,6 +137,28 @@ export function headTabOf(task: { status: TaskStatus }, reason: DeskReason | nul
   return task.status === "done" || task.status === "revoked" ? "closed" : "working";
 }
 
+/** The key of «От директора» among the groups of «Отдел». */
+export const FROM_DIRECTOR_GROUP = "from-director";
+
+/**
+ * «Отдел» of a head (D-241): the director's orders to his people — seen, not run (the director accepts
+ * and recalls them, D-222) — stand apart at the end as one quiet group «От директора», out of the
+ * groups of the work the head runs; none — the groups as they were. The tasks of a department above
+ * stay where they are (their head runs them, `quiet` too).
+ */
+export function apartFromDirector<T extends Groupable & Pick<TaskRow, "id" | "department_id">>(sections: readonly Section<T>[], quiet: ReadonlySet<string>): Section<T>[] {
+  const apart = (task: T) => quiet.has(task.id) && task.department_id == null;
+  const his: T[] = [];
+  const kept: Section<T>[] = [];
+  for (const section of sections) {
+    const rest = section.tasks.filter((task) => !apart(task));
+    his.push(...section.tasks.filter(apart));
+    if (rest.length > 0) kept.push(rest.length === section.tasks.length ? section : { ...section, tasks: rest });
+  }
+  if (his.length === 0) return [...sections];
+  return [...kept, { key: FROM_DIRECTOR_GROUP, title: "От директора", tone: "muted", tasks: [...his].sort(compareTasks) }];
+}
+
 /**
  * The first tab of «Отдел»: «Ждут меня» while anything there waits for the head, «У отдела» otherwise.
  * Decided once the department's work is read — a guess made before it would open on «У отдела» over

@@ -2844,6 +2844,7 @@ export type Database = {
         Args: {
           assignee_id: string
           client_request_id?: string
+          new_deadline?: string
           note?: string
           task_id: string
         }
@@ -2865,6 +2866,9 @@ export type Database = {
         Args: { p_now?: string }
         Returns: {
           department_id: string
+          direct_in_work: number
+          direct_open: number
+          direct_waiting: number
           in_work: number
           open: number
           overdue: number
