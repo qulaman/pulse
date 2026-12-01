@@ -10,6 +10,16 @@ export type Lesson = "down" | "up" | "right";
 
 export const LESSONS: readonly Lesson[] = ["down", "up", "right"];
 
+/**
+ * What the mark says while it shows a pull — in its own voice, where it says everything else: over
+ * its head. The trace of a finger alone read as the mark moving by itself (the owner, 2026-12-01).
+ */
+export const LESSON_WORDS: Record<Lesson, string> = {
+  down: "Потяните меня вниз — и говорите",
+  up: "Потяните меня вверх — и пишите",
+  right: "Потяните меня вправо — позову секретаря",
+};
+
 /** Done this many times, a way is known: the mark stops showing it. */
 export const LEARNED_USES = 2;
 /** Shown this many times and never taken up, a way is left alone. */

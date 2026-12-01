@@ -212,6 +212,8 @@ async function main() {
     } else {
       record("в покое маскот сам показывает жест — первым «вниз»", first === "down", String(first));
       record("след пальца на маскоте", (await page.locator('[data-testid="pull-trace"]').count()) === 1);
+      const words = page.locator('[data-testid="assistant-line"]');
+      record("над маскотом — слова про этот жест", ((await words.first().textContent().catch(() => "")) ?? "").includes("вниз"));
       const armedShow = await phase("armed", 3_000);
       await page.waitForTimeout(350);
       await page.screenshot({ path: join(SHOTS, "l9-rehearsal-down.png") });
@@ -220,6 +222,8 @@ async function main() {
       await page.waitForSelector('[data-testid="mascot-lever"]:not([data-rehearsal])', { timeout: 4_000 }).catch(() => undefined);
       record("показал — и снова в покое", (await face.getAttribute("data-state")) === restFace && (await page.locator('[data-testid="pull-trace"]').count()) === 0);
       record("показ посчитан", (await shownCount(SHOWN[0]!)) === 1);
+      await page.waitForTimeout(1_500);
+      record("слова ушли следом", (await words.count()) === 0);
 
       // the next way comes a long pause later; a finger anywhere takes the mark back at once
       const second = await rehearsed(20_000);
@@ -231,6 +235,8 @@ async function main() {
       const cut = (await lever.getAttribute("data-rehearsal")) === null && (await page.locator('[data-testid="pull-trace"]').count()) === 0;
       await lift(cdp);
       record("палец на экране — показ снят сразу", cut);
+      await page.waitForTimeout(400);
+      record("и слова с ним", (await words.count()) === 0);
       record("прерванный показ не посчитан", (await shownCount(SHOWN[1]!)) === 0);
 
       // what the director has done twice is not shown any more

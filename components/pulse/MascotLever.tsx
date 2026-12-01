@@ -14,8 +14,8 @@ import {
 
 import { Mascot, type MascotAct, type MascotState } from "@/components/brand/Mascot";
 import type { GlyphId } from "@/components/brand/mark/glyphs";
-import { PullTrace, TRACE_TRAVEL_PX, useRehearsal } from "@/components/pulse/LeverRehearsal";
-import { markLearned } from "@/lib/pulse/lessons";
+import { PullTrace, useRehearsal } from "@/components/pulse/LeverRehearsal";
+import { markLearned, type Lesson } from "@/lib/pulse/lessons";
 import { TextSheet } from "@/components/voice/TextSheet";
 import { springs } from "@/lib/design/tokens";
 import { haptic, tapHaptic } from "@/lib/haptics";
@@ -52,8 +52,8 @@ const GIVE_SHARE = 0.4;
 const DEAD_GIVE_PX = 7;
 const DEAD_GIVE_SHARE = 0.12;
 const GIVE_SPRING = { stiffness: 700, damping: 40 };
-/** How far the mark goes with the trace of a finger that rehearses a pull (D-246): as with a real one. */
-const REHEARSAL_GIVE_PX = Math.min(GIVE_PX, TRACE_TRAVEL_PX * GIVE_SHARE);
+/** The mark goes with the trace of a finger that rehearses a pull (D-246) as with a real one. */
+const REHEARSAL_GIVE = { share: GIVE_SHARE, max: GIVE_PX };
 
 /** Where the pupil looks while the mark is pulled: the way it is going. */
 const PULL_GAZE: Record<Pull, { x: number; y: number }> = {
@@ -87,9 +87,10 @@ const QuietTextSheet = memo(TextSheet);
  * the finger, its pupil looks where it is pulled, and a way pulled far enough shows on it what letting
  * go will do. Pointer capture and a dead touch-action keep the page still under the finger.
  *
- * Nothing is written about the pulls either (D-246): while the screen is at rest (`rehearse`) the
- * mark shows them itself — a pale trace of a finger pulls it one way at a time and it answers as it
- * answers a real pull (LeverRehearsal.tsx), each way until the director has done it.
+ * No hint line stands on the screen either (D-246): while the screen is at rest (`rehearse`) the
+ * mark shows the pulls itself — a pale trace of a finger pulls it one way at a time, it answers as it
+ * answers a real pull and says the pull in words over its head (LeverRehearsal.tsx, `onRehearse`),
+ * each way until the director has done it.
  *
  * Memoised (D-178): a tap on Пульс or Лента renders the page again, and the lever only when its own
  * props changed — the screen keeps `onTap`, `onPullRight`, `onPeek`, `pin`, `gaze`, `carry` and `around` stable.
@@ -113,6 +114,7 @@ export const MascotLever = memo(function MascotLever({
   thing = null,
   note = null,
   rehearse = false,
+  onRehearse,
 }: {
   state: MascotState;
   /** the employee's orders in work, held as a stack of cards (D-110) */
@@ -133,6 +135,8 @@ export const MascotLever = memo(function MascotLever({
    * nothing is said, asked or picked on it; the lever adds its own — the pulls are on, no phrase runs.
    */
   rehearse?: boolean;
+  /** the pull the mark is rehearsing, for the screen to say in words over the mark; null — it is over. Stable. */
+  onRehearse?: (way: Lesson | null) => void;
   onTap: () => void;
   size?: number;
   /** bumped when the face wakes up: a one-shot stretch */
@@ -227,10 +231,11 @@ export const MascotLever = memo(function MascotLever({
     // not under the typed input the pull up has just opened: the screen does not know of that sheet
     enabled: rehearse && voice && stage === "idle" && !textOpen,
     right: onPullRight !== undefined,
-    give: REHEARSAL_GIVE_PX,
+    give: REHEARSAL_GIVE,
     pullX,
     pullY,
     onPeek,
+    onSay: onRehearse,
   });
   // An idle act that began while a pull was rehearsed is not shown at all: let in when the rehearsal
   // ends, it would start halfway through its time and be cut short

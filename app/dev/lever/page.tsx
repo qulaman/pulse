@@ -4,11 +4,12 @@ import { motion } from "motion/react";
 import { useCallback, useState } from "react";
 
 import type { MascotState } from "@/components/brand/Mascot";
+import { Assistant } from "@/components/pulse/Assistant";
 import { MascotLever } from "@/components/pulse/MascotLever";
 import { SecretaryMascot } from "@/components/secretary/SecretaryMascot";
 import { LocalPresence } from "@/components/pulse/LocalPresence";
 import { springs } from "@/lib/design/tokens";
-import { LESSONS, readLessons, resetLessons, type LessonCounts } from "@/lib/pulse/lessons";
+import { LESSONS, LESSON_WORDS, readLessons, resetLessons, type Lesson, type LessonCounts } from "@/lib/pulse/lessons";
 
 const STATES: { state: MascotState; label: string }[] = [
   { state: "sleeping", label: "Спит" },
@@ -26,6 +27,8 @@ export default function LeverSandbox() {
   const [state, setState] = useState<MascotState>("calm");
   const [secretary, setSecretary] = useState(true);
   const [peek, setPeek] = useState(false);
+  // the pull being shown: said over the mark, as on Пульс
+  const [lesson, setLesson] = useState<Lesson | null>(null);
   // a new key is a new visit: the lever mounts again and waits its first pause
   const [visit, setVisit] = useState(0);
   const [counts, setCounts] = useState<LessonCounts | null>(null);
@@ -85,9 +88,20 @@ export default function LeverSandbox() {
         </p>
       ) : null}
 
-      <div className="relative flex flex-1 items-center justify-center">
+      <div className="relative flex flex-1 flex-col items-center justify-center">
+        <div className="flex h-16 w-full items-end justify-center pb-3">
+          <Assistant lines={lesson ? [{ id: `lesson:${lesson}`, text: LESSON_WORDS[lesson] }] : []} />
+        </div>
         <div className="relative">
-          <MascotLever key={visit} state={state} onTap={nothing} onPullRight={secretary ? nothing : undefined} onPeek={setPeek} rehearse />
+          <MascotLever
+            key={visit}
+            state={state}
+            onTap={nothing}
+            onPullRight={secretary ? nothing : undefined}
+            onPeek={setPeek}
+            rehearse
+            onRehearse={setLesson}
+          />
           <LocalPresence>
             {peek ? (
               <motion.div

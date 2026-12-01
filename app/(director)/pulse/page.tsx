@@ -71,6 +71,7 @@ import { usePointsEnabled } from "@/lib/points/queries";
 import { countsOf, emptyLanes, hasMessage, hasUnread, HELD_STATUS, isOnBoard, lanesOf, type BoardTask, type Lanes } from "@/lib/pulse/board";
 import { quoteTitle } from "@/lib/pulse/briefing";
 import { markHeard, useHeard } from "@/lib/pulse/heard";
+import { LESSON_WORDS, type Lesson } from "@/lib/pulse/lessons";
 import { alarmOf, unreachableOrders } from "@/lib/pulse/mood";
 import { useLastVisit } from "@/lib/pulse/queries";
 import { directorMascot } from "@/lib/pulse/scene-face";
@@ -138,7 +139,7 @@ const DESK_SLIDE = 48;
  * the screen. Pull it down to speak, up to type, to the right for the secretary; tap it and it
  * wakes: the balls orbit it — tasks, messages, Эфир — each with its count; a tap on a ball opens
  * its panel (the card deck with the gestures, or the announcements).
- * Nothing is written about the gestures: at rest the mark rehearses its pulls itself (D-246).
+ * No hint line: at rest the mark rehearses its pulls itself and says each in words (D-246).
  * Service lines (push, draft) appear only after the tap, under the assistant's line. One screen at every width — a wide window only
  * centres it (owner, 2026-09-17: the board of D-57 stays a reserve for /tv).
  */
@@ -191,6 +192,8 @@ export default function PulsePage() {
   const [deskOpen, setDeskOpen] = useState(false);
   // the mark is being pulled to the right and not let go yet: the secretary looks out (D-212)
   const [deskPeek, setDeskPeek] = useState(false);
+  // the pull the mark is showing by itself right now: it says it in words over its head (D-246)
+  const [lesson, setLesson] = useState<Lesson | null>(null);
   // the card of somebody at work is open on the waiting screen: the face looks at him (D-118)
   const [looking, setLooking] = useState<Pick | null>(null);
   useEffect(
@@ -751,7 +754,10 @@ export default function PulsePage() {
           ? [{ id: news.id, text: news.text, tone: news.tone, news: true }]
           : loading && mode !== "idle" && lines.length === 0
             ? [{ id: "loading", text: "Смотрю, что нового…" }]
-            : lines;
+            : // the mark shows a pull on a quiet screen: nothing else is said there, so the words are its own
+              lesson && lines.length === 0
+              ? [{ id: `lesson:${lesson}`, text: LESSON_WORDS[lesson] }]
+              : lines;
   const saying = Boolean(assistantSaid) || assistantLines.length > 0 || exchange !== null || unparsed || failed !== null;
 
   const noTeam = Boolean(peopleRows) && team.length === 0;
@@ -961,6 +967,7 @@ export default function PulsePage() {
               thing={failedCode ? ERROR_THING[failedCode] : null}
               note={note}
               rehearse={rehearse}
+              onRehearse={setLesson}
             />
             {/* the ways to give the picked person a task, right over the face that is looking at them */}
             <LocalPresence>
