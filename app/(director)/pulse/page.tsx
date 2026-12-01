@@ -34,7 +34,7 @@ import { usePhraseThrow } from "@/components/pulse/home/usePhraseThrow";
 import { useQuestionExchange } from "@/components/pulse/home/useQuestionExchange";
 import { IdleScene } from "@/components/pulse/IdleScene";
 import { LocalPresence } from "@/components/pulse/LocalPresence";
-import { MascotLever, useLeverHint } from "@/components/pulse/MascotLever";
+import { MascotLever } from "@/components/pulse/MascotLever";
 import { OrbitBalls, type OrbitBall, type OrbitId } from "@/components/pulse/OrbitBalls";
 import { AFTER_CARD, recede } from "@/components/pulse/PanelCard";
 import { PickCard, type Picked } from "@/components/pulse/PickCard";
@@ -137,8 +137,8 @@ const DESK_SLIDE = 48;
  * the screen. Pull it down to speak, up to type, to the right for the secretary; tap it and it
  * wakes: the balls orbit it — tasks, messages, Эфир — each with its count; a tap on a ball opens
  * its panel (the card deck with the gestures, or the announcements).
- * The gesture hint lives at the bottom; service lines (push, draft) appear only after
- * the tap, under the assistant's line. One screen at every width — a wide window only
+ * Nothing is written about the gestures: at rest the mark rehearses its pulls itself (D-246).
+ * Service lines (push, draft) appear only after the tap, under the assistant's line. One screen at every width — a wide window only
  * centres it (owner, 2026-09-17: the board of D-57 stays a reserve for /tv).
  */
 export default function PulsePage() {
@@ -277,8 +277,7 @@ export default function PulsePage() {
   const eventSoon = startsSoon(nextMeeting, now);
   const [openEvent, setOpenEvent] = useState<CalendarEvent | null>(null);
   const closeEvent = useCallback(() => setOpenEvent(null), []);
-  const hint = useLeverHint();
-  // the pill of a phrase the phone keeps stands where the hint would (D-130)
+  // the pill of a phrase the phone keeps, at the bottom of the screen (D-130)
   const keptPill = useKeptPill((state) => state.shown);
 
   // ---- the balls and the panels ------------------------------------------------------------
@@ -317,15 +316,6 @@ export default function PulsePage() {
     ],
     [taskCount, counts.overdue, counts.declined, counts.review, messageTasks.length, ether.data, events, now, eventSoon, pointsEnabled, disputes],
   );
-  // The hint's lines (2026-11-26, D-212): where the mark is pulled on the first, what a tap brings out
-  // on the second — each way only until it has been done (useLeverHint)
-  const hintWays = useMemo(() => {
-    const pulls = [hint.voice ? "вниз — голос" : null, hint.text ? "вверх — текст" : null, hint.secretary && hasSecretary ? "вправо — секретарь" : null]
-      .filter(Boolean)
-      .join(", ");
-    const tap = hint.tap ? `нажмите — ${balls.map((ball) => ball.label.toLowerCase()).join(", ")}` : "";
-    return [pulls, tap].filter((line) => line !== "");
-  }, [hint, balls, hasSecretary]);
   // the deck behind each ball: tasks without the message lane, or every task with a message (whatever its lane)
   const taskLanes = useMemo<Lanes>(() => ({ ...lanes, question: [] }), [lanes]);
   const questionLanes = useMemo<Lanes>(() => ({ ...emptyLanes(), question: messageTasks }), [messageTasks]);
@@ -475,6 +465,31 @@ export default function PulsePage() {
     mascot,
     stage === "idle" && !phraseInHand && !cheering && !exchange && mode !== "panel" && !attending && !reading && !asking && !handoff && !news && !comeback,
   );
+  // The mark rehearses its pulls (D-246) only on a waiting screen where nothing else asks for the eye:
+  // the face is at ease (asleep, calm or pleased — never watchful, never mid-news), nobody is picked or
+  // looked at, the secretary is neither out nor busy, no visitor or message waits, no phrase is kept.
+  // (`asking`, `attending` and `handoff` follow from these). `deskPeek` is not in it: the rehearsed
+  // pull to the right is what makes the secretary look out
+  const rehearse =
+    mode === "idle" &&
+    stage === "idle" &&
+    !phraseInHand &&
+    !cheering &&
+    !exchange &&
+    (mascot === "sleeping" || mascot === "calm" || mascot === "happy") &&
+    !picked &&
+    !reading &&
+    !deskOpen &&
+    !deskBusy &&
+    !visitorsWaiting &&
+    !messagesWaiting &&
+    !keptPill &&
+    !news &&
+    !comeback &&
+    oops === null &&
+    // a sheet over the screen: nobody would see the pull, and it would be counted as shown
+    !thread &&
+    !openEvent;
   // each piece of news plays its act once: a re-render for another reason must not replay it
   const playAct = acts.play;
   const playedNews = useRef<string | null>(null);
@@ -938,6 +953,7 @@ export default function PulsePage() {
               // what the failure is about stays in the ring while its words are up (2026-11-26)
               thing={failedCode ? ERROR_THING[failedCode] : null}
               note={note}
+              rehearse={rehearse}
             />
             {/* the ways to give the picked person a task, right over the face that is looking at them */}
             <LocalPresence>
@@ -1070,26 +1086,6 @@ export default function PulsePage() {
     >
       {/* an iPhone's «Назад» swipe from the left edge is off on this screen (D-212) */}
       <EdgeBackGuard />
-
-      {/* the bottom: the gesture hint — never under the face */}
-      {/* the hint is for an idle face: while the phrase is in flight the face says what it does */}
-      {hintWays.length > 0 && mode === "idle" && stage === "idle" && !picked && !asking && !visitorsWaiting && !messagesWaiting && !keptPill ? (
-        <p
-          className="pointer-events-none fixed inset-x-0 z-20 px-4 text-center text-[12px] leading-4 text-muted"
-          style={{ bottom: "calc(var(--tabbar-space) + 2px)" }}
-          data-testid="lever-hint"
-        >
-          {/* nothing stands under the mark (D-208): the line teaches the mark's own ways — where it is
-              pulled, and what its tap brings out — the balls, by their own labels (D-60). Each way
-              leaves the line once it has been done (2026-11-26) */}
-          {hintWays.map((way, i) => (
-            <span key={way} className="block">
-              {i === 0 ? "маскот: " : null}
-              {way}
-            </span>
-          ))}
-        </p>
-      ) : null}
 
       <QuietEventSheet event={openEvent} onClose={closeEvent} meId={meId} isDirector />
 

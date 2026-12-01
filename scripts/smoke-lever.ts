@@ -2,7 +2,9 @@
  * Pulse, the mark as a lever (D-212): it is pulled, never held. Down — it listens, and the recording
  * goes on with the finger off the mark (a pull up drops it); up — the typed input; right — the
  * secretary comes out from the right, hidden while at rest; left — nothing; a tap — the balls.
- * Nothing is written round the mark: it answers the pull itself.
+ * Nothing is written round the mark: it answers the pull itself. Nor is a hint line anywhere: a mark
+ * at rest rehearses its pulls itself (D-246) — the trace of a finger, the same look as a real pull,
+ * each way until it has been done twice; a watchful mark does not rehearse.
  *
  * Read-only: every write of the screen is answered in the browser, the microphone is Chrome's fake
  * one and the one recording made is dropped by the pull up — nothing reaches the base or the AI.
@@ -38,6 +40,12 @@ async function drag(cdp: CDPSession, page: Page, from: Point, to: Point[], { hol
 
 const lift = (cdp: CDPSession) => cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 
+/** The counts of lib/pulse/lessons.ts: pulls done and pulls shown, on this phone. */
+const USES = ["pulse.lever.down", "pulse.lever.up", "pulse.lever.right"];
+const SHOWN = ["pulse.lever.shown.down", "pulse.lever.shown.up", "pulse.lever.shown.right"];
+/** While this key is not set the browser is a director who knows every pull: the mark rehearses nothing. */
+const FRESH = "smoke.lever.fresh";
+
 async function main() {
   const browser = await chromium.launch({
     channel: "chrome",
@@ -55,6 +63,18 @@ async function main() {
   });
   const blocked: string[] = [];
   await readOnly(context, APP_URL, blocked);
+  // the pulls below are a real finger's: a rehearsal must not walk into them
+  await context.addInitScript(
+    ({ uses, fresh }) => {
+      try {
+        if (window.localStorage.getItem(fresh)) return;
+        for (const key of uses) window.localStorage.setItem(key, "9");
+      } catch {
+        // a page with no storage (about:blank)
+      }
+    },
+    { uses: USES, fresh: FRESH },
+  );
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -155,6 +175,82 @@ async function main() {
     await page.waitForTimeout(900);
     await page.screenshot({ path: join(SHOTS, "l8-ring.png") });
     record("тап — шарики вышли", (await page.locator('[data-testid="balls"]').getAttribute("data-show")) === "ring");
+
+    // ---- at rest the mark rehearses its pulls itself (D-246) -----------------------------------
+    record("строки-подсказки внизу нет", (await page.locator('[data-testid="lever-hint"]').count()) === 0);
+    const visit = async (counts: Record<string, number>) => {
+      await page.evaluate(
+        ({ fresh, keys, set }) => {
+          window.localStorage.setItem(fresh, "1");
+          for (const key of keys) window.localStorage.removeItem(key);
+          for (const [key, value] of Object.entries(set)) window.localStorage.setItem(key, String(value));
+        },
+        { fresh: FRESH, keys: [...USES, ...SHOWN], set: counts },
+      );
+      await page.reload({ waitUntil: "networkidle" });
+      await lever.waitFor({ timeout: 20_000 });
+    };
+    /** The pull the mark starts to rehearse within `ms`, or null. */
+    const rehearsed = async (ms: number): Promise<string | null> => {
+      const until = Date.now() + ms;
+      while (Date.now() < until) {
+        const way = await lever.getAttribute("data-rehearsal");
+        if (way) return way;
+        await page.waitForTimeout(50);
+      }
+      return null;
+    };
+    const phase = (name: string, ms: number) => page.waitForSelector(`[data-testid="mascot-lever"][data-rehearsal-phase="${name}"]`, { timeout: ms }).then(() => true, () => false);
+    const shownCount = (key: string) => page.evaluate((k) => Number(window.localStorage.getItem(k)) || 0, key);
+
+    await visit({});
+    const restFace = await face.getAttribute("data-state");
+    const first = await rehearsed(7_000);
+    if (restFace !== "sleeping" && restFace !== "calm" && restFace !== "happy") {
+      console.log(`—     лицо в покое «${restFace}»: репетиция жестов на живом Пульсе не проверена`);
+      record("насторожённый маскот жесты не показывает", first === null);
+    } else {
+      record("в покое маскот сам показывает жест — первым «вниз»", first === "down", String(first));
+      record("след пальца на маскоте", (await page.locator('[data-testid="pull-trace"]').count()) === 1);
+      const armedShow = await phase("armed", 3_000);
+      await page.waitForTimeout(350);
+      await page.screenshot({ path: join(SHOTS, "l9-rehearsal-down.png") });
+      record("за порогом — маскот уже слушает, как под пальцем", armedShow && (await face.getAttribute("data-state")) === "listening");
+      record("записи при этом нет", (await lever.getAttribute("data-recording")) === "0");
+      await page.waitForSelector('[data-testid="mascot-lever"]:not([data-rehearsal])', { timeout: 4_000 }).catch(() => undefined);
+      record("показал — и снова в покое", (await face.getAttribute("data-state")) === restFace && (await page.locator('[data-testid="pull-trace"]').count()) === 0);
+      record("показ посчитан", (await shownCount(SHOWN[0]!)) === 1);
+
+      // the next way comes a long pause later; a finger anywhere takes the mark back at once
+      const second = await rehearsed(20_000);
+      record("через паузу — следующий жест, «вверх»", second === "up", String(second));
+      await phase("armed", 3_000);
+      await page.screenshot({ path: join(SHOTS, "l10-rehearsal-up.png") });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 24, y: c.y + 150 }] });
+      await page.waitForTimeout(120);
+      const cut = (await lever.getAttribute("data-rehearsal")) === null && (await page.locator('[data-testid="pull-trace"]').count()) === 0;
+      await lift(cdp);
+      record("палец на экране — показ снят сразу", cut);
+      record("прерванный показ не посчитан", (await shownCount(SHOWN[1]!)) === 0);
+
+      // what the director has done twice is not shown any more
+      await visit({ [USES[0]!]: 2, [USES[1]!]: 2 });
+      const left = await rehearsed(7_000);
+      if (hasSecretary) {
+        record("освоенные жесты не показывает — остался «вправо»", left === "right", String(left));
+        await phase("armed", 3_000);
+        await page.waitForTimeout(450);
+        await page.screenshot({ path: join(SHOTS, "l11-rehearsal-right.png") });
+        if (!busyAtRest) record("на показе «вправо» секретарь выглядывает", (await slot.count()) === 1);
+        await page.waitForSelector('[data-testid="mascot-lever"]:not([data-rehearsal])', { timeout: 4_000 }).catch(() => undefined);
+        await page.waitForTimeout(700);
+        if (!busyAtRest) record("и уходит обратно", (await slot.count()) === 0);
+      } else {
+        record("освоенные жесты не показывает — без секретаря показывать нечего", left === null, String(left));
+      }
+      await visit({ [USES[0]!]: 2, [USES[1]!]: 2, [USES[2]!]: 2 });
+      record("всё освоено — маскот ничего не показывает", (await rehearsed(6_000)) === null);
+    }
 
     record("без ошибок страницы", errors.length === 0, errors.join(" | "));
   } catch (error) {
