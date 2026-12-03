@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlarmClock, ArrowRight, Building2, Eye, Inbox, Send } from "lucide-react";
+import { AlarmClock, ArrowRight, Building2, Eye, Inbox, ListChecks, Send } from "lucide-react";
 import { motion, useIsPresent } from "motion/react";
 import { Fragment, type MouseEvent, type ReactNode, type Ref } from "react";
 
@@ -12,20 +12,21 @@ import { Icon } from "@/components/tasks/icons";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { humanAqtobe } from "@/lib/ai/time";
 import type { TeamDayRow } from "@/lib/daily-report/types";
+import { dueFigure } from "@/lib/desk/cards";
 import { attentionLine, decisionLine, decisionParts, DESK_STATUS_LABEL, type Move } from "@/lib/desk/tasks";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import type { BoardTask } from "@/lib/pulse/board";
 import type { AttentionReason } from "@/lib/tasks/attention";
 import type { DeskItem } from "@/lib/tasks/desk";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
-import { isOverdue } from "@/lib/tasks/status-text";
+import { deadlineLabel, isOverdue, TEXT } from "@/lib/tasks/status-text";
 
 import { DayArrows, DayCarousel, useDayCarousel } from "./day/DayCarousel";
 import { Card, Folded, Head, Person } from "./day/kit";
 import { MOVE, ROW_FROM, ROW_IN, ROW_OUT } from "./day/motion";
 
 /* -------------------------------------------------------------------------- */
-/* The director's work (D-250): four lists, each a carousel of task cards       */
+/* The director's work (D-250, D-251): five lists, each a carousel of task cards */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -611,6 +612,104 @@ function sentLine(task: TaskWithPeople, now: Date): string {
   const sent = when.startsWith("сегодня ") ? `в ${when.slice("сегодня ".length)}` : when;
   const stage = task.status === "sent" ? "ещё не принята" : DESK_STATUS_LABEL[task.status].toLowerCase();
   return `отправлена ${sent} · ${stage}`;
+}
+
+/**
+ * «В работе» (D-251): the team's work on the director's orders that goes on without him — taken, not
+ * waiting for his move, not held — the nearest deadline first, none last (the screen chooses and
+ * orders them). A quiet list: the deadline is each card's fact, the only move is «⋯»; a late task
+ * stands in «Просрочено», so nothing here is red. On a day when nothing waits for him it is what the
+ * work column has to show.
+ */
+export function Working({
+  tasks,
+  total,
+  openId,
+  onOpen,
+  menuOf,
+  onMenu,
+  now,
+  href = "/desk/tasks?tab=working",
+}: {
+  /** the cards of the row, nearest deadline first */
+  tasks: readonly TaskWithPeople[];
+  /** how many there are in all: the head's count; past `tasks` the row ends with «…ещё N» */
+  total: number;
+  openId: string | null;
+  onOpen: (id: string) => void;
+  /** the card's «⋯» and right click: everything the task allows */
+  menuOf: (task: TaskWithPeople) => MenuItem[];
+  onMenu: (task: TaskWithPeople, event: MouseEvent) => void;
+  now: Date;
+  /** «Все в задачах» and «…ещё N» */
+  href?: string;
+}) {
+  const carousel = useDayCarousel();
+  if (tasks.length === 0) return null;
+  const more = Math.max(0, total - tasks.length);
+  const keys = [...tasks.map((task) => task.id), more].join(" ");
+  return (
+    <Card ink="ok" testId="today-working" className="day-work">
+      <Head icon={ListChecks} sign="tasks" title="В работе" count={Math.max(total, tasks.length)}>
+        <HeadLink href={href}>Все в задачах</HeadLink>
+        <DayArrows of={carousel} />
+      </Head>
+      <DayCarousel of={carousel} label="В работе" testId="today-working-list">
+        {tasks.map((task) => (
+          <TaskCard key={task.id} keys={keys} rowKey={task.id} testId="today-working-row" chosen={openId === task.id} onOpen={() => onOpen(task.id)} onMenu={(event) => onMenu(task, event)}>
+            {/* the stage by its ring only: the list never says «late» in red */}
+            <CardTop who={<Who id={task.assignee_id} name={task.assignee?.full_name} act={{ for: task.id, act: "reassign handoff" }} />} sign={<StatusGlyph status={task.status} size={16} />} />
+            <Title text={task.title} />
+            <span className="day-tc-due-foot">
+              <DueFact task={task} now={now} />
+              <span className="day-tc-more-btn">
+                <MoreButton items={() => menuOf(task)} taskId={task.id} />
+              </span>
+            </span>
+          </TaskCard>
+        ))}
+        {more > 0 ? <MoreCard key="more" keys={keys} href={href} count={more} words="в «Задачах»" /> : null}
+      </DayCarousel>
+    </Card>
+  );
+}
+
+/** An hour as `humanAqtobe` says it: «18:00». */
+const HOUR = /^\d{1,2}:\d{2}$/;
+
+/**
+ * A deadline as a card's fact, the figure of «Задачи» (D-240) on one line: the hour large and the day
+ * before it — «сегодня до 18:00» (the day in the pen), «завтра до 12:00», «пн до 10:00»; a date past
+ * the week large and the hour after it — «15.12 до 18:00»; «без срока», «срочно» in a word.
+ */
+function DueFact({ task, now }: { task: TaskWithPeople; now: Date }) {
+  const due = deadlineLabel(task, now);
+  const urgent = due.none && task.priority === "high";
+  const when = due.none ? null : dueFigure(due.text);
+  return (
+    <span className="day-tc-due" data-act-for={task.id} data-act="extend retime" title={urgent ? TEXT.urgent : due.none ? due.text : `срок ${due.text}`} data-testid="today-working-due">
+      {!when ? (
+        <span className="day-tc-due-none" data-urgent={urgent ? "" : undefined}>
+          {urgent ? TEXT.urgent : due.text}
+        </span>
+      ) : HOUR.test(when.figure) ? (
+        <>
+          <span className="day-tc-due-word">
+            <span className="day-tc-due-day" data-today={when.word === "сегодня" ? "" : undefined}>
+              {when.word}
+            </span>{" "}
+            до
+          </span>
+          <span className="day-tc-due-figure nums">{when.figure}</span>
+        </>
+      ) : (
+        <>
+          <span className="day-tc-due-figure nums">{when.figure}</span>
+          <span className="day-tc-due-word nums">до {when.word}</span>
+        </>
+      )}
+    </span>
+  );
 }
 
 /**

@@ -1,5 +1,6 @@
-/* «Сегодня» → «Заявки» (D-196, D-250; components/desk/today/day/DayPult.tsx): the secretary's keypad
-   as tiles as tall as the card, the field, the lines on their way. Keyframes live in today.css. */
+/* «Сегодня» → «Заявки» (D-196, D-250, D-251; components/desk/today/day/DayPult.tsx): the secretary's
+   keypad as tiles as tall as the card, each carrying its own request; the field; the lines no key
+   can carry. Shared keyframes live in today.css. */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
   /* the card fills its cell of the band and lays its parts out by its own width */
@@ -89,9 +90,34 @@
     flex-direction: column;
     gap: 6px;
   }
+  /* the field, and «…ещё N» beside it while no line stands under it: the card never grows by it */
+  .day-pult-ask {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+
+    > .day-ask {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    > .day-pult-more {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+  }
+  /* how to ask in words, under the field of a strip that has room for it */
+  .day-pult-hint {
+    display: none;
+    padding-left: 12px;
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 16px;
+  }
   /* From ~1000 px (a full-width strip): the keys are squares of the strip's height on the left, the
-     field with its lines on the right — the field keeps at least 300 px, the keys take the rest up
-     to their largest size; a line's time takes less room there. */
+     field on the right with what stands under it — the field keeps at least 300 px, the keys take
+     the rest up to their largest size; a line's time takes less room there. The keys set the
+     strip's height: the field, «…ещё N» and the hint sit in the room beside them. */
   @container (min-width: 968px) {
     .day-pult-body:not([data-bare]) {
       --key-room: calc(100cqi - 316px);
@@ -107,6 +133,21 @@
     .day-pult-body:not([data-bare]) .day-pult-lines .day-row {
       grid-template-columns: 44px minmax(0, 1fr) auto;
     }
+    .day-pult-body:not([data-bare]) .day-pult-ask {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+
+      > .day-ask {
+        flex: none;
+      }
+      > .day-pult-more {
+        align-self: flex-start;
+      }
+    }
+    .day-pult-body:not([data-bare]) .day-pult-hint {
+      display: block;
+    }
   }
 
   /* ---- the keypad --------------------------------------------------------------------------- */
@@ -119,6 +160,9 @@
     align-content: stretch;
     gap: var(--key-gap);
   }
+  /* a key's place in the row: the key itself (a button as large as the place) and, over its
+     corner, the «×» of the request it carries; «Охрана» is a key with no «×» — the place and the
+     button at once */
   .day-key {
     position: relative;
     flex: 0 0 var(--key-w);
@@ -130,6 +174,7 @@
     user-select: none;
     -webkit-tap-highlight-color: transparent;
 
+    /* the place lifts under the hand, the «×» on it included: the tile never drops under the mouse */
     &:not([data-state]):not(.day-sos):hover .day-key-tile {
       translate: 0 -3px;
       background: color-mix(in srgb, var(--tone) 22%, var(--surface-2));
@@ -140,22 +185,18 @@
     &:not([data-state]):not([data-holding]):not(:disabled):hover .day-key-icon > * {
       animation: day-wiggle 420ms var(--day-snap) 1;
     }
-    &:not(.day-sos):active .day-key-tile {
-      scale: 0.96;
-      translate: 0 0;
-      transition-duration: 80ms;
-    }
     /* a state outweighs the hover: the tile under the hand still says what it is doing */
     &[data-state="held"] .day-key-tile {
       background: color-mix(in srgb, var(--pen) 16%, var(--surface-2));
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pen) 45%, transparent);
     }
-    &[data-state="sent"] .day-key-tile {
+    /* «Отправлено» and «готово»: the tile goes green and its check pops */
+    &:is([data-state="sent"], [data-state="done"]) .day-key-tile {
       background: color-mix(in srgb, var(--ok-ink) 20%, var(--surface-2));
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok-ink) 60%, transparent);
       animation: day-pop-soft 380ms var(--day-pop) both;
     }
-    &[data-state="sent"] .day-key-icon > * {
+    &:is([data-state="sent"], [data-state="done"]) .day-key-icon > * {
       animation: day-pop 300ms var(--day-pop) both;
     }
     &[data-state="sent"] .day-key-word {
@@ -165,8 +206,19 @@
       background: color-mix(in srgb, var(--violet) 24%, var(--surface-2));
       box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--violet) 70%, transparent);
     }
-    &[data-state="on"] .day-key-note {
-      color: var(--violet);
+  }
+  /* the key: a button as large as its place, the tile inside it */
+  .day-key-btn {
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    color: inherit;
+    text-align: center;
+
+    &:active .day-key-tile {
+      scale: 0.96;
+      translate: 0 0;
+      transition-duration: 80ms;
     }
   }
   /* the first showing in a tab: the tiles come up one after another, left to right */
@@ -228,18 +280,21 @@
       font-size: 38cqmin !important;
     }
   }
-  /* the words keep one height in every tile, so the signs of a row stand on one line */
+  /* the words keep one height in every tile, so the signs of a row stand on one line. The name
+     stands on the bottom and rises by a line for each line of the note under it (none, one, two —
+     the name keeps one line then); the note's lines change in place, the old going up and out */
   .day-key-words {
-    display: flex;
+    position: relative;
     width: 100%;
     height: 46px;
     flex-shrink: 0;
-    flex-direction: column;
-    justify-content: flex-end;
   }
   .day-key-word {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: -webkit-box;
-    max-width: 100%;
     overflow: hidden;
     font-size: 13px;
     font-weight: 500;
@@ -247,7 +302,25 @@
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    transition: color 140ms linear;
+    transition:
+      translate 200ms var(--day-snap),
+      color 140ms linear;
+  }
+  .day-key-words[data-notes="1"] .day-key-word {
+    translate: 0 -14px;
+  }
+  .day-key-words[data-notes="2"] .day-key-word {
+    translate: 0 -28px;
+    -webkit-line-clamp: 1;
+  }
+  .day-key-say {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
   }
   .day-key-note {
     display: block;
@@ -258,9 +331,117 @@
     line-height: 14px;
     text-overflow: ellipsis;
     white-space: nowrap;
+
+    /* «ждёт»: nobody has the request yet — a still dot before the word */
+    > .day-live {
+      width: 6px;
+      height: 6px;
+      margin-right: 4px;
+      vertical-align: 1px;
+    }
   }
-  /* the five seconds of a press running out along the tile's border */
+  /* a narrow tile (its words get under 106 px) says the shorter words: «не открывал», «+4 мин» —
+     the whole in the key's hint */
+  .day-key-short {
+    display: none;
+  }
+  @container (max-width: 105px) {
+    .day-key-long {
+      display: none;
+    }
+    .day-key-short {
+      display: inline;
+    }
+  }
+  /* a request on its way lines the tile in its ink: waiting — the sky, in hand — green, late — the
+     warn ink; a ring of its own under the tile's parts, so the plate keeps its look in both themes */
+  .day-key[data-live] .day-key-tile::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 60%, transparent);
+    content: "";
+    pointer-events: none;
+  }
+  .day-key[data-live="going"] {
+    --live: var(--ink-3);
+  }
+  .day-key[data-live="wait"] {
+    --live: var(--sky);
+  }
+  .day-key[data-live="carry"] {
+    --live: var(--ok-ink);
+  }
+  .day-key[data-late] {
+    --live: var(--warn-ink);
+  }
+  /* two of one key on their way: the count in the tile's corner */
+  .day-key-count {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    display: inline-flex;
+    height: 18px;
+    align-items: center;
+    padding: 0 6px;
+    border-radius: 9999px;
+    background: var(--raise);
+    box-shadow: inset 0 0 0 1px var(--rule);
+    color: var(--ink);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 1;
+  }
+  /* «×» over the tile's corner: takes back the request the tile shows. It comes with the hand or the
+     focus; an urgent request keeps it in sight, in the red pencil */
+  .day-key-x {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    display: inline-flex;
+    width: 22px;
+    height: 22px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: var(--raise);
+    box-shadow:
+      inset 0 0 0 1px var(--rule),
+      var(--lift);
+    color: var(--ink-2);
+    opacity: 0;
+    pointer-events: none;
+    scale: 0.8;
+    transition:
+      opacity 140ms linear,
+      scale 200ms var(--day-pop),
+      translate 320ms var(--day-pop),
+      color 140ms linear,
+      background-color 140ms linear;
+
+    &:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+    &[data-urgent] {
+      color: var(--pencil);
+    }
+  }
+  .day-key:is(:hover, :focus-within) .day-key-x,
+  .day-key-x[data-urgent] {
+    opacity: 1;
+    pointer-events: auto;
+    scale: 1;
+  }
+  /* it rides the tile when the tile lifts */
+  .day-key:not([data-state]):hover .day-key-x {
+    translate: 0 -3px;
+  }
+  /* strokes along the tile's border: the five seconds of a press running out, the way to the
+     promised time filling in, the fuse of «Охрана» */
   .day-key-window,
+  .day-key-eta,
   .day-sos-fuse {
     position: absolute;
     inset: 0;
@@ -283,6 +464,20 @@
     stroke: var(--pen);
     stroke-width: 2.5;
     animation: day-ring-left var(--window, 5s) linear both;
+  }
+  /* the way to the promised time: as much of the border as has passed, from the corner clockwise;
+     it draws in when the request is taken and glides on with the clock; full and warn once late */
+  .day-key-eta > rect {
+    stroke: var(--ok-ink);
+    stroke-dashoffset: calc(100 - var(--eta, 0) * 100);
+    stroke-width: 2.5;
+    transition:
+      stroke-dashoffset 900ms linear,
+      stroke 140ms linear;
+    animation: day-pult-eta-in 480ms var(--day-snap) backwards;
+  }
+  .day-key[data-late] .day-key-eta > rect {
+    stroke: var(--warn-ink);
   }
   /* the bones while the catalogue lands: tiles of the same shape */
   .day-key-bone {
@@ -472,7 +667,7 @@
     animation: none;
     transition: transform 900ms linear;
   }
-  /* «…ещё N — в «Заявках»» under the lines */
+  /* «…ещё N — в «Заявках»» under the lines, or beside the field while there are none */
   .day-pult-more {
     display: flex;
     height: 28px;
@@ -485,5 +680,12 @@
     &:hover {
       color: var(--ink);
     }
+  }
+}
+
+/* the way to a promised time draws in from the tile's corner when the request is taken */
+@keyframes day-pult-eta-in {
+  from {
+    stroke-dashoffset: 100;
   }
 }

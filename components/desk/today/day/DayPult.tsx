@@ -1,14 +1,14 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Check, CircleHelp, Clock, CloudOff, ConciergeBell, LoaderCircle, Siren } from "lucide-react";
+import { ArrowUp, Check, CircleHelp, Clock, CloudOff, ConciergeBell, LoaderCircle, Siren, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 
 import { useCancelErrand } from "@/components/desk/errands/cancel";
 import { SCENE_ICON, SCENE_INK } from "@/components/desk/errands/look";
-import { isAlarmErrand, isDoor } from "@/components/desk/errands/pult";
+import { isAlarmErrand } from "@/components/desk/errands/pult";
 import { ALARM_HOLD_MS, isAlarmAction, isDndAction, useDeskAsk, useHold } from "@/components/desk/errands/useAsk";
 import { cancelWord } from "@/components/desk/errands/words";
 import { useHeldCodes } from "@/components/desk/today/home/ask";
@@ -34,16 +34,19 @@ import { Bar, Card, Head, INK, LiveDot, Person } from "./kit";
 import { MOVE, ROW_FROM, ROW_IN, ROW_OUT, SWAP_FROM, SWAP_IN, SWAP_OUT } from "./motion";
 
 /*
- * «Заявки» on «Сегодня» as a keypad (D-196, tiles D-250): every request of the company's catalogue
- * a rounded square as tall as the card, in the order of the director's habits — its sign in the
- * middle, its name at the bottom; a press is held five seconds with «Отменить» in the toast (the
- * window runs out along the tile's border); when it goes, the tile says «Отправлено» and its copy
- * flies into the new line — the line is in the list before the copy leaves (principle 1a). The
- * lines live in place: «отправляю…» → «ждёт, никто не взял» with the push's receipt (principle 8)
- * → «несёт Сауле · ~3 мин» with the way to the promised time; the secretary's question with
- * «Да / Нет». «Охрана» closes the row — a red tile set apart, sent by a hold of two seconds that
- * runs a fuse along its border; while an alarm is up it says so and cannot go again. «Своими
- * словами» is a field with its send inside. The ask itself is the one of «Заявки» (useDeskAsk).
+ * «Заявки» on «Сегодня» as a keypad (D-196, tiles D-250, requests on their keys D-251): every
+ * request of the company's catalogue a rounded square as tall as the card, in the order of the
+ * director's habits — its sign in the middle, its name at the bottom. A press is held five seconds
+ * with «Отменить» in the toast (the window runs out along the tile's border); when it goes, the
+ * tile says «Отправлено», and from then on the request lives on its own key, in the place of the
+ * key's note: «ждёт» with the push's receipt (principle 8), «несёт Сауле · ~3 мин» with the way to
+ * the promised time filling the tile's border, «готово» with a check for a few seconds; a «×» in
+ * the tile's corner takes it back. So the card never grows while keys are at work: under the
+ * field stand only the lines no key can carry — a request in the director's own words, the
+ * secretary's question with «Да / Нет», the alarm with «Ложная тревога», a request that waits for
+ * the network; a request in words flies from the field into its line. «Охрана» closes the row — a
+ * red tile set apart, sent by a hold of two seconds that runs a fuse along its border; while an
+ * alarm is up it says so and cannot go again. The ask itself is the one of «Заявки» (useDeskAsk).
  */
 
 /** The sign of a request: the scene's icon in its ink (one map with «Заявки», D-174); a request of the company's own keeps its emoji. */
@@ -67,6 +70,8 @@ const BONES = [0, 1, 2, 3, 4, 5];
 const CATALOGUE_HREF = "/desk/errands?view=buttons";
 /** How long a key says «Отправлено» once its request has gone. */
 const SENT_FLASH_MS = 1_300;
+/** How long a key says «готово» once the secretary has done its request. */
+const DONE_MS = 5_000;
 /** A line older than this when it shows was not asked here just now (kept from a reload): nothing flies. */
 const FRESH_MS = 2_000;
 /** The longest a landed request keeps its «отправляю…» line while the list brings its row. */
@@ -80,11 +85,21 @@ const NO_ACTIONS: SecretaryAction[] = [];
 const NO_ERRANDS: Errand[] = [];
 const NO_PEOPLE: SecretaryPerson[] = [];
 const NO_PENDING: readonly PendingErrand[] = [];
+const NO_LOADS: readonly KeyLoad[] = [];
+const NO_FINISHED: readonly Finished[] = [];
 /** Scenes the secretary carries to the director: «несёт Сауле»; anything else is «взято · Сауле» (no gender in it). */
 const BRINGS: ReadonlySet<DeskScene> = new Set<DeskScene>(["coffee", "tea", "water", "lunch", "print", "courier"]);
 
 const sceneInk = (scene: DeskScene): string =>
   scene === "security" ? INK.pencil : scene === "dnd" ? INK.violet : scene === "coffee" || scene === "tea" ? INK.gold : INK.ok;
+
+/** Who has a request in hand, in words with no gender in them: «держит Сауле», «несёт Сауле», «взято · Сауле». */
+const doingOf = (scene: DeskScene, who: string): string => (scene === "dnd" ? `держит ${who}` : BRINGS.has(scene) ? `несёт ${who}` : `взято · ${who}`);
+
+/** A request a key carries: one on its way from this computer, or one of the director's live requests. */
+type KeyLoad = { kind: "going"; at: number; row: PendingErrand } | { kind: "errand"; at: number; errand: Errand };
+/** A request of a key the secretary has just done: its key says «готово» for a few seconds. */
+type Finished = { id: string; code: string; result: string | null; who: string };
 
 /** The scene's glyph, or the emoji of a request of the company's own. */
 function Sign({ scene, icon, size, stroke = 2.25 }: { scene: DeskScene; icon: string | null | undefined; size: number; stroke?: number }) {
@@ -192,11 +207,14 @@ function Desk({ mine, now }: { mine: readonly Errand[]; now: Date }) {
   // the ask of the desk, one with the keypad of «Заявки» (D-175): the window, the spans, the hold
   const asks = useDeskAsk();
   const held = useHeldCodes();
+  const cancel = useCancelErrand();
   const actions = catalogue.data ?? NO_ACTIONS;
   const all = errands.data ?? NO_ERRANDS;
   // the order of this part of the day, decided once per part (D-106): a key never jumps under the mouse
   const ordered = useMemo(() => orderFor(actions, isAlarmAction), [actions]);
-  const plain = ordered.filter((action) => !isAlarmAction(action));
+  const plain = useMemo(() => ordered.filter((action) => !isAlarmAction(action)), [ordered]);
+  // the codes of the plain keys: a request of one of them lives on its key, not in a line
+  const keyed = useMemo(() => new Set(plain.map((action) => action.code)), [plain]);
   const alarm = ordered.find(isAlarmAction) ?? null;
   const load = worstLoad([loadStateOf(catalogue), loadStateOf(errands)]);
 
@@ -230,17 +248,51 @@ function Desk({ mine, now }: { mine: readonly Errand[]; now: Date }) {
     }
   }
 
+  // a request of a key that left the live list as done since the last render: its key says «готово»
+  const [known, setKnown] = useState(mine);
+  const [finished, setFinished] = useState(NO_FINISHED);
+  if (known !== mine) {
+    setKnown(mine);
+    const done = known.flatMap((was): Finished[] => {
+      if (!keyed.has(was.kind) || mine.some((one) => one.id === was.id)) return [];
+      const row = all.find((one) => one.id === was.id);
+      return row?.status === "done" ? [{ id: row.id, code: row.kind, result: row.result, who: shortName(row.claimed?.full_name ?? "") }] : [];
+    });
+    if (done.length > 0) setFinished((list) => [...list.filter((one) => !done.some((two) => two.id === one.id)), ...done]);
+  }
+
   useEffect(() => {
     if (!flash) return;
     const timer = window.setTimeout(() => setFlash(null), SENT_FLASH_MS);
     return () => clearTimeout(timer);
   }, [flash]);
+  // each «готово» has its own five seconds: another key that finishes meanwhile does not restart them
+  const doneTimers = useRef(new Map<string, number>());
+  useEffect(() => {
+    for (const one of finished) {
+      if (doneTimers.current.has(one.id)) continue;
+      const timer = window.setTimeout(() => {
+        doneTimers.current.delete(one.id);
+        setFinished((list) => list.filter((two) => two.id !== one.id));
+      }, DONE_MS);
+      doneTimers.current.set(one.id, timer);
+    }
+  }, [finished]);
+  useEffect(() => {
+    const timers = doneTimers.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
   useEffect(() => {
     if (landing.length === 0) return;
     const timer = window.setTimeout(() => setLanding(NO_PENDING), LANDING_MS);
     return () => clearTimeout(timer);
   }, [landing]);
-  // the copy of the key (or of the field) flies into the new row's sign; the row is already there
+  // the copy of the field (or of a key whose request waits for the network) flies into the new
+  // line's sign; the line is already there. A request of a key with the network has no line: its
+  // tile answers itself
   useLayoutEffect(() => {
     for (const row of came) {
       if (flown.current.has(row.id)) continue;
@@ -262,18 +314,28 @@ function Desk({ mine, now }: { mine: readonly Errand[]; now: Date }) {
   const going = [...landing.filter((row) => !pending.some((one) => one.id === row.id)), ...pending]
     .filter((row) => !asked.has(row.id))
     .sort((a, b) => a.at - b.at);
-  // the secretary's questions, what nobody has taken, what is on its way from here, what is in hand:
-  // a request that lands becomes the newest of «nobody has taken» — the place its line already stands
+  // a request of a plain key lives on its key — unless the secretary asks the director about it or
+  // it is an alarm: those wait for his word in a line; so does a request still waiting for the network
+  const onKey = (errand: Errand) => keyed.has(errand.kind) && !asksDirector(errand) && !isAlarmErrand(errand, actions);
+  const loads = new Map<string, KeyLoad[]>();
+  const carry = (code: string, item: KeyLoad) => loads.set(code, [...(loads.get(code) ?? []), item]);
+  for (const row of going) if (!row.waiting && keyed.has(row.code)) carry(row.code, { kind: "going", at: row.at, row });
+  for (const errand of mine) if (onKey(errand)) carry(errand.kind, { kind: "errand", at: new Date(errand.created_at).getTime(), errand });
+  // a key shows its newest request; the older ones it counts
+  for (const list of loads.values()) list.sort((a, b) => b.at - a.at);
+  const told = mine.filter((errand) => !onKey(errand));
+  // the lines: the secretary's questions, what nobody has taken, what is on its way from here, what
+  // is in hand — a request that lands becomes the newest of «nobody has taken», where its line stands
   const lines: Line[] = [
-    ...mine.filter((errand) => asksDirector(errand)).map(errandLine),
-    ...mine.filter((errand) => !asksDirector(errand) && errand.status === "sent").map(errandLine),
-    ...going.map((row): Line => ({ kind: "pending", key: row.id, row })),
-    ...mine.filter((errand) => !asksDirector(errand) && errand.status !== "sent").map(errandLine),
+    ...told.filter((errand) => asksDirector(errand)).map(errandLine),
+    ...told.filter((errand) => !asksDirector(errand) && errand.status === "sent").map(errandLine),
+    ...going.filter((row) => row.waiting || !keyed.has(row.code)).map((row): Line => ({ kind: "pending", key: row.id, row })),
+    ...told.filter((errand) => !asksDirector(errand) && errand.status !== "sent").map(errandLine),
   ];
-  // two of them stand under the field, in that order. A press on its way always has its line — its
-  // copy flies into it and «Отменить» is there; then what waits for the director's word (the
-  // secretary's question, the alarm with its «Ложная тревога»), then the newest; the rest are
-  // «…ещё N» in «Заявках»
+  // two of them stand under the field, in that order. A request on its way always has its line —
+  // a copy flies into it and «Отменить» is there; then what waits for the director's word (the
+  // secretary's question, the alarm with its «Ложная тревога»), then the newest; the rest, with
+  // the older requests of a key that carries more than one, are «…ещё N» in «Заявках»
   const onWay = lines.filter((line) => line.kind === "pending").length;
   const kept = new Set(
     [...lines]
@@ -282,7 +344,14 @@ function Desk({ mine, now }: { mine: readonly Errand[]; now: Date }) {
       .map((line) => line.key),
   );
   const shownLines = lines.filter((line) => kept.has(line.key));
-  const more = lines.length - shownLines.length;
+  const older = [...loads.values()].reduce((sum, list) => sum + list.length - 1, 0);
+  const more = lines.length - shownLines.length + older;
+  const moreLink =
+    more > 0 ? (
+      <Link href="/desk/errands" prefetch className="day-pult-more desk-focus" data-testid="home-secretary-more">
+        …ещё {more} — в «Заявках»
+      </Link>
+    ) : null;
   // how many tiles the keypad lays out (the bones while the catalogue lands): one row, or two
   const tiles = catalogue.isPending ? BONES.length : plain.length + (alarm ? 1 : 0);
   const bare = !catalogue.isPending && tiles === 0;
@@ -298,8 +367,6 @@ function Desk({ mine, now }: { mine: readonly Errand[]; now: Date }) {
     : alarmGoing?.waiting
       ? "ждёт связи"
       : "отправляю…";
-  // the director's door is closed while the secretary holds his «Не беспокоить» and its time is not out
-  const door = mine.find((errand) => errand.status === "accepted" && isDoor(errand, actions) && (!errand.until_at || new Date(errand.until_at).getTime() > now.getTime())) ?? null;
 
   return (
     <>
@@ -334,63 +401,39 @@ function Desk({ mine, now }: { mine: readonly Errand[]; now: Date }) {
           ) : (
             // the tiles in one row (two when a row would squeeze them), «Охрана» the last — red, apart, sent by a hold
             <div className="day-pad" data-arrive={arrive ? "" : undefined} role="group" aria-label="Просьбы секретарю" data-testid="home-secretary-catalogue">
-              {plain.map((action, place) => {
-                const scene = sceneOfAction(action);
-                const dnd = isDndAction(action);
-                const state = held.includes(action.code) ? "held" : flash?.code === action.code ? "sent" : dnd && door ? "on" : undefined;
-                const usual = dnd ? null : asks.usual(action.code);
-                const until = door?.until_at ? untilLine(door.until_at) : null;
-                const note =
-                  state === "held" ? "уйдёт через 5 с" : state === "sent" ? null : state === "on" ? (until ?? "дверь закрыта") : dnd ? "на сколько?" : usual;
-                const title =
-                  state === "held"
-                    ? "Уйдёт через 5 с — «Отменить» в подсказке внизу"
-                    : state === "on"
-                      ? `Дверь закрыта${until ? ` ${until}` : ""} — открыть: «Отменить» в строке ниже · нажмите, чтобы выбрать новый срок`
-                      : dnd
-                        ? "Выбрать, на сколько"
-                        : `Уйдёт через 5 с — успеете отменить${usual ? ` · как обычно: ${usual}` : ""}`;
-                return (
-                  <button
-                    key={action.code}
-                    type="button"
-                    className="day-key desk-focus"
-                    data-state={state}
-                    onClick={(event) => asks.press(action, event.currentTarget)}
-                    title={title}
-                    aria-haspopup={dnd ? "menu" : undefined}
-                    style={{ "--i": place } as CSSProperties}
-                    data-testid="home-secretary-ask"
-                    data-code={action.code}
-                  >
-                    {/* the tile itself: what lifts under the hand and what flies into the new line */}
-                    <span
-                      ref={(node) => {
-                        if (node) keys.current.set(action.code, node);
-                        else keys.current.delete(action.code);
-                      }}
-                      className="day-key-tile"
-                      style={{ "--tone": state === "sent" ? INK.ok : sceneInk(scene) } as CSSProperties}
-                    >
-                      <span className="day-key-icon">
-                        {state === "sent" ? <Check size={40} strokeWidth={2} aria-hidden /> : <Sign scene={scene} icon={action.icon} size={40} stroke={1.75} />}
-                      </span>
-                      <span className="day-key-words">
-                        <span className="day-key-word">{state === "sent" ? "Отправлено" : action.label}</span>
-                        {note ? <span className="day-key-note">{note}</span> : null}
-                      </span>
-                      {/* the five seconds running out along the tile's border */}
-                      {state === "held" ? <Edge className="day-key-window" style={{ "--window": `${GRACE_MS}ms` } as CSSProperties} /> : null}
-                    </span>
-                  </button>
-                );
-              })}
+              {plain.map((action, place) => (
+                <PadKey
+                  key={action.code}
+                  action={action}
+                  place={place}
+                  loads={loads.get(action.code) ?? NO_LOADS}
+                  // the door stays closed whatever else was asked of its key since: any accepted «Не беспокоить» whose time is not out
+                  holding={isDndAction(action) ? (mine.find((errand) => errand.kind === action.code && errand.status === "accepted" && (!errand.until_at || new Date(errand.until_at).getTime() > now.getTime())) ?? null) : null}
+                  held={held.includes(action.code)}
+                  sent={flash?.code === action.code}
+                  done={finished.filter((one) => one.code === action.code).pop() ?? null}
+                  usual={isDndAction(action) ? null : asks.usual(action.code)}
+                  now={now}
+                  onPress={(anchor) => asks.press(action, anchor)}
+                  onCancel={cancel}
+                  tileRef={(node) => {
+                    if (node) keys.current.set(action.code, node);
+                    else keys.current.delete(action.code);
+                  }}
+                />
+              ))}
               {alarm ? <AlarmKey action={alarm} place={plain.length} live={Boolean(alarmErrand || alarmGoing)} hint={alarmHint} onSend={() => asks.alarm(alarm)} /> : null}
             </div>
           )}
         </div>
-        <div className="day-pult-side">
-          <AskField boxRef={field} onSend={asks.own} />
+        <div className="day-pult-side" data-lines={shownLines.length > 0 ? "" : undefined}>
+          {/* with no lines «…ещё N» stands beside the field (under it in a strip): the card keeps its height */}
+          <div className="day-pult-ask">
+            <AskField boxRef={field} onSend={asks.own} />
+            {shownLines.length === 0 ? moreLink : null}
+          </div>
+          {/* a strip with nothing under the field shows how to ask in words (the field's own tip) */}
+          {shownLines.length === 0 && more === 0 ? <p className="day-pult-hint">Например: принеси воду в переговорную</p> : null}
           {/* a line that comes is placed at once and fades in; the lines under it slide, nothing grows */}
           <ul className="day-list day-pult-lines">
             <AnimatePresence initial={false} mode="popLayout">
@@ -409,11 +452,9 @@ function Desk({ mine, now }: { mine: readonly Errand[]; now: Date }) {
               ))}
             </AnimatePresence>
           </ul>
-          {more > 0 ? (
+          {shownLines.length > 0 && moreLink ? (
             <motion.div layout="position" transition={MOVE} className="flex">
-              <Link href="/desk/errands" prefetch className="day-pult-more desk-focus" data-testid="home-secretary-more">
-                …ещё {more} — в «Заявках»
-              </Link>
+              {moreLink}
             </motion.div>
           ) : null}
         </div>
@@ -429,8 +470,8 @@ function askedAt(line: Line): number {
 }
 
 /**
- * Which lines keep their place under the field: a press on its way first, then a line that waits for
- * the director's own word (the secretary's question, the alarm), then the rest by time.
+ * Which lines keep their place under the field: a request on its way first, then a line that waits
+ * for the director's own word (the secretary's question, the alarm), then the rest by time.
  */
 function rankOf(line: Line): number {
   if (line.kind === "pending") return 2;
@@ -439,13 +480,209 @@ function rankOf(line: Line): number {
 
 /**
  * A tile's border as one stroke, from its top-left corner clockwise (pathLength 100): the window of
- * a press that runs out, the fuse of «Охрана» that burns in. The rect takes the tile's size from CSS.
+ * a press that runs out, the way to a promised time that fills in, the fuse of «Охрана» that burns
+ * in. The rect takes the tile's size from CSS.
  */
 function Edge({ className, style }: { className: string; style?: CSSProperties }) {
   return (
     <svg aria-hidden className={className} style={style}>
       <rect rx="11" pathLength={100} />
     </svg>
+  );
+}
+
+/** A short line where a key's note stands, in its ink; `short` is what a narrow tile says instead. */
+type Say = { text: ReactNode; short?: string; ink?: string };
+
+/** «не открывал с 9:14» → «не открывал»: a narrow tile keeps the receipt's word, its time goes to the hint. */
+const clockless = (text: string): string => text.replace(/\s+(?:с\s+)?(?:\S+\s+)?\d.*$/, "");
+
+/**
+ * A key of the keypad and the request it carries (D-251). Calm — its sign, its name, the usual
+ * note; a press — the five seconds running out along its border, then «Отправлено»; then the
+ * newest of its requests in at most two short lines where the note stands: «ждёт» with the push's
+ * receipt, «несёт Сауле» with the time left while the promised time fills its border (in the warn
+ * ink once late), «готово» with a check for a few seconds. A second request of the same key is
+ * counted in its corner («×2»). The «×» in the other corner takes the shown request back, as the
+ * line's «Отменить» does: on hover or focus, an urgent one always in sight and red. A press asks
+ * again, as on a calm key; «Не беспокоить» asks for how long.
+ */
+function PadKey({
+  action,
+  place,
+  loads,
+  holding,
+  held,
+  sent,
+  done,
+  usual,
+  now,
+  onPress,
+  onCancel,
+  tileRef,
+}: {
+  action: SecretaryAction;
+  place: number;
+  loads: readonly KeyLoad[];
+  /** «Не беспокоить» the secretary holds now: the key says the door is closed, whatever its newest request is */
+  holding: Errand | null;
+  held: boolean;
+  sent: boolean;
+  done: Finished | null;
+  usual: string | null;
+  now: Date;
+  onPress: (anchor: HTMLElement) => void;
+  onCancel: (errand: Errand) => void;
+  tileRef: (node: HTMLSpanElement | null) => void;
+}) {
+  const scene = sceneOfAction(action);
+  const dnd = isDndAction(action);
+  const top = loads[0] ?? null;
+  const errand = top?.kind === "errand" ? top.errand : null;
+  const receiptQuery = useErrandReceipt(errand?.id ?? null, errand?.status === "sent");
+  const receipt = errand?.status === "sent" ? receiptLine(receiptQuery.data, now) : null;
+  const who = shortName(errand?.claimed?.full_name ?? "") || "секретарь";
+  const left = etaLeftMin(errand, now);
+  const late = left !== null && left < -1;
+  // the director's door is closed while the secretary holds his «Не беспокоить» and its time is not out
+  const door = dnd && holding !== null;
+  const until = door && holding?.until_at ? untilLine(holding.until_at) : null;
+  // a flash outweighs the request, the request outweighs the calm key; «готово» shows only on a key
+  // with nothing else alive — another request of the same key keeps its words and its «×»
+  const state = held ? "held" : sent ? "sent" : done && !top ? "done" : door ? "on" : undefined;
+  const live = state || !top ? undefined : top.kind === "going" ? "going" : top.errand.status === "sent" ? "wait" : "carry";
+
+  const subject = errand ?? (top?.kind === "going" ? top.row : null);
+  const { head, tail } = subject ? wordsOf(subject.label, subject.note) : { head: action.label, tail: null };
+  const what = `${head}${tail ? ` · ${tail}` : ""}`;
+  const due = errand?.due_at ? atLine(errand.due_at, now) : null;
+  const ago = errand ? waitedFor(errand, now) : null;
+  const doing = doingOf(scene, who);
+  const eta = left === null ? null : left > 0 ? `~${left} мин` : late ? `опаздывает ${-left} мин` : "вот-вот";
+  const cancelable = errand !== null && state !== "held" && state !== "sent" && state !== "done";
+  const count = loads.length;
+  const again = dnd ? "нажмите, чтобы выбрать новый срок" : "нажмите — попросить ещё раз";
+  const tails = [
+    ago ? (ago === "только что" ? "попросили только что" : `попросили ${ago} назад`) : null,
+    count > 1 ? `в пути ${count}: здесь последняя, остальные — в «Заявках»` : null,
+    cancelable ? `${cancelWord(errand)}: × в углу` : null,
+    again,
+  ];
+
+  let say: (Say | null)[];
+  let title: string;
+  if (state === "held") {
+    say = [{ text: "уйдёт через 5 с" }];
+    title = "Уйдёт через 5 с — «Отменить» в подсказке внизу";
+  } else if (state === "sent") {
+    say = [];
+    title = "Отправлено";
+  } else if (state === "done") {
+    say = [{ text: "готово", ink: "var(--ok-deep)" }, done?.result ? { text: done.result, ink: INK.muted } : null];
+    title = `«${action.label}» — готово${done?.result ? `: ${done.result}` : ""}${done?.who ? ` · ${done.who}` : ""}`;
+  } else if (state === "on") {
+    say = [{ text: until ?? "дверь закрыта", ink: INK.violet }];
+    title = [`Дверь закрыта${until ? ` ${until}` : ""} · ${doing}`, ...tails].filter(Boolean).join(" · ");
+  } else if (live === "going") {
+    say = [{ text: "отправляю…", ink: INK.muted }];
+    title = `${what} — отправляю…`;
+  } else if (live === "wait") {
+    say = [
+      {
+        text: (
+          <>
+            {/* nobody has it yet: a still dot, never a ring */}
+            <LiveDot ink="sky" mode="state" />
+            ждёт
+          </>
+        ),
+        ink: INK.muted,
+      },
+      due ? { text: due, ink: INK.muted } : receipt ? { text: receipt.text, short: clockless(receipt.text), ink: receipt.tone === "warn" ? INK.warn : INK.muted } : null,
+    ];
+    title = [`${what}${due ? ` · ${due}` : ""} — ждёт, никто не взял${receipt ? ` · ${receipt.text}` : ""}`, ...tails].filter(Boolean).join(" · ");
+  } else if (live === "carry") {
+    say = [
+      { text: doing, ink: INK.ok },
+      eta ? { text: eta, short: late && left !== null ? `+${-left} мин` : undefined, ink: late ? INK.warn : INK.ok } : due ? { text: due, ink: INK.muted } : null,
+    ];
+    title = [`${what} — ${doing}${left === null ? "" : left > 0 ? `, будет через ${left} мин` : late ? `, опаздывает на ${-left} мин` : ", вот-вот"}`, ...tails].filter(Boolean).join(" · ");
+  } else {
+    say = [dnd ? { text: "на сколько?" } : usual ? { text: usual } : null];
+    title = dnd ? "Выбрать, на сколько" : `Уйдёт через 5 с — успеете отменить${usual ? ` · как обычно: ${usual}` : ""}`;
+  }
+  const notes = say.filter((line): line is Say => line !== null);
+
+  // the way to the promised time, from the moment the request was taken: it fills the tile's border
+  let share: number | null = null;
+  if (live === "carry" && errand?.eta_at) {
+    const start = new Date(errand.accepted_at ?? errand.created_at).getTime();
+    const span = Math.max(60_000, new Date(errand.eta_at).getTime() - start);
+    share = Math.min(1, Math.max(0, (now.getTime() - start) / span));
+  }
+  const ok = state === "sent" || state === "done";
+
+  return (
+    <div className="day-key" data-state={state} data-live={live} data-late={live === "carry" && late ? "" : undefined} style={{ "--i": place } as CSSProperties}>
+      <button
+        type="button"
+        className="day-key-btn desk-focus"
+        onClick={(event) => onPress(event.currentTarget)}
+        title={title}
+        aria-haspopup={dnd ? "menu" : undefined}
+        data-testid="home-secretary-ask"
+        data-code={action.code}
+      >
+        {/* the tile itself: what lifts under the hand and what flies into a line */}
+        <span ref={tileRef} className="day-key-tile" style={{ "--tone": ok ? INK.ok : sceneInk(scene) } as CSSProperties}>
+          <span className="day-key-icon">{ok ? <Check size={40} strokeWidth={2} aria-hidden /> : <Sign scene={scene} icon={action.icon} size={40} stroke={1.75} />}</span>
+          {/* the name keeps its place over one, two or no lines of the request's state; the lines change in place */}
+          <span className="day-key-words" data-notes={notes.length > 0 ? notes.length : undefined}>
+            <span className="day-key-word">{state === "sent" ? "Отправлено" : action.label}</span>
+            <AnimatePresence initial={false}>
+              {notes.length > 0 ? (
+                <motion.span key={`${state ?? live ?? "calm"}${late ? "-late" : ""}`} className="day-key-say" initial={SWAP_FROM} animate={SWAP_IN} exit={SWAP_OUT}>
+                  {notes.map((note, index) => (
+                    <span key={index} className="day-key-note" style={note.ink ? { color: note.ink } : undefined}>
+                      {note.short ? (
+                        <>
+                          <span className="day-key-long">{note.text}</span>
+                          <span className="day-key-short">{note.short}</span>
+                        </>
+                      ) : (
+                        note.text
+                      )}
+                    </span>
+                  ))}
+                </motion.span>
+              ) : null}
+            </AnimatePresence>
+          </span>
+          {count > 1 ? (
+            <span className="day-key-count">
+              <span aria-hidden>×{count}</span>
+              <span className="sr-only">, в пути: {count}</span>
+            </span>
+          ) : null}
+          {/* the five seconds running out along the tile's border */}
+          {state === "held" ? <Edge className="day-key-window" style={{ "--window": `${GRACE_MS}ms` } as CSSProperties} /> : null}
+          {share !== null ? <Edge className="day-key-eta" style={{ "--eta": share } as CSSProperties} /> : null}
+        </span>
+      </button>
+      {cancelable ? (
+        <button
+          type="button"
+          className="day-key-x desk-focus"
+          data-urgent={errand.urgent ? "" : undefined}
+          onClick={() => onCancel(errand)}
+          title={cancelWord(errand)}
+          aria-label={errand.urgent ? `Ложная тревога — «${action.label}»` : `Отменить просьбу «${action.label}»`}
+          data-testid="home-secretary-cancel"
+        >
+          <X size={12} strokeWidth={2.5} aria-hidden />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -473,9 +710,11 @@ function AlarmKey({ action, place, live, hint, onSend }: { action: SecretaryActi
         <span className="day-key-icon day-sos-siren">
           <Siren size={40} strokeWidth={1.75} aria-hidden />
         </span>
-        <span className="day-key-words">
+        <span className="day-key-words" data-notes={1}>
           <span className="day-key-word">{live ? "Охрана вызвана" : holding ? "Держите…" : action.label}</span>
-          <span className="day-key-note">{live ? hint : "удерживайте 2 с"}</span>
+          <span className="day-key-say">
+            <span className="day-key-note">{live ? hint : "удерживайте 2 с"}</span>
+          </span>
         </span>
         <Edge className="day-sos-fuse" />
       </span>
@@ -526,11 +765,11 @@ function wordsOf(label: string, note: string | null | undefined): { head: string
 }
 
 /**
- * One line: how long it waits in the margin; the scene's sign, what, and where it stands — words
- * that change in place. A line on its way from here says «отправляю…» (or «ждёт связи» with
- * «Отменить»); one of the director's live requests opens in «Заявки», shows who took it and the way
- * to the promised time, the secretary's question with «Да / Нет», «Отменить» on hover (an alarm's
- * «Ложная тревога» always).
+ * One line — a request no key carries: how long it waits in the margin; the scene's sign, what,
+ * and where it stands — words that change in place. A line on its way from here says «отправляю…»
+ * (or «ждёт связи» with «Отменить»); one of the director's live requests opens in «Заявки», shows
+ * who took it and the way to the promised time, the secretary's question with «Да / Нет»,
+ * «Отменить» on hover (an alarm's «Ложная тревога» always).
  */
 function PultLine({ line, actions, now, iconRef }: { line: Line; actions: readonly SecretaryAction[]; now: Date; iconRef: (node: HTMLSpanElement | null) => void }) {
   const cancel = useCancelErrand();
@@ -584,7 +823,7 @@ function PultLine({ line, actions, now, iconRef }: { line: Line; actions: readon
     stateKey = "accepted";
     const left = etaLeftMin(errand, now);
     const late = left !== null && left < -1;
-    const doing = scene === "dnd" ? `держит ${who}` : BRINGS.has(scene) ? `несёт ${who}` : `взято · ${who}`;
+    const doing = doingOf(scene, who);
     state = (
       <>
         {/* in hand is a state, not news: a still dot */}

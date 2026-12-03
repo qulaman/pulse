@@ -134,6 +134,51 @@ export function inWorkingDay(now: Date): boolean {
   return minute >= DAY_FROM && minute < DAY_TO;
 }
 
+/** «Линия дня» as a way in (D-251): the hours it offers a new order at go by half an hour. */
+export const ASK_STEP = 30;
+
+/** The hours the line offers, in minutes of the day: from the first to the last, both taken. */
+export type AskRange = { from: number; to: number };
+
+/**
+ * The part of the line ahead of now that offers an hour (D-251): from the next half hour after now
+ * (08:00 before the day begins) to 19:00, the line's end; null once no half hour of the working day
+ * is ahead.
+ */
+export function askRange(now: Date): AskRange | null {
+  const from = Math.max(DAY_FROM, (Math.floor(minuteOf(now) / ASK_STEP) + 1) * ASK_STEP);
+  return from <= DAY_TO ? { from, to: DAY_TO } : null;
+}
+
+/** The half hour nearest a place on the line (0…1), kept inside the hours offered. */
+export function askAt(share: number, range: AskRange): number {
+  const minute = DAY_FROM + share * (DAY_TO - DAY_FROM);
+  return askStep(Math.round(minute / ASK_STEP) * ASK_STEP, 0, range);
+}
+
+/** An offered hour moved by `steps` half hours (the arrow keys), kept inside the hours offered. */
+export function askStep(minute: number, steps: number, range: AskRange): number {
+  return Math.max(range.from, Math.min(range.to, minute + steps * ASK_STEP));
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** A minute of the day on the wall clock: «15:00». */
+export function clockWords(minute: number): string {
+  return `${pad2(Math.floor(minute / 60))}:${pad2(minute % 60)}`;
+}
+
+/**
+ * What the order line starts with when an hour of the line is asked: «Сегодня в 15:00 », the caret
+ * after the space so the director goes on typing («…встреча с заказчиком», «…Ерлану отправить
+ * смету»). «Сегодня» is said, not left to the clock: the parser takes a bare time that has passed
+ * by the moment of sending as tomorrow's, silently, while «сегодня» in the past comes back to the
+ * director to confirm (lib/ai/timeref.ts).
+ */
+export function askWords(minute: number): string {
+  return `Сегодня в ${clockWords(minute)} `;
+}
+
 /**
  * A meeting under the line's axis: where it runs on 08–19 (0…1), the lane it takes so two meetings
  * at one time never lie over each other, and how it stands to now.

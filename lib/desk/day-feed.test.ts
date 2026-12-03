@@ -2,7 +2,23 @@ import { describe, expect, it } from "vitest";
 
 import type { TvEvent, TvKind } from "@/lib/tv/feed";
 
-import { dayLines, dayMoves, dayPassedWords, dayTally, inWorkingDay, lineMeetings, moveHas, pulseColumns, shareOf, SLOTS, spreadMarks } from "./day-feed";
+import {
+  askAt,
+  askRange,
+  askStep,
+  askWords,
+  dayLines,
+  dayMoves,
+  dayPassedWords,
+  dayTally,
+  inWorkingDay,
+  lineMeetings,
+  moveHas,
+  pulseColumns,
+  shareOf,
+  SLOTS,
+  spreadMarks,
+} from "./day-feed";
 
 /** An event of 2026-11-30 at an Aqtobe time (+05:00). */
 function event(id: string, time: string, kind: TvKind, name: string, title: string | null, task: string | null = null, amount: number | null = null, day = "2026-11-30"): TvEvent {
@@ -124,6 +140,41 @@ describe("dayPassedWords", () => {
     expect(dayPassedWords(at("19:00"))).toBe("рабочий день закончен");
     expect(inWorkingDay(at("08:00"))).toBe(true);
     expect(inWorkingDay(at("19:00"))).toBe(false);
+  });
+});
+
+describe("askRange, askAt, askStep, askWords", () => {
+  it("offers from the next half hour after now to 19:00, 08:00 before the day, nothing after it", () => {
+    expect(askRange(at("14:10"))).toEqual({ from: 14 * 60 + 30, to: 19 * 60 });
+    // exactly on a half hour: that one is now, the next is offered
+    expect(askRange(at("14:30"))).toEqual({ from: 15 * 60, to: 19 * 60 });
+    expect(askRange(at("06:45"))).toEqual({ from: 8 * 60, to: 19 * 60 });
+    expect(askRange(at("18:59"))).toEqual({ from: 19 * 60, to: 19 * 60 });
+    expect(askRange(at("19:00"))).toBeNull();
+    expect(askRange(at("22:15"))).toBeNull();
+  });
+
+  it("snaps a place on the line to the nearest half hour, never before the first offered", () => {
+    const range = { from: 14 * 60 + 30, to: 19 * 60 };
+    // 15:00 is 7/11 of the line; a little either side still snaps to it
+    expect(askAt(7 / 11, range)).toBe(15 * 60);
+    expect(askAt(7 / 11 + 0.02, range)).toBe(15 * 60);
+    expect(askAt(7 / 11 + 0.03, range)).toBe(15 * 60 + 30);
+    // the past part and the stretch to the first half hour give the first one
+    expect(askAt(0.1, range)).toBe(14 * 60 + 30);
+    expect(askAt(1, range)).toBe(19 * 60);
+  });
+
+  it("moves by half an hour inside the hours offered", () => {
+    const range = { from: 15 * 60, to: 19 * 60 };
+    expect(askStep(15 * 60, 1, range)).toBe(15 * 60 + 30);
+    expect(askStep(15 * 60, -1, range)).toBe(15 * 60);
+    expect(askStep(19 * 60, 1, range)).toBe(19 * 60);
+  });
+
+  it("starts the order line with today and the hour, the caret after a space", () => {
+    expect(askWords(15 * 60)).toBe("Сегодня в 15:00 ");
+    expect(askWords(8 * 60 + 30)).toBe("Сегодня в 08:30 ");
   });
 });
 

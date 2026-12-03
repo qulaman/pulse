@@ -26,7 +26,16 @@ import type { TvEvent, TvKind } from "@/lib/tv/feed";
 import { useHydrated } from "@/lib/useHydrated";
 
 export type SandboxAir = "reach" | "all" | "held" | "none";
-export type SandboxSetup = { air: SandboxAir; quietDay: boolean; theme: "dark" | "light"; width: number; at: string; landMs: number };
+export type SandboxSetup = {
+  air: SandboxAir;
+  quietDay: boolean;
+  theme: "dark" | "light";
+  width: number;
+  at: string;
+  landMs: number;
+  /** the line asks an hour into an order line (D-251): the director's screen; false — a head's, no order line */
+  ask?: boolean;
+};
 
 export const TEAM = ["Айгуль Сарсенова", "Марат Жумабаев", "Ерлан Бекетов", "Стас Ким", "Алексей Смирнов", "Дина Ахметова", "Тимур Оспанов", "Сауле Нурланова", "Руслан Ибраев"].map(
   (full_name, index) => ({ id: `p${index + 1}`, full_name }) as unknown as Person,
@@ -133,7 +142,9 @@ export function FeedSandbox(setup: SandboxSetup) {
   return useHydrated() ? <Sandbox {...setup} /> : null;
 }
 
-function Sandbox({ air, quietDay, theme, width, at, landMs }: SandboxSetup) {
+function Sandbox({ air, quietDay, theme, width, at, landMs, ask = true }: SandboxSetup) {
+  // what the line asked the order line for: shown in a corner, as the order line would take it
+  const [asked, setAsked] = useState<string | null>(null);
   const [day] = useState(() => aqtobeDay(new Date()));
   const [now, setNow] = useState(() => clockOf(day, at));
   const [events, setEvents] = useState<TvEvent[]>(() => (quietDay ? [] : DAY.map((step, index) => eventOf(step, clockOf(day, step[0]), `e${index}`))));
@@ -231,7 +242,7 @@ function Sandbox({ air, quietDay, theme, width, at, landMs }: SandboxSetup) {
         data-arrive={arrive ? "" : undefined}
         data-testid="sandbox-page"
       >
-        <DayLine feed={events} events={meetings} due={due} now={now} onOpenTask={setOpened} loading={loading} />
+        <DayLine feed={events} events={meetings} due={due} now={now} onOpenTask={setOpened} loading={loading} onAsk={ask ? setAsked : undefined} />
         <div className="grid items-start gap-4" style={{ gridTemplateColumns: wide ? "minmax(0, 4fr) minmax(0, 5fr) minmax(0, 3fr)" : "repeat(2, minmax(0, 1fr))" }}>
           {column(feed, "sandbox-work")}
           {wide ? (
@@ -250,6 +261,15 @@ function Sandbox({ air, quietDay, theme, width, at, landMs }: SandboxSetup) {
           )}
         </div>
       </div>
+      {ask ? (
+        <p
+          className="fixed bottom-4 right-4 rounded-[8px] px-3 py-2 text-[13px] leading-5"
+          style={{ background: "var(--sheet)", boxShadow: "var(--shadow-pop)", color: "var(--ink)", whiteSpace: "pre" }}
+          data-testid="sandbox-asked"
+        >
+          строка поручения: {asked === null ? "—" : `«${asked}▏»`}
+        </p>
+      ) : null}
     </div>
   );
 }

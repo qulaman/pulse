@@ -15,9 +15,10 @@ export type DaySlot = { key: string; node: ReactNode };
 /**
  * «Сегодня» as a grid of zones (D-250), by the room the page has (app/desk/today.css):
  * - wide: «Линия дня» across, the band of three cells of one height — «Момент», «Заявки», «Дальше» —
- *   and under each its column: the work, the people, the day;
- * - a laptop: the line, «Момент» beside «Дальше», «Заявки» across, then the work beside the people
- *   and the day;
+ *   and under each its column: the work, the people, the day; «Лента дня» stands under the people,
+ *   so the columns end near each other on a busy day (D-251);
+ * - a laptop: the line, «Момент» beside «Дальше», «Заявки» across, then the work with «Лента дня»
+ *   under it beside the people and the day;
  * - narrow (the task's panel took the room): one column in that order.
  * A card has one place: data never moves it to another zone. A block with nothing to say stays
  * where it is as one line (`Folded`), so a card that comes pushes only what is under it in its own
@@ -31,6 +32,7 @@ export function DayColumn({
   pult,
   next,
   work,
+  feed,
   people,
   day,
 }: {
@@ -42,8 +44,10 @@ export function DayColumn({
   pult: ReactNode | null;
   /** «Дальше»: the door, the meeting of the moment, the nearest hour */
   next: ReactNode;
-  /** the director's own lists, the words to him, the company's day */
+  /** the director's own lists and the words to him */
   work: readonly DaySlot[];
+  /** «Лента дня»: the company's day — under the people on a wide page, under the work on a laptop; null — no feed */
+  feed: ReactNode | null;
   /** the people and what was said to them all */
   people: readonly DaySlot[];
   /** the day by the clock and its figures: meetings and deadlines, the reports, the week */
@@ -68,7 +72,15 @@ export function DayColumn({
       <Cell area="next" wave={3}>
         {next}
       </Cell>
-      <Stack area="work" wave={4} slots={work} />
+      {/* the work and the feed: one column on a laptop, two places of the grid on a wide page (today.css) */}
+      <div className="day-left">
+        <Stack area="work" wave={4} slots={work} />
+        {feed === null ? null : (
+          <Cell area="feed" wave={7}>
+            {feed}
+          </Cell>
+        )}
+      </div>
       <Stack area="people" wave={pult === null ? 2 : 5} slots={people} />
       <Stack area="day" wave={6} slots={day} />
     </div>

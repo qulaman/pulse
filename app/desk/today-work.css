@@ -226,6 +226,55 @@
     padding-top: 8px;
   }
 
+  /* «В работе» (D-251): the deadline is the card's fact — the figure of «Задачи» (D-240) on one line,
+     the hour large and the day small before it; «⋯» at the line's right end. No colour but the pen of
+     «сегодня»: the list is quiet, the late work has a list of its own. */
+  .day-tc-due-foot {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 10px;
+  }
+  .day-tc-due {
+    display: inline-flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 6px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .day-tc-due-word {
+    color: var(--ink-2);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+  .day-tc-due-day[data-today] {
+    color: var(--pen);
+    font-weight: 600;
+  }
+  .day-tc-due-figure {
+    color: var(--ink);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 24px;
+  }
+  .day-tc-due-none {
+    color: var(--ink-3);
+    font-size: 13px;
+    line-height: 24px;
+
+    /* no deadline, said to be urgent: the word reads like a figure, in the ink — never red */
+    &[data-urgent] {
+      color: var(--ink);
+      font-size: 16px;
+      font-weight: 600;
+    }
+  }
+
   /* ---- the quiet cards that lead on: «…ещё N», the departments' line ---------------------------- */
   .day-tc-link {
     text-decoration: none;

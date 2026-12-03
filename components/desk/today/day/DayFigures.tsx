@@ -1,17 +1,25 @@
 "use client";
 
-import { Check, ClipboardCheck, MonitorUp, TrendingUp, Trophy } from "lucide-react";
+import { BellRing, Check, ClipboardCheck, MonitorUp, TrendingUp, Trophy } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
+import { afterWindow, beforeWindow, type ReminderReader } from "@/components/desk/reports/RollCall";
 import { RollingNumber } from "@/components/ui/RollingNumber";
 import { toast } from "@/components/ui/Toast";
-import type { TeamDay, TeamDayRow } from "@/lib/daily-report/types";
+import { useRemindDailyReport } from "@/lib/daily-report/actions";
+import { shortHm, timeOf } from "@/lib/daily-report/format";
+import { reminderWho, reportsHand } from "@/lib/daily-report/hand";
+import { useReportSettings } from "@/lib/daily-report/queries";
+import type { DailyReportReminder, TeamDay, TeamDayRow } from "@/lib/daily-report/types";
 import { springs } from "@/lib/design/tokens";
 import { topOf } from "@/lib/desk/home";
 import { shortName } from "@/lib/people/names";
 import type { RatingRow } from "@/lib/points/queries";
+import { DeliveryWindowSchema } from "@/lib/settings";
+import { pluralRu } from "@/lib/tasks/status-text";
 import { useTvControl } from "@/lib/tv/mutations";
+import { useNow } from "@/lib/useNow";
 
 import { Card, Ghost, Head, Person, Pill } from "./kit";
 
@@ -19,9 +27,10 @@ import { Card, Ghost, Head, Person, Pill } from "./kit";
  * «Отчёты» and «Неделя» of the «День» column (D-196, D-250): one big figure each. A figure rolls
  * when it grows (RollingNumber, D-45: a fall changes at once). The day's reports: the figure, a
  * segment a person, and two labelled rows of circles — who handed in, who not yet; a person's
- * circle moves from one row to the other as they hand in. The week: a race where every racer's
- * circle rides their track at their share of the leader's points, the crown flies to a new leader.
- * Every figure is the same query as before (D-152, D-123).
+ * circle moves from one row to the other as they hand in; «Напомнить» in the head reminds everyone
+ * still owing it (D-251). The week: a race where every racer's circle rides their track at their
+ * share of the leader's points, the crown flies to a new leader. Every figure is the same query as
+ * before (D-152, D-123).
  */
 
 const HAND_ORDER: Partial<Record<TeamDayRow["state"], number>> = { submitted: 0, pending: 1, missed: 2 };
@@ -34,8 +43,26 @@ const FACE_LINES = 2;
 /** How long the circles' first showing lasts: a circle that comes later is a move, not an arrival. */
 const ARRIVE_MS = 900;
 
-/** The day's reports, «3/9» (D-152): the figure, a segment a person, «сдали» and «ещё нет» as rows of circles. */
-export function ReportsTile({ day, index }: { day: TeamDay; index: number }) {
+/**
+ * The day's reports, «3/9» (D-152): the figure, a segment a person, «сдали» and «ещё нет» as rows of
+ * circles; for the one who may remind (D-251), «Напомнить» in the head for everyone still owing it.
+ */
+export function ReportsTile({
+  day,
+  index,
+  remind = null,
+  now,
+}: {
+  day: TeamDay;
+  index: number;
+  /**
+   * Who reads the tile, when he may press «Напомнить» (`reportsHand(role).remind`: the director, a
+   * head for his branch): his role and id say whose the receipt is. null — no button.
+   */
+  remind?: ReminderReader | null;
+  /** the screen's minute: the delivery window is read against it; absent — the tile's own clock */
+  now?: Date;
+}) {
   const due = day.rows.filter((row) => row.state === "submitted" || row.state === "pending" || row.state === "missed");
   const handed = due.filter((row) => row.state === "submitted").length;
   const missed = due.filter((row) => row.state === "missed").length;
@@ -50,10 +77,15 @@ export function ReportsTile({ day, index }: { day: TeamDay; index: number }) {
   // the circles fly between the rows of this tile only
   const group = useId();
   const quiet = !day.workday ? "Сегодня не рабочий день — отчёты не ждём" : due.length === 0 ? "Сегодня отчёт сдавать некому" : null;
+  // a reminder is about today, to those who still may hand it in: a missed day is closed
+  const owing = waiting.filter((row) => row.state === "pending" && !row.gone);
+  const reminds = Boolean(remind && reportsHand(remind.role)?.remind) && day.today && day.workday && owing.length > 0;
   return (
     <Card ink="ok" ok={all} index={index} testId="today-reports">
       <Head icon={ClipboardCheck} sign="reports" title="Отчёты" href="/desk/reports">
         {missed > 0 ? <Pill ink="pencil">нет отчёта · {missed}</Pill> : null}
+        {/* keyed by the day: what was pressed yesterday is not remembered over today's people */}
+        {reminds && remind ? <RemindAll key={day.date} owing={owing} reader={remind} now={now} /> : null}
       </Head>
       {quiet ? (
         <p className="py-2 text-[13px] leading-5 day-muted">{quiet}</p>
@@ -89,6 +121,122 @@ export function ReportsTile({ day, index }: { day: TeamDay; index: number }) {
       )}
     </Card>
   );
+}
+
+/** The route takes at most this many people a call (`/api/reports/remind`); the rest stay on the button for the next press. */
+const REMIND_AT_ONCE = 100;
+/** How long «Напомнил» stands on the button before the receipt takes its place. */
+const DONE_MS = 1600;
+/** The delivery window when the company's settings have not come yet: the schema's own default. */
+const DEFAULT_HOURS = DeliveryWindowSchema.parse({});
+
+/** The day's latest reminder: the rows' own, or the press of this tile while the rows are not back yet. */
+function latestOf(reminders: readonly (DailyReportReminder | null | undefined)[]): DailyReportReminder | null {
+  let latest: DailyReportReminder | null = null;
+  for (const one of reminders) if (one && (!latest || Date.parse(one.at) > Date.parse(latest.at))) latest = one;
+  return latest;
+}
+
+/**
+ * «Напомнить» on the tile (D-251): the move of «Отчёты» (D-183 — «Напомнить всем» of the roll call)
+ * without leaving «Сегодня», through the same mutation and so the same rules: one push a person a
+ * day, the evening sweep's own included; a head reminds his branch only; before the delivery window
+ * the pushes wait for its start; after it nothing goes (a push would come tomorrow, about a day that
+ * is over), so the button is not offered. One press reminds everyone who still owes today's report
+ * and has not been reminded today; it says «Напомнил» with a check for a moment (the mutation's toast
+ * says to how many), then gives way to the receipt — whose reminder and when — off until tomorrow.
+ */
+function RemindAll({ owing, reader, now }: { owing: readonly TeamDayRow[]; reader: ReminderReader; now?: Date }) {
+  const remind = useRemindDailyReport();
+  const settings = useReportSettings();
+  const clock = useNow();
+  const at = now ?? clock;
+  // answered here, the day's rows not back yet: nobody is offered twice meanwhile
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+  // this press, as the receipt says it until the rows carry it
+  const [pressed, setPressed] = useState<DailyReportReminder | null>(null);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => setDone(false), DONE_MS);
+    return () => clearTimeout(timer);
+  }, [done]);
+
+  const hours = settings.data?.delivery_window ?? DEFAULT_HOURS;
+  const late = afterWindow(at, hours);
+  const early = beforeWindow(at, hours);
+  const askable = owing.filter((row) => !row.reminded && !answered.has(row.user_id));
+  const reminded = owing.filter((row) => row.reminded);
+  const latest = latestOf([...reminded.map((row) => row.reminded), pressed]);
+  const asker = reader.role === "manager" ? "Руководитель" : "Директор";
+
+  const send = () => {
+    const ids = askable.slice(0, REMIND_AT_ONCE).map((row) => row.user_id);
+    if (ids.length === 0 || remind.isPending) return;
+    remind.mutate(
+      { userIds: ids },
+      {
+        onSuccess: (answer) => {
+          // reminded, or not to be reminded today (already, handed in, away); a shut window leaves them offered
+          const settled = [...answer.reminded, ...answer.skipped.filter((item) => item.reason !== "late").map((item) => item.user_id)];
+          setAnswered((was) => new Set([...was, ...settled]));
+          if (answer.reminded.length === 0) return;
+          setPressed({ at: new Date().toISOString(), by: reader.role === "manager" ? "manager" : "director", by_id: reader.userId ?? null, sent_at: null, seen_at: null });
+          setDone(true);
+        },
+      },
+    );
+  };
+
+  // «напомнил 17:40», «авто 18:00», «директор напомнил 17:40» — the receipt of the reports' roll call
+  const receipt = latest ? `${reminderWho(latest, reader)} ${timeOf(latest.at)}` : null;
+  const seen = reminded.filter((row) => row.reminded?.seen_at).length;
+  const queued = reminded.filter((row) => !row.reminded?.sent_at).length;
+  const receiptTitle = receipt
+    ? [
+        receipt.charAt(0).toUpperCase() + receipt.slice(1),
+        reminded.length > 0 ? `увидели ${seen} из ${reminded.length}` : null,
+        early && queued > 0 ? `уйдёт в ${shortHm(hours.from)}` : null,
+        "второй раз сегодня не шлю",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : undefined;
+
+  if (done) {
+    return (
+      <Ghost icon={Check} done onPress={() => undefined} title={receiptTitle} testId="today-reports-remind">
+        Напомнил
+      </Ghost>
+    );
+  }
+  if (askable.length > 0 && !late) {
+    const one = askable.length === 1 ? askable[0] : null;
+    const title = [
+      early
+        ? `${askable.length > 1 ? "Пуши уйдут" : "Пуш уйдёт"} в ${shortHm(hours.from)} — ночью не будим`
+        : one
+          ? `Один пуш: «${asker} ждёт отчёт за день» — ${shortName(one.full_name)}`
+          : `Один пуш каждому, кто ещё не сдал: «${asker} ждёт отчёт за день» — ${askable.length} ${pluralRu(askable.length, ["человек", "человека", "человек"])}`,
+      receipt ? `остальным: ${receipt}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <Ghost icon={BellRing} onPress={send} disabled={remind.isPending} title={title} testId="today-reports-remind">
+        {askable.length > 1 ? `Напомнить · ${askable.length}` : "Напомнить"}
+      </Ghost>
+    );
+  }
+  // everyone owing it was reminded today: when, and nothing more until tomorrow
+  if (receipt) {
+    return (
+      <Ghost icon={BellRing} disabled onPress={() => undefined} title={receiptTitle} testId="today-reports-remind">
+        {receipt}
+      </Ghost>
+    );
+  }
+  return null;
 }
 
 /** true for the tile's first showing: the circles pop in once; a circle that comes later only moves. */

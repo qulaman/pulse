@@ -49,6 +49,7 @@ import { statusWord } from "@/lib/tasks/overview";
 import { useMe, useMyTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { deadlineLabel, isOverdue } from "@/lib/tasks/status-text";
 import { useHydrated } from "@/lib/useHydrated";
+import { untilLine } from "@/lib/errands/scene";
 import type { TvEvent } from "@/lib/tv/feed";
 import { useNow } from "@/lib/useNow";
 import type { Visit } from "@/lib/visits/queries";
@@ -355,6 +356,8 @@ export function HeadTodayView({
         // pushes that do not reach him (S2): said in words, as the director's circles say it
         push: reach_.data?.has(person.id) ? "уведомления не доходят" : null,
         away: absenceOf(person, now.getTime()) !== null,
+        // «не на месте до 15:00»: the hint under the cursor says until when
+        until: absenceOf(person, now.getTime()) === "out" && person.away_until ? untilLine(person.away_until) : null,
         look: lookOf((crew[person.id] ?? []).filter((task) => task.status !== "done")),
       };
     });
@@ -437,7 +440,7 @@ export function HeadTodayView({
   }
   const reportDay = reports.data && reports.data.rows.some((row) => row.state !== "off") ? reports.data : null;
   if (department && reportsLoad.kind === "failed") daySlots.push({ key: "reports", node: <ReportsFailedTile note={noteOf(reportsLoad, "Отчёты не загрузились", () => void reports.refetch())} index={0} /> });
-  else if (department && reportDay) daySlots.push({ key: "reports", node: <ReportsTile day={reportDay} index={0} /> });
+  else if (department && reportDay) daySlots.push({ key: "reports", node: <ReportsTile day={reportDay} index={0} remind={me} now={now} /> });
   // «Неделя отдела» (S1): where the company plays; a database without the read yet — no card at all
   const ratingAbsent = rating.error instanceof MissingRead;
   const ratingLoad = blockLoad(rating);
@@ -508,7 +511,7 @@ export function HeadTodayView({
   );
   const firstName = me.fullName.trim().split(/\s+/)[0] ?? "";
 
-  /* the work of his lane: the decisions and the late ones as carousels, the branch's day under them */
+  /* the work of his lane: the decisions and the late ones as carousels (the branch's day stands under them) */
   const workSlots: DaySlot[] = [
     {
       key: "decisions",
@@ -556,7 +559,6 @@ export function HeadTodayView({
       ),
     });
   }
-  if (feedCard) workSlots.push({ key: "feed", node: feedCard });
 
   /* his branch, and what was said to everyone: who of his people has read it */
   const crewSlots: DaySlot[] = [];
@@ -670,6 +672,7 @@ export function HeadTodayView({
               />
             }
             work={workSlots}
+            feed={feedCard}
             people={crewSlots}
             day={daySlots}
           />

@@ -178,13 +178,26 @@ export function companyOf(which: TodayCase): Company {
 }
 
 /** What a person is at, the same every time: the colours and lines the block draws. */
-type State = "late" | "work" | "review" | "waiting" | "free" | "dept";
+type State = "late" | "work" | "review" | "waiting" | "free" | "dept" | "ask";
 const STATES: readonly State[] = ["work", "free", "late", "work", "review", "free", "waiting", "dept", "work", "free", "work"];
 
 const TITLES = ["Сверить остатки по складу", "Подготовить КП для «Казцинка» с доставкой до Риддера", "Обзвонить клиентов по акции", "Отчёт по продажам за неделю", "Отгрузить заказ 1184 до обеда"];
 
+/** Every 22nd from the 4th has a question on a task in work: a circle that waits for the director (D-251). */
 function stateOf(index: number): State {
-  return STATES[index % STATES.length];
+  return index % 22 === 3 ? "ask" : STATES[index % STATES.length];
+}
+
+/** The day's report and the channel, the same every time: a few of each word the hint says (D-251). */
+function reportOf(index: number, state: State): string | null {
+  if (index % 5 === 1) return "нет отчёта";
+  if (index % 3 === 0 && state !== "free") return "отчёт 17:40";
+  return null;
+}
+function pushOf(index: number): string | null {
+  if (index % 7 === 2) return "уведомления не включены";
+  if (index % 13 === 9) return "пуш не прошёл";
+  return null;
 }
 
 /** The board's rows the circles read (`tasksOf` → `lookOf`): the phone's own look, made from the state. */
@@ -198,6 +211,7 @@ function boardOf(person: Person, state: State, n: number): BoardRow[] {
   if (state === "review") return [row("1", { status: "pending_review" })];
   if (state === "waiting") return [row("1", { status: "sent" })];
   if (state === "dept") return [row("1", { department: true, from: "Руководитель" })];
+  if (state === "ask") return [row("1", { question: "Везти на склад или сразу на объект?" }), row("2", { title: TITLES[(n + 2) % TITLES.length] })];
   return [];
 }
 
@@ -208,6 +222,7 @@ const LINE: Record<State, (title: string) => string> = {
   waiting: (title) => `1 не принята · «${title}»`,
   free: () => "дел нет",
   dept: () => "1 в работе",
+  ask: (title) => `вопрос · «${title}»`,
 };
 
 /** The block's rows as «Сегодня» makes them (`teamRows`): the team only — never the director or the wall. */
@@ -217,16 +232,20 @@ export function rowsOf(people: readonly Person[]): PersonRow[] {
     const state = stateOf(index);
     const tasks = boardOf(person, state, index);
     const crew = tasksOf(tasks, NOW.getTime())[person.id] ?? [];
-    const away = person.availability !== "active";
+    // the 20th has stepped out for an hour: away, and their line is still their work
+    const out = index === 19 && person.availability === "active";
+    const off = person.availability !== "active";
+    const away = off || out;
     return {
       id: person.id,
       name: person.full_name,
-      ring: away ? null : state === "late" ? "danger" : state === "review" ? "warn" : null,
-      line: away ? (person.availability === "vacation" ? "в отпуске" : "на больничном") : LINE[state](tasks[0]?.title ?? ""),
+      ring: off ? null : state === "late" ? "danger" : state === "review" || state === "ask" ? "warn" : null,
+      line: off ? (person.availability === "vacation" ? "в отпуске" : "на больничном") : LINE[state](tasks[0]?.title ?? ""),
       active: tasks.length,
-      report: null,
-      push: null,
+      report: off ? null : reportOf(index, state),
+      push: pushOf(index),
       away,
+      until: person.availability === "vacation" ? "до 14 декабря" : out ? "до 15:00" : null,
       look: lookOf(crew),
     };
   });

@@ -1,7 +1,7 @@
 "use client";
 
 import { Users } from "lucide-react";
-import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { LoadNote } from "@/components/desk/tasks/LoadState";
 import { PersonMovesBar, usePersonMoves } from "@/components/desk/team/PersonMoves";
@@ -29,6 +29,7 @@ import { deadlineLabel, isOverdue } from "@/lib/tasks/status-text";
 import { useDeepRest } from "@/lib/useDeepRest";
 
 import { Head, toneOf } from "./day/kit";
+import { hintFacts, PersonHint } from "./day/PersonHint";
 import { PeopleLanes } from "./PeopleLanes";
 
 /** A person of «Люди»: what they are at now, in the words of «Команда сейчас» (`personNow`). */
@@ -43,6 +44,8 @@ export type PersonRow = {
   /** the channel does not reach them — said in words, never a bare mark */
   push: string | null;
   away: boolean;
+  /** away: until when, in words — «до 15:00», «до 14 декабря» (the hint says it); none — not known or not away */
+  until?: string | null;
   /** the phone's circle of this person (D-118): the colour, the ring and the badge of their work */
   look: Look;
 };
@@ -242,10 +245,26 @@ export function PeopleNowView({
 }
 
 /**
+ * Whether the circle waits for the director (D-251) — the one thing on «Люди» that keeps moving:
+ * what the phone's look tells as «ждёт вас» — his own task handed in (the closed ring), or a
+ * question or a request for time from his own tasks (the badge). A department's work never does:
+ * it is the head's to settle (D-224).
+ */
+function waitsForDirector(look: Look): boolean {
+  return look.busy && !look.lead?.department && (look.ring === "closed" || look.badge === "question");
+}
+
+/** The hand rests on a circle this long before its hint comes; the keyboard's focus brings it at once. */
+const HINT_REST_MS = 140;
+
+/**
  * One person as a tile: the circle and the short name under it. The phone's own circles — lit with
- * the stage ring when there is work, grey and shivering when there is none — and the phone's way of
- * saying «this one»: a grey one turns the pen's colour, jumps once and a ring breathes out of it; a
- * lit one stands up a little and the same ring breathes round its stage ring.
+ * the stage ring when there is work, grey when there is none — and the phone's way of saying «this
+ * one»: a grey one turns the pen's colour, jumps once and a ring breathes out of it; a lit one stands
+ * up a little and the same ring breathes round its stage ring. On the desk the circles stand still
+ * but the one that waits for the director (`data-waits`, app/desk/today-people.css). The hand resting
+ * on it, or the keyboard's focus, brings the person's hint (`PersonHint`); leaving, Esc or a click
+ * takes it away.
  */
 function PersonTile({
   row,
@@ -264,23 +283,73 @@ function PersonTile({
   const lit = row.look.busy;
   const name = shortName(row.name);
   const initials = initialsOf(row.name);
-  const hint = [row.name, row.line, row.report, row.push].filter(Boolean).join(" · ");
+  // the hint's words for a screen reader: the drawn hint is for the eye only
+  const words = [row.name, ...hintFacts(row).map((fact) => `${fact.text}${fact.rest ?? ""}`)].join(" · ");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // the tile the hint stands over while it shows
+  const [hintAt, setHintAt] = useState<HTMLElement | null>(null);
+  const rest = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const hide = () => {
+    rest();
+    setHintAt(null);
+  };
+  useEffect(() => rest, []);
+  // the page scrolls under a still hand: the hint does not hang where the circle was
+  useEffect(() => {
+    if (!hintAt) return;
+    const away = () => setHintAt(null);
+    // a frame later: the scroll that brings a focused tile into view is the hint's own, not a reason to go
+    const frame = requestAnimationFrame(() => window.addEventListener("scroll", away, true));
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", away, true);
+    };
+  }, [hintAt]);
   return (
     <button
       type="button"
-      onClick={() => onOpen(row.id)}
-      onContextMenu={(event) => onMenu(row.id, event)}
+      onClick={() => {
+        // Enter and Space choose the person too: the hint does not stay over the card that opens
+        hide();
+        onOpen(row.id);
+      }}
+      onContextMenu={(event) => {
+        hide();
+        onMenu(row.id, event);
+      }}
+      onMouseEnter={(event) => {
+        const at = event.currentTarget;
+        rest();
+        timer.current = setTimeout(() => setHintAt(at), HINT_REST_MS);
+      }}
+      onMouseLeave={hide}
+      onMouseDown={hide}
+      onFocus={(event) => {
+        // only a keyboard's focus: a click focuses too, and the hint would come back under the hand
+        if (event.currentTarget.matches(":focus-visible")) setHintAt(event.currentTarget);
+      }}
+      onBlur={hide}
+      onKeyDown={(event) => {
+        // Esc takes the hint away first; the chosen person's card waits for the next one
+        if (event.key === "Escape" && hintAt) {
+          event.preventDefault();
+          hide();
+        }
+      }}
       aria-pressed={chosen}
-      aria-label={chosen ? `${hint} — убрать карточку` : hint}
-      title={hint}
+      aria-label={chosen ? `${words} — убрать карточку` : words}
       data-testid={lit || row.active > 0 ? "today-person" : "today-free-person"}
       data-person={row.id}
       data-chosen={chosen ? "" : undefined}
+      data-waits={waitsForDirector(row.look) ? "" : undefined}
       className="desk-crew-tile crew-hit flex min-w-0 flex-col items-center gap-1 pb-1"
       style={{ "--i": Math.min(place, 20) } as CSSProperties}
     >
       <span className="relative flex items-center justify-center" style={{ width: STAGE, height: STAGE }}>
-        <span className="crew-press block" style={{ opacity: row.away && !chosen ? 0.45 : 1 }}>
+        <span className="crew-press block" style={{ opacity: row.away && !chosen ? 0.45 : 1 }} data-idle={lit ? undefined : ""}>
           {lit ? (
             <span className="block" style={{ animation: chosen ? "crew-lift 240ms var(--ease-out) forwards" : undefined }}>
               <CrewCircle id={row.id} initials={initials} size={CIRCLE} look={row.look} />
@@ -293,6 +362,7 @@ function PersonTile({
       </span>
       <span className={`block max-w-full truncate px-1 text-[13px] leading-4 ${chosen ? "font-semibold text-accent" : "text-text"}`}>{name}</span>
       {row.away ? <span className="block max-w-full truncate px-1 text-[11px] leading-[14px] text-muted">{row.line}</span> : null}
+      {hintAt ? <PersonHint anchor={hintAt} row={row} /> : null}
     </button>
   );
 }

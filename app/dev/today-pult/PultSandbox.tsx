@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
 import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
@@ -14,7 +14,8 @@ import { ReportsTile, WeekTile } from "@/components/desk/today/day/DayFigures";
 import { DayPult } from "@/components/desk/today/day/DayPult";
 import { calendarKeys } from "@/lib/calendar/queries";
 import type { TeamDay, TeamDayRow } from "@/lib/daily-report/types";
-import { errandKeys, secretaryKeys, type Errand, type SecretaryPerson } from "@/lib/errands/queries";
+import { usePendingErrands } from "@/lib/errands/pending";
+import { errandKeys, secretaryKeys, type DeliveryRow, type Errand, type SecretaryPerson } from "@/lib/errands/queries";
 import { peopleKeys } from "@/lib/people/queries";
 import type { RatingRow } from "@/lib/points/queries";
 import { DEFAULT_SECRETARY_ACTIONS, parseCompanySettings, type SecretaryAction } from "@/lib/settings";
@@ -22,7 +23,16 @@ import { settingsKey } from "@/lib/settings-query";
 import type { Me } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
 
-export type SandboxScene = "calm" | "busy" | "question" | "alarm" | "away" | "loading";
+/**
+ * calm — nothing on its way; busy — coffee in hand, the door closed, tea waiting; question — the
+ * secretary asks (a line), two keys wait; alarm — the alarm's line, coffee in hand; away — the
+ * secretary stepped out; loading — the bones; wait — three keys wait, one with the push's receipt;
+ * carry — in hand on time, late, without a promised time; twice — two coffees at once; words — a
+ * request in words and a question (two lines) beside a key at work; done — coffee in hand turns
+ * done a moment after the page opens; offline — a key's request and one in words wait for the
+ * network (lines).
+ */
+export type SandboxScene = "calm" | "busy" | "question" | "alarm" | "away" | "loading" | "wait" | "carry" | "twice" | "words" | "done" | "offline";
 
 /** The sandbox's data is made up: nothing ever asks the server again to refresh it. */
 class SandboxClient extends QueryClient {
@@ -107,7 +117,60 @@ function errandsOf(scene: SandboxScene, now: number): Errand[] {
       errandOf(now, 3, { id: "e8", kind: "coffee", label: "Кофе", status: "accepted", accepted_at: at(-2), eta_at: at(2), ...saule }),
     ];
   }
+  if (scene === "wait") {
+    return [
+      errandOf(now, 6, { id: "w1", kind: "coffee", label: "Кофе", note: "без сахара", status: "sent" }),
+      errandOf(now, 2, { id: "w2", kind: "doctor", label: "Врач", status: "sent" }),
+      errandOf(now, 0, { id: "w3", kind: "come", label: "Зайди ко мне", status: "sent" }),
+    ];
+  }
+  if (scene === "carry") {
+    return [
+      errandOf(now, 4, { id: "c1", kind: "coffee", label: "Кофе", note: "без сахара", status: "accepted", accepted_at: at(-2), eta_at: at(3), ...saule }),
+      errandOf(now, 12, { id: "c2", kind: "tea", label: "Чай", status: "accepted", accepted_at: at(-10), eta_at: at(-4), ...saule }),
+      errandOf(now, 5, { id: "c3", kind: "guest", label: "Пригласи гостя", status: "accepted", accepted_at: at(-3), ...saule }),
+      errandOf(now, 3, { id: "c4", kind: "doctor", label: "Врач", status: "sent" }),
+    ];
+  }
+  if (scene === "twice") {
+    return [
+      errandOf(now, 6, { id: "t1", kind: "coffee", label: "Кофе", status: "accepted", accepted_at: at(-4), eta_at: at(2), ...saule }),
+      errandOf(now, 1, { id: "t2", kind: "coffee", label: "Кофе", status: "sent" }),
+      errandOf(now, 3, { id: "t3", kind: "tea", label: "Чай", status: "accepted", accepted_at: at(-2), eta_at: at(4), ...saule }),
+    ];
+  }
+  if (scene === "words") {
+    return [
+      errandOf(now, 4, { id: "f1", kind: "coffee", label: "Кофе", status: "accepted", accepted_at: at(-2), eta_at: at(3), ...saule }),
+      errandOf(now, 5, { id: "f2", kind: "free", label: "Принеси воду в переговорную", note: "Принеси воду в переговорную, на шестерых", status: "accepted", accepted_at: at(-3), eta_at: at(2), ...saule }),
+      errandOf(now, 6, { id: "f3", kind: "guest", label: "Пригласи гостя", status: "accepted", question: "Гость пришёл раньше — пустить сейчас?", asked_at: at(-1), accepted_at: at(-5), ...saule }),
+    ];
+  }
+  if (scene === "done") {
+    return [
+      errandOf(now, 4, { id: "d1", kind: "coffee", label: "Кофе", status: "accepted", accepted_at: at(-3), eta_at: at(0), ...saule }),
+      errandOf(now, 2, { id: "d2", kind: "tea", label: "Чай", status: "sent" }),
+    ];
+  }
+  if (scene === "offline") {
+    return [errandOf(now, 3, { id: "o1", kind: "coffee", label: "Кофе", status: "accepted", accepted_at: at(-2), eta_at: at(3), ...saule })];
+  }
   return [];
+}
+
+/** The push's receipt of a request nobody has taken (principle 8): «не открывал с 9:14». */
+function receiptOf(scene: SandboxScene, id: string, now: number): DeliveryRow | null {
+  const unopened = (scene === "wait" && id === "w1") || (scene === "carry" && id === "c4");
+  if (!unopened) return null;
+  return { status: "sent", sent_at: new Date(now - 5 * MINUTE).toISOString(), seen_at: null, acted_at: null } as DeliveryRow;
+}
+
+/** The outbox of the offline scene: a key's request and one in words wait for the network. */
+function offlineRows(now: number) {
+  return [
+    { id: "p1", code: "tea", label: "Чай", icon: "", note: null, at: now - 40_000, waiting: true },
+    { id: "p2", code: "free", label: "Распечатай договор для", icon: "", note: "Распечатай договор для Ерлана", at: now - 20_000, waiting: true },
+  ];
 }
 
 /** One client a scene: the catalogue, the secretary, the director's requests — as the screen would have read them. */
@@ -120,7 +183,7 @@ export function clientOf(keys: 5 | 7 | 10, scene: SandboxScene, now: number): Qu
   client.setQueryData(secretaryKeys.all, secretaries);
   const errands = errandsOf(scene, now);
   client.setQueryData(errandKeys.list(), errands);
-  for (const errand of errands) client.setQueryData(["errand-receipt", errand.id], null);
+  for (const errand of errands) client.setQueryData(["errand-receipt", errand.id], receiptOf(scene, errand.id, now));
   client.setQueryData(calendarKeys.list(), []);
   client.setQueryData(peopleKeys.all, []);
   return client;
@@ -133,6 +196,25 @@ export function PultSandbox(props: { keys: 5 | 7 | 10; scene: SandboxScene; them
 
 function Sandbox({ keys, scene, theme, part }: { keys: 5 | 7 | 10; scene: SandboxScene; theme: "dark" | "light"; part: "pult" | "figures" }) {
   const [client] = useState(() => clientOf(keys, scene, Date.now()));
+
+  // done: the secretary brings the coffee a moment after the page opens — its key says «готово»
+  useEffect(() => {
+    if (scene !== "done") return;
+    const timer = window.setTimeout(() => {
+      const at = new Date().toISOString();
+      client.setQueryData<Errand[]>(errandKeys.list(), (rows) => rows?.map((row) => (row.id === "d1" ? { ...row, status: "done", done_at: at, result: "На столе" } : row)));
+    }, 1_500);
+    return () => clearTimeout(timer);
+  }, [client, scene]);
+  // offline: the outbox holds what waits for the network (this page never sends it)
+  useEffect(() => {
+    if (scene !== "offline") return;
+    const rows = offlineRows(Date.now());
+    for (const row of rows) usePendingErrands.getState().add(row);
+    return () => {
+      for (const row of rows) usePendingErrands.getState().drop(row.id);
+    };
+  }, [scene]);
 
   // the desk's look on <html>, as DESK_SHEET_SCRIPT puts it on /desk
   useLayoutEffect(() => {
@@ -184,6 +266,9 @@ function Pults() {
         </Cell>
       </div>
       <Cell width={1135} label="ноутбук · 1440 px · полоса 1135" band={false}>
+        <DayPult me={ME} index={0} />
+      </Cell>
+      <Cell width={1593} label="1920 px · полоса 1593" band={false}>
         <DayPult me={ME} index={0} />
       </Cell>
     </div>

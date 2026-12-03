@@ -242,6 +242,88 @@
     left: auto;
   }
 
+  /* ---- the line as a way in (D-251, `Ask`): the part ahead of now answers the hand. One catcher
+     from the stroke to the line's end under the marks of the day (they keep their own clicks); the
+     band of bricks lets the hand through where it has none. The mark: a stem of the pen from the
+     asked hour's label down to a ring on the axis. It comes in, then follows the hand half an hour
+     at a time; it never loops. ---------------------------------------------------------------- */
+  .day-line-field[data-ask] {
+    .day-line-bricks {
+      pointer-events: none;
+    }
+    .day-line-col {
+      pointer-events: auto;
+    }
+  }
+  .day-line-ask {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 4px;
+    cursor: pointer;
+
+    /* reached by the keyboard: the part that asks is tinted in the pen and the mark says which
+       hour — no ring round it, which would cut through the stroke's time label */
+    &:focus-visible {
+      outline: none;
+      background: color-mix(in srgb, var(--pen) 7%, transparent);
+    }
+  }
+  .day-line-ask-mark {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 0;
+    pointer-events: none;
+    animation: day-line-ask-in 140ms linear;
+    transition: transform 80ms var(--ease-snap);
+
+    /* the stem: from the label's top down to the axis */
+    &::before {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 0;
+      width: 1px;
+      height: 34px;
+      background: color-mix(in srgb, var(--pen) 55%, transparent);
+    }
+    /* a ring on the axis where the hour stands */
+    &::after {
+      content: "";
+      position: absolute;
+      top: 32px;
+      left: -4px;
+      box-sizing: border-box;
+      width: 9px;
+      height: 9px;
+      border: 2px solid var(--pen);
+      border-radius: 9999px;
+      background: var(--raise);
+    }
+  }
+  .day-line-ask-time {
+    position: absolute;
+    top: 2px;
+    left: 5px;
+    padding: 0 3px;
+    border-radius: 4px;
+    background: var(--raise);
+    color: var(--pen);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .day-line-ask-mark[data-flip] .day-line-ask-time {
+    right: 5px;
+    left: auto;
+  }
+
   /* ---- the first showing in a tab: the gone part draws from the left, the bricks rise left to
      right, the director's marks come, the stroke lands last; all of it within the page's wave.
      Marks that land later than the page (the day was still loading) rise the same way. ------- */
@@ -329,5 +411,10 @@
   from {
     opacity: 0;
     transform: translateY(-10px);
+  }
+}
+@keyframes day-line-ask-in {
+  from {
+    opacity: 0;
   }
 }

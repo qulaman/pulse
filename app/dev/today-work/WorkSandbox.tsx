@@ -8,7 +8,7 @@ import "@/app/desk/team.css";
 import "@/app/desk/today.css";
 import "@/app/desk/today-work.css";
 
-import { Attention, Decisions, JustSent, Overdue, type ExtraDecision, type WatchItem } from "@/components/desk/today/TodayParts";
+import { Attention, Decisions, JustSent, Overdue, Working, type ExtraDecision, type WatchItem } from "@/components/desk/today/TodayParts";
 import type { MenuItem } from "@/components/desk/ui/Menu";
 import { cursorStep, rowMoves, type Move } from "@/lib/desk/tasks";
 import type { BoardTask } from "@/lib/pulse/board";
@@ -133,6 +133,18 @@ export const SENT = [
   task("s2", "Позвонить в банк по аккредитиву", "Тимур Оспанов", { status: "accepted", created_at: ago(8) }),
 ];
 
+/** «В работе» (D-251): taken work, the nearest deadline first, none last — as the screen orders it. Thursday 14:30. */
+export const WORKING = [
+  task("w1", "Договор с субподрядчиком на электрику — согласовать с юристом", "Айгуль Сарсенова", { deadline: ahead(90) }),
+  task("w2", "Сверка остатков на складе", "Куаныш Ержанов", { deadline: ahead(210), status: "rework" }),
+  task("w3", "Подготовить смету по объекту «Южный»", "Бекзат Кайратов", { deadline: ahead(60 * 21 + 30) }),
+  task("w4", "Пропуска для бригады на понедельник", "Жулдыз Ахметжанова", { deadline: ahead(60 * 27 + 30) }),
+  task("w5", "Отчёт по снабжению за ноябрь", "Ольга Ли", { deadline: ahead(60 * 91 + 30) }),
+  task("w6", "График отпусков на январь", "Дина Ахметова", { deadline: ahead(60 * 291 + 30) }),
+  task("w7", "Заказать бетон М300 на пятницу", "Димаш Оспанов", { deadline: null, priority: "high" } as Partial<BoardTask>),
+  task("w8", "Разобрать архив чертежей", "Стас Ким", { deadline: null }),
+];
+
 const NEW_DECISION: DeskItem = { reason: "question" as DeskReason, task: task("d0", "Пропуск на объект для субподрядчика", "Руслан Ибраев", { question: "На сколько человек заказывать?", question_at: ago(2) }) };
 
 export function WorkSandbox({ widths, quiet, theme, cursor, open, limit }: { widths: number[]; quiet: boolean; theme: "dark" | "light"; cursor: string; open: string; limit: number }) {
@@ -227,6 +239,18 @@ export function WorkSandbox({ widths, quiet, theme, cursor, open, limit }: { wid
       />
       <Overdue items={late} openId={openId} cursorId={cursorId} movesOf={movesOf} onMove={onMove} onOpen={onOpen} menuOf={menuOf} onMenu={onMenu} now={NOW} drafts={new Set(["l2"])} />
       <JustSent tasks={quiet ? [] : SENT} now={NOW} onOpen={onOpen} openId={openId} />
+      <Working
+        tasks={WORKING}
+        total={quiet ? WORKING.length : WORKING.length + 3}
+        openId={openId}
+        onOpen={onOpen}
+        menuOf={(one) => [{ key: "open", label: "Открыть", onSelect: () => setOpenId(one.id) }]}
+        onMenu={(one, event) => {
+          event.preventDefault();
+          setSaid(`menu: ${one.id}`);
+        }}
+        now={NOW}
+      />
     </>
   );
 

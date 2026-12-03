@@ -31,6 +31,7 @@ import { messagesOf, topOf } from "@/lib/desk/home";
 import { useSecretaries } from "@/lib/errands/queries";
 import { useRating } from "@/lib/points/queries";
 import { useDraftTasks } from "@/lib/desk/drafts";
+import { untilLine } from "@/lib/errands/scene";
 import { cursorStep, disputeLines, extrasWord, loadStateOf, matchesDue, orderLines, personNow, rowKeys, rowMoves, worstLoad, type LoadState, type Move, type QueryView } from "@/lib/desk/tasks";
 import { alarmLoad, loadColor, useTeamLoads, useTeamWork } from "@/lib/people/loads";
 import { shortName, useNamesKey } from "@/lib/people/names";
@@ -54,7 +55,7 @@ import { noPushIds, type AttentionReason } from "@/lib/tasks/attention";
 import { BLIND_NUDGE_HINT } from "@/lib/tasks/reasons";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { directorScreen, directorTabOf } from "@/lib/tasks/overview";
-import { useMe, useSentTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { sortByUrgency, useMe, useSentTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useRemindersToday } from "@/lib/notes/reminders";
 import { isOverdue } from "@/lib/tasks/status-text";
 import type { TvEvent } from "@/lib/tv/feed";
@@ -82,13 +83,15 @@ import { meetingNow } from "./day/NowBand";
 import { BlockLink, RowsBone } from "./home/parts";
 import { LaunchBone, LaunchChecklist, useLaunchGate } from "./LaunchChecklist";
 import { PeopleBone, PeopleNow, PersonHome, type PersonRow } from "./PeopleNow";
-import { Attention, Decisions, JustSent, Overdue, reportWord, type ExtraDecision } from "./TodayParts";
+import { Attention, Decisions, JustSent, Overdue, Working, reportWord, type ExtraDecision } from "./TodayParts";
 
 /** The verdict's reasons «Требует внимания» lists; the decisions and the late ones have blocks of their own. */
 const WATCHED: ReadonlySet<AttentionReason> = new Set(["no_push", "unaccepted", "soon"]);
 
 /** How many decisions stand on the screen before «…ещё N — разобрать по одной». */
 const DECISIONS_SHOWN = 6;
+/** «В работе» shows this many of the team's tasks, the nearest deadlines first; the rest are a way into «Задачи». */
+const WORKING_SHOWN = 8;
 /** «Только что отправлено» — the director's own tasks of the last half hour, at most this many. */
 const JUST_SENT_MS = 30 * 60_000;
 const JUST_SENT_SHOWN = 3;
@@ -322,6 +325,14 @@ function TodayView({
     held: all.filter((task) => task.status === HELD_STATUS).length,
   };
   const todayTab = dueToday.some((task) => reasons.has(task.id)) ? "yours" : "working";
+  // «В работе» (D-251): the same tasks the counter counts — taken, not waiting for him, not held —
+  // the nearest deadline first, the undated last
+  const working = useMemo(() => {
+    const sorted = sortByUrgency(open.filter((task) => !reasons.has(task.id) && task.status !== "sent" && task.status !== HELD_STATUS), now);
+    // «срочно» without a deadline stands first: the undated end of the row may be cut
+    const urgent = (task: TaskWithPeople) => !task.deadline && task.priority === "high";
+    return [...sorted.filter(urgent), ...sorted.filter((task) => !urgent(task))];
+  }, [open, reasons, now]);
   const counters: MomentCounter[] = [
     { key: "working", label: "В работе", value: counts.working, href: "/desk/tasks?tab=working" },
     ...(counts.untaken > 0 ? [{ key: "untaken", label: "Не приняты", value: counts.untaken, href: "/desk/tasks?tab=working&status=sent" }] : []),
@@ -523,6 +534,8 @@ function TodayView({
         push: channel && (channel.state === "off" || channel.state === "broken") ? (channel.state === "off" ? "уведомления не включены" : "пуш не прошёл") : null,
         // «на месте» is the team's one definition (lib/people/team.ts): «отошёл до …» is away too
         away: absenceOf(person, now.getTime()) !== null,
+        // «не на месте до 15:00»: the hint under the cursor says until when
+        until: absenceOf(person, now.getTime()) === "out" && person.away_until ? untilLine(person.away_until) : null,
         look: lookOf((crew[person.id] ?? []).filter((task) => task.status !== "done")),
       };
     });
@@ -569,6 +582,12 @@ function TodayView({
     return ids;
   }, [people.data]);
   const announce = useCallback(() => useComposeStore.getState().request("Всем: "), []);
+  // a click on «Линия дня» ahead of now: the order line opens with the hour already said (D-251)
+  // — and what he has already typed there stays: the hour is added to his words, not put over them
+  const ask = useCallback((text: string) => {
+    const typed = document.querySelector<HTMLInputElement>("[data-testid='command-line']")?.value.trim() ?? "";
+    useComposeStore.getState().request(typed ? `${typed} ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text);
+  }, []);
   const dueList = useMemo(() => [...dueToday].sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? "")), [dueToday]);
   // «Напомню сегодня · N» (D-177): the director's own reminders, the same small read as the desk's ring
   const reminders = useRemindersToday(me.userId, now);
@@ -686,7 +705,7 @@ function TodayView({
   // «Линия дня»: the company's events over the axis, the director's own hours under it — every
   // meeting of today, the one on now too
   const todaysEvents = useMemo(() => (calendarKnown ? events.filter((event) => ymdOfEvent(event) === today || (ymdOfEvent(event) < today && !isOver(event, now))) : NO_EVENTS), [calendarKnown, events, today, now]);
-  const line = <DayLine feed={feed.data ?? NO_FEED} events={todaysEvents} due={dueList} now={now} onOpenTask={openTask} loading={feedLoad.kind === "loading" || calendarLoad.kind === "loading"} />;
+  const line = <DayLine feed={feed.data ?? NO_FEED} events={todaysEvents} due={dueList} now={now} onOpenTask={openTask} onAsk={ask} loading={feedLoad.kind === "loading" || calendarLoad.kind === "loading"} />;
   // «Дальше»: the nearest hours ahead — a meeting, or a deadline of a task still in work
   const upcoming = useMemo(() => nextUp(calendarKnown ? events : [], open, now, meeting), [calendarKnown, events, open, now, meeting]);
   const next = (
@@ -705,7 +724,7 @@ function TodayView({
     />
   );
 
-  /* the work: his own lists as carousels, the words to him, the company's day. A list with nothing
+  /* the work: his own lists as carousels and the words to him. A list with nothing
      in it is not drawn; «Ждут вас» and «Сообщения» keep their places as one line (D-250). */
   const work: DaySlot[] = [
     {
@@ -772,26 +791,45 @@ function TodayView({
   if (words.length > 0) work.push({ key: "messages", node: <DayMessages me={me} messages={words} now={now} onOpenTask={openTask} index={0} /> });
   // never «всё прочитано» over a queue that did not load (D-194)
   else if (!boardDown) work.push({ key: "messages", node: <Folded icon={MessageSquareText} sign="messages" title="Сообщения" words="всё прочитано" testId="today-quiet-messages" /> });
-  work.push({
-    key: "feed",
-    node: (
-      <DayFeed
-        events={feed.data ?? []}
-        loading={feedLoad.kind === "loading"}
-        failed={feedLoad.kind === "failed"}
-        note={noteOf(feedLoad, "Лента не загрузилась", () => void feed.refetch())}
-        now={now}
-        idOf={(name) => idByName.get(name) ?? null}
-        taskOf={taskOfTitle}
-        onOpenTask={openTask}
-        etherHrefOf={(line) => {
-          const said = announcementOfLine(line, air.query.data ?? []);
-          return said ? `/desk/ether?id=${encodeURIComponent(said.id)}` : "/desk/ether";
-        }}
-        index={0}
-      />
-    ),
-  });
+  // what goes without him: the team's work by its hours — the column says something on a quiet day too
+  if (working.length > 0) {
+    work.push({
+      key: "working",
+      node: (
+        <Working
+          tasks={working.slice(0, WORKING_SHOWN)}
+          total={working.length}
+          openId={openId}
+          onOpen={openTask}
+          menuOf={taskMenu}
+          onMenu={(task, event) => {
+            event.preventDefault();
+            context.open(event, taskMenu(task));
+          }}
+          now={now}
+        />
+      ),
+    });
+  }
+
+  // «Лента дня»: the company's day — a place of the grid of its own (under the people on a wide page)
+  const feedCard = (
+    <DayFeed
+      events={feed.data ?? []}
+      loading={feedLoad.kind === "loading"}
+      failed={feedLoad.kind === "failed"}
+      note={noteOf(feedLoad, "Лента не загрузилась", () => void feed.refetch())}
+      now={now}
+      idOf={(name) => idByName.get(name) ?? null}
+      taskOf={taskOfTitle}
+      onOpenTask={openTask}
+      etherHrefOf={(line) => {
+        const said = announcementOfLine(line, air.query.data ?? []);
+        return said ? `/desk/ether?id=${encodeURIComponent(said.id)}` : "/desk/ether";
+      }}
+      index={0}
+    />
+  );
 
   /* the people, and under them what was said to them all: who has not read it is about the people */
   const crewSlots: DaySlot[] = [
@@ -895,7 +933,7 @@ function TodayView({
     });
   }
   if (reportsLoad.kind === "failed") daySlots.push({ key: "reports", node: <ReportsFailedTile note={noteOf(reportsLoad, "Отчёты не загрузились", () => void reports.refetch())} index={0} /> });
-  else if (reportDay) daySlots.push({ key: "reports", node: <ReportsTile day={reportDay} index={0} /> });
+  else if (reportDay) daySlots.push({ key: "reports", node: <ReportsTile day={reportDay} index={0} remind={me} now={now} /> });
   if (pointsEnabled && (ratingLoad.kind === "failed" || rating.isPending)) {
     daySlots.push({
       key: "rating",
@@ -968,6 +1006,7 @@ function TodayView({
             pult={pult}
             next={next}
             work={work}
+            feed={feedCard}
             people={crewSlots}
             day={daySlots}
           />

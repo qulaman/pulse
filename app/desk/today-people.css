@@ -8,6 +8,8 @@
      the same, their name the way («Опт › Филиал Алматы»). A rule only between departments.
    - The names stay under the block's own: 13 px regular against its 600, the rest 12 px muted.
    - A narrow block puts the head line over the circles, as one line.
+   - The circles stand still but the one that waits for the director (D-251); the light face draws
+     a free person as a pale plate. A circle's facts come in the desk's own hint (`.day-hint`).
    ========================================================================================== */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
@@ -104,6 +106,89 @@
     color: var(--ink-3);
     font-size: 12px;
     line-height: 16px;
+  }
+
+  /* ---- still circles (D-251): on the desk only the circle that waits for the director moves ----
+     The circles are the phone's (components/pulse/CrewCircle.tsx, shared): their loops are inline
+     `animation`s, so the desk stills them by `!important`, here and nowhere else.
+     - A free person stands: neither the shiver (IdleCircle's root) nor the breath (its disc); the
+       chosen one keeps its one jump and its breathing ring.
+     - A lit circle whose work merely goes stands too: the arcs of work in hand stop where they are
+       (each at its own angle), the ring of an order not taken stands whole, a department's hand-in
+       stands closed without its pings.
+     - What moves: the circle that waits for the director (`data-waits` — his task handed in, a
+       question or a request for time), and the chosen one's breathing ring. One-shots stay: the
+       circle's arrival, the badge, the gold of «принято». `[data-asleep]` still pauses what moves. */
+  .desk-crew {
+    [data-idle] > .crew-anim {
+      animation: none !important;
+    }
+    .desk-crew-tile:not([data-chosen]) [data-idle] > .crew-anim > .crew-anim {
+      animation: none !important;
+    }
+    .desk-crew-tile:not([data-waits]) {
+      [data-ring="spinning"] .crew-anim {
+        animation-play-state: paused !important;
+      }
+      [data-ring="waiting"] .crew-anim {
+        opacity: 0.8;
+        animation: none !important;
+      }
+      [data-ring="closed"] .crew-anim {
+        animation: none !important;
+      }
+    }
+  }
+  /* the light face: a free person is a pale plate with quiet initials — never louder than the
+     tinted circles of those at work (the disc paints with these two tokens) */
+  &[data-desk-theme="light"] .desk-crew .desk-crew-tile:not([data-chosen]) [data-idle] > .crew-anim {
+    --text-muted: color-mix(in srgb, var(--ink-3) 13%, var(--raise));
+    --bg: var(--ink-2);
+
+    > .crew-anim {
+      box-shadow: inset 0 0 0 1px var(--rule);
+    }
+  }
+
+  /* ---- a person's hint (D-251, day/PersonHint.tsx): the facts of the circle under the hand, in
+     one small column over the tile; it is not pointed at, the hand passes through to the circles */
+  .day-hint {
+    position: fixed;
+    z-index: 80;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: max-content;
+    max-width: 260px;
+    padding: 8px 10px 9px;
+    border-radius: 8px;
+    background: var(--sheet);
+    box-shadow: var(--shadow-pop);
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 16px;
+    pointer-events: none;
+  }
+  .day-hint-name {
+    margin-bottom: 1px;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .day-hint-fact {
+    overflow-wrap: anywhere;
+
+    &[data-tone="danger"] {
+      color: var(--pencil);
+    }
+    &[data-tone="warn"] {
+      color: var(--warn-ink);
+    }
+  }
+  .day-hint-rest {
+    color: var(--ink-2);
   }
 
   @container (max-width: 639px) {

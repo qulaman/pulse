@@ -42,6 +42,15 @@
       "people"
       "day";
   }
+  /* the work and «Лента дня» under it: one column — except on a wide page with the keypad, where
+     the two are places of the grid of their own (below) */
+  .day-left {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    grid-area: work;
+    gap: 16px;
+  }
   /* a cell holds one card and gives it its whole height: the band's cards are of one height */
   .day-cell {
     display: grid;
@@ -76,6 +85,11 @@
     }
     &[data-area="work"] {
       --area: work;
+    }
+    &[data-area="feed"] {
+      --area: feed;
+      /* its row is the flexible one: the card keeps its own height, the spare room stays under it */
+      align-self: start;
     }
     &[data-area="people"] {
       --area: people;
@@ -122,18 +136,25 @@
   }
   /* a monitor: three columns — the work, the people, the day — in 4 : 5 : 3 of twelve. The band
      over them is «Момент» beside «Дальше» with the keypad across under them: at this width the
-     keypad's cell would be too narrow for its keys in one row. */
+     keypad's cell would be too narrow for its keys in one row. «Лента дня» leaves the work's column
+     for the place under the people (D-251): the work and the day span that row too, and it is the
+     flexible one — the room a longer column leaves falls under the feed, never between cards. */
   @container (min-width: 1560px) {
     .day-side {
       grid-template-columns: repeat(12, minmax(0, 1fr));
-      grid-template-rows: auto auto auto 1fr;
+      grid-template-rows: auto auto auto auto 1fr;
       grid-template-areas:
         "line line line line line line line line line line line line"
         "moment moment moment moment moment moment next next next next next next"
         "pult pult pult pult pult pult pult pult pult pult pult pult"
-        "work work work work people people people people people day day day";
+        "work work work work people people people people people day day day"
+        "work work work work feed feed feed feed feed day day day";
     }
-    /* no keypad: the people start from the band's line and run down past it */
+    .day-side:not([data-pult="none"]) .day-left {
+      display: contents;
+    }
+    /* no keypad (a head's day): the people start from the band's line and run down past it; the
+       feed stays under the work */
     .day-side[data-pult="none"] {
       grid-template-rows: auto auto 1fr;
       grid-template-areas:
@@ -145,11 +166,12 @@
   /* a wide monitor: the band is three cells of one height, each over its own column */
   @container (min-width: 1900px) {
     .day-side:not([data-pult="none"]) {
-      grid-template-rows: auto auto 1fr;
+      grid-template-rows: auto auto auto 1fr;
       grid-template-areas:
         "line line line line line line line line line line line line"
         "moment moment moment moment pult pult pult pult pult next next next"
-        "work work work work people people people people people day day day";
+        "work work work work people people people people people day day day"
+        "work work work work feed feed feed feed feed day day day";
     }
   }
 
@@ -161,7 +183,7 @@
     min-height: 44px;
     align-items: center;
     gap: 8px;
-    padding: 0 12px 0 16px;
+    padding: 6px 12px 6px 16px;
     border-radius: 12px;
     box-shadow: inset 0 0 0 1px var(--rule-soft);
 
@@ -173,14 +195,16 @@
       margin-left: auto;
     }
   }
+  /* the line's one fact is read whole: in a narrow column it takes a second line, then gives way */
   .day-folded-words {
+    display: -webkit-box;
     min-width: 0;
     overflow: hidden;
     color: var(--ink-3);
     font-size: 13px;
     line-height: 18px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 
     &::before {
       content: "· ";
@@ -344,7 +368,8 @@
       background: color-mix(in srgb, var(--pen) 20%, transparent);
       color: var(--pen-deep);
     }
-    &[data-done] {
+    &[data-done],
+    &[data-done]:hover:not(:disabled) {
       color: var(--ok-deep);
     }
     &[data-done] svg {
@@ -474,7 +499,9 @@
   /* ---- «Встречи и сроки»: the day as tiles, each with its hour in large figures ------------- */
   .day-times {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+    /* two tiles in a row: even in the narrowest «День» column (≈ 350 px of room), and no more in
+       a wider one — a third would cut the word under the hour */
+    grid-template-columns: repeat(auto-fill, minmax(max(164px, 34%), 1fr));
     gap: 8px;
     margin-top: 4px;
   }

@@ -77,24 +77,26 @@ async function checkToday(ctx: Ctx) {
     await whole.click();
     await page.waitForTimeout(400);
   } else skip("сегодня: «Весь день» раскрывает ленту на месте", "событий дня меньше восьми");
-  // the zones (D-250): the cards of one column share its edges; with room for two columns the
-  // people stand beside the work, never under it
+  // the zones (D-250, D-251): with room for two columns the people stand beside the work, never
+  // under it; «Лента дня» shares the people's edges on a wide page with the keypad, the work's otherwise
   const zone = await page.evaluate(() => {
-    const box = (id: string) => document.querySelector(`[data-testid='${id}']`)?.closest(".day-slot")?.getBoundingClientRect() ?? null;
-    const grid = document.querySelector("[data-testid='today-day']")?.getBoundingClientRect() ?? null;
+    const box = (id: string) => document.querySelector(`[data-testid='${id}']`)?.closest(".day-slot, .day-cell")?.getBoundingClientRect() ?? null;
+    const grid = document.querySelector<HTMLElement>("[data-testid='today-day']");
     const feed = box("today-feed");
     const work = box("today-decisions") ?? box("today-attention");
     const team = box("today-team");
-    return grid && feed && team ? { width: grid.width, feed: [feed.left, feed.width], work: work ? [work.left, work.width] : null, team: [team.left, team.top], feedTop: feed.top } : null;
+    if (!grid || !feed || !team || !work) return null;
+    return { width: grid.getBoundingClientRect().width, pult: grid.dataset.pult !== "none", feed: [feed.left, feed.width], work: [work.left, work.width], team: [team.left, team.width] };
   });
+  const sameEdges = (a: number[], b: number[]) => Math.abs(a[0]! - b[0]!) <= 1 && Math.abs(a[1]! - b[1]!) <= 1;
   record(
-    "сегодня: карточки одной колонки — на одних краях",
-    Boolean(zone && (!zone.work || (Math.abs(zone.work[0]! - zone.feed[0]!) <= 1 && Math.abs(zone.work[1]! - zone.feed[1]!) <= 1))),
-    zone ? `лента ${Math.round(zone.feed[0]!)}+${Math.round(zone.feed[1]!)}` : "нет",
+    "сегодня: «Лента дня» — на краях своей колонки (под «Людьми» на широкой странице, иначе под делами)",
+    Boolean(zone && sameEdges(zone.feed, zone.width >= 1560 && zone.pult ? zone.team : zone.work)),
+    zone ? `сетка ${Math.round(zone.width)}, лента ${Math.round(zone.feed[0]!)}+${Math.round(zone.feed[1]!)}` : "нет",
   );
   record(
     "сегодня: при ширине от 1040 «Люди» стоят рядом с делами, а не под ними",
-    Boolean(zone && (zone.width < 1040 || zone.team[0]! > zone.feed[0]! + zone.feed[1]! - 1)),
+    Boolean(zone && (zone.width < 1040 || zone.team[0]! > zone.work[0]! + zone.work[1]! - 1)),
     zone ? `сетка ${Math.round(zone.width)}, люди слева ${Math.round(zone.team[0]!)}` : "нет",
   );
   // like every desk screen: the column starts at the title's left edge and fills the page's width

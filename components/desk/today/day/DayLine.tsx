@@ -1,12 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 
 import { aqtobeDay } from "@/lib/ai/time";
 import { hhmm, spanOf } from "@/lib/calendar/agenda";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import {
+  askAt,
+  askRange,
+  askStep,
+  askWords,
+  clockWords,
   DAY_FROM,
   dayLines,
   dayPassedWords,
@@ -18,6 +23,7 @@ import {
   SLOT_MINUTES,
   SLOTS,
   spreadMarks,
+  type AskRange,
 } from "@/lib/desk/day-feed";
 import { shortWhen } from "@/lib/desk/home";
 import { shortName } from "@/lib/people/names";
@@ -37,6 +43,11 @@ import { Card, toneOf, useArrivals } from "./kit";
  * and then stands still: the minute's tick only moves the stroke. Every mark says what it is by its
  * ids (`data-ev`, `data-cal`, `data-task`), so the hand over it lights its row in the feed and its
  * tile in «Встречи и сроки» (hot.ts).
+ *
+ * The line is also a way in (D-251) where the screen has an order line (`onAsk`): the part ahead of
+ * now answers the hand — a quiet mark stands at the nearest half hour, «+ 15:00», and a click opens
+ * the order line with «Сегодня в 15:00 » in it, so a meeting or a deadline is one move. The marks of
+ * the day stand above it and keep their own clicks; the part gone answers nothing.
  */
 
 /** The hours the axis names, 08 to 19. */
@@ -55,9 +66,9 @@ const CLOCK_PX = 54;
 const STROKE_PX = 10;
 /** The marks that land after the line first stood (the day was still loading) rise for this long. */
 const LANDING_MS = 900;
+/** The asked hour's label goes to the mark's left once the line's end is nearer than this, in pixels. */
+const ASK_FLIP_PX = 64;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const clock = (minute: number) => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
 const pct = (value: number) => `${(value * 100).toFixed(3)}%`;
 /** A place on the line as its step in the first showing's wave. */
 const stepOf = (share: number) => Math.min(STEPS - 1, Math.floor(share * STEPS));
@@ -85,6 +96,7 @@ export function DayLine({
   now,
   onOpenTask,
   loading = false,
+  onAsk,
 }: {
   /** the company's day: the same events «Лента дня» gets (`useTvDay`) */
   feed: readonly TvEvent[];
@@ -96,6 +108,11 @@ export function DayLine({
   onOpenTask: (id: string) => void;
   /** the feed or the calendar still lands: the axis stands, no marks yet */
   loading?: boolean;
+  /**
+   * The screen's order line takes a text (D-251): an hour picked on the line ahead of now opens it
+   * with «Сегодня в 15:00 ». None — a screen without an order line (a head's): the line only shows.
+   */
+  onAsk?: (text: string) => void;
 }) {
   const field = useRef<HTMLDivElement>(null);
   const width = useWidth(field);
@@ -104,6 +121,7 @@ export function DayLine({
   const minute = minuteOf(now);
   const at = shareOf(minute);
   const working = inWorkingDay(now);
+  const range = onAsk ? askRange(now) : null;
   const flip = width > 0 ? (1 - at) * width < FLIP_PX : at > 0.95;
   // the hour the time label lands on gives way to it: the minute is the more exact of the two
   const covered = (hour: number) => {
@@ -118,7 +136,7 @@ export function DayLine({
           <h2 className="day-head-link">Линия дня</h2>
           <p className="day-line-passed">{dayPassedWords(now)}</p>
         </div>
-        <div ref={field} className="day-line-field" style={{ "--at": at } as CSSProperties}>
+        <div ref={field} className="day-line-field" style={{ "--at": at } as CSSProperties} data-ask={range ? "" : undefined}>
           <span aria-hidden className="day-line-axis" />
           <span aria-hidden className="day-line-past" />
           {HOURS.map((hour) => (
@@ -126,16 +144,86 @@ export function DayLine({
               {hour}
             </span>
           ))}
+          {/* under the marks of the day: a brick, a meeting or a diamond keeps its own click */}
+          {range && onAsk ? <Ask range={range} at={at} width={width} onAsk={onAsk} /> : null}
           {loading ? null : <Marks feed={feed} events={events} due={due} now={now} width={width} onOpenTask={onOpenTask} landing={startedLoading} />}
           {/* the stroke stands only inside the working day: before and after it the caption says so */}
           {working ? (
             <span aria-hidden className="day-line-now" style={{ left: pct(at) }} data-flip={flip ? "" : undefined}>
-              <span className="day-line-clock">{clock(minute)}</span>
+              <span className="day-line-clock">{clockWords(minute)}</span>
             </span>
           ) : null}
         </div>
       </div>
     </Card>
+  );
+}
+
+/**
+ * The line as a way in (D-251): one catcher over the part of the field ahead of now, under the marks
+ * of the day. The hand over it stands a quiet mark at the nearest half hour it may ask for («+ 15:00»,
+ * never before the next half hour, never past 19:00); a click asks that hour. From the keyboard it is
+ * one stop: ← / → move the mark by half an hour, Enter or Space asks. The screen's J/K stay its own.
+ */
+function Ask({ range, at, width, onAsk }: { range: AskRange; at: number; width: number; onAsk: (text: string) => void }) {
+  const [hour, setHour] = useState<number | null>(null);
+  // the mark was brought by the keyboard: the hand leaving the line does not take it away
+  const keyed = useRef(false);
+  // the minute's tick may pass the hour shown: it moves on to the first one still offered
+  const shown = hour === null ? null : askStep(hour, 0, range);
+  const share = shown === null ? 0 : shareOf(shown);
+  const flip = width > 0 && (1 - share) * width < ASK_FLIP_PX;
+  const hourAt = (event: ReactMouseEvent<HTMLElement>) => {
+    const box = event.currentTarget.parentElement?.getBoundingClientRect();
+    return box && box.width > 0 ? askAt((event.clientX - box.left) / box.width, range) : range.from;
+  };
+  return (
+    <>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label="Новое поручение на время — выберите час на линии"
+        className="day-line-ask"
+        style={{ left: pct(at) }}
+        onPointerMove={(event) => setHour(hourAt(event))}
+        onPointerLeave={() => {
+          if (!keyed.current) setHour(null);
+        }}
+        onClick={(event) => onAsk(askWords(hourAt(event)))}
+        onFocus={(event) => {
+          // only a keyboard's focus brings the mark: a click focuses too, and the hand already holds it
+          if (!event.currentTarget.matches(":focus-visible")) return;
+          keyed.current = true;
+          setHour((was) => was ?? range.from);
+        }}
+        onBlur={() => {
+          keyed.current = false;
+          setHour(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            keyed.current = true;
+            setHour(shown === null ? range.from : askStep(shown, event.key === "ArrowRight" ? 1 : -1, range));
+          } else if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onAsk(askWords(shown ?? range.from));
+          }
+        }}
+        data-testid="today-line-ask"
+      />
+      {shown !== null ? (
+        <span
+          aria-hidden
+          className="day-line-ask-mark"
+          style={{ transform: `translateX(${(share * width).toFixed(1)}px)` }}
+          data-flip={flip ? "" : undefined}
+          data-testid="today-line-ask-mark"
+        >
+          <span className="day-line-ask-time">+ {clockWords(shown)}</span>
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -202,7 +290,7 @@ function Marks({
               key={column.slot}
               className="day-line-col"
               style={{ left: pct(column.slot / SLOTS), width: pct(1 / SLOTS), "--i": stepOf(column.slot / SLOTS) } as CSSProperties}
-              title={column.lines.length > BRICKS ? `${clock(from)}–${clock(from + SLOT_MINUTES)} · событий: ${column.lines.length}` : undefined}
+              title={column.lines.length > BRICKS ? `${clockWords(from)}–${clockWords(from + SLOT_MINUTES)} · событий: ${column.lines.length}` : undefined}
             >
               {bricks.map((line) => (
                 <i
