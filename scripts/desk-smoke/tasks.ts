@@ -40,29 +40,32 @@ async function checkToday(ctx: Ctx) {
     const inside = await block.locator('[role="button"], li, [data-testid="desk-empty"], p').count();
     record(`сегодня: блок ${name}`, (await block.count()) === 1 && inside > 0, `элементов ${inside}`);
   }
-  // the right side (D-196): a block with nothing to say stands as a capsule of the quiet strip, the
-  // meeting of the moment as a card of «Сейчас» — each block is there in exactly one of its forms
+  // a block with nothing to say keeps its place as one line (D-250): each block is there in exactly
+  // one of its forms — the card, or the folded line
   for (const [forms, name] of [
     [["home-messages", "today-quiet-messages"], "«Сообщения»"],
-    [["today-agenda", "today-quiet-agenda", "today-meeting"], "«Встречи и сроки»"],
+    [["today-agenda", "today-quiet-agenda"], "«Встречи и сроки»"],
     [["home-secretary", "today-quiet-secretary"], "«Заявки»"],
-    // «Эфир» is a card of its own (D-235): today's announcement, or a capsule on a day with none
+    // «Эфир» is a card of its own (D-235): today's announcement, or a line on a day with none
     [["home-ether", "today-quiet-ether"], "«Эфир»"],
   ] as const) {
     const counts = await Promise.all(forms.map((id) => page.getByTestId(id).count()));
     const shown = forms.filter((_, at) => (counts[at] ?? 0) > 0);
-    record(`сегодня: блок ${name} — карточкой или капсулой`, shown.length >= 1, shown.join(", ") || "нет");
+    record(`сегодня: блок ${name} — карточкой или строкой на своём месте`, shown.length === 1, shown.join(", ") || "нет");
   }
   // a card wears its icon in its ink
   const tiles = await page.locator("#desk-main .day-tile").count();
-  record("сегодня: у карточек правой стороны — значки", tiles >= 2, `значков ${tiles}`);
-  // «Лента дня» is the day's events only (D-235): no «Объявить» in it, its name leads nowhere, and
-  // the day's line stands in it
+  record("сегодня: у карточек — значки", tiles >= 2, `значков ${tiles}`);
+  // «Лента дня» is the day's events only (D-235): no «Объявить» in it, its name leads nowhere; the
+  // day's line stands apart, across the top of the page (D-250)
   const feed = page.getByTestId("today-feed");
   record(
     "сегодня: «Лента дня» — только события: без «Объявить» и без ссылки в «Эфир»",
-    (await feed.getByTestId("home-ether-announce").count()) === 0 && (await feed.locator('a[href^="/desk/ether"]:not([data-kind="announcement"])').count()) === 0 && (await feed.getByTestId("today-feed-pulse").count()) === 1,
+    (await feed.getByTestId("home-ether-announce").count()) === 0 && (await feed.locator('a[href^="/desk/ether"]:not([data-kind="announcement"])').count()) === 0 && (await feed.getByTestId("today-feed-pulse").count()) === 0,
   );
+  record("сегодня: «Линия дня» — одна, наверху страницы", (await page.getByTestId("today-line").getByTestId("today-feed-pulse").count()) === 1);
+  // the band (D-250): «Момент» and «Дальше» are always there, whatever the day holds
+  record("сегодня: «Момент» и «Дальше» стоят в полосе", (await page.getByTestId("desk-moment").count()) + (await page.getByTestId("desk-launch").count()) >= 1 && (await page.getByTestId("today-next").count()) === 1);
   // «Весь день» unfolds the rest of the day in place and folds it back — nothing leaves the screen
   const whole = feed.getByTestId("today-feed-more");
   if ((await whole.count()) === 1) {
@@ -74,10 +77,26 @@ async function checkToday(ctx: Ctx) {
     await whole.click();
     await page.waitForTimeout(400);
   } else skip("сегодня: «Весь день» раскрывает ленту на месте", "событий дня меньше восьми");
-  // one column (D-196): the cards stand one under another, of one width, their edges on one line
-  const boxes = (await Promise.all(["today-team", "today-feed", "home-secretary"].map((id) => page.getByTestId(id).first().boundingBox().catch(() => null)))).filter((box) => box !== null);
-  const aligned = boxes.length >= 2 && boxes.every((box) => Math.abs(box.x - boxes[0]!.x) <= 1 && Math.abs(box.width - boxes[0]!.width) <= 1);
-  record("сегодня: карточки — одной колонкой одной ширины", aligned, boxes.map((box) => `${Math.round(box.x)}+${Math.round(box.width)}`).join(", "));
+  // the zones (D-250): the cards of one column share its edges; with room for two columns the
+  // people stand beside the work, never under it
+  const zone = await page.evaluate(() => {
+    const box = (id: string) => document.querySelector(`[data-testid='${id}']`)?.closest(".day-slot")?.getBoundingClientRect() ?? null;
+    const grid = document.querySelector("[data-testid='today-day']")?.getBoundingClientRect() ?? null;
+    const feed = box("today-feed");
+    const work = box("today-decisions") ?? box("today-attention");
+    const team = box("today-team");
+    return grid && feed && team ? { width: grid.width, feed: [feed.left, feed.width], work: work ? [work.left, work.width] : null, team: [team.left, team.top], feedTop: feed.top } : null;
+  });
+  record(
+    "сегодня: карточки одной колонки — на одних краях",
+    Boolean(zone && (!zone.work || (Math.abs(zone.work[0]! - zone.feed[0]!) <= 1 && Math.abs(zone.work[1]! - zone.feed[1]!) <= 1))),
+    zone ? `лента ${Math.round(zone.feed[0]!)}+${Math.round(zone.feed[1]!)}` : "нет",
+  );
+  record(
+    "сегодня: при ширине от 1040 «Люди» стоят рядом с делами, а не под ними",
+    Boolean(zone && (zone.width < 1040 || zone.team[0]! > zone.feed[0]! + zone.feed[1]! - 1)),
+    zone ? `сетка ${Math.round(zone.width)}, люди слева ${Math.round(zone.team[0]!)}` : "нет",
+  );
   // like every desk screen: the column starts at the title's left edge and fills the page's width
   const edge = await page.evaluate(() => {
     const frame = document.querySelector("#desk-main .desk-page");

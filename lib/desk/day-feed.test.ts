@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TvEvent, TvKind } from "@/lib/tv/feed";
 
-import { dayLines, dayMoves, dayTally, moveHas, pulseColumns, shareOf, SLOTS } from "./day-feed";
+import { dayLines, dayMoves, dayPassedWords, dayTally, inWorkingDay, lineMeetings, moveHas, pulseColumns, shareOf, SLOTS, spreadMarks } from "./day-feed";
 
 /** An event of 2026-11-30 at an Aqtobe time (+05:00). */
 function event(id: string, time: string, kind: TvKind, name: string, title: string | null, task: string | null = null, amount: number | null = null, day = "2026-11-30"): TvEvent {
@@ -111,5 +111,68 @@ describe("pulseColumns", () => {
     expect(shareOf(19 * 60)).toBe(1);
     expect(shareOf(13 * 60 + 30)).toBe(0.5);
     expect(shareOf(23 * 60)).toBe(1);
+  });
+});
+
+/** A moment of 2026-11-30 at an Aqtobe time. */
+const at = (time: string, day = "2026-11-30") => new Date(`${day}T${time}:00+05:00`);
+
+describe("dayPassedWords", () => {
+  it("says the share of the working day gone, and its ends in words", () => {
+    expect(dayPassedWords(at("13:30"))).toBe("прошло 50 % рабочего дня");
+    expect(dayPassedWords(at("07:59"))).toBe("день ещё не начался");
+    expect(dayPassedWords(at("19:00"))).toBe("рабочий день закончен");
+    expect(inWorkingDay(at("08:00"))).toBe(true);
+    expect(inWorkingDay(at("19:00"))).toBe(false);
+  });
+});
+
+describe("lineMeetings", () => {
+  const meeting = (id: string, from: string, to: string | null, day = "2026-11-30") => ({ id, starts_at: at(from, day).toISOString(), ends_at: to ? at(to, day).toISOString() : null });
+
+  it("stands today's meetings on the line and says how each stands to now", () => {
+    const line = lineMeetings([meeting("b", "16:30", "17:30"), meeting("a", "10:00", "10:45"), meeting("c", "18:00", null), meeting("y", "10:00", "11:00", "2026-11-29")], now);
+    expect(line.map((item) => [item.id, item.state])).toEqual([
+      ["a", "over"],
+      ["b", "on"],
+      ["c", "ahead"],
+    ]);
+    expect(line[0]?.from).toBeCloseTo(2 / 11);
+    // a meeting without an end lasts an hour
+    expect(line[2]?.to).toBeCloseTo(1);
+  });
+
+  it("gives a meeting that shares a stretch with the one before the second lane", () => {
+    const line = lineMeetings([meeting("a", "14:00", "15:00"), meeting("b", "14:30", "15:30"), meeting("c", "15:00", "15:20"), meeting("d", "16:00", "16:30")], now);
+    expect(line.map((item) => item.lane)).toEqual([0, 1, 0, 0]);
+  });
+
+  it("runs a meeting past midnight to the line's end, and one before 08:00 stands at its start", () => {
+    const line = lineMeetings([meeting("early", "06:00", "07:00"), { id: "late", starts_at: at("18:30").toISOString(), ends_at: at("01:00", "2026-12-01").toISOString() }], now);
+    expect(line[0]).toMatchObject({ from: 0, to: 0 });
+    expect(line[1]?.to).toBe(1);
+  });
+});
+
+describe("spreadMarks", () => {
+  it("leaves marks that are far apart where they are", () => {
+    expect(spreadMarks([100, 10, 300], 400, 12)).toEqual([100, 10, 300]);
+  });
+
+  it("spreads a crowd evenly around where it meant to stand, in the given order", () => {
+    expect(spreadMarks([200, 200, 200], 400, 12)).toEqual([188, 200, 212]);
+  });
+
+  it("a crowd that reaches its neighbour takes it in", () => {
+    const placed = spreadMarks([100, 100, 110], 400, 12);
+    const sorted = [...placed].sort((a, b) => a - b);
+    expect(sorted[1]! - sorted[0]!).toBeCloseTo(12);
+    expect(sorted[2]! - sorted[1]!).toBeCloseTo(12);
+    expect((sorted[0]! + sorted[2]!) / 2).toBeCloseTo(310 / 3);
+  });
+
+  it("keeps a crowd at an end inside the line", () => {
+    expect(spreadMarks([400, 400, 398], 400, 10)).toEqual([390, 400, 380]);
+    expect(spreadMarks([0, 0], 400, 10)).toEqual([0, 10]);
   });
 });

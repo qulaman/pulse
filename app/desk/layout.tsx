@@ -42,6 +42,10 @@ import "./reports-diary.css";
 import "./settings.css";
 // «Сегодня», the right side (D-196): the day around the director; the keypad, «Эфир» and the day's feed own a file each
 import "./today.css";
+import "./today-band.css";
+import "./today-line.css";
+import "./today-work.css";
+import "./today-figures.css";
 import "./today-pult.css";
 import "./today-ether.css";
 import "./today-feed.css";

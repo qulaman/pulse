@@ -10,7 +10,7 @@ import { shortName } from "@/lib/people/names";
 import { useMarkRead } from "@/lib/tasks/mutations";
 import type { Me } from "@/lib/tasks/queries";
 
-import { Card, DayList, Ghost, Head, Person, Unfold, useArrivals } from "./kit";
+import { Card, DayList, Ghost, Head, Person, DayItem, useArrivals } from "./kit";
 
 /** How many stand before «…ещё N». */
 const SHOWN = 5;
@@ -48,7 +48,7 @@ export function DayMessages({ me, messages, now, onOpenTask, index }: { me: Me; 
         {shown.map((message) => {
           const who = shortName(message.who);
           return (
-            <Unfold key={message.task.id}>
+            <DayItem key={message.task.id}>
               <button
                 type="button"
                 onClick={() => onOpenTask(message.task.id)}
@@ -71,15 +71,15 @@ export function DayMessages({ me, messages, now, onOpenTask, index }: { me: Me; 
                 </span>
                 <span className="day-when">{shortWhen(new Date(message.at), now)}</span>
               </button>
-            </Unfold>
+            </DayItem>
           );
         })}
         {more > 0 ? (
-          <Unfold key="more">
+          <DayItem key="more">
             <button type="button" onClick={() => setAll(true)} className="day-row desk-focus day-muted" style={{ gridTemplateColumns: "1fr" }} data-testid="home-messages-more">
               …ещё {more}
             </button>
-          </Unfold>
+          </DayItem>
         ) : null}
       </DayList>
     </Card>

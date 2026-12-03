@@ -1,0 +1,547 @@
+/* «Сегодня» → the band: «Момент» and «Дальше» (components/desk/today/day/DayMoment.tsx, DayNext.tsx). Keyframes shared with the page live in today.css. */
+
+:root[data-surface="desk"][data-journal][data-graphite] {
+  /* ---- the plate of a cell: a quiet tint of its ink over the sheet and a hairline of it — no light.
+     The ink is the state's: when it changes, the plate crosses over to the new one --------------- */
+  .day-card:is(.day-moment, .day-next) {
+    height: 100%;
+    background: color-mix(in srgb, var(--tone) 6%, var(--sheet));
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--tone) 32%, transparent),
+      var(--lift);
+    transition:
+      background-color 320ms linear,
+      box-shadow 320ms linear;
+
+    .day-tile[data-live]::after {
+      box-shadow: 0 0 0 2px var(--sheet);
+    }
+    .day-stack-faces .team-face {
+      box-shadow: 0 0 0 2px var(--sheet);
+    }
+  }
+  &[data-desk-theme="light"] .day-card:is(.day-moment, .day-next) {
+    background: color-mix(in srgb, var(--tone) 5%, var(--sheet));
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent),
+      0 1px 2px rgb(15 17 22 / 0.05);
+  }
+
+  /* ==== «Момент» ================================================================================ */
+  .day-card.day-moment {
+    container-type: inline-size;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px;
+  }
+  .day-moment-top {
+    display: flex;
+    min-height: 36px;
+    align-items: center;
+    gap: 12px;
+  }
+  .day-moment-eyebrow {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--tone);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    letter-spacing: 0.04em;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+    transition: color 320ms linear;
+  }
+  /* the screen's main button, or its quiet self while the panel is open */
+  .day-moment-go {
+    display: inline-flex;
+    height: 36px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    padding: 0 16px;
+    font-size: 14px;
+    line-height: 16px;
+    white-space: nowrap;
+
+    &:disabled {
+      opacity: 0.6;
+    }
+  }
+
+  .day-moment-main {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 20px;
+  }
+  .day-moment-figure {
+    flex-shrink: 0;
+    color: var(--tone);
+    font-size: 64px;
+    font-weight: 700;
+    line-height: 64px;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    transition: color 320ms linear;
+  }
+  /* nothing to count: the calm check, as large as the figure would be */
+  .day-moment-calm {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+    color: var(--tone);
+  }
+  .day-moment-words {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .day-moment-label {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--ink);
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 26px;
+    letter-spacing: -0.01em;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .day-moment-detail {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--ink-2);
+    font-size: 13px;
+    line-height: 18px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  /* the second numbers: cells of one width, each the way to its filter */
+  .day-moment-cells {
+    display: grid;
+    grid-template-columns: repeat(var(--cells, 5), minmax(0, 1fr));
+    gap: 6px;
+  }
+  .day-moment-cell {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ink) 3%, transparent);
+    box-shadow: inset 0 0 0 1px var(--rule-soft);
+    color: var(--ink-2);
+    text-align: left;
+    transition:
+      background-color 140ms linear,
+      box-shadow 140ms linear,
+      color 140ms linear,
+      scale 200ms var(--ease-snap);
+
+    &:is(a, button) {
+      cursor: pointer;
+    }
+    &:is(a, button):hover {
+      background: color-mix(in srgb, var(--ink) 7%, transparent);
+    }
+    &:is(a, button):active {
+      scale: 0.97;
+      transition-duration: 80ms;
+    }
+    /* nothing there: the place stays, quiet */
+    &[data-look="zero"] {
+      color: var(--ink-3);
+
+      .day-moment-cell-figure {
+        color: var(--ink-3);
+      }
+    }
+    /* orders nobody has taken: amber */
+    &[data-look="untaken"] {
+      background: color-mix(in srgb, var(--warn-ink) 12%, transparent);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn-ink) 30%, transparent);
+      color: var(--warn-ink);
+
+      .day-moment-cell-figure {
+        color: var(--warn-ink);
+      }
+      &:hover {
+        background: color-mix(in srgb, var(--warn-ink) 18%, transparent);
+      }
+    }
+    /* late: a block of red with the sheet's own colour for ink (the deadline tile's recipe, D-232) */
+    &[data-look="late"] {
+      background: var(--pencil);
+      box-shadow: none;
+      color: var(--sheet);
+
+      .day-moment-cell-word {
+        opacity: 0.85;
+      }
+      .day-moment-cell-figure {
+        color: var(--sheet);
+      }
+      &:hover {
+        background: color-mix(in srgb, var(--pencil) 90%, var(--ink));
+      }
+    }
+    /* its filter is on (the list under it shows only these) */
+    &[data-active] {
+      box-shadow: inset 0 0 0 1px var(--pen);
+    }
+  }
+  .day-moment-cell-word {
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .day-moment-cell-figure {
+    display: block;
+    color: var(--ink);
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 24px;
+  }
+
+  /* a narrow Moment (a column beside the panel): the figure steps down, the button says less */
+  @container (max-width: 480px) {
+    .day-moment-main {
+      gap: 14px;
+    }
+    .day-moment-figure {
+      font-size: 44px;
+      line-height: 44px;
+    }
+    .day-moment-calm {
+      width: 44px;
+      height: 44px;
+    }
+    .day-moment-label {
+      font-size: 16px;
+      line-height: 22px;
+    }
+    .day-moment-go {
+      height: 32px;
+      padding: 0 12px;
+      font-size: 13px;
+    }
+    .day-moment-go-more {
+      display: none;
+    }
+    .day-moment-cells {
+      gap: 4px;
+    }
+    .day-moment-cell {
+      padding: 6px 8px;
+    }
+  }
+
+  /* ==== «Дальше» ================================================================================ */
+  /* as tall as the band and never taller: its content takes no part in the row's height (size
+     containment), several visitors scroll inside */
+  .day-card.day-next {
+    min-height: 232px;
+    container-type: size;
+    overflow: hidden;
+
+    /* nothing ahead: no ink, a plain card */
+    &[data-state="none"] {
+      background: var(--raise);
+      box-shadow: var(--shadow-card);
+    }
+  }
+  /* what stands in the cell: one layer that changes in place (the old goes up, the new comes from below) */
+  .day-next-slot {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  /* the thing ahead: its hour large in its ink, the day said over it; the name and who beside */
+  .day-next-main {
+    display: flex;
+    width: calc(100% + 16px);
+    min-width: 0;
+    align-items: flex-start;
+    gap: 18px;
+    margin: 4px -8px 0;
+    padding: 6px 8px;
+    border-radius: 8px;
+    color: var(--ink);
+    text-align: left;
+    transition: background-color 140ms linear;
+
+    &:hover {
+      background: color-mix(in srgb, var(--tone) 9%, transparent);
+    }
+  }
+  .day-next-when {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+  }
+  .day-next-day {
+    color: var(--ink-2);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .day-next-hour {
+    color: var(--tone);
+    font-size: 44px;
+    font-weight: 700;
+    line-height: 46px;
+    letter-spacing: -0.04em;
+    white-space: nowrap;
+  }
+  .day-next-unit {
+    margin-left: 6px;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  .day-next-what {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 1px;
+  }
+  .day-next-title {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .day-next-meta {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .day-next-faces,
+  .day-next-holder {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+  }
+  .day-next-bar {
+    margin-top: 12px;
+  }
+  /* nothing ahead: one calm line in the middle of the cell */
+  .day-next-calm {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: auto 0;
+    color: var(--ink-2);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  /* ---- «У двери»: a list that scrolls inside the cell; room on the sides for the visitor's ring */
+  .day-next-door {
+    position: relative;
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .day-next-list {
+    position: relative;
+    min-height: 0;
+    flex: 1;
+    margin-inline: -12px;
+    padding-inline: 12px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .day-next-entry + .day-next-entry {
+    box-shadow: inset 0 1px 0 var(--rule-soft);
+  }
+  .day-next-visitor {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 14px;
+    padding-top: 10px;
+  }
+  .day-next-visitor-eye {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 16px;
+
+    &[data-fresh] {
+      color: var(--warn-ink);
+    }
+  }
+  .day-next-visitor-name {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+  }
+  .day-next-answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 12px 0 8px;
+
+    > button {
+      display: inline-flex;
+      height: 30px;
+      align-items: center;
+      justify-content: center;
+      padding: 0 12px;
+      font-size: 13px;
+      line-height: 18px;
+      white-space: nowrap;
+    }
+  }
+  /* several at the door: each compact, two in sight */
+  .day-next-list[data-many] {
+    .day-next-visitor {
+      column-gap: 12px;
+      padding-top: 8px;
+    }
+    .day-next-visitor-name {
+      font-size: 14px;
+      line-height: 20px;
+    }
+    .day-next-answers {
+      padding: 6px 0 8px;
+
+      > button {
+        height: 28px;
+        padding: 0 10px;
+      }
+    }
+  }
+  .day-next-message {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 10px;
+    padding: 8px 0;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .day-next-message-who {
+    display: block;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .day-next-message-text {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  /* what is below sight: a quiet word in the head that brings it up */
+  .day-next-more {
+    display: inline-flex;
+    height: 22px;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    border-radius: 9999px;
+    box-shadow: inset 0 0 0 1px var(--rule);
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 16px;
+    transition:
+      color 140ms linear,
+      box-shadow 140ms linear;
+
+    &:hover {
+      color: var(--ink);
+      box-shadow: inset 0 0 0 1px var(--line);
+    }
+  }
+
+  /* ---- the foot: what comes after, one line that leads to it --------------------------------- */
+  .day-next-foot {
+    margin-top: auto;
+    padding-top: 6px;
+    box-shadow: inset 0 1px 0 var(--rule-soft);
+  }
+  .day-next-door + .day-next-foot {
+    margin-top: 0;
+  }
+  .day-next-foot-link {
+    display: flex;
+    width: calc(100% + 12px);
+    height: 28px;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    margin-inline: -6px;
+    padding: 0 6px;
+    border-radius: 6px;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: left;
+    white-space: nowrap;
+    transition:
+      background-color 140ms linear,
+      color 140ms linear;
+
+    &:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+    b {
+      flex-shrink: 0;
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+  .day-next-foot-lead {
+    flex-shrink: 0;
+  }
+  .day-next-foot-words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* narrower than the band ever makes it (a split window): the hour steps down, the words keep room */
+  @container (max-width: 360px) {
+    .day-next-main {
+      gap: 14px;
+    }
+    .day-next-hour {
+      font-size: 36px;
+      line-height: 40px;
+    }
+  }
+}

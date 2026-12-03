@@ -1,106 +1,11 @@
-/* «Сегодня» → «Лента дня» (D-235, components/desk/today/day/DayFeed.tsx): the day's line of bricks,
-   the day's total as chips, a task as one row with the track of its steps. Over app/desk/today.css. */
+/* «Сегодня» → «Лента дня» (D-235, components/desk/today/day/DayFeed.tsx): the day's total as chips,
+   a task as one row with the track of its steps. The day by the hour stands on «Линия дня»
+   (today-line.css). Over app/desk/today.css. */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
   /* the card knows its own width: under 520 px a row keeps the track and drops the stage's word */
   .day-card[data-testid="today-feed"] {
     container: day-feed / inline-size;
-  }
-
-  /* ---- the day's line: 08–19, a column a quarter of an hour, a brick an event --------------- */
-  .day-pulse {
-    position: relative;
-    height: 58px;
-    margin: 4px 0 8px;
-  }
-  .day-pulse-field {
-    position: absolute;
-    inset: 0 0 20px;
-  }
-  .day-pulse-col {
-    position: absolute;
-    bottom: 4px;
-    display: flex;
-    flex-direction: column-reverse;
-    align-items: center;
-    gap: 2px;
-  }
-  .day-brick {
-    display: block;
-    width: clamp(5px, calc(100% - 3px), 14px);
-    height: 5px;
-    border-radius: 2px;
-    background: var(--tone);
-    transform-origin: center bottom;
-    /* the day builds itself left to right as the card comes; a brick of a new event just rises */
-    animation: day-brick-in 360ms var(--day-pop) both;
-    animation-delay: calc(80ms + var(--col-i) * 16ms);
-    transition:
-      opacity 140ms linear,
-      scale 200ms var(--day-snap);
-  }
-  /* something is under the hand or sifted: its bricks stand out, the rest step back */
-  .day-pulse[data-sift] .day-brick {
-    opacity: 0.22;
-  }
-  .day-pulse[data-sift] .day-brick[data-on] {
-    opacity: 1;
-    scale: 1.2 1.3;
-  }
-  .day-pulse-axis,
-  .day-pulse-past {
-    position: absolute;
-    top: 38px;
-    left: 0;
-    height: 1px;
-  }
-  .day-pulse-axis {
-    right: 0;
-    background: var(--rule);
-  }
-  .day-pulse-past {
-    background: color-mix(in srgb, var(--pen) 55%, transparent);
-    transform-origin: left center;
-    animation: day-fill 700ms var(--day-snap) both;
-  }
-  /* now: a stroke of the pen that fades upwards, a dot where it meets the day */
-  .day-pulse-now {
-    position: absolute;
-    top: 0;
-    bottom: -1px;
-    width: 2px;
-    margin-left: -1px;
-    border-radius: 2px;
-    background: linear-gradient(to top, var(--pen), transparent);
-    pointer-events: none;
-
-    &::after {
-      content: "";
-      position: absolute;
-      bottom: -3px;
-      left: -2px;
-      width: 6px;
-      height: 6px;
-      border-radius: 9999px;
-      background: var(--pen);
-      box-shadow: 0 0 0 2px var(--raise);
-    }
-  }
-  .day-pulse-tick {
-    position: absolute;
-    top: 44px;
-    color: var(--ink-3);
-    font-size: 11px;
-    line-height: 14px;
-    font-variant-numeric: tabular-nums;
-    transform: translateX(-50%);
-
-    &:first-of-type {
-      transform: none;
-    }
-    &:last-of-type {
-      transform: translateX(-100%);
-    }
   }
 
   /* ---- the day's total: small figures in a row, each sifts the rows ------------------------- */
@@ -161,16 +66,20 @@
   }
 
   /* ---- a move of the day ------------------------------------------------------------------- */
+  /* a row that goes is taken out of the flow where it stood (`popLayout`) and fades there */
+  .day-feed-rows {
+    position: relative;
+  }
   .day-move {
     position: relative;
     grid-template-columns: 44px minmax(0, 1fr) auto;
 
-    /* its bricks are under the hand on the line */
+    /* it, its bricks on the line or its deadline is under the hand (hot.ts) */
     &[data-hot] {
       background: var(--hover);
     }
   }
-  /* a row sits in a box that clips while it unfolds: the focus ring goes inside */
+  /* rows stand edge to edge: the focus ring goes inside the row */
   :is(a, button).day-move:focus-visible {
     outline-offset: -2px;
   }
@@ -277,12 +186,5 @@
     &[aria-expanded="true"] svg {
       rotate: 180deg;
     }
-  }
-}
-
-@keyframes day-brick-in {
-  from {
-    opacity: 0;
-    transform: scaleY(0.1) translateY(6px);
   }
 }

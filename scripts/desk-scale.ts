@@ -14,8 +14,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 export const RADII = [0, 2, 4, 6, 8, 12, 16, 9999];
-/** Words: 11–28; figures (a total, a clock): 32, 36, 44. */
-export const FONT_SIZES = [11, 12, 13, 14, 16, 20, 24, 28, 32, 36, 44];
+/** Words: 11–28; figures (a total, a clock): 32, 36, 44; 64 — the one figure of «Сегодня», its Moment (D-250). */
+export const FONT_SIZES = [11, 12, 13, 14, 16, 20, 24, 28, 32, 36, 44, 64];
 /** A press, a colour, a layer, a sheet, the whole screen. Under 40 — a step of a stagger; from 600 — a breath, not an answer. */
 export const DURATIONS = [0, 80, 140, 200, 320, 480];
 

@@ -1,0 +1,333 @@
+/* «Сегодня» → «Линия дня» (D-250, components/desk/today/day/DayLine.tsx): the working day 08–19 as
+   one horizon across the page — the company's events as bricks above the axis, the director's
+   meetings and deadlines under it, a stroke at now. And the linking under the hand (hot.ts): what
+   the hand points at lights the same thing on the line, in «Лента дня» and in «Встречи и сроки».
+   Keyframes shared with the page live in today.css; the line's own are `day-line-*` below.
+
+   The field, top to bottom (px): bricks 0–33, the axis at 36, meetings in two lanes 40–44 and
+   46–50, deadlines centred at 44, the hours 51–65. */
+
+:root[data-surface="desk"][data-journal][data-graphite] {
+  /* the card lays itself out by its own width (2255 px on a wide monitor, down to ~700) */
+  .day-card.day-line {
+    container: day-line / inline-size;
+    padding: 9px 22px 8px 16px;
+  }
+  .day-line-body {
+    display: grid;
+    grid-template-columns: 156px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 20px;
+  }
+  .day-line-name {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .day-line-passed {
+    color: var(--ink-2);
+    font-size: 11px;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  @container day-line (max-width: 1400px) {
+    .day-line-body {
+      grid-template-columns: 112px minmax(0, 1fr);
+      column-gap: 16px;
+    }
+  }
+  /* a narrow card: the name stands over the line, its words beside it */
+  @container day-line (max-width: 560px) {
+    .day-line-body {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 6px;
+    }
+    .day-line-name {
+      flex-direction: row;
+      align-items: baseline;
+      gap: 8px;
+    }
+  }
+
+  .day-line-field {
+    position: relative;
+    height: 65px;
+  }
+
+  /* ---- the axis: a thin rule of the day, the part gone drawn stronger, every hour named ------ */
+  .day-line-axis,
+  .day-line-past {
+    position: absolute;
+    right: 0;
+    left: 0;
+  }
+  .day-line-axis {
+    top: 36px;
+    height: 1px;
+    background: var(--rule);
+  }
+  .day-line-past {
+    top: 35px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ink-3);
+    transform: scaleX(var(--at));
+    transform-origin: left center;
+  }
+  .day-line-hour {
+    position: absolute;
+    top: 33px;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    transform: translateX(-50%);
+    transition: color 140ms linear;
+
+    /* the time label of now stands here: the figure gives way, its tick stays */
+    &[data-covered] {
+      color: transparent;
+    }
+    /* the hour's tick across the axis */
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 1px;
+      height: 7px;
+      background: var(--line);
+    }
+  }
+
+  /* ---- above the axis: the company's events, a column a quarter of an hour, a brick an event -- */
+  .day-line-bricks {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 33px;
+  }
+  .day-line-col {
+    position: absolute;
+    bottom: 0;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 2px;
+  }
+  .day-brick {
+    position: relative;
+    display: block;
+    width: clamp(5px, calc(100% - 3px), 14px);
+    height: 5px;
+    border-radius: 2px;
+    background: var(--tone);
+    transform-origin: center bottom;
+    transition:
+      opacity 140ms linear,
+      scale 200ms var(--ease-snap);
+
+    /* the hand finds a brick across the gaps of its column */
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+    }
+  }
+
+  /* ---- under the axis: the director's own day ---------------------------------------------- */
+  .day-line-marks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+
+    > * {
+      pointer-events: auto;
+    }
+  }
+  /* a meeting from its start to its end: ahead — the sky, on now — green, past — quiet */
+  .day-line-meet {
+    position: absolute;
+    top: 40px;
+    min-width: 6px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--sky);
+    transform-origin: left center;
+    transition:
+      opacity 140ms linear,
+      scale 200ms var(--ease-snap);
+
+    &[data-lane="1"] {
+      top: 46px;
+    }
+    &[data-state="on"] {
+      background: var(--ok-ink);
+    }
+    &[data-state="over"] {
+      background: color-mix(in srgb, var(--ink-3) 70%, transparent);
+    }
+    /* the hand finds a thin segment a little above and below it */
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -3px 0;
+    }
+  }
+  /* a deadline: a small diamond at its hour, the pen's; one gone while the task is open — red */
+  .day-line-due {
+    position: absolute;
+    z-index: 2;
+    top: 36px;
+    display: grid;
+    width: 16px;
+    height: 16px;
+    margin-left: -8px;
+    place-items: center;
+    border-radius: 4px;
+    transition:
+      opacity 140ms linear,
+      scale 200ms var(--ease-snap);
+
+    &::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--pen);
+      box-shadow: 0 0 0 2px var(--raise);
+      rotate: 45deg;
+    }
+    &[data-late]::before {
+      background: var(--pencil);
+    }
+  }
+
+  /* ---- now: a stroke of the pen at the current minute, its time beside it on the hours' row --- */
+  .day-line-now {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 2px;
+    background: var(--pen);
+    pointer-events: none;
+  }
+  .day-line-clock {
+    position: absolute;
+    bottom: 0;
+    left: 5px;
+    padding: 0 3px;
+    border-radius: 4px;
+    /* stands over the hour it lands on: the hour gives way to the minute */
+    background: var(--raise);
+    color: var(--pen);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .day-line-now[data-flip] .day-line-clock {
+    right: 5px;
+    left: auto;
+  }
+
+  /* ---- the first showing in a tab: the gone part draws from the left, the bricks rise left to
+     right, the director's marks come, the stroke lands last; all of it within the page's wave.
+     Marks that land later than the page (the day was still loading) rise the same way. ------- */
+  .day-side[data-arrive] .day-line {
+    .day-line-past {
+      animation: day-line-draw 600ms var(--ease-snap) 60ms backwards;
+    }
+    .day-line-now {
+      animation: day-line-land 200ms var(--ease-snap) 680ms backwards;
+    }
+  }
+  :is(.day-side[data-arrive] .day-line-bricks, .day-line-bricks[data-landing]) .day-brick {
+    animation: day-line-rise 320ms var(--ease-spring) backwards;
+    animation-delay: calc(160ms + var(--i) * 18ms);
+  }
+  :is(.day-side[data-arrive] .day-line-marks, .day-line-marks[data-landing]) {
+    .day-line-meet {
+      animation: day-line-draw 320ms var(--ease-snap) backwards;
+      animation-delay: calc(240ms + var(--i) * 14ms);
+    }
+    .day-line-due {
+      animation: day-line-pop 200ms var(--ease-spring) backwards;
+      animation-delay: calc(380ms + var(--i) * 14ms);
+    }
+  }
+  /* a mark of something that has just happened rises once in its place */
+  .day-brick[data-fresh] {
+    animation: day-line-rise 320ms var(--ease-spring) backwards;
+  }
+  .day-line-meet[data-fresh] {
+    animation: day-line-draw 320ms var(--ease-snap) backwards;
+  }
+  .day-line-due[data-fresh] {
+    animation: day-line-pop 200ms var(--ease-spring) backwards;
+  }
+
+  /* ---- the feed's sieve («5 выдано» pressed): the bricks of the other kinds step back ------- */
+  [data-only="task_sent"] .day-brick:not([data-kind="task_sent"]),
+  [data-only="task_accepted"] .day-brick:not([data-kind="task_accepted"]),
+  [data-only="task_review"] .day-brick:not([data-kind="task_review"]),
+  [data-only="task_done"] .day-brick:not([data-kind="task_done"]),
+  [data-only="points"] .day-brick:not([data-kind="points"]) {
+    opacity: 0.22;
+  }
+
+  /* ---- under the hand (hot.ts): the linked marks stand out, the rest of the line steps back --- */
+  [data-sift] .day-line :is(.day-brick, .day-line-meet, .day-line-due):not([data-hot]) {
+    opacity: 0.22;
+  }
+  [data-sift] .day-line .day-brick[data-hot] {
+    opacity: 1;
+    scale: 1.2 1.3;
+  }
+  [data-sift] .day-line .day-line-meet[data-hot] {
+    scale: 1 1.5;
+  }
+  [data-sift] .day-line .day-line-due[data-hot] {
+    scale: 1.3;
+  }
+  /* the same thing elsewhere on the page — a tile of «Встречи и сроки» — is ringed in its ink */
+  [data-sift] :is([data-cal], [data-task])[data-hot]:not(.day-line *, .day-move) {
+    outline: 2px solid color-mix(in srgb, var(--tone, var(--pen)) 60%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes day-line-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes day-line-rise {
+  from {
+    opacity: 0;
+    transform: scaleY(0.1) translateY(6px);
+  }
+}
+@keyframes day-line-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes day-line-land {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}

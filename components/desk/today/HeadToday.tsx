@@ -1,14 +1,14 @@
 "use client";
 
-import { Coffee, Megaphone, Trophy } from "lucide-react";
+import { CalendarClock, Megaphone, Trophy } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type MouseEvent } from "react";
 
 import { useDeskParams } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
 import { taggedActions, usePanelFlow, writeParams } from "@/components/desk/tasks/flow";
 import { FailedScreen, LoadFailure, LoadNote } from "@/components/desk/tasks/LoadState";
-import { MomentBar, type MomentAct, type MomentCounter } from "@/components/desk/tasks/MomentBar";
+import type { MomentAct, MomentCounter } from "@/components/desk/tasks/MomentBar";
 import { NewTaskDialog } from "@/components/desk/tasks/NewTaskDialog";
 import { TaskPanel } from "@/components/desk/tasks/TaskPanel";
 import { useRowActs } from "@/components/desk/tasks/useRowActs";
@@ -20,8 +20,8 @@ import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
-import { nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
-import { useCalendar } from "@/lib/calendar/queries";
+import { isOver, nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
+import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
 import { useTeamDailyReportDay } from "@/lib/daily-report/queries";
 import { todayYmd } from "@/lib/datetime/calendar";
 import { deadlineCap, grantBlocked } from "@/lib/desk/deadline-cap";
@@ -49,16 +49,20 @@ import { statusWord } from "@/lib/tasks/overview";
 import { useMe, useMyTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { deadlineLabel, isOverdue } from "@/lib/tasks/status-text";
 import { useHydrated } from "@/lib/useHydrated";
+import type { TvEvent } from "@/lib/tv/feed";
 import { useNow } from "@/lib/useNow";
+import type { Visit } from "@/lib/visits/queries";
 
 import { DayAgenda, agendaOf } from "./day/DayAgenda";
-import { DayColumn } from "./day/DayColumn";
+import { DayColumn, type DaySlot } from "./day/DayColumn";
 import { DayEther, useDayEther } from "./day/DayEther";
 import { DayFeed } from "./day/DayFeed";
+import { DayLine } from "./day/DayLine";
 import { ReportsFailedTile, ReportsTile, WeekTile } from "./day/DayFigures";
-import { Card, Head } from "./day/kit";
-import { MeetingCard, meetingNow } from "./day/NowBand";
-import type { QuietItem } from "./day/QuietStrip";
+import { Card, Folded, Head } from "./day/kit";
+import { DayMoment } from "./day/DayMoment";
+import { DayNext, nextUp } from "./day/DayNext";
+import { meetingNow } from "./day/NowBand";
 import { RowsBone } from "./home/parts";
 import { PeopleNowView, PersonHome, type PersonRow } from "./PeopleNow";
 import { TodaySkeleton } from "./TodayScreen";
@@ -68,6 +72,9 @@ const NO_TASKS: TaskWithPeople[] = [];
 const NO_ROWS: BoardTask[] = [];
 const NONE: ReadonlySet<string> = new Set();
 const NO_PEOPLE: Person[] = [];
+const NO_VISITS: Visit[] = [];
+const NO_EVENTS: CalendarEvent[] = [];
+const NO_FEED: TvEvent[] = [];
 /** A head deletes nothing (D-229): the row's menu never offers «Удалить». */
 const NO_LIMIT_ACTIONS = ["remove"] as const;
 /** How many decisions stand on the screen before «…ещё N — в «Задачах»». */
@@ -106,7 +113,7 @@ export function HeadTodayScreen() {
   useBossWords(true);
   const hydrated = useHydrated();
   const rowsLoad = loadStateOf(rows);
-  if (!hydrated || !me.data || me.isPending || read === "loading" || (own.isPending && !own.isError) || (department && rowsLoad.kind === "loading")) return <TodaySkeleton />;
+  if (!hydrated || !me.data || me.isPending || read === "loading" || (own.isPending && !own.isError) || (department && rowsLoad.kind === "loading")) return <TodaySkeleton pult={false} />;
   const ownLoad = loadStateOf(own);
   if (ownLoad.kind === "failed") return <FailedScreen title="Сегодня" what="задачи" offline={ownLoad.offline} busy={own.isFetching} onRetry={() => void own.refetch()} />;
   if (read === "failed") {
@@ -381,56 +388,72 @@ export function HeadTodayView({
   ]);
 
   /* ---- the day around him: «Сейчас», the quiet strip, meetings and deadlines, the figures, «Эфир» ---- */
-  const events = calendar.data ?? [];
+  const events = calendar.data ?? NO_EVENTS;
   const calendarFailed = calendarLoad.kind === "failed";
   const calendarKnown = calendarLoad.kind !== "loading" && !calendarFailed;
   const meeting = calendarFailed ? null : meetingNow(events, now);
   const agendaEvents = calendarKnown ? agendaOf(events, now, meeting) : [];
   const agendaEmpty = agendaEvents.length === 0 && dueToday.length === 0;
-  const band: { key: string; node: ReactNode }[] = meeting ? [{ key: `meeting:${meeting.id}`, node: <MeetingCard event={meeting} now={now} index={0} /> }] : [];
+  // «Дальше»: a head has no door — the meeting of the moment, or the nearest hour of his day
+  const upcoming = useMemo(() => nextUp(calendarKnown ? events : [], [...own, ...lane.all], now, meeting), [calendarKnown, events, own, lane.all, now, meeting]);
 
-  const quiet: QuietItem[] = [];
-  if (calendarKnown && agendaEmpty && !meeting) {
-    const later = nextEvent(events.filter((event) => ymdOfEvent(event) > today), now);
-    quiet.push({ key: "agenda", icon: Coffee, ink: "sky", text: "Встреч сегодня нет", more: later ? `ближайшая ${humanAqtobe(new Date(later.starts_at), now)} — «${later.title}»` : undefined, href: "/desk/calendar" });
-  }
   const airKnown = airLoad.kind !== "loading" && airLoad.kind !== "failed";
   const audience = useMemo(() => branchAudience(people.data, branch, me.userId), [people.data, branch, me.userId]);
-  if (airKnown && !air.pin) quiet.push({ key: "ether", icon: Megaphone, ink: "pen", text: "Объявлений сегодня нет", href: "/desk/ether" });
 
-  const yours: ReactNode[] = [];
+  /* the day by the clock and its figures: a block with nothing to say keeps its place as one line (D-250) */
+  const daySlots: DaySlot[] = [];
   if (!calendarKnown || !agendaEmpty) {
-    yours.push(
-      <DayAgenda
-        key="agenda"
-        events={agendaEvents}
-        due={dueToday}
-        reminders={null}
-        meId={me.userId}
-        onOpenTask={openTask}
-        now={now}
-        note={calendarLoad.kind === "loading" ? <RowsBone rows={2} /> : noteOf(calendarLoad, "Встречи не загрузились", () => void calendar.refetch())}
-        index={0}
-      />,
-    );
+    daySlots.push({
+      key: "agenda",
+      node: (
+        <DayAgenda
+          events={agendaEvents}
+          due={dueToday}
+          reminders={null}
+          meId={me.userId}
+          onOpenTask={openTask}
+          now={now}
+          note={calendarLoad.kind === "loading" ? <RowsBone rows={2} /> : noteOf(calendarLoad, "Встречи не загрузились", () => void calendar.refetch())}
+          index={0}
+        />
+      ),
+    });
+  } else {
+    const later = nextEvent(events.filter((event) => ymdOfEvent(event) > today), now);
+    const none = meeting ? "больше сегодня нет" : "сегодня нет";
+    daySlots.push({
+      key: "agenda",
+      node: (
+        <Folded
+          icon={CalendarClock}
+          sign="calendar"
+          title="Встречи и сроки"
+          href="/desk/calendar"
+          words={later ? `${none} · ближайшая ${humanAqtobe(new Date(later.starts_at), now)} — «${later.title}»` : none}
+          testId="today-quiet-agenda"
+        />
+      ),
+    });
   }
-  const figures: ReactNode[] = [];
   const reportDay = reports.data && reports.data.rows.some((row) => row.state !== "off") ? reports.data : null;
-  if (department && reportsLoad.kind === "failed") figures.push(<ReportsFailedTile key="reports" note={noteOf(reportsLoad, "Отчёты не загрузились", () => void reports.refetch())} index={0} />);
-  else if (department && reportDay) figures.push(<ReportsTile key="reports" day={reportDay} index={0} />);
+  if (department && reportsLoad.kind === "failed") daySlots.push({ key: "reports", node: <ReportsFailedTile note={noteOf(reportsLoad, "Отчёты не загрузились", () => void reports.refetch())} index={0} /> });
+  else if (department && reportDay) daySlots.push({ key: "reports", node: <ReportsTile day={reportDay} index={0} /> });
   // «Неделя отдела» (S1): where the company plays; a database without the read yet — no card at all
   const ratingAbsent = rating.error instanceof MissingRead;
   const ratingLoad = blockLoad(rating);
   if (department && pointsEnabled && !ratingAbsent) {
     if (rating.isPending || ratingLoad.kind === "failed") {
-      figures.push(
-        <Card key="rating" ink="gold" index={1} testId="home-rating">
-          <Head icon={Trophy} sign="rating" title="Неделя отдела" />
-          {rating.isPending ? <RowsBone rows={3} wide="64%" /> : noteOf(ratingLoad, "Рейтинг отдела не загрузился", () => void rating.refetch())}
-        </Card>,
-      );
-    } else if ((rating.data ?? []).some((row) => row.points > 0)) figures.push(<WeekTile key="rating" rows={rating.data ?? []} index={1} branch />);
-    else quiet.push({ key: "rating", icon: Trophy, ink: "muted", text: "Очков за неделю в отделе пока нет" });
+      daySlots.push({
+        key: "rating",
+        node: (
+          <Card ink="gold" index={1} testId="home-rating">
+            <Head icon={Trophy} sign="rating" title="Неделя отдела" />
+            {rating.isPending ? <RowsBone rows={3} wide="64%" /> : noteOf(ratingLoad, "Рейтинг отдела не загрузился", () => void rating.refetch())}
+          </Card>
+        ),
+      });
+    } else if ((rating.data ?? []).some((row) => row.points > 0)) daySlots.push({ key: "rating", node: <WeekTile rows={rating.data ?? []} index={1} branch /> });
+    else daySlots.push({ key: "rating", node: <Folded icon={Trophy} sign="rating" title="Неделя отдела" words="очков за неделю в отделе пока нет" testId="today-quiet-rating" /> });
   }
 
   // «Лента дня» of his branch (S3): the director's card on his tasks' events; no read yet — no card
@@ -462,13 +485,155 @@ export function HeadTodayView({
       />
     ) : null;
 
+  // «Линия дня» of his branch: its events over the axis, his meetings and his lane's deadlines under it
+  const todaysEvents = useMemo(() => (calendarKnown ? events.filter((event) => ymdOfEvent(event) === today || (ymdOfEvent(event) < today && !isOver(event, now))) : NO_EVENTS), [calendarKnown, events, today, now]);
+  const line = (
+    <DayLine
+      feed={department && !(feed.error instanceof MissingRead) ? (feed.data ?? NO_FEED) : NO_FEED}
+      events={todaysEvents}
+      due={dueToday}
+      now={now}
+      onOpenTask={openTask}
+      loading={(department !== null && feedLoad.kind === "loading") || calendarLoad.kind === "loading"}
+    />
+  );
+
   const rowsFailed = rowsLoad.kind === "failed";
   const head = rowsFailed ? (
-    <LoadFailure what="задачи отдела" offline={rowsLoad.offline} busy={false} onRetry={onRetry} />
+    <div className="day-card">
+      <LoadFailure what="задачи отдела" offline={rowsLoad.offline} busy={false} onRetry={onRetry} />
+    </div>
   ) : (
-    <MomentBar screen={screen} detail={screen.detail || (department ? "Новая задача — в «Задачах»" : "решений от вас не ждут")} counters={counters} queue={0} act={act} />
+    <DayMoment screen={screen} detail={screen.detail || (department ? "Новая задача — в «Задачах»" : "решений от вас не ждут")} counters={counters} queue={0} act={act} inboxHref={null} />
   );
   const firstName = me.fullName.trim().split(/\s+/)[0] ?? "";
+
+  /* the work of his lane: the decisions and the late ones as carousels, the branch's day under them */
+  const workSlots: DaySlot[] = [
+    {
+      key: "decisions",
+      node: (
+        <Decisions
+          items={work.decisions}
+          limit={DECISIONS_SHOWN}
+          openId={openId}
+          cursorId={null}
+          movesOf={movesOf}
+          onMove={onMove}
+          onOpen={openTask}
+          menuOf={menuOf}
+          onMenu={(item, event) => context.open(event, menuOf(item))}
+          compact={Boolean(openId)}
+          now={now}
+          drafts={NONE}
+          extras={ownRows}
+          failed={rowsFailed}
+          extrasNote={null}
+          extrasUnknown={false}
+          links={HEAD_LINKS}
+          emptyWords={department ? "Сданная работа отдела, вопросы, просьбы о сроке, отказы и ваши новые поручения встанут сюда" : "Ваши новые поручения встанут сюда"}
+        />
+      ),
+    },
+  ];
+  if (work.late.length > 0) {
+    workSlots.push({
+      key: "overdue",
+      node: (
+        <Overdue
+          items={work.late}
+          openId={openId}
+          cursorId={null}
+          movesOf={movesOf}
+          onMove={onMove}
+          onOpen={openTask}
+          menuOf={menuOf}
+          onMenu={(item, event) => context.open(event, menuOf(item))}
+          now={now}
+          drafts={NONE}
+          href={HEAD_LINKS.overdue}
+        />
+      ),
+    });
+  }
+  if (feedCard) workSlots.push({ key: "feed", node: feedCard });
+
+  /* his branch, and what was said to everyone: who of his people has read it */
+  const crewSlots: DaySlot[] = [];
+  if (department) {
+    crewSlots.push({
+      key: "people",
+      node: (
+        <PeopleNowView
+          rows={teamRows}
+          loading={peopleLoad.kind === "loading" || departmentsLoad.kind === "loading"}
+          chosenId={personId}
+          onOpen={(id) => (id === personId ? closePerson() : openPerson(id))}
+          onMenu={(_id, event: MouseEvent) => event.preventDefault()}
+          note={
+            <>
+              {noteOf(teamLoad, "Люди отдела не загрузились", () => {
+                void people.refetch();
+                void loads.refetch();
+              })}
+              {unreached ? (
+                <p className="text-[13px] leading-[18px] text-muted" title={unreached.title} data-testid="head-today-unreached">
+                  <span className="text-warn">{unreached.count}</span>
+                  {unreached.rest}
+                </p>
+              ) : null}
+            </>
+          }
+          failed={peopleLoad.kind === "failed"}
+          people={people.data ?? NO_PEOPLE}
+          departments={branchTree}
+          meId={me.userId}
+          empty={<EmptyState title="В отделе пока никого" hint="Людей в отдел добавляет директор или секретарь — в «Команде → Структура»" />}
+          card={
+            opened ? (
+              <PersonHome
+                person={opened}
+                branch={branch}
+                row={teamRows.find((row) => row.id === opened.id) ?? null}
+                tasks={runsByPerson.get(opened.id) ?? NO_TASKS}
+                theirs={quietByPerson.get(opened.id) ?? NO_TASKS}
+                now={now}
+                onGive={givable(opened) ? () => setGiveTo(opened.id) : null}
+                onOpenTask={openTask}
+                menuOf={(task) => acts.menu(task, { onOpenRow: () => openTask(task.id) })}
+                onMenu={(task, event) => {
+                  event.preventDefault();
+                  context.open(event, acts.menu(task, { onOpenRow: () => openTask(task.id) }));
+                }}
+                onClose={closePerson}
+              />
+            ) : null
+          }
+        />
+      ),
+    });
+  }
+  crewSlots.push({
+    key: "ether",
+    node:
+      airKnown && !air.pin ? (
+        <Folded icon={Megaphone} sign="ether" title="Эфир" href="/desk/ether" words="объявлений сегодня нет" testId="today-quiet-ether" />
+      ) : (
+        <DayEther
+          pin={air.pin}
+          more={air.more}
+          // his department's reach (D-245): who of his branch has read it; with no department — the company's
+          team={department ? audience : air.team}
+          allWords={department ? "в отделе ознакомились все" : undefined}
+          director={false}
+          loading={airLoad.kind === "loading"}
+          note={noteOf(airLoad, "Эфир не загрузился", () => void air.query.refetch())}
+          now={now}
+          onAnnounce={() => undefined}
+          index={0}
+        />
+      ),
+  });
 
   return (
     <DeskPage width="full">
@@ -485,117 +650,28 @@ export function HeadTodayView({
         ) : null}
         <div className="@container">
           <DayColumn
-            head={head}
-            quiet={quiet}
-            band={band}
-            yours={yours}
-            figures={figures.length > 0 ? <div className="day-figures">{figures}</div> : null}
+            line={line}
+            moment={head}
             pult={null}
-            work={
-              <>
-                <Decisions
-                  items={work.decisions}
-                  limit={DECISIONS_SHOWN}
-                  openId={openId}
-                  cursorId={null}
-                  movesOf={movesOf}
-                  onMove={onMove}
-                  onOpen={openTask}
-                  menuOf={menuOf}
-                  onMenu={(item, event) => context.open(event, menuOf(item))}
-                  compact={Boolean(openId)}
-                  now={now}
-                  drafts={NONE}
-                  extras={ownRows}
-                  failed={rowsFailed}
-                  extrasNote={null}
-                  extrasUnknown={false}
-                  links={HEAD_LINKS}
-                  emptyWords={department ? "Сданная работа отдела, вопросы, просьбы о сроке, отказы и ваши новые поручения встанут сюда" : "Ваши новые поручения встанут сюда"}
-                />
-                <Overdue
-                  items={work.late}
-                  openId={openId}
-                  cursorId={null}
-                  movesOf={movesOf}
-                  onMove={onMove}
-                  onOpen={openTask}
-                  menuOf={menuOf}
-                  onMenu={(item, event) => context.open(event, menuOf(item))}
-                  now={now}
-                  drafts={NONE}
-                  href={HEAD_LINKS.overdue}
-                />
-              </>
+            next={
+              <DayNext
+                visitors={NO_VISITS}
+                messages={NO_VISITS}
+                onAnswer={() => undefined}
+                busyId={null}
+                doorNote={null}
+                doorFailed={false}
+                meeting={meeting}
+                upcoming={upcoming}
+                calendarNote={calendarLoad.kind === "loading" ? <RowsBone rows={2} /> : calendarLoad.kind === "ready" ? null : noteOf(calendarLoad, "Встречи не загрузились", () => void calendar.refetch())}
+                now={now}
+                onOpenTask={openTask}
+                meId={me.userId}
+              />
             }
-            people={
-              department ? (
-                <PeopleNowView
-                  rows={teamRows}
-                  loading={peopleLoad.kind === "loading" || departmentsLoad.kind === "loading"}
-                  chosenId={personId}
-                  onOpen={(id) => (id === personId ? closePerson() : openPerson(id))}
-                  onMenu={(_id, event: MouseEvent) => event.preventDefault()}
-                  note={
-                    <>
-                      {noteOf(teamLoad, "Люди отдела не загрузились", () => {
-                        void people.refetch();
-                        void loads.refetch();
-                      })}
-                      {unreached ? (
-                        <p className="text-[13px] leading-[18px] text-muted" title={unreached.title} data-testid="head-today-unreached">
-                          <span className="text-warn">{unreached.count}</span>
-                          {unreached.rest}
-                        </p>
-                      ) : null}
-                    </>
-                  }
-                  failed={peopleLoad.kind === "failed"}
-                  people={people.data ?? NO_PEOPLE}
-                  departments={branchTree}
-                  meId={me.userId}
-                  empty={<EmptyState title="В отделе пока никого" hint="Людей в отдел добавляет директор или секретарь — в «Команде → Структура»" />}
-                  card={
-                    opened ? (
-                      <PersonHome
-                        person={opened}
-                        branch={branch}
-                        row={teamRows.find((row) => row.id === opened.id) ?? null}
-                        tasks={runsByPerson.get(opened.id) ?? NO_TASKS}
-                        theirs={quietByPerson.get(opened.id) ?? NO_TASKS}
-                        now={now}
-                        onGive={givable(opened) ? () => setGiveTo(opened.id) : null}
-                        onOpenTask={openTask}
-                        menuOf={(task) => acts.menu(task, { onOpenRow: () => openTask(task.id) })}
-                        onMenu={(task, event) => {
-                          event.preventDefault();
-                          context.open(event, acts.menu(task, { onOpenRow: () => openTask(task.id) }));
-                        }}
-                        onClose={closePerson}
-                      />
-                    ) : null
-                  }
-                />
-              ) : null
-            }
-            ether={
-              airKnown && !air.pin ? null : (
-                <DayEther
-                  pin={air.pin}
-                  more={air.more}
-                  // his department's reach (D-245): who of his branch has read it; with no department — the company's
-                  team={department ? audience : air.team}
-                  allWords={department ? "в отделе ознакомились все" : undefined}
-                  director={false}
-                  loading={airLoad.kind === "loading"}
-                  note={noteOf(airLoad, "Эфир не загрузился", () => void air.query.refetch())}
-                  now={now}
-                  onAnnounce={() => undefined}
-                  index={0}
-                />
-              )
-            }
-            feed={feedCard}
+            work={workSlots}
+            people={crewSlots}
+            day={daySlots}
           />
         </div>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCheck, ConciergeBell, Megaphone, Trophy, Coffee } from "lucide-react";
+import { CalendarClock, ConciergeBell, Megaphone, MessageSquareText, Trophy } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 
@@ -8,7 +8,7 @@ import { useDeskParams } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
 import { taggedActions, useDirectorBoard, usePanelFlow, writeParams } from "@/components/desk/tasks/flow";
 import { FailedScreen, LoadFailure, LoadNote } from "@/components/desk/tasks/LoadState";
-import { DESK_NEW_TASK, MomentBar, momentAct, type MomentCounter } from "@/components/desk/tasks/MomentBar";
+import { DESK_NEW_TASK, momentAct, type MomentCounter } from "@/components/desk/tasks/MomentBar";
 import { pressTaskKey } from "@/components/desk/tasks/taskKeys";
 import { TaskPanel } from "@/components/desk/tasks/TaskPanel";
 import { useCallFirst } from "@/components/desk/tasks/RowMoves";
@@ -20,9 +20,9 @@ import { useContextMenu, type MenuItem } from "@/components/desk/ui/Menu";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { formatNum } from "@/lib/desk/format";
-import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
-import { nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
-import { useCalendar } from "@/lib/calendar/queries";
+import { Bone } from "@/components/ui/Skeleton";
+import { isOver, nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
+import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
 import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
 import { useTeamDailyReportDay } from "@/lib/daily-report/queries";
 import { todayYmd } from "@/lib/datetime/calendar";
@@ -57,6 +57,7 @@ import { directorScreen, directorTabOf } from "@/lib/tasks/overview";
 import { useMe, useSentTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useRemindersToday } from "@/lib/notes/reminders";
 import { isOverdue } from "@/lib/tasks/status-text";
+import type { TvEvent } from "@/lib/tv/feed";
 import { useTvDay } from "@/lib/tv/queries";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNow } from "@/lib/useNow";
@@ -69,17 +70,19 @@ import { addressOf } from "@/components/desk/team/shared";
 import { DayAgenda, agendaOf } from "./day/DayAgenda";
 import { DayEther, useDayEther } from "./day/DayEther";
 import { DayFeed } from "./day/DayFeed";
+import { DayLine } from "./day/DayLine";
 import { ReportsFailedTile, ReportsTile, WeekTile } from "./day/DayFigures";
 import { DayMessages } from "./day/DayMessages";
 import { DayPult } from "./day/DayPult";
-import { DayColumn } from "./day/DayColumn";
-import { Card, Head } from "./day/kit";
-import { DoorCard, MeetingCard, meetingNow } from "./day/NowBand";
-import type { QuietItem } from "./day/QuietStrip";
-import { RowsBone } from "./home/parts";
+import { DayColumn, type DaySlot } from "./day/DayColumn";
+import { Card, Folded, Ghost, Head } from "./day/kit";
+import { DayMoment } from "./day/DayMoment";
+import { DayNext, nextUp } from "./day/DayNext";
+import { meetingNow } from "./day/NowBand";
+import { BlockLink, RowsBone } from "./home/parts";
 import { LaunchBone, LaunchChecklist, useLaunchGate } from "./LaunchChecklist";
-import { JustSent, PeopleBone, PeopleNow, PersonHome, type PersonRow } from "./PeopleNow";
-import { Attention, Decisions, Overdue, reportWord, type ExtraDecision } from "./TodayParts";
+import { PeopleBone, PeopleNow, PersonHome, type PersonRow } from "./PeopleNow";
+import { Attention, Decisions, JustSent, Overdue, reportWord, type ExtraDecision } from "./TodayParts";
 
 /** The verdict's reasons «Требует внимания» lists; the decisions and the late ones have blocks of their own. */
 const WATCHED: ReadonlySet<AttentionReason> = new Set(["no_push", "unaccepted", "soon"]);
@@ -93,60 +96,83 @@ const JUST_SENT_SHOWN = 3;
 const DISPUTES_HREF = "/desk/rating?view=disputes";
 const ORDERS_HREF = "/desk/shop";
 
-/**
- * «Сегодня» is one column (D-196): every card one under another, the page's full width, from the same
- * left edge as every desk screen — the work first, then the day around it. The column narrows with the
- * panel open; its cards keep their order whatever the data does.
- */
+/** The page under its title: the title's own row, then the grid of the day (D-250, day/DayColumn.tsx). */
 const COLUMN = "flex w-full min-w-0 flex-col gap-5";
 
-/** One block of the frame: its label, the rule of ink, rows of the block's own height. */
-function BlockBone({ rows, height, label = "34%", wide = "64%" }: { rows: number; height: number; label?: string; wide?: string }) {
+/** A card of the frame: its head's line and rows of the block's own height. */
+function CardBone({ rows, height = 35, wide = "64%", minHeight }: { rows: number; height?: number; wide?: string; minHeight?: number }) {
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex h-6 items-center">
-        <Bone h={12} w={label} />
+    <div className="day-card" style={minHeight ? { minHeight } : undefined}>
+      <div className="flex h-7 items-center">
+        <Bone h={12} w="34%" />
       </div>
-      <div className="desk-list">
-        {Array.from({ length: rows }, (_, index) => (
-          <div key={index} className="flex items-center" style={{ height }}>
-            <Bone h={14} w={wide} />
-          </div>
-        ))}
-      </div>
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="flex items-center" style={{ height }}>
+          <Bone h={14} w={wide} />
+        </div>
+      ))}
     </div>
   );
 }
 
-/** The frame while the first data lands: the head, the moment, the column's first cards (D-122). */
-export function TodaySkeleton() {
+/**
+ * The frame while the first data lands (D-122): the page's own grid — the line, the band's cells,
+ * the first card of each column — so nothing changes place when the day arrives. `pult` false — a
+ * head's day, which has no keypad.
+ */
+export function TodaySkeleton({ pult = true }: { pult?: boolean } = {}) {
   return (
     <DeskPage width="full">
       <div className={COLUMN}>
         {/* the date line's room is kept: the head does not move when the day lands */}
-        <PageTitle title="Сегодня" state={{ text: " " }} />
-        <SkeletonGroup className="day-side" grow>
-          <div className="flex h-11 items-center gap-4">
-            <Bone h={36} w={32} />
-            <Bone h={18} w={240} />
-          </div>
-          <div className="flex h-[30px] items-center gap-2">
-            <Bone h={30} w={140} />
-            <Bone h={30} w={210} />
-          </div>
-          <BlockBone rows={4} height={47} />
-          <div className="day-figures">
-            <BlockBone rows={2} height={35} label="40%" wide="60%" />
-            <BlockBone rows={2} height={35} label="40%" wide="70%" />
-          </div>
-          <BlockBone rows={4} height={42} label="22%" wide="84%" />
-          <div className="flex flex-col gap-1">
-            <div className="flex h-6 items-center">
-              <Bone h={12} w="22%" />
+        <PageTitle title="Сегодня" state={{ text: " " }} />
+        <div className="@container">
+          {/* SkeletonGroup's own frame, with the grid's switch on it */}
+          <div className="skeleton day-side" aria-hidden aria-busy="true" data-grow="" data-pult={pult ? undefined : "none"}>
+            <div className="day-cell" data-area="line">
+              <div className="day-card" style={{ minHeight: 76 }}>
+                <div className="flex h-7 items-center">
+                  <Bone h={12} w={120} />
+                </div>
+                <Bone h={2} w="100%" />
+              </div>
             </div>
-            <PeopleBone />
+            <div className="day-cell" data-area="moment">
+              <div className="day-card">
+                <div className="flex h-[72px] items-center gap-4">
+                  <Bone h={56} w={44} />
+                  <Bone h={20} w="56%" />
+                </div>
+                <div className="mt-auto flex h-14 items-center gap-2">
+                  <Bone h={48} w="100%" />
+                </div>
+              </div>
+            </div>
+            {pult ? (
+              <div className="day-cell" data-area="pult">
+                <CardBone rows={2} height={56} wide="100%" />
+              </div>
+            ) : null}
+            <div className="day-cell" data-area="next">
+              <CardBone rows={2} height={44} wide="70%" />
+            </div>
+            <div className="day-stack" data-area="work">
+              <CardBone rows={3} height={44} />
+            </div>
+            <div className="day-stack" data-area="people">
+              <div className="day-card">
+                <div className="flex h-7 items-center">
+                  <Bone h={12} w="22%" />
+                </div>
+                <PeopleBone />
+              </div>
+            </div>
+            <div className="day-stack" data-area="day">
+              <CardBone rows={2} wide="70%" />
+              <CardBone rows={3} wide="60%" />
+            </div>
           </div>
-        </SkeletonGroup>
+        </div>
       </div>
     </DeskPage>
   );
@@ -193,6 +219,8 @@ export function TodayScreen() {
 type OrdersQuery = ReturnType<typeof useOrders>;
 
 const NO_BOARD: BoardTask[] = [];
+const NO_EVENTS: CalendarEvent[] = [];
+const NO_FEED: TvEvent[] = [];
 
 function WithOrders({ children }: { children: (orders: OrdersQuery) => ReactNode }) {
   return children(useOrders());
@@ -638,11 +666,11 @@ function TodayView({
       )
     : null;
 
-  /* ---- the day around the director (D-196): «Сейчас», the quiet strip, the figures, two stacks ---- */
-  const events = calendar.data ?? [];
+  /* ---- the day around the director (D-250): the band, and what stands in each column ---- */
+  const events = calendar.data ?? NO_EVENTS;
   const calendarFailed = calendarLoad.kind === "failed";
   const calendarKnown = calendarLoad.kind !== "loading" && !calendarFailed;
-  // the meeting of the moment stands in «Сейчас»; «Встречи и сроки» keeps the rest of the day
+  // the meeting of the moment stands in «Дальше»; «Встречи и сроки» keeps the rest of the day
   const meeting = calendarFailed ? null : meetingNow(events, now);
   const agendaEvents = calendarKnown ? agendaOf(events, now, meeting) : [];
   // the words of the director's tasks: questions and requests for time are «Ждут вас»'s on the left
@@ -651,99 +679,273 @@ function TodayView({
   const rating = useRating("week", pointsEnabled);
   const leaders = useMemo(() => topOf(rating.data ?? []), [rating.data]);
   const ratingLoad = blockLoad(rating);
+  const agendaEmpty = agendaEvents.length === 0 && dueList.length === 0 && reminders.count === 0;
+  const airKnown = airLoad.kind !== "loading" && airLoad.kind !== "failed";
+  const noSecretary = secretaries.data !== undefined && secretaries.data.length === 0;
 
-  const band: { key: string; node: ReactNode }[] = [];
-  if (visitors.length > 0 || messages.length > 0 || receptionLoad.kind === "failed") {
-    band.push({
-      key: "door",
+  // «Линия дня»: the company's events over the axis, the director's own hours under it — every
+  // meeting of today, the one on now too
+  const todaysEvents = useMemo(() => (calendarKnown ? events.filter((event) => ymdOfEvent(event) === today || (ymdOfEvent(event) < today && !isOver(event, now))) : NO_EVENTS), [calendarKnown, events, today, now]);
+  const line = <DayLine feed={feed.data ?? NO_FEED} events={todaysEvents} due={dueList} now={now} onOpenTask={openTask} loading={feedLoad.kind === "loading" || calendarLoad.kind === "loading"} />;
+  // «Дальше»: the nearest hours ahead — a meeting, or a deadline of a task still in work
+  const upcoming = useMemo(() => nextUp(calendarKnown ? events : [], open, now, meeting), [calendarKnown, events, open, now, meeting]);
+  const next = (
+    <DayNext
+      visitors={visitors}
+      messages={messages}
+      onAnswer={answer}
+      busyId={answerVisit.isPending ? (answerVisit.variables?.id ?? null) : null}
+      doorNote={receptionLoad.kind === "ready" ? null : noteOf(receptionLoad, "Посетители не загрузились", () => void visits.refetch())}
+      doorFailed={receptionLoad.kind === "failed"}
+      meeting={meeting}
+      upcoming={upcoming}
+      calendarNote={calendarLoad.kind === "loading" ? <RowsBone rows={2} /> : calendarLoad.kind === "ready" ? null : noteOf(calendarLoad, "Встречи не загрузились", () => void calendar.refetch())}
+      now={now}
+      onOpenTask={openTask}
+    />
+  );
+
+  /* the work: his own lists as carousels, the words to him, the company's day. A list with nothing
+     in it is not drawn; «Ждут вас» and «Сообщения» keep their places as one line (D-250). */
+  const work: DaySlot[] = [
+    {
+      key: "decisions",
       node: (
-        <DoorCard
-          visitors={visitors}
-          messages={messages}
+        <Decisions
+          items={decisions}
+          limit={DECISIONS_SHOWN}
+          openId={openId}
+          cursorId={cursor}
+          movesOf={movesOf}
+          onMove={onMove}
+          onOpen={openRow}
+          menuOf={menuOf}
+          onMenu={onRowMenu}
+          compact={Boolean(openId)}
           now={now}
-          onAnswer={answer}
-          busyId={answerVisit.isPending ? (answerVisit.variables?.id ?? null) : null}
-          note={noteOf(receptionLoad, "Посетители не загрузились", () => void visits.refetch())}
-          index={0}
+          drafts={drafts}
+          extras={extras}
+          // while the launch stands, an empty block would only repeat it: the same «nothing to say» as a failed queue
+          failed={boardDown || launching}
+          extrasNote={noteOf(extrasLoad, "Споры и заказы не загрузились", retryExtras)}
+          extrasUnknown={extrasLoad.kind === "failed"}
+          // an order lying untaken is no «nothing waits»: «Требует внимания» below says what does
+          watching={watch.length > 0}
+        />
+      ),
+    },
+  ];
+  if (watch.length > 0 || departments.stale) {
+    work.push({
+      key: "attention",
+      node: (
+        <Attention
+          items={watch}
+          departments={departments.stale ? { text: departments.stale, href: STALE_HREF } : null}
+          openId={openId}
+          // a push that will not reach: «Позвонить» with the number, or «Напомнить» saying the push will not come
+          telOf={(item) => (item.reason === "no_push" ? reach.phoneOf(item.task.assignee_id) : null)}
+          moveOf={(item) => {
+            const move = rowMoves(item.task, null, { nudgedAt: item.task.nudged_at }, now)[0] ?? null;
+            return move && item.reason === "no_push" && move.action === "nudge" ? { ...move, title: BLIND_NUDGE_HINT } : move;
+          }}
+          onMove={(move, task, target) => {
+            if (move.held) return;
+            acts.press(move.action, task, target ? { at: target } : undefined);
+          }}
+          onOpen={openRow}
+          menuOf={(task) => acts.menu(task, { onOpenRow: () => openTask(task.id) })}
+          onMenu={(task, event) => context.open(event, acts.menu(task, { onOpenRow: () => openTask(task.id) }))}
+          now={now}
         />
       ),
     });
   }
-  if (meeting) band.push({ key: `meeting:${meeting.id}`, node: <MeetingCard event={meeting} now={now} index={band.length} /> });
-
-  // a block with nothing to say is a capsule — never one that did not load (it keeps its card, D-194)
-  const quiet: QuietItem[] = [];
-  if (!boardDown && words.length === 0) quiet.push({ key: "messages", icon: CheckCheck, ink: "ok", text: "Всё прочитано" });
-  const agendaEmpty = agendaEvents.length === 0 && dueList.length === 0 && reminders.count === 0;
-  if (calendarKnown && agendaEmpty && !meeting) {
-    const later = nextEvent(events.filter((event) => ymdOfEvent(event) > today), now);
-    quiet.push({
-      key: "agenda",
-      icon: Coffee,
-      ink: "sky",
-      text: "Встреч сегодня нет",
-      more: later ? `ближайшая ${humanAqtobe(new Date(later.starts_at), now)} — «${later.title}»` : undefined,
-      href: "/desk/calendar",
+  if (late.length > 0) {
+    work.push({
+      key: "overdue",
+      node: <Overdue items={late} openId={openId} cursorId={cursor} movesOf={movesOf} onMove={onMove} onOpen={openRow} menuOf={menuOf} onMenu={onRowMenu} now={now} drafts={drafts} />,
     });
   }
-  // «Эфир» with no announcement today is a capsule; the director's capsule starts one (D-235)
-  const airKnown = airLoad.kind !== "loading" && airLoad.kind !== "failed";
-  if (airKnown && !air.pin) {
-    quiet.push(
-      air.director
-        ? { key: "ether", icon: Megaphone, ink: "pen", text: "Объявлений сегодня нет", more: "объявить", onPress: announce, hint: "Строка поручения начнётся со слова «всем» — объявление получит вся команда" }
-        : { key: "ether", icon: Megaphone, ink: "pen", text: "Объявлений сегодня нет", href: "/desk/ether" },
-    );
-  }
-  const noSecretary = secretaries.data !== undefined && secretaries.data.length === 0;
-  if (noSecretary) quiet.push({ key: "secretary", icon: ConciergeBell, ink: "muted", text: "Секретаря нет", more: "добавить в «Команде»", href: "/desk/team" });
-  if (pointsEnabled && rating.data && leaders.length === 0) {
-    quiet.push({ key: "rating", icon: Trophy, ink: "muted", text: "Очков за неделю пока нет", hint: "Начислите строкой поручения: «Марату 50 очков за объект»", href: "/desk/rating" });
-  }
-
-  const figures: ReactNode[] = [];
-  if (reportsLoad.kind === "failed") figures.push(<ReportsFailedTile key="reports" note={noteOf(reportsLoad, "Отчёты не загрузились", () => void reports.refetch())} index={0} />);
-  else if (reportDay) figures.push(<ReportsTile key="reports" day={reportDay} index={0} />);
-  if (pointsEnabled && (ratingLoad.kind === "failed" || rating.isPending)) {
-    figures.push(
-      <Card key="rating" ink="gold" index={1} testId="home-rating">
-        <Head icon={Trophy} sign="rating" title="Неделя" href="/desk/rating" />
-        {rating.isPending ? <RowsBone rows={3} wide="64%" /> : noteOf(ratingLoad, "Рейтинг не загрузился", () => void rating.refetch())}
-      </Card>,
-    );
-  } else if (pointsEnabled && leaders.length > 0) figures.push(<WeekTile key="rating" rows={rating.data ?? []} index={1} />);
-
-  // the day's own words and hours: cards only when they have something (else capsules above)
-  const yours: ReactNode[] = [];
-  if (words.length > 0) yours.push(<DayMessages key="messages" me={me} messages={words} now={now} onOpenTask={openTask} index={0} />);
-  if (!calendarKnown || !agendaEmpty) {
-    yours.push(
-      <DayAgenda
-        key="agenda"
-        events={agendaEvents}
-        due={dueList}
-        reminders={reminders}
-        onOpenTask={openTask}
+  // what he has just given stands under what waits for him: a new order never moves the decisions
+  if (justSent.length > 0) work.push({ key: "sent", node: <JustSent tasks={justSent} now={now} onOpen={openTask} openId={openId} /> });
+  if (words.length > 0) work.push({ key: "messages", node: <DayMessages me={me} messages={words} now={now} onOpenTask={openTask} index={0} /> });
+  // never «всё прочитано» over a queue that did not load (D-194)
+  else if (!boardDown) work.push({ key: "messages", node: <Folded icon={MessageSquareText} sign="messages" title="Сообщения" words="всё прочитано" testId="today-quiet-messages" /> });
+  work.push({
+    key: "feed",
+    node: (
+      <DayFeed
+        events={feed.data ?? []}
+        loading={feedLoad.kind === "loading"}
+        failed={feedLoad.kind === "failed"}
+        note={noteOf(feedLoad, "Лента не загрузилась", () => void feed.refetch())}
         now={now}
-        note={calendarLoad.kind === "loading" ? <RowsBone rows={2} /> : noteOf(calendarLoad, "Встречи не загрузились", () => void calendar.refetch())}
+        idOf={(name) => idByName.get(name) ?? null}
+        taskOf={taskOfTitle}
+        onOpenTask={openTask}
+        etherHrefOf={(line) => {
+          const said = announcementOfLine(line, air.query.data ?? []);
+          return said ? `/desk/ether?id=${encodeURIComponent(said.id)}` : "/desk/ether";
+        }}
         index={0}
-      />,
-    );
+      />
+    ),
+  });
+
+  /* the people, and under them what was said to them all: who has not read it is about the people */
+  const crewSlots: DaySlot[] = [
+    {
+      key: "people",
+      node: (
+        <PeopleNow
+          rows={teamRows}
+          loading={peopleLoad.kind === "loading"}
+          chosenId={personId}
+          // the phone's tap: the same circle again puts the card away
+          onOpen={(id) => (id === personId ? closePerson() : openPerson(id))}
+          onMenu={onPersonMenu}
+          note={noteOf(teamLoad, "Команда не загрузилась", () => {
+            void people.refetch();
+            void loads.refetch();
+          })}
+          failed={peopleLoad.kind === "failed"}
+          card={
+            opened ? (
+              <PersonHome
+                person={opened}
+                row={teamRows.find((row) => row.id === opened.id) ?? null}
+                tasks={byPerson.get(opened.id) ?? []}
+                theirs={theirsByPerson.get(opened.id) ?? []}
+                now={now}
+                onGive={givable(opened) ? () => give(opened) : null}
+                onOpenTask={openTask}
+                menuOf={taskMenu}
+                onMenu={(task, event) => {
+                  event.preventDefault();
+                  context.open(event, taskMenu(task));
+                }}
+                onClose={closePerson}
+              />
+            ) : null
+          }
+        />
+      ),
+    },
+    {
+      key: "ether",
+      // a day with no announcement: one line, and the director starts one from it (D-235)
+      node:
+        airKnown && !air.pin ? (
+          <Folded icon={Megaphone} sign="ether" title="Эфир" href="/desk/ether" words="объявлений сегодня нет" testId="today-quiet-ether">
+            {air.director ? (
+              <Ghost icon={Megaphone} pen onPress={announce} title="Строка поручения начнётся со слова «всем» — объявление получит вся команда" testId="today-quiet-ether-announce">
+                Объявить
+              </Ghost>
+            ) : null}
+          </Folded>
+        ) : (
+          <DayEther
+            pin={air.pin}
+            more={air.more}
+            team={air.team}
+            director={air.director}
+            loading={airLoad.kind === "loading"}
+            note={noteOf(airLoad, "Эфир не загрузился", () => void air.query.refetch())}
+            now={now}
+            onAnnounce={announce}
+            index={0}
+          />
+        ),
+    },
+  ];
+
+  /* the day by the clock and its figures */
+  const daySlots: DaySlot[] = [];
+  if (!calendarKnown || !agendaEmpty) {
+    daySlots.push({
+      key: "agenda",
+      node: (
+        <DayAgenda
+          events={agendaEvents}
+          due={dueList}
+          reminders={reminders}
+          onOpenTask={openTask}
+          now={now}
+          note={calendarLoad.kind === "loading" ? <RowsBone rows={2} /> : noteOf(calendarLoad, "Встречи не загрузились", () => void calendar.refetch())}
+          index={0}
+        />
+      ),
+    });
+  } else {
+    const later = nextEvent(events.filter((event) => ymdOfEvent(event) > today), now);
+    const none = meeting ? "больше сегодня нет" : "сегодня нет";
+    daySlots.push({
+      key: "agenda",
+      node: (
+        <Folded
+          icon={CalendarClock}
+          sign="calendar"
+          title="Встречи и сроки"
+          href="/desk/calendar"
+          words={later ? `${none} · ближайшая ${humanAqtobe(new Date(later.starts_at), now)} — «${later.title}»` : none}
+          testId="today-quiet-agenda"
+        />
+      ),
+    });
+  }
+  if (reportsLoad.kind === "failed") daySlots.push({ key: "reports", node: <ReportsFailedTile note={noteOf(reportsLoad, "Отчёты не загрузились", () => void reports.refetch())} index={0} /> });
+  else if (reportDay) daySlots.push({ key: "reports", node: <ReportsTile day={reportDay} index={0} /> });
+  if (pointsEnabled && (ratingLoad.kind === "failed" || rating.isPending)) {
+    daySlots.push({
+      key: "rating",
+      node: (
+        <Card ink="gold" index={1} testId="home-rating">
+          <Head icon={Trophy} sign="rating" title="Неделя" href="/desk/rating" />
+          {rating.isPending ? <RowsBone rows={3} wide="64%" /> : noteOf(ratingLoad, "Рейтинг не загрузился", () => void rating.refetch())}
+        </Card>
+      ),
+    });
+  } else if (pointsEnabled && leaders.length > 0) daySlots.push({ key: "rating", node: <WeekTile rows={rating.data ?? []} index={1} /> });
+  else if (pointsEnabled && rating.data) {
+    daySlots.push({
+      key: "rating",
+      node: <Folded icon={Trophy} sign="rating" title="Неделя" href="/desk/rating" words="очков за неделю пока нет" wordsTitle="Начислите строкой поручения: «Марату 50 очков за объект»" testId="today-quiet-rating" />,
+    });
   }
 
-  const head = boardDown ? (
-    <LoadFailure what="очередь решений" offline={boardLoad.offline} busy={busy} onRetry={onRetry} />
-  ) : launch.state === "on" ? (
-    <LaunchChecklist people={people.data ?? []} health={health.data} healthKnown={!health.isPending} onHide={launch.hide} />
-  ) : launch.state === "checking" ? (
-    <LaunchBone />
+  // no secretary in the company: the keypad's cell says so and leads to where one is added
+  const pult = noSecretary ? (
+    <Card ink="muted" testId="today-quiet-secretary">
+      <Head icon={ConciergeBell} sign="errands" title="Заявки" />
+      <p className="py-2 text-[13px] leading-5 day-muted">
+        Секретаря нет — просьбы некому принять.{" "}
+        <BlockLink href="/desk/team">Добавить в «Команде»</BlockLink>
+      </p>
+    </Card>
   ) : (
-    <MomentBar
+    <DayPult me={me} index={0} />
+  );
+
+  // the band's first cell: the moment — or, in its place, the launch or the queue's failure as a card
+  const head = boardDown ? (
+    <div className="day-card">
+      <LoadFailure what="очередь решений" offline={boardLoad.offline} busy={busy} onRetry={onRetry} />
+    </div>
+  ) : launch.state === "on" ? (
+    <div className="day-card">
+      <LaunchChecklist people={people.data ?? []} health={health.data} healthKnown={!health.isPending} onHide={launch.hide} />
+    </div>
+  ) : launch.state === "checking" ? (
+    <div className="day-card">
+      <LaunchBone />
+    </div>
+  ) : (
+    <DayMoment
       screen={moment}
       detail={extrasLine ?? (calm ? (brief ?? DESK_NEW_TASK) : undefined)}
       counters={counters}
       queue={queue.length}
-      enterKey
       act={momentAct(screen, screen.focus ? boardById.get(screen.focus) : undefined, now, {
         press: (action, task) => acts.press(action, task),
         open: openRow,
@@ -761,135 +963,13 @@ function TodayView({
         />
         <div className="@container">
           <DayColumn
-            head={head}
-            quiet={quiet}
-            band={band}
-            yours={yours}
-            figures={figures.length > 0 ? <div className="day-figures">{figures}</div> : null}
-            pult={noSecretary ? null : <DayPult me={me} index={0} />}
-            work={
-              <>
-            <JustSent tasks={justSent} now={now} onOpen={openTask} openId={openId} />
-            <Decisions
-              items={decisions}
-              limit={DECISIONS_SHOWN}
-              openId={openId}
-              cursorId={cursor}
-              movesOf={movesOf}
-              onMove={onMove}
-              onOpen={openRow}
-              menuOf={menuOf}
-              onMenu={onRowMenu}
-              compact={Boolean(openId)}
-              now={now}
-              drafts={drafts}
-              extras={extras}
-              // while the launch stands, an empty block would only repeat it: the same «nothing to say» as a failed queue
-              failed={boardDown || launching}
-              extrasNote={noteOf(extrasLoad, "Споры и заказы не загрузились", retryExtras)}
-              extrasUnknown={extrasLoad.kind === "failed"}
-              // an order lying untaken is no «nothing waits»: «Требует внимания» below says what does
-              watching={watch.length > 0}
-            />
-            <Attention
-              items={watch}
-              departments={departments.stale ? { text: departments.stale, href: STALE_HREF } : null}
-              openId={openId}
-              // a push that will not reach: «Позвонить» with the number, or «Напомнить» saying the push will not come
-              telOf={(item) => (item.reason === "no_push" ? reach.phoneOf(item.task.assignee_id) : null)}
-              moveOf={(item) => {
-                const move = rowMoves(item.task, null, { nudgedAt: item.task.nudged_at }, now)[0] ?? null;
-                return move && item.reason === "no_push" && move.action === "nudge" ? { ...move, title: BLIND_NUDGE_HINT } : move;
-              }}
-              onMove={(move, task, target) => {
-                if (move.held) return;
-                acts.press(move.action, task, target ? { at: target } : undefined);
-              }}
-              onOpen={openRow}
-              menuOf={(task) => acts.menu(task, { onOpenRow: () => openTask(task.id) })}
-              onMenu={(task, event) => context.open(event, acts.menu(task, { onOpenRow: () => openTask(task.id) }))}
-              now={now}
-            />
-            <Overdue
-              items={late}
-              openId={openId}
-              cursorId={cursor}
-              movesOf={movesOf}
-              onMove={onMove}
-              onOpen={openRow}
-              menuOf={menuOf}
-              onMenu={onRowMenu}
-              now={now}
-              drafts={drafts}
-            />
-              </>
-            }
-            people={
-            <PeopleNow
-              rows={teamRows}
-              loading={peopleLoad.kind === "loading"}
-              chosenId={personId}
-              // the phone's tap: the same circle again puts the card away
-              onOpen={(id) => (id === personId ? closePerson() : openPerson(id))}
-              onMenu={onPersonMenu}
-              note={noteOf(teamLoad, "Команда не загрузилась", () => {
-                void people.refetch();
-                void loads.refetch();
-              })}
-              failed={peopleLoad.kind === "failed"}
-              card={
-                opened ? (
-                  <PersonHome
-                    person={opened}
-                    row={teamRows.find((row) => row.id === opened.id) ?? null}
-                    tasks={byPerson.get(opened.id) ?? []}
-                    theirs={theirsByPerson.get(opened.id) ?? []}
-                    now={now}
-                    onGive={givable(opened) ? () => give(opened) : null}
-                    onOpenTask={openTask}
-                    menuOf={taskMenu}
-                    onMenu={(task, event) => {
-                      event.preventDefault();
-                      context.open(event, taskMenu(task));
-                    }}
-                    onClose={closePerson}
-                  />
-                ) : null
-              }
-            />
-            }
-            ether={
-              airKnown && !air.pin ? null : (
-                <DayEther
-                  pin={air.pin}
-                  more={air.more}
-                  team={air.team}
-                  director={air.director}
-                  loading={airLoad.kind === "loading"}
-                  note={noteOf(airLoad, "Эфир не загрузился", () => void air.query.refetch())}
-                  now={now}
-                  onAnnounce={announce}
-                  index={0}
-                />
-              )
-            }
-            feed={
-            <DayFeed
-              events={feed.data ?? []}
-              loading={feedLoad.kind === "loading"}
-              failed={feedLoad.kind === "failed"}
-              note={noteOf(feedLoad, "Лента не загрузилась", () => void feed.refetch())}
-              now={now}
-              idOf={(name) => idByName.get(name) ?? null}
-              taskOf={taskOfTitle}
-              onOpenTask={openTask}
-              etherHrefOf={(line) => {
-                const said = announcementOfLine(line, air.query.data ?? []);
-                return said ? `/desk/ether?id=${encodeURIComponent(said.id)}` : "/desk/ether";
-              }}
-              index={0}
-            />
-            }
+            line={line}
+            moment={head}
+            pult={pult}
+            next={next}
+            work={work}
+            people={crewSlots}
+            day={daySlots}
           />
         </div>
       </div>

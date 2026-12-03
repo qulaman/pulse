@@ -3,43 +3,31 @@
 import { Activity, CalendarDays, ChevronDown, CircleCheck, Gift, Inbox, Megaphone, Play, Send, Sparkles, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { RollingNumber } from "@/components/ui/RollingNumber";
-import {
-  dayLines,
-  dayMoves,
-  dayTally,
-  minuteOf,
-  moveHas,
-  pulseColumns,
-  shareOf,
-  SLOT_MINUTES,
-  SLOTS,
-  STAGES,
-  DAY_FROM,
-  type DayLine,
-  type DayMove,
-  type StageKind,
-  type TallyKind,
-} from "@/lib/desk/day-feed";
+import { dayLines, dayMoves, dayTally, moveHas, STAGES, type DayLine, type DayMove, type StageKind, type TallyKind } from "@/lib/desk/day-feed";
 import { shortWhen } from "@/lib/desk/home";
 import { shortName } from "@/lib/people/names";
 import { pluralRu } from "@/lib/tasks/status-text";
 import type { TvEvent, TvKind } from "@/lib/tv/feed";
 
 import { RowsBone } from "../home/parts";
+import { mirrorOnly } from "./hot";
 import { Card, Head, Mark, Person, Pill, toneOf, useArrivals, type Ink } from "./kit";
+import { MOVE, ROW_FROM, ROW_IN, ROW_OUT } from "./motion";
 
 /*
  * «Лента дня» (D-235): what the company did today, and nothing else — the announcements have a card
- * of their own («Эфир», DayEther). The working day as a line of small columns, a brick an event at
- * its quarter of an hour; the day's total as chips that sift the rows; the rows themselves — a task
- * is one row that says how far it got today, its steps folded into a track.
+ * of their own («Эфир», DayEther), the day's events by the hour stand on «Линия дня» (DayLine, D-250).
+ * The day's total as chips that sift the rows; the rows themselves — a task is one row that says how
+ * far it got today, its steps folded into a track. A row carries the ids of its events (`data-ev`)
+ * and of its task (`data-task`): under the hand it lights its bricks on the line and its deadline
+ * (hot.ts), with no state of its own.
  */
 
 /** What an event of the day is about, at a glance: its icon, its ink, its word. */
-const KIND: Record<TvKind, { icon: LucideIcon; ink: Ink; word: string }> = {
+export const KIND: Record<TvKind, { icon: LucideIcon; ink: Ink; word: string }> = {
   task_sent: { icon: Send, ink: "sky", word: "Новая задача" },
   task_accepted: { icon: Play, ink: "violet", word: "В работе" },
   task_review: { icon: Inbox, ink: "pen", word: "На проверке" },
@@ -71,82 +59,29 @@ const SHOWN = 7;
 const RECENT_MS = 5 * 60_000;
 /** A row is «только что» for as long as its time says «сейчас»: past that, coming back into the list is no news. */
 const JUST_NOW_MS = 60_000;
-/** Bricks in one column of the line; a busier quarter of an hour says its count in the hint. */
-const BRICKS = 5;
-const TICKS = [8, 11, 14, 17, 19] as const;
-
-const pad = (n: number) => String(n).padStart(2, "0");
-const clock = (minute: number) => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
-const share = (value: number) => `${(value * 100).toFixed(2)}%`;
 
 /** A line in words, nominal — a name gives no gender: «Стас · готово «Отчёт»». */
-function wordsOf(line: DayLine): string {
+export function wordsOf(line: DayLine): string {
   const what = line.kind === "points" && line.amount ? `+${line.amount}` : KIND[line.kind].word.toLowerCase();
   return `${shortName(line.name)} · ${what}${line.detail ? ` «${line.detail}»` : ""}`;
-}
-
-/* -------------------------------------------------------------------------------------------- */
-/* The day's line                                                                                 */
-/* -------------------------------------------------------------------------------------------- */
-
-/**
- * The working day, 08–19: a column a quarter of an hour, a brick an event in its ink, a stroke at
- * now. The bricks rise once as the card comes; nothing loops. `hot` — the events under the hand
- * (a row's, or a brick's own): the rest step back; `only` — the kind the total sifts by.
- */
-function PulseLine({ lines, now, hot, only, onHot }: { lines: readonly DayLine[]; now: Date; hot: ReadonlySet<string> | null; only: TvKind | null; onHot: (ids: string[] | null) => void }) {
-  const columns = useMemo(() => pulseColumns(lines), [lines]);
-  const nowAt = share(shareOf(minuteOf(now)));
-  return (
-    <div className="day-pulse" role="img" aria-label={`События дня по времени: ${lines.length}`} data-sift={hot || only ? "" : undefined} data-testid="today-feed-pulse">
-      <div className="day-pulse-field">
-        {columns.map((column, index) => {
-          const from = DAY_FROM + column.slot * SLOT_MINUTES;
-          const bricks = column.lines.slice(-BRICKS);
-          return (
-            <span
-              key={column.slot}
-              className="day-pulse-col"
-              style={{ left: share(column.slot / SLOTS), width: share(1 / SLOTS), "--col-i": index } as CSSProperties}
-              title={column.lines.length > BRICKS ? `${clock(from)}–${clock(from + SLOT_MINUTES)} · событий: ${column.lines.length}` : undefined}
-            >
-              {bricks.map((line) => (
-                <i
-                  key={line.id}
-                  className="day-brick"
-                  style={toneOf(KIND[line.kind].ink)}
-                  data-on={(hot ? hot.has(line.id) : only ? line.kind === only : false) ? "" : undefined}
-                  title={`${shortWhen(line.at, now)} · ${wordsOf(line)}`}
-                  onMouseEnter={() => onHot([line.id])}
-                  onMouseLeave={() => onHot(null)}
-                />
-              ))}
-            </span>
-          );
-        })}
-        <span className="day-pulse-now" style={{ left: nowAt }} />
-      </div>
-      <span className="day-pulse-axis" />
-      <span className="day-pulse-past" style={{ width: nowAt }} />
-      {TICKS.map((hour) => (
-        <span key={hour} className="day-pulse-tick" style={{ left: share(shareOf(hour * 60)) }}>
-          {hour}
-        </span>
-      ))}
-    </div>
-  );
 }
 
 /* -------------------------------------------------------------------------------------------- */
 /* The day's total                                                                                */
 /* -------------------------------------------------------------------------------------------- */
 
-/** The day in small figures; one pressed leaves only its kind in the rows and on the line, pressed again — all of them. */
+/**
+ * The day in small figures; one pressed leaves only its kind in the rows, pressed again — all of
+ * them. The pressed kind is mirrored on the page's root (`data-only`), where the line steps back the
+ * bricks of the other kinds.
+ */
 function Tally({ lines, only, onOnly }: { lines: readonly DayLine[]; only: TvKind | null; onOnly: (kind: TvKind | null) => void }) {
   const tally = useMemo(() => dayTally(lines), [lines]);
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(() => mirrorOnly(group.current, only), [only]);
   if (tally.length === 0) return null;
   return (
-    <div className="day-tally" role="group" aria-label="Итог дня" data-testid="today-feed-tally">
+    <div ref={group} className="day-tally" role="group" aria-label="Итог дня" data-testid="today-feed-tally">
       {tally.map((entry) => {
         const kind = KIND[entry.kind];
         const on = only === entry.kind;
@@ -212,10 +147,6 @@ function StageTrack({ move, now }: { move: Extract<DayMove, { type: "task" }>; n
   );
 }
 
-const UNFOLD = { height: { duration: 0.23, ease: [0.2, 0.8, 0.2, 1] }, opacity: { duration: 0.19, delay: 0.04 } } as const;
-const FOLD = { height: { duration: 0.16, ease: [0.4, 0, 1, 1] }, opacity: { duration: 0.12 } } as const;
-const SLIDE = { type: "spring", stiffness: 520, damping: 42, mass: 0.9 } as const;
-
 export function DayFeed({
   events,
   loading,
@@ -253,9 +184,6 @@ export function DayFeed({
   const [only, setOnly] = useState<TvKind | null>(null);
   // a kind whose last event left the day (a task deleted) is no sieve any more
   const sieve = only && lines.some((line) => line.kind === only) ? only : null;
-  // the events under the hand: a row lights its bricks, a brick its row
-  const [hotIds, setHotIds] = useState<string[] | null>(null);
-  const hot = useMemo(() => (hotIds ? new Set(hotIds) : null), [hotIds]);
 
   const sifted = useMemo(() => (sieve ? moves.filter((move) => moveHas(move, sieve)) : moves), [moves, sieve]);
 
@@ -265,11 +193,10 @@ export function DayFeed({
   return (
     <Card ink="sky" index={index} testId="today-feed">
       <Head icon={Activity} title="Лента дня" corner={recent ? "news" : null} />
-      {failed ? null : <PulseLine lines={lines} now={now} hot={hot} only={sieve} onHot={setHotIds} />}
       {note}
       {loading ? <RowsBone rows={4} height={34} /> : null}
       {ready ? <Tally lines={lines} only={sieve} onOnly={setOnly} /> : null}
-      {ready && moves.length > 0 ? <FeedRows moves={sifted} lines={lines} now={now} hot={hot} idOf={idOf} taskOf={taskOf} onOpenTask={onOpenTask} etherHrefOf={etherHrefOf} onHot={setHotIds} /> : null}
+      {ready && moves.length > 0 ? <FeedRows moves={sifted} lines={lines} now={now} idOf={idOf} taskOf={taskOf} onOpenTask={onOpenTask} etherHrefOf={etherHrefOf} /> : null}
       {ready && moves.length === 0 ? (
         <p className="py-2 text-[13px] leading-5" data-testid="today-feed-empty">
           <span className="font-medium">Пока тихо</span>
@@ -282,29 +209,27 @@ export function DayFeed({
 
 /**
  * Mounted once the day is in, so the rows standing then are the first paint and stand still; a move
- * that comes later unfolds the card, a task that takes a step slides up to the top, and both wear
- * the marker of «только что». Seven moves stand in the card; «Весь день» unfolds the rest in place.
+ * that comes later is placed at once and fades in while the rows under it slide down, a task that
+ * takes a step slides up to the top, and both wear the marker of «только что». A row that goes fades
+ * out of the flow (`popLayout`) and the rest close up. Seven moves stand in the card; «Весь день»
+ * unfolds the rest in place.
  */
 function FeedRows({
   moves,
   lines,
   now,
-  hot,
   idOf,
   taskOf,
   onOpenTask,
   etherHrefOf,
-  onHot,
 }: {
   moves: readonly DayMove[];
   lines: readonly DayLine[];
   now: Date;
-  hot: ReadonlySet<string> | null;
   idOf: (name: string) => string | null;
   taskOf: (title: string | null) => string | null;
   onOpenTask: (id: string) => void;
   etherHrefOf: (line: DayLine) => string;
-  onHot: (ids: string[] | null) => void;
 }) {
   const ids = useMemo(() => lines.map((line) => line.id), [lines]);
   const arrived = useArrivals(ids);
@@ -314,32 +239,16 @@ function FeedRows({
   const [open, setOpen] = useState(false);
   const rows = open ? moves : moves.slice(0, SHOWN);
   const more = moves.length - SHOWN;
+  // the rows' order and each one's last step: only a change of these measures the list — the
+  // minute's tick re-renders the rows and moves nothing
+  const order = rows.map((move) => `${move.key}:${move.id}`).join(" ");
   return (
     <>
-      {/* a row that goes from under the hand takes no leave of its own: the list's does */}
-      <ul className="day-list" data-testid="today-feed-list" onMouseLeave={() => onHot(null)}>
-        <AnimatePresence initial={false}>
+      <ul className="day-list day-feed-rows" data-testid="today-feed-list">
+        <AnimatePresence initial={false} mode="popLayout">
           {rows.map((move) => (
-            <motion.li
-              key={move.key}
-              layout="position"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1, transition: UNFOLD }}
-              exit={{ height: 0, opacity: 0, transition: FOLD }}
-              transition={{ layout: SLIDE }}
-              style={{ overflow: "hidden" }}
-            >
-              <MoveRow
-                move={move}
-                now={now}
-                fresh={isFresh(move)}
-                hot={hot ? move.ids.some((id) => hot.has(id)) : false}
-                idOf={idOf}
-                taskOf={taskOf}
-                onOpenTask={onOpenTask}
-                etherHrefOf={etherHrefOf}
-                onHot={onHot}
-              />
+            <motion.li key={move.key} layout="position" layoutDependency={order} initial={ROW_FROM} animate={ROW_IN} exit={ROW_OUT} transition={{ layout: MOVE }}>
+              <MoveRow move={move} now={now} fresh={isFresh(move)} idOf={idOf} taskOf={taskOf} onOpenTask={onOpenTask} etherHrefOf={etherHrefOf} />
             </motion.li>
           ))}
         </AnimatePresence>
@@ -362,22 +271,18 @@ function MoveRow({
   move,
   now,
   fresh,
-  hot,
   idOf,
   taskOf,
   onOpenTask,
   etherHrefOf,
-  onHot,
 }: {
   move: DayMove;
   now: Date;
   fresh: boolean;
-  hot: boolean;
   idOf: (name: string) => string | null;
   taskOf: (title: string | null) => string | null;
   onOpenTask: (id: string) => void;
   etherHrefOf: (line: DayLine) => string;
-  onHot: (ids: string[] | null) => void;
 }) {
   const kind = move.type === "task" ? move.stage : move.line.kind;
   const name = move.type === "task" ? move.name : move.line.name;
@@ -421,19 +326,19 @@ function MoveRow({
       )}
     </>
   );
+  const taskId = move.type === "task" ? (move.taskId ?? taskOf(move.title)) : null;
   const shared = {
     className: "day-row day-move",
     "data-testid": "today-feed-row",
     "data-kind": kind,
     "data-moved": fresh ? "" : undefined,
-    "data-hot": hot ? "" : undefined,
-    onMouseEnter: () => onHot(move.ids),
-    onMouseLeave: () => onHot(null),
+    // the row's events and its task, for the linking under the hand (hot.ts)
+    "data-ev": move.ids.join(" "),
+    "data-task": taskId ?? undefined,
   };
-  const taskId = move.type === "task" ? (move.taskId ?? taskOf(move.title)) : null;
   if (taskId) {
     return (
-      <button type="button" {...shared} data-task="" onClick={() => onOpenTask(taskId)}>
+      <button type="button" {...shared} onClick={() => onOpenTask(taskId)}>
         {body}
       </button>
     );

@@ -1107,15 +1107,9 @@
     opacity: 1;
   }
 
-  /* ---- «Сегодня»: the work's blocks are cards on the work area; the right side draws its own (today.css) */
-  #desk-main
-    :is(
-      [data-testid="today-decisions"],
-      [data-testid="today-overdue"],
-      [data-testid="today-just-sent"],
-      [data-testid="today-attention"],
-      [data-testid="today-team"]
-    ) {
+  /* ---- «Сегодня»: «Люди» is a card on the work area; the director's lists and the rest of the page
+     draw their own (today.css, today-work.css) */
+  #desk-main [data-testid="today-team"] {
     padding: 14px 16px 12px;
     border-radius: 12px;
     background: var(--raise);
@@ -1126,14 +1120,7 @@
       border-top-color: var(--rule-soft);
     }
   }
-  #desk-main
-    :is(
-      [data-testid="today-decisions"],
-      [data-testid="today-overdue"],
-      [data-testid="today-attention"],
-      [data-testid="today-team"]
-    )
-    [data-testid="desk-empty"] {
+  #desk-main [data-testid="today-team"] [data-testid="desk-empty"] {
     padding: 10px 0 4px;
     background: none;
     box-shadow: none;

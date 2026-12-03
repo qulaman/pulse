@@ -1,0 +1,295 @@
+/* «Сегодня» → the director's work as carousels (components/desk/today/TodayParts.tsx, day/DayCarousel.tsx). Keyframes shared with the page live in today.css. */
+
+:root[data-surface="desk"][data-journal][data-graphite] {
+  /* ---- a list of the work: a card with a row of task cards, laid out by its own width ---------- */
+  .day-work {
+    --tc-w: 288px;
+    --tc-gap: 12px;
+    container-type: inline-size;
+
+    .day-head {
+      margin-bottom: 6px;
+    }
+  }
+  @container (min-width: 700px) {
+    .day-carousel {
+      --tc-w: 300px;
+    }
+  }
+  /* the head's arrows: two square ghosts after the links */
+  .day-arrows {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: 4px;
+  }
+  .day-arrow {
+    width: 26px;
+    justify-content: center;
+    padding: 0;
+    color: var(--ink);
+
+    &:disabled {
+      color: var(--ink-3);
+      opacity: 0.45;
+    }
+  }
+
+  /* ---- the track: the browser's own horizontal scroll, reaching the list card's edges ----------- */
+  .day-carousel {
+    position: relative;
+    margin: 0 -16px -6px;
+    padding: 4px 16px 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-behavior: smooth;
+    scroll-padding-inline: 16px;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    /* a card that comes at the front of a row at rest is seen: the row does not hold on to the old first one */
+    overflow-anchor: none;
+    /* a card is a button: a drag of the track never selects its words */
+    user-select: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+    /* the side that has more fades out under the card's edge; nothing fades while everything fits.
+       The row rests on a card's edge at the left, so that side fades over the margin alone. */
+    &[data-next]:not([data-back]) {
+      mask-image: linear-gradient(to left, transparent, #000 40px);
+    }
+    &[data-back]:not([data-next]) {
+      mask-image: linear-gradient(to right, transparent, #000 16px);
+    }
+    &[data-back][data-next] {
+      mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 40px), transparent);
+    }
+    /* cards came or went: while they slide to their places the snap would chase a moving card (it
+       counts their transforms) — the row stays where it is, so a card that comes at the front of a
+       row at rest at its start is seen */
+    &[data-hold] {
+      scroll-snap-type: none;
+    }
+    /* under the hand: no snapping, no smoothing — the row follows the mouse */
+    &[data-drag] {
+      cursor: grabbing;
+      scroll-behavior: auto;
+      scroll-snap-type: none;
+
+      .day-tc {
+        cursor: grabbing;
+      }
+    }
+  }
+  .day-carousel-row {
+    position: relative;
+    display: flex;
+    width: max-content;
+    align-items: stretch;
+    gap: var(--tc-gap);
+  }
+
+  /* ---- a task card: who, what, why it is here, the moves ------------------------------------- */
+  .day-tc {
+    position: relative;
+    display: flex;
+    width: var(--tc-w);
+    flex: none;
+    flex-direction: column;
+    padding: 10px 12px 10px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tone) 5%, var(--raise));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 16%, var(--rule-soft));
+    color: var(--ink);
+    cursor: pointer;
+    scroll-snap-align: start;
+    transition:
+      background-color 140ms linear,
+      box-shadow 140ms linear,
+      scale 200ms var(--ease-snap);
+
+    &:hover {
+      background: color-mix(in srgb, var(--tone) 9%, var(--raise));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 30%, var(--rule-soft));
+    }
+    &:active:not(:has(button:active)) {
+      scale: 0.985;
+      transition-duration: 80ms;
+    }
+    &:focus-visible {
+      outline: 2px solid color-mix(in srgb, var(--pen) 70%, transparent);
+      outline-offset: 2px;
+    }
+    /* open in the panel: the chosen plate of the pen */
+    &[aria-current="true"] {
+      background: color-mix(in srgb, var(--pen) 12%, var(--raise));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pen) 40%, transparent);
+    }
+    /* under the keyboard's cursor (J/K): a ring in the pen */
+    &[data-cursor] {
+      box-shadow:
+        0 0 0 2px var(--pen),
+        inset 0 0 0 1px color-mix(in srgb, var(--pen) 40%, transparent);
+    }
+  }
+  .day-tc-top {
+    display: flex;
+    min-width: 0;
+    min-height: 24px;
+    align-items: center;
+    gap: 8px;
+  }
+  .day-tc-who {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+  }
+  .day-tc-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink-2);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .day-tc-sign {
+    display: inline-flex;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+  .day-tc-title {
+    display: -webkit-box;
+    margin-top: 8px;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 19px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .day-tc-line {
+    display: -webkit-box;
+    margin-top: 4px;
+    overflow: hidden;
+    color: var(--ink-2);
+    font-size: 13px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+
+    &[data-tone="warn"] {
+      color: var(--warn-ink);
+    }
+  }
+  /* the moves stand at the card's foot, the main one first; «⋯» keeps the first line's right end —
+     moves that do not fit wrap under each other, never «⋯» */
+  .day-tc-moves {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    margin-top: auto;
+    padding-top: 10px;
+  }
+  .day-tc-more-btn {
+    display: inline-flex;
+    height: 28px;
+    flex: none;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  /* «Просрочено»: how late is the card's strong fact, a word in the red pencil (D-232's figures) */
+  .day-tc-late {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 8px;
+  }
+  .day-tc-late-words {
+    color: var(--pencil);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 24px;
+    white-space: nowrap;
+  }
+  .day-tc-late + .day-tc-moves {
+    margin-top: 0;
+    padding-top: 8px;
+  }
+
+  /* ---- the quiet cards that lead on: «…ещё N», the departments' line ---------------------------- */
+  .day-tc-link {
+    text-decoration: none;
+  }
+  .day-tc-more {
+    width: 168px;
+    justify-content: center;
+    gap: 2px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--rule);
+    color: var(--ink-2);
+
+    &:hover {
+      background: var(--hover);
+      box-shadow: inset 0 0 0 1px var(--line);
+      color: var(--ink);
+    }
+  }
+  .day-tc-more-count {
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+  .day-tc-more-words {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .day-tc-more-arrow {
+    flex-shrink: 0;
+    margin-top: 6px;
+    color: var(--ink-3);
+    transition:
+      transform 200ms var(--ease-snap),
+      color 140ms linear;
+  }
+  .day-tc-link:hover .day-tc-more-arrow {
+    color: var(--ink);
+    transform: translateX(3px);
+  }
+  /* a department's late work: the pencil's line among the sky's cards */
+  .day-tc-dept {
+    --tone: var(--pencil);
+  }
+  .day-tc-dept-sign {
+    display: inline-flex;
+    width: 24px;
+    height: 24px;
+    align-items: center;
+    justify-content: center;
+    color: var(--pencil);
+  }
+  .day-tc-foot {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 10px;
+    color: var(--ink-2);
+    font-size: 13px;
+    line-height: 18px;
+
+    .day-tc-more-arrow {
+      margin-top: 0;
+    }
+  }
+}

@@ -1,13 +1,14 @@
 /* ==========================================================================================
-   «Сегодня» (D-196): every card of the screen in one column, drawn over «Графит» (graphite.css)
-   in both themes — components/desk/today/day/*.
-   - «Сейчас» near the top (the door, a meeting on or within half an hour), lit from its corner by
-     its ink; the blocks with nothing to say as one strip of capsules; the day's figures as tiles with
-     one big number; the secretary's keypad, the people, «Эфир», «Лента дня» — all of one width.
-   - Colour means «something is in the block»: a card's plate wears its ink, a capsule stays quiet.
-   - Motion by transform and opacity; a row's height only once, as it comes and as it goes. Nothing
-     loops where nothing happens: a state is a still dot, news rings three times, only what waits for
-     the director now rings on — and sleeps after three minutes without a hand (D-188: for everyone).
+   «Сегодня» (D-250): the page as a grid of zones, drawn over «Графит» (graphite.css) in both
+   themes — components/desk/today/day/*. This file holds the grid, the card and its head, the rows
+   and the small parts every block shares, and the keyframes; each block owns a file beside it
+   (today-band, today-line, today-work, today-pult, today-people, today-ether, today-figures,
+   today-feed).
+   - A card has one place. A block with nothing to say stays there as one line (`.day-folded`).
+   - Colour means «something is in the block»: a card's plate wears its ink, a folded line is quiet.
+   - Motion by transform and opacity; no height is animated. Nothing loops where nothing happens:
+     a state is a still dot, news rings three times, only what waits for the director now rings on —
+     and sleeps after three minutes without a hand (D-188: for everyone).
    ========================================================================================== */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
@@ -15,91 +16,175 @@
   --day-in: var(--ease-in);
   --day-pop: var(--ease-spring);
 
-  /* ---- the column: every card of «Сегодня» one under another, of one width (D-196) ----------- */
+  /* ---- the grid (D-250): by the page's own room, never by the window ------------------------ */
+  /* narrow — the task's panel took the room: one column, the band first */
   .day-side {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "line"
+      "moment"
+      "next"
+      "pult"
+      "work"
+      "people"
+      "day";
+    gap: 16px;
+    align-items: start;
+  }
+  .day-side[data-pult="none"] {
+    grid-template-areas:
+      "line"
+      "moment"
+      "next"
+      "work"
+      "people"
+      "day";
+  }
+  /* a cell holds one card and gives it its whole height: the band's cards are of one height */
+  .day-cell {
+    display: grid;
+    min-width: 0;
+    align-self: stretch;
+    grid-area: var(--area);
+
+    > * {
+      min-width: 0;
+    }
+  }
+  .day-stack {
+    position: relative;
     display: flex;
     min-width: 0;
     flex-direction: column;
+    grid-area: var(--area);
     gap: 16px;
   }
-  /* the cards under «Сейчас»: one column in the screen's order — the work, the day's words, the
-     figures, the keypad, the people, the air, the feed; from 1500 px of room the words, figures,
-     air and feed stand beside the work as a column of their own (D-214) */
-  .day-cols {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 16px;
-  }
-  .day-main,
-  .day-aside {
-    display: contents;
+  :is(.day-cell, .day-stack) {
+    &[data-area="line"] {
+      --area: line;
+    }
+    &[data-area="moment"] {
+      --area: moment;
+    }
+    &[data-area="pult"] {
+      --area: pult;
+    }
+    &[data-area="next"] {
+      --area: next;
+    }
+    &[data-area="work"] {
+      --area: work;
+    }
+    &[data-area="people"] {
+      --area: people;
+    }
+    &[data-area="day"] {
+      --area: day;
+    }
   }
   .day-slot {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 16px;
 
+    /* a block that draws nothing (its data says so) takes no room and no gap */
     &:empty {
       display: none;
     }
-    &[data-slot="work"] {
-      order: 1;
-    }
-    &[data-slot="yours"] {
-      order: 2;
-    }
-    &[data-slot="figures"] {
-      order: 3;
-    }
-    &[data-slot="pult"] {
-      order: 4;
-    }
-    &[data-slot="people"] {
-      order: 5;
-    }
-    &[data-slot="ether"] {
-      order: 6;
-    }
-    &[data-slot="feed"] {
-      order: 7;
-    }
   }
-  @container (min-width: 1500px) {
-    .day-cols {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 420px;
-      align-items: start;
-    }
-    .day-main,
-    .day-aside {
-      display: flex;
-      min-width: 0;
-      flex-direction: column;
-      gap: 16px;
-    }
-    .day-aside .day-figures {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  /* «Сейчас»: two cards side by side, each its own height; none — no room taken */
-  .day-now {
-    display: grid;
-    align-items: start;
-    gap: 16px;
-
-    &:has(> :nth-child(2)) {
+  /* a laptop: «Момент» beside «Дальше», the keypad across, the work beside the people and the day.
+     The work spans two rows; the last one is the flexible one, so the room the taller column leaves
+     falls under the shorter, never between its cards. */
+  @container (min-width: 1040px) {
+    .day-side {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: auto auto auto auto 1fr;
+      grid-template-areas:
+        "line line"
+        "moment next"
+        "pult pult"
+        "work people"
+        "work day";
     }
-    &:empty {
-      display: none;
+    .day-side[data-pult="none"] {
+      grid-template-rows: auto auto auto 1fr;
+      grid-template-areas:
+        "line line"
+        "moment next"
+        "work people"
+        "work day";
+    }
+    .day-cell:is([data-area="moment"], [data-area="next"]) {
+      min-height: 232px;
     }
   }
-  /* a card of «Сейчас» unfolds its height: the clip keeps room for its ring and its shadow */
-  .day-now-item {
-    overflow: clip;
-    overflow-clip-margin: 24px;
+  /* a monitor: three columns — the work, the people, the day — in 4 : 5 : 3 of twelve. The band
+     over them is «Момент» beside «Дальше» with the keypad across under them: at this width the
+     keypad's cell would be too narrow for its keys in one row. */
+  @container (min-width: 1560px) {
+    .day-side {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-rows: auto auto auto 1fr;
+      grid-template-areas:
+        "line line line line line line line line line line line line"
+        "moment moment moment moment moment moment next next next next next next"
+        "pult pult pult pult pult pult pult pult pult pult pult pult"
+        "work work work work people people people people people day day day";
+    }
+    /* no keypad: the people start from the band's line and run down past it */
+    .day-side[data-pult="none"] {
+      grid-template-rows: auto auto 1fr;
+      grid-template-areas:
+        "line line line line line line line line line line line line"
+        "moment moment moment moment people people people people people next next next"
+        "work work work work people people people people people day day day";
+    }
+  }
+  /* a wide monitor: the band is three cells of one height, each over its own column */
+  @container (min-width: 1900px) {
+    .day-side:not([data-pult="none"]) {
+      grid-template-rows: auto auto 1fr;
+      grid-template-areas:
+        "line line line line line line line line line line line line"
+        "moment moment moment moment pult pult pult pult pult next next next"
+        "work work work work people people people people people day day day";
+    }
+  }
+
+  /* ---- a block with nothing to say: one line in its own place (D-250) ----------------------- */
+  .day-folded {
+    --tone: var(--ink-3);
+    display: flex;
+    min-width: 0;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px 0 16px;
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px var(--rule-soft);
+
+    .day-head-link {
+      flex-shrink: 0;
+      color: var(--ink-2);
+    }
+    .day-head-acts {
+      margin-left: auto;
+    }
+  }
+  .day-folded-words {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink-3);
+    font-size: 13px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &::before {
+      content: "· ";
+    }
   }
 
   /* ---- a card ----------------------------------------------------------------------------- */
@@ -312,9 +397,9 @@
   }
 
   /* ---- rows ----------------------------------------------------------------------------- */
-  /* the list stands 6 px out of the card's text on each side: a row's hover plate has room, and a
-     row that unfolds (its li clips while it grows) never cuts that plate */
+  /* the list stands 6 px out of the card's text on each side: a row's hover plate has room */
   .day-list {
+    position: relative;
     display: flex;
     flex-direction: column;
     margin-inline: -6px;
@@ -550,68 +635,7 @@
     animation-play-state: paused;
   }
 
-  /* ---- the strip of quiet blocks ---------------------------------------------------------- */
-  .day-quiet {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-
-    /* a capsule never leaves its column: the detail gives way to an ellipsis */
-    > li {
-      min-width: 0;
-      max-width: 100%;
-    }
-  }
-  .day-cap {
-    display: inline-flex;
-    max-width: 100%;
-    height: 30px;
-    align-items: center;
-    gap: 7px;
-    padding: 0 12px 0 10px;
-    border-radius: 9999px;
-    background: color-mix(in srgb, var(--ink) 3%, var(--raise));
-    box-shadow: 0 0 0 1px var(--rule-soft), var(--lift);
-    color: var(--ink-2);
-    font-size: 12px;
-    line-height: 16px;
-    white-space: nowrap;
-    transition:
-      background-color 140ms linear,
-      box-shadow 140ms linear,
-      color 140ms linear,
-      scale 320ms var(--day-pop);
-
-    /* only a capsule that leads somewhere or does something answers the hand */
-    &:is(a, button):hover {
-      color: var(--ink);
-      background: color-mix(in srgb, var(--ink) 6%, var(--raise));
-      box-shadow: 0 0 0 1px var(--line), var(--lift);
-    }
-    &:is(a, button):active {
-      scale: 0.95;
-      transition-duration: 80ms;
-    }
-    .day-cap-icon {
-      display: inline-flex;
-      color: var(--tone);
-    }
-    .day-cap-more {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      color: var(--ink-3);
-    }
-  }
-
-  /* ---- «Сейчас»: the door, the meeting --------------------------------------------------- */
-  .day-visitor {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 12px;
-    padding: 8px 0 4px;
-  }
+  /* ---- the door, the meeting: parts «Дальше» shares (today-band.css draws the cell) -------- */
   .day-face-wrap {
     position: relative;
     display: inline-flex;
@@ -632,12 +656,6 @@
       day-face-ring 1.3s var(--ease-out) 3,
       day-face-ring 2.6s var(--ease-out) 3.9s infinite;
   }
-  .day-answers {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 0 4px;
-  }
   .day-stack-faces {
     display: inline-flex;
 
@@ -653,502 +671,11 @@
     animation: day-door 640ms var(--day-snap) 1;
   }
 
-  /* ---- the secretary's keypad (D-199) ------------------------------------------------------ */
-  /* round keys in one row across the card, a name under each; «Охрана» the last — bigger and red.
-     The keys grow with the card (64 px on a laptop, 80 on a wide screen); the row wraps only when
-     there is no room. Everything moves by transform and opacity; a calm keypad stands still. */
-  .day-pad {
-    --disc: clamp(64px, 4.6cqi, 80px);
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-    gap: 8px 4px;
-    padding: 6px 0 8px;
-  }
-  .day-key {
-    position: relative;
-    display: flex;
-    width: 100%;
-    max-width: 136px;
-    min-width: 0;
-    flex-direction: column;
-    align-items: center;
-    justify-self: center;
-    padding: 0 4px 4px;
-    border-radius: 12px;
-    color: var(--ink);
-    text-align: center;
-    user-select: none;
-    -webkit-tap-highlight-color: transparent;
-
-    &:not([data-state]):not(.day-sos):hover .day-key-disc {
-      translate: 0 -3px;
-      background: color-mix(in srgb, var(--tone) 22%, var(--surface-2));
-      box-shadow:
-        inset 0 0 0 1px color-mix(in srgb, var(--tone) 50%, transparent),
-        0 12px 22px -12px rgb(0 0 0 / 0.65);
-    }
-    &:not([data-state]):not(.day-sos):hover .day-key-icon {
-      animation: day-wiggle 420ms var(--day-snap) 1;
-    }
-    &:not(.day-sos):active .day-key-disc {
-      scale: 0.9;
-      translate: 0 0;
-      transition-duration: 80ms;
-    }
-    /* a state outweighs the hover: the key under the hand still says what it is doing */
-    &[data-state="held"] .day-key-disc {
-      background: color-mix(in srgb, var(--pen) 16%, var(--surface-2));
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pen) 60%, transparent);
-    }
-    /* the press goes out of the key as a ring, once */
-    &[data-state="held"] .day-key-disc::after {
-      position: absolute;
-      inset: 0;
-      border: 2px solid var(--pen);
-      border-radius: inherit;
-      content: "";
-      pointer-events: none;
-      animation: day-face-ring 720ms var(--ease-out) 1 both;
-    }
-    &[data-state="sent"] .day-key-disc {
-      background: color-mix(in srgb, var(--ok-ink) 20%, var(--surface-2));
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok-ink) 60%, transparent);
-      animation: day-pop-soft 380ms var(--day-pop) both;
-    }
-    &[data-state="sent"] .day-key-icon {
-      animation: day-pop 300ms var(--day-pop) both;
-    }
-    &[data-state="sent"] .day-key-word {
-      color: var(--ok-deep);
-    }
-    &[data-state="on"] .day-key-disc {
-      background: color-mix(in srgb, var(--violet) 24%, var(--surface-2));
-      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--violet) 65%, transparent);
-    }
-    &[data-state="on"] .day-key-note {
-      color: var(--violet);
-    }
-  }
-  /* the first showing in a tab: the keys come up one after another, left to right */
-  .day-pad[data-arrive] > .day-key {
-    animation: day-key-in 560ms var(--day-pop) backwards;
-    animation-delay: calc(120ms + var(--i, 0) * 45ms);
-  }
-  /* the round key: the request's ink in its plate, its sign in the middle */
-  .day-key-disc {
-    --tone: var(--ok-ink);
-    position: relative;
-    display: grid;
-    width: var(--disc, 64px);
-    height: var(--disc, 64px);
-    flex-shrink: 0;
-    margin: 11px 0 9px;
-    place-items: center;
-    border-radius: 9999px;
-    background: color-mix(in srgb, var(--tone) 12%, var(--surface-2));
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--tone) 28%, transparent),
-      var(--lift);
-    color: var(--tone);
-    transition:
-      translate 320ms var(--day-pop),
-      scale 320ms var(--day-pop),
-      background-color 140ms linear,
-      box-shadow 140ms linear;
-  }
-  &[data-desk-theme="light"] .day-key:not([data-state]):not(.day-sos) .day-key-disc {
-    background: color-mix(in srgb, var(--tone) 9%, var(--sheet));
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent),
-      0 1px 2px rgb(15 17 22 / 0.08);
-  }
-  &[data-desk-theme="light"] .day-key:not([data-state]):not(.day-sos):hover .day-key-disc {
-    background: color-mix(in srgb, var(--tone) 16%, var(--sheet));
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--tone) 50%, transparent),
-      0 10px 18px -10px rgb(15 17 22 / 0.3);
-  }
-  .day-key-icon {
-    display: inline-flex;
-
-    > svg {
-      width: calc(var(--disc, 64px) * 0.4);
-      height: calc(var(--disc, 64px) * 0.4);
-    }
-    /* a request of the company's own keeps its emoji */
-    > span {
-      font-size: calc(var(--disc, 64px) * 0.42) !important;
-    }
-  }
-  .day-key-word {
-    display: -webkit-box;
-    max-width: 100%;
-    overflow: hidden;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 16px;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    transition: color 140ms linear;
-  }
-  .day-key-note {
-    display: block;
-    max-width: 100%;
-    margin-top: 1px;
-    overflow: hidden;
-    color: var(--ink-3);
-    font-size: 11px;
-    line-height: 14px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* the five seconds of a press running out round the key (the keypad of «Заявки», errands-pult.css) */
-  .day-key-window {
-    position: absolute;
-    inset: -5px;
-    overflow: visible;
-    rotate: -90deg;
-    pointer-events: none;
-
-    > circle {
-      fill: none;
-      stroke: var(--pen);
-      stroke-dasharray: 100;
-      stroke-linecap: round;
-      stroke-width: 3;
-      animation: day-ring-left var(--window, 5s) linear both;
-    }
-  }
-  .day-key-bone {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 9px;
-    padding-bottom: 4px;
-
-    > i {
-      display: block;
-      width: var(--disc, 64px);
-      height: var(--disc, 64px);
-      margin-top: 11px;
-      border-radius: 9999px;
-      background: var(--surface-2);
-    }
-  }
-
-  /* «Охрана»: the last key of the row — bigger, red through, in a ring of its own; a hold of two
-     seconds runs the fuse round it, and while an alarm is up the key stays lit and does not press */
-  .day-sos {
-    --sos: #e5392f;
-
-    .day-key-word {
-      color: var(--pencil-deep);
-      font-weight: 500;
-    }
-    &:hover:not(:disabled) .day-sos-disc {
-      translate: 0 -3px;
-      scale: 1.04;
-      box-shadow:
-        0 0 0 3px var(--raise),
-        0 0 0 5px color-mix(in srgb, var(--sos) 85%, transparent),
-        inset 0 -4px 8px rgb(0 0 0 / 0.28),
-        inset 0 2px 3px rgb(255 255 255 / 0.25),
-        0 14px 24px -12px rgb(0 0 0 / 0.7);
-    }
-    &:hover:not(:disabled) .day-sos-siren {
-      animation: day-wiggle 420ms var(--day-snap) 1;
-    }
-    &[data-holding] .day-sos-disc,
-    &[data-holding]:hover .day-sos-disc {
-      translate: 0 0;
-      scale: 0.93;
-      transition-duration: 140ms;
-    }
-    &[data-holding] .day-sos-siren {
-      animation: day-shake 300ms ease-in-out infinite;
-    }
-    &[data-holding] .day-sos-fuse > circle {
-      stroke-dashoffset: 0;
-      transition: stroke-dashoffset var(--hold, 2s) linear;
-    }
-    &[data-gone] {
-      cursor: default;
-      opacity: 1;
-    }
-    &[data-gone] .day-sos-disc {
-      animation: day-pop-soft 420ms var(--day-pop) both;
-    }
-    &[data-gone] .day-sos-fuse > circle {
-      stroke-dashoffset: 0;
-      transition: none;
-    }
-    &[data-gone] .day-key-note {
-      color: var(--pencil-deep);
-    }
-  }
-  &[data-desk-theme="light"] .day-sos {
-    --sos: #d2342a;
-
-    .day-sos-fuse > circle {
-      stroke: color-mix(in srgb, var(--sos) 70%, black);
-    }
-  }
-  .day-sos-disc {
-    width: calc(var(--disc, 64px) + 12px);
-    height: calc(var(--disc, 64px) + 12px);
-    margin: 5px 0 3px;
-    background:
-      radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--sos) 62%, white) 0%, transparent 52%),
-      radial-gradient(circle at 50% 50%, var(--sos) 58%, color-mix(in srgb, var(--sos) 72%, black) 100%);
-    box-shadow:
-      0 0 0 3px var(--raise),
-      0 0 0 5px color-mix(in srgb, var(--sos) 55%, transparent),
-      inset 0 -4px 8px rgb(0 0 0 / 0.28),
-      inset 0 2px 3px rgb(255 255 255 / 0.25),
-      0 8px 16px -8px rgb(0 0 0 / 0.6);
-    color: #fff;
-  }
-  .day-sos-siren {
-    display: inline-flex;
-    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3));
-
-    > svg {
-      width: calc(var(--disc, 64px) * 0.44);
-      height: calc(var(--disc, 64px) * 0.44);
-    }
-  }
-  /* the fuse: drawn over the key's red ring from the top, clockwise; it runs back when let go early */
-  .day-sos-fuse {
-    position: absolute;
-    inset: -6px;
-    overflow: visible;
-    rotate: -90deg;
-    pointer-events: none;
-
-    > circle {
-      fill: none;
-      stroke: color-mix(in srgb, var(--sos) 55%, white);
-      stroke-dasharray: 100;
-      stroke-dashoffset: 100;
-      stroke-linecap: round;
-      stroke-width: 3.6;
-      transition: stroke-dashoffset 200ms var(--ease-out);
-    }
-  }
-
-  /* «Своими словами»: the send sits in the field and wakes when there are words */
-  .day-ask {
-    display: flex;
-    height: 36px;
-    align-items: center;
-    padding: 0 5px 0 12px;
-    border-radius: 8px;
-    background: var(--surface-2);
-    box-shadow: 0 0 0 1px var(--rule);
-    transition: box-shadow 140ms linear;
-
-    &:focus-within {
-      box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--pen) 60%, transparent),
-        0 0 0 3px color-mix(in srgb, var(--pen) 14%, transparent);
-    }
-  }
-  .day-ask-input {
-    min-width: 0;
-    flex: 1;
-    background: none;
-    color: var(--ink);
-    font-size: 13px;
-    outline: none;
-
-    &::placeholder {
-      color: var(--ink-3);
-    }
-  }
-  .day-ask-send {
-    display: inline-flex;
-    width: 26px;
-    height: 26px;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    border-radius: 9999px;
-    color: var(--ink-3);
-    transition:
-      scale 200ms var(--day-pop),
-      background-color 140ms linear,
-      color 140ms linear;
-
-    &:disabled {
-      scale: 0.82;
-      opacity: 0.55;
-    }
-  }
-  .day-ask[data-ready] .day-ask-send {
-    background: var(--btn-main);
-    color: var(--btn-main-ink);
-    box-shadow: var(--btn-main-edge);
-  }
-
-  /* a request on its way: the scene's plate, the words that change in place, the way to the promised time */
-  .day-errand-icon {
-    display: inline-flex;
-    width: 26px;
-    height: 26px;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    border-radius: 8px;
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--rule-soft);
-    color: var(--ink-2);
-  }
-  .day-row[data-step="done"] {
-    animation: day-arrive-ok 1.4s var(--ease-out) both;
-
-    .day-errand-icon {
-      background: color-mix(in srgb, var(--ok-ink) 16%, var(--surface-2));
-      color: var(--ok-ink);
-      animation: day-pop 360ms var(--day-pop) both;
-    }
-  }
-  .day-eta {
-    --tone: var(--ok-ink);
-    margin-top: 5px;
-  }
-  .day-eta > i {
-    animation: none;
-    transition: transform 900ms linear;
-  }
-
-  /* ---- the day's figures: tiles with one big number --------------------------------------- */
-  .day-figures {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: 16px;
-  }
-  .day-figure {
-    display: inline-flex;
-    align-items: baseline;
-    white-space: nowrap;
-    font-size: 32px;
-    font-weight: 600;
-    line-height: 38px;
-    letter-spacing: -0.035em;
-    color: var(--ink);
-  }
-  .day-card[data-ok] .day-figure {
-    color: var(--ok-ink);
-  }
-  .day-figure-of {
-    margin-left: 2px;
-    color: var(--ink-3);
-    font-size: 20px;
-    font-weight: 500;
-    letter-spacing: -0.02em;
-  }
-  .day-faces {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .day-hand {
-    display: inline-flex;
-    border-radius: 9999px;
-    animation: day-face-in 260ms var(--day-pop) both;
-    transition: opacity 320ms linear;
-
-    .team-face {
-      transition: box-shadow 320ms linear;
-    }
-    &[data-state="submitted"] .team-face {
-      box-shadow: 0 0 0 2px var(--raise), 0 0 0 3.5px var(--ok-ink);
-    }
-    &[data-state="missed"] .team-face {
-      box-shadow: 0 0 0 2px var(--raise), 0 0 0 3.5px var(--pencil);
-    }
-    &[data-state="pending"] {
-      opacity: 0.45;
-    }
-  }
-  /* one segment a person, filled from the left as they hand in; everyone in — one sweep of light */
-  .day-segs {
-    position: relative;
-    display: flex;
-    height: 4px;
-    gap: 2px;
-    overflow: hidden;
-    border-radius: 2px;
-
-    &[data-all]::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
-      transform: translateX(-100%);
-      animation: day-sweep 900ms var(--ease-in-out) 250ms both;
-    }
-  }
-  .day-seg {
-    position: relative;
-    flex: 1;
-    overflow: hidden;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--ink-2) 24%, transparent);
-
-    > i {
-      position: absolute;
-      inset: 0;
-      background: var(--seg);
-      transform-origin: left center;
-      transform: scaleX(var(--on, 0));
-      transition: transform 480ms var(--day-snap);
-    }
-  }
-  .day-side[data-arrive] .day-seg > i {
-    animation: day-fill 380ms var(--day-snap) both;
-    animation-delay: calc(260ms + var(--i) * 35ms);
-  }
-  /* the week's race: the leader wears the crown, a new leader breathes one gold ring */
-  .day-racer-face {
-    position: relative;
-    display: inline-flex;
-  }
-  .day-crown {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    display: inline-flex;
-    color: var(--gold-ink);
-    pointer-events: none;
-  }
-  .day-lead-ring {
-    position: absolute;
-    inset: -4px;
-    border: 2px solid var(--gold-ink);
-    border-radius: 9999px;
-    opacity: 0;
-    animation: day-face-ring 1.2s var(--ease-out) 2;
-  }
-
-  /* ---- the first showing in a tab: one wave down the column, card by card; nothing spins ----- */
-  .day-side[data-arrive] > * {
-    animation: day-card-in 260ms var(--day-snap) both;
-  }
-  .day-side[data-arrive] > :nth-child(2) {
-    animation-delay: 35ms;
-  }
-  .day-side[data-arrive] > :nth-child(3) {
-    animation-delay: 70ms;
-  }
-  .day-side[data-arrive] > :nth-child(4) {
-    animation-delay: 105ms;
-  }
-  .day-side[data-arrive] > :nth-child(5) {
-    animation-delay: 140ms;
-  }
-  .day-side[data-arrive] > :nth-child(n + 6) {
-    animation-delay: 175ms;
+  /* ---- the first showing in a tab: one wave over the zones, card by card; nothing spins ------ */
+  /* a zone has its turn (`--wave`), a card of a column its place in it (`--slot`) */
+  .day-side[data-arrive] :is(.day-cell, .day-slot) > :is(.day-card, .day-folded) {
+    animation: day-card-in 320ms var(--day-snap) both;
+    animation-delay: calc((var(--wave, 0) + var(--slot, 0)) * 45ms);
   }
 }
 

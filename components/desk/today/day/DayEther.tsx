@@ -17,6 +17,7 @@ import { pluralRu } from "@/lib/tasks/status-text";
 
 import { RowsBone } from "../home/parts";
 import { Card, Ghost, Head, Person, useArrivals } from "./kit";
+import { ROW_FROM, ROW_IN, ROW_OUT } from "./motion";
 
 /*
  * «Эфир» on «Сегодня» (D-235): the director's word to everyone and how far it got. One announcement
@@ -92,8 +93,6 @@ function ReachDial({ seen, of, held }: { seen: number; of: number | null; held: 
   );
 }
 
-const UNFOLD = { height: { duration: 0.23, ease: [0.2, 0.8, 0.2, 1] }, opacity: { duration: 0.19, delay: 0.04 } } as const;
-const FOLD = { height: { duration: 0.16, ease: [0.4, 0, 1, 1] }, opacity: { duration: 0.12 } } as const;
 
 export function DayEther({
   pin,
@@ -157,7 +156,7 @@ export function DayEther({
 
 /**
  * Mounted once the announcements are in: what stands then is the first paint and stays still; an
- * announcement that comes later unfolds, a new one in its place lights once.
+ * announcement that comes later fades in at its place, a new one in its place lights once.
  */
 function Pinned({ pin, team, now, allWords }: { pin: DayPin | null; team: readonly TeamPerson[] | null; now: Date; allWords: string }) {
   const fresh = useArrivals(useMemo(() => (pin ? [pin.item.id] : []), [pin]));
@@ -172,7 +171,7 @@ function Pinned({ pin, team, now, allWords }: { pin: DayPin | null; team: readon
   return (
     <AnimatePresence initial={false}>
       {pin ? (
-        <motion.div key="pin" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1, transition: UNFOLD }} exit={{ height: 0, opacity: 0, transition: FOLD }} style={{ overflow: "hidden" }}>
+        <motion.div key="pin" initial={ROW_FROM} animate={ROW_IN} exit={ROW_OUT}>
           <Link
             key={pin.item.id}
             href={`/desk/ether?id=${encodeURIComponent(pin.item.id)}`}

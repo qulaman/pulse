@@ -8,10 +8,12 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { Face, useAvatars } from "@/components/desk/ui/Face";
 import { DeskIcon, type DeskIconName } from "@/components/desk/ui/icons";
 
+import { MOVE, ROW_FROM, ROW_IN, ROW_OUT } from "./motion";
+
 /*
  * The parts every block of the right side of «Сегодня» is made of (D-196): the card with its ink,
  * the head whose name is the way to the section, a ghost move, the live dot of three levels, a
- * person's circle, a row that unfolds. Drawn by app/desk/today.css.
+ * person's circle, a row of a list. Drawn by app/desk/today.css.
  */
 
 /** The inks of the sheet (graphite.css), as CSS values. */
@@ -117,6 +119,58 @@ export function Head({
   );
 }
 
+/**
+ * A block with nothing to say today (D-250): it keeps its place in the column as one quiet line —
+ * its sign, its name, the words, and its own move when it has one. When the block has something,
+ * its card stands in the same place.
+ */
+export function Folded({
+  icon: Glyph,
+  sign,
+  title,
+  href,
+  words,
+  wordsTitle,
+  children,
+  testId,
+}: {
+  icon: LucideIcon;
+  sign?: DeskIconName;
+  title: string;
+  /** the section the block leads to: the name is the way there */
+  href?: string;
+  words: string;
+  /** the whole of a line that may be cut */
+  wordsTitle?: string;
+  /** the block's own move on the right («Объявить») */
+  children?: ReactNode;
+  testId?: string;
+}) {
+  const label = (
+    <>
+      <span aria-hidden className="day-tile">
+        {sign ? <DeskIcon name={sign} size={16} /> : <Glyph size={16} />}
+      </span>
+      <span>{title}</span>
+    </>
+  );
+  return (
+    <section className="day-folded" data-testid={testId}>
+      {href ? (
+        <Link href={href} prefetch className="day-head-link desk-focus">
+          {label}
+        </Link>
+      ) : (
+        <h2 className="day-head-link">{label}</h2>
+      )}
+      <span className="day-folded-words" title={wordsTitle ?? words}>
+        {words}
+      </span>
+      {children ? <span className="day-head-acts">{children}</span> : null}
+    </section>
+  );
+}
+
 /** A small move in a head: a ghost; `pen` — the director's own move; `done` — it has just happened. */
 export function Ghost({
   icon: Glyph,
@@ -211,28 +265,24 @@ export function Person({ id, name, size }: { id: string | null | undefined; name
   return <Face person={{ id: key, full_name: name || "?", avatar_url: id ? (avatars.get(id) ?? null) : null }} size={size} />;
 }
 
-const UNFOLD = { height: { duration: 0.23, ease: [0.2, 0.8, 0.2, 1] }, opacity: { duration: 0.19, delay: 0.04 } } as const;
-const FOLD = { height: { duration: 0.16, ease: [0.4, 0, 1, 1] }, opacity: { duration: 0.12 } } as const;
-
-/** A list of the side: a row that comes grows the card, one that goes folds it back; the first paint stands still. */
+/**
+ * A list of a card: a row that comes fades in at its place and the rows under it slide down; one
+ * that goes fades out and they close up (no height is animated). The first paint stands still.
+ */
 export function DayList({ children, testId, className = "" }: { children: ReactNode; testId?: string; className?: string }) {
   return (
     <ul className={`day-list ${className}`} data-testid={testId}>
-      <AnimatePresence initial={false}>{children}</AnimatePresence>
+      <AnimatePresence initial={false} mode="popLayout">
+        {children}
+      </AnimatePresence>
     </ul>
   );
 }
 
-/** One row of a `DayList` (keyed by the caller): unfolds its height as it comes, folds as it goes. */
-export function Unfold({ children, className = "" }: { children: ReactNode; className?: string }) {
+/** One row of a `DayList` (keyed by the caller). */
+export function DayItem({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <motion.li
-      initial={{ height: 0, opacity: 0 }}
-      animate={{ height: "auto", opacity: 1, transition: UNFOLD }}
-      exit={{ height: 0, opacity: 0, transition: FOLD }}
-      style={{ overflow: "hidden" }}
-      className={className}
-    >
+    <motion.li layout="position" transition={MOVE} initial={ROW_FROM} animate={ROW_IN} exit={ROW_OUT} className={className}>
       {children}
     </motion.li>
   );

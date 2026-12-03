@@ -13,7 +13,7 @@ import { shortName } from "@/lib/people/names";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue, pluralRu } from "@/lib/tasks/status-text";
 
-import { Card, DayList, Head, Mark, Person, toneOf, Unfold } from "./kit";
+import { Card, DayList, Head, Mark, Person, toneOf, DayItem } from "./kit";
 
 /** How many of today's deadlines stand before «ещё N в задачах». */
 const DUE_SHOWN = 4;
@@ -98,6 +98,7 @@ export function DayAgenda({
                   style={toneOf(over ? "muted" : "sky")}
                   title={timeRange(event)}
                   data-over={over ? "" : undefined}
+                  data-cal={event.id}
                   data-testid="today-meeting"
                 >
                   <span className="day-time-top">
@@ -133,6 +134,7 @@ export function DayAgenda({
                   title={late ? "Срок прошёл" : "Срок сегодня"}
                   data-testid="today-due"
                   data-overdue={late ? "" : undefined}
+                  data-task={task.id}
                 >
                   <span className="day-time-top">
                     <Person id={task.assignee_id} name={who || "?"} size={20} />
@@ -153,14 +155,14 @@ export function DayAgenda({
       </ul>
       <DayList>
         {due.length > DUE_SHOWN ? (
-          <Unfold key="due-more">
+          <DayItem key="due-more">
             <Link href="/desk/tasks?due=today" prefetch className="day-row desk-focus day-muted" style={{ gridTemplateColumns: "1fr" }} data-testid="today-due-more">
               ещё {due.length - DUE_SHOWN} {pluralRu(due.length - DUE_SHOWN, ["срок", "срока", "сроков"])} — в «Задачах»
             </Link>
-          </Unfold>
+          </DayItem>
         ) : null}
         {reminding ? (
-          <Unfold key="reminders">
+          <DayItem key="reminders">
             {/* a quiet line, not a list (D-177): the thoughts are private, «Заметки» shows them */}
             <Link href="/desk/notes" prefetch className="day-row desk-focus day-muted" data-testid="today-reminders">
               <span className="day-when">{reminding.next ? humanAqtobe(reminding.next, now).replace(/^сегодня /, "") : "сегодня"}</span>
@@ -172,7 +174,7 @@ export function DayAgenda({
               </span>
               <span />
             </Link>
-          </Unfold>
+          </DayItem>
         ) : null}
       </DayList>
     </Card>

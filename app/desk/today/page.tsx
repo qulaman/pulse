@@ -12,5 +12,5 @@ import { TodayScreen, TodaySkeleton } from "@/components/desk/today/TodayScreen"
  */
 export default function Page() {
   const { role } = useDeskScope();
-  return <Suspense fallback={<TodaySkeleton />}>{role === "manager" ? <HeadTodayScreen /> : <TodayScreen />}</Suspense>;
+  return <Suspense fallback={<TodaySkeleton pult={role !== "manager"} />}>{role === "manager" ? <HeadTodayScreen /> : <TodayScreen />}</Suspense>;
 }

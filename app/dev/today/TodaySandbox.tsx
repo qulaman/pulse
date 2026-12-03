@@ -5,10 +5,12 @@ import { useLayoutEffect, useMemo, useState } from "react";
 import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/today.css";
+import "@/app/desk/today-work.css";
 import "@/app/desk/today-people.css";
 
 import { LoadNote } from "@/components/desk/tasks/LoadState";
-import { JustSent, PeopleNowView } from "@/components/desk/today/PeopleNow";
+import { PeopleNowView } from "@/components/desk/today/PeopleNow";
+import { JustSent } from "@/components/desk/today/TodayParts";
 import { DeskPage } from "@/components/desk/ui/PageTitle";
 import { setCompanyNames, useNamesKey } from "@/lib/people/names";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
@@ -26,7 +28,7 @@ const SENT = [
 
 /**
  * «Люди» of «Сегодня» on a made-up company (D-239), dev only: the very block (`PeopleNowView`) in
- * the screen's own column (`.day-side` → `.day-cols` → the people's slot) inside a frame as wide as
+ * the screen's own grid (`.day-side` → the people's column) inside a frame as wide as
  * the desk's work area (the side menu and the gutters taken off). Nothing is read or written: the
  * rows are made the way the screen makes them, a click chooses a person and opens a stand-in card.
  */
@@ -86,33 +88,33 @@ export function TodaySandbox({ initialCase, theme, chosen, state }: { initialCas
           </div>
           <div className="@container">
             <div className="day-side">
-              <div className="day-cols">
-                <div className="day-main">
-                  <div className="day-slot" data-slot="work">
-                    <JustSent tasks={SENT} now={NOW} onOpen={() => undefined} openId={null} />
-                  </div>
-                  <div className="day-slot" data-slot="people">
-                    <PeopleNowView
-                      rows={rows}
-                      loading={state === "loading"}
-                      failed={false}
-                      chosenId={chosenId}
-                      onOpen={(id) => setChosenId((was) => (was === id ? null : id))}
-                      onMenu={(_id, event) => event.preventDefault()}
-                      note={failed ? <LoadNote state={{ kind: "failed", offline: false }} failed="Отделы не загрузились — люди показаны без них" onRetry={() => undefined} /> : null}
-                      people={company.people}
-                      departments={failed ? null : company.departments}
-                      card={
-                        opened ? (
-                          <div className="flex flex-col gap-1" data-testid="today-person-panel">
-                            <p className="desk-figure truncate text-[20px] leading-7">{opened.name}</p>
-                            <p className="text-[13px] leading-[18px] text-muted">{opened.line}</p>
-                            <p className="text-[13px] leading-[18px] text-muted">Здесь на живом экране — карточка человека: его задачи и «Дать задачу».</p>
-                          </div>
-                        ) : null
-                      }
-                    />
-                  </div>
+              <div className="day-stack" data-area="work">
+                <div className="day-slot">
+                  <JustSent tasks={SENT} now={NOW} onOpen={() => undefined} openId={null} />
+                </div>
+              </div>
+              <div className="day-stack" data-area="people">
+                <div className="day-slot">
+                  <PeopleNowView
+                    rows={rows}
+                    loading={state === "loading"}
+                    failed={false}
+                    chosenId={chosenId}
+                    onOpen={(id) => setChosenId((was) => (was === id ? null : id))}
+                    onMenu={(_id, event) => event.preventDefault()}
+                    note={failed ? <LoadNote state={{ kind: "failed", offline: false }} failed="Отделы не загрузились — люди показаны без них" onRetry={() => undefined} /> : null}
+                    people={company.people}
+                    departments={failed ? null : company.departments}
+                    card={
+                      opened ? (
+                        <div className="flex flex-col gap-1" data-testid="today-person-panel">
+                          <p className="desk-figure truncate text-[20px] leading-7">{opened.name}</p>
+                          <p className="text-[13px] leading-[18px] text-muted">{opened.line}</p>
+                          <p className="text-[13px] leading-[18px] text-muted">Здесь на живом экране — карточка человека: его задачи и «Дать задачу».</p>
+                        </div>
+                      ) : null
+                    }
+                  />
                 </div>
               </div>
             </div>

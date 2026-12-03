@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from "react";
+import { Users } from "lucide-react";
+import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { LoadNote } from "@/components/desk/tasks/LoadState";
 import { PersonMovesBar, usePersonMoves } from "@/components/desk/team/PersonMoves";
 import { EmptyState } from "@/components/desk/ui/EmptyState";
 import type { MenuItem } from "@/components/desk/ui/Menu";
 import { MenuButton } from "@/components/desk/ui/Menu";
-import { PersonCell } from "@/components/desk/ui/PersonCell";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
 import type { Tone } from "@/components/desk/ui/tone";
 import { When } from "@/components/desk/ui/When";
@@ -28,9 +28,8 @@ import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { deadlineLabel, isOverdue } from "@/lib/tasks/status-text";
 import { useDeepRest } from "@/lib/useDeepRest";
 
-import { BlockLink } from "./home/parts";
+import { Head, toneOf } from "./day/kit";
 import { PeopleLanes } from "./PeopleLanes";
-import { WorkList, WorkRow } from "./TodayParts";
 
 /** A person of «Люди»: what they are at now, in the words of «Команда сейчас» (`personNow`). */
 export type PersonRow = {
@@ -195,8 +194,8 @@ export function PeopleNowView({
 
   const tiles = (list: readonly PersonRow[], testId?: string) => (
     <div className={TILES} data-testid={testId}>
-      {list.map((row) => (
-        <PersonTile key={row.id} row={row} chosen={chosenId === row.id} onOpen={onOpen} onMenu={onMenu} />
+      {list.map((row, place) => (
+        <PersonTile key={row.id} row={row} place={place} chosen={chosenId === row.id} onOpen={onOpen} onMenu={onMenu} />
       ))}
     </div>
   );
@@ -210,10 +209,8 @@ export function PeopleNowView({
   ) : null;
 
   return (
-    <section className="desk-crew @container flex flex-col gap-1" data-testid="today-team" data-asleep={asleep ? "" : undefined}>
-      <SectionLabel count={rows.length} action={<BlockLink href="/desk/team">Команда</BlockLink>}>
-        Люди
-      </SectionLabel>
+    <section className="desk-crew @container flex flex-col gap-1" style={toneOf("muted")} data-testid="today-team" data-asleep={asleep ? "" : undefined}>
+      <Head icon={Users} sign="team" title="Люди" href="/desk/team" count={rows.length} />
       {note}
       {failed ? null : loading ? (
         <SkeletonGroup>
@@ -250,7 +247,20 @@ export function PeopleNowView({
  * saying «this one»: a grey one turns the pen's colour, jumps once and a ring breathes out of it; a
  * lit one stands up a little and the same ring breathes round its stage ring.
  */
-function PersonTile({ row, chosen, onOpen, onMenu }: { row: PersonRow; chosen: boolean; onOpen: (id: string) => void; onMenu: (id: string, event: MouseEvent) => void }) {
+function PersonTile({
+  row,
+  place,
+  chosen,
+  onOpen,
+  onMenu,
+}: {
+  row: PersonRow;
+  /** the tile's place in its row: its turn in the first showing's wave */
+  place: number;
+  chosen: boolean;
+  onOpen: (id: string) => void;
+  onMenu: (id: string, event: MouseEvent) => void;
+}) {
   const lit = row.look.busy;
   const name = shortName(row.name);
   const initials = initialsOf(row.name);
@@ -267,6 +277,7 @@ function PersonTile({ row, chosen, onOpen, onMenu }: { row: PersonRow; chosen: b
       data-person={row.id}
       data-chosen={chosen ? "" : undefined}
       className="desk-crew-tile crew-hit flex min-w-0 flex-col items-center gap-1 pb-1"
+      style={{ "--i": Math.min(place, 20) } as CSSProperties}
     >
       <span className="relative flex items-center justify-center" style={{ width: STAGE, height: STAGE }}>
         <span className="crew-press block" style={{ opacity: row.away && !chosen ? 0.45 : 1 }}>
@@ -446,34 +457,5 @@ export function PersonHome({
       ))}
       {moves.node}
     </div>
-  );
-}
-
-/**
- * «Только что отправлено» (D-164): what the director gave in the last half hour, newest first —
- * the order line's work is found again on the home, with where it stands now.
- */
-export function JustSent({ tasks, now, onOpen, openId }: { tasks: readonly TaskWithPeople[]; now: Date; onOpen: (id: string) => void; openId: string | null }) {
-  if (tasks.length === 0) return null;
-  return (
-    <section className="@container flex flex-col gap-1" data-testid="today-just-sent">
-      <SectionLabel count={tasks.length}>Только что отправлено</SectionLabel>
-      <WorkList>
-        {tasks.map((task) => (
-          <WorkRow key={task.id} rowKey={task.id} testId="today-sent-row" chosen={openId === task.id} onOpen={() => onOpen(task.id)}>
-            <div className="grid grid-cols-[150px_16px_minmax(0,1fr)_auto] items-center gap-x-3">
-              <PersonCell name={task.assignee?.full_name} />
-              <StatusGlyph status={task.status} overdue={isOverdue(task, now)} size={16} />
-              <span className="truncate text-[14px]" title={task.title}>
-                {task.title}
-              </span>
-              <span className="text-[12px] text-muted">
-                {DESK_STATUS_LABEL[task.status].toLowerCase()} · {humanAqtobe(new Date(task.created_at), now).replace(/^сегодня /, "")}
-              </span>
-            </div>
-          </WorkRow>
-        ))}
-      </WorkList>
-    </section>
   );
 }

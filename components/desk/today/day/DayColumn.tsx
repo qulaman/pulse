@@ -1,110 +1,117 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
-import type { ReactNode } from "react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { useDeepRest } from "@/lib/useDeepRest";
 
+import { useHotLinks } from "./hot";
 import { useFirstArrival } from "./kit";
-import { QuietStrip, type QuietItem } from "./QuietStrip";
+import { CARD_FROM, CARD_IN, CARD_OUT, MOVE } from "./motion";
 
-/** A card of «Сейчас» comes by unfolding its height; it leaves the same way, faster. */
-const BAND = {
-  initial: { height: 0, opacity: 0, y: -8 },
-  animate: {
-    height: "auto",
-    opacity: 1,
-    y: 0,
-    transition: { height: { duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }, opacity: { duration: 0.2, delay: 0.05 }, y: { duration: 0.26, ease: [0.2, 0.8, 0.2, 1] } },
-  },
-  exit: { height: 0, opacity: 0, transition: { height: { duration: 0.18, ease: [0.4, 0, 1, 1] }, opacity: { duration: 0.12 } } },
-} as const;
+/** One card of a column: `key` is its place's name — the same key keeps the same place whatever it shows. */
+export type DaySlot = { key: string; node: ReactNode };
 
 /**
- * «Сегодня» as one column (D-196): every card of the screen one under another across the
- * page's full width — the moment, the quiet strip, «Сейчас», then the cards in the screen's order (TodayScreen).
- * Data never reorders the cards: a card that grows pushes the ones under it down. The first showing
- * in a tab plays one wave down the column; three minutes without a hand put what rings for ever to
- * sleep (app/desk/today.css).
+ * «Сегодня» as a grid of zones (D-250), by the room the page has (app/desk/today.css):
+ * - wide: «Линия дня» across, the band of three cells of one height — «Момент», «Заявки», «Дальше» —
+ *   and under each its column: the work, the people, the day;
+ * - a laptop: the line, «Момент» beside «Дальше», «Заявки» across, then the work beside the people
+ *   and the day;
+ * - narrow (the task's panel took the room): one column in that order.
+ * A card has one place: data never moves it to another zone. A block with nothing to say stays
+ * where it is as one line (`Folded`), so a card that comes pushes only what is under it in its own
+ * column — the band and the first rows of the columns never move. A card comes and goes by fading;
+ * its neighbours slide to their places (no height is animated). The first showing in a tab plays one
+ * wave over the zones; three minutes without a hand put what rings for ever to sleep.
  */
 export function DayColumn({
-  head,
-  quiet,
-  band,
-  work,
+  line,
+  moment,
   pult,
+  next,
+  work,
   people,
-  yours,
-  figures,
-  ether,
-  feed,
+  day,
 }: {
-  /** the moment (or the launch, or the queue's failure): the column's first card */
-  head: ReactNode;
-  quiet: readonly QuietItem[];
-  band: readonly { key: string; node: ReactNode }[];
-  /** the director's own lists: just sent, decisions, attention, overdue */
-  work: ReactNode;
-  pult: ReactNode;
-  people: ReactNode;
-  /** the day's own words and hours: messages, meetings and deadlines */
-  yours: ReactNode;
-  figures: ReactNode;
-  /** the director's word to everyone; a day without one — a capsule of the quiet strip (D-235) */
-  ether: ReactNode;
-  feed: ReactNode;
+  /** «Линия дня»: the page's first row */
+  line: ReactNode;
+  /** the moment (or the launch, or the queue's failure): the band's first cell */
+  moment: ReactNode;
+  /** «Заявки»; null — the screen has no keypad (a head's day): the people start from the band's line */
+  pult: ReactNode | null;
+  /** «Дальше»: the door, the meeting of the moment, the nearest hour */
+  next: ReactNode;
+  /** the director's own lists, the words to him, the company's day */
+  work: readonly DaySlot[];
+  /** the people and what was said to them all */
+  people: readonly DaySlot[];
+  /** the day by the clock and its figures: meetings and deadlines, the reports, the week */
+  day: readonly DaySlot[];
 }) {
   const arrive = useFirstArrival();
   const asleep = useDeepRest();
+  const hot = useHotLinks();
   return (
-    <div className="day-side" data-arrive={arrive ? "" : undefined} data-asleep={asleep ? "" : undefined} data-testid="today-day">
-      {head}
-      <QuietStrip items={quiet} />
-      <div className="day-now">
-        <AnimatePresence initial={false}>
-          {band.map((item) => (
-            <motion.div key={item.key} {...BAND} className="day-now-item">
-              {item.node}
+    <div ref={hot} className="day-side" data-pult={pult === null ? "none" : undefined} data-arrive={arrive ? "" : undefined} data-asleep={asleep ? "" : undefined} data-testid="today-day">
+      <Cell area="line" wave={0}>
+        {line}
+      </Cell>
+      <Cell area="moment" wave={1}>
+        {moment}
+      </Cell>
+      {pult === null ? null : (
+        <Cell area="pult" wave={2}>
+          {pult}
+        </Cell>
+      )}
+      <Cell area="next" wave={3}>
+        {next}
+      </Cell>
+      <Stack area="work" wave={4} slots={work} />
+      <Stack area="people" wave={pult === null ? 2 : 5} slots={people} />
+      <Stack area="day" wave={6} slots={day} />
+    </div>
+  );
+}
+
+/** A cell of the grid that holds one card: the card takes the cell's whole height. */
+function Cell({ area, wave, children }: { area: string; wave: number; children: ReactNode }) {
+  return (
+    <div className="day-cell" data-area={area} style={{ "--wave": wave } as CSSProperties}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A column of cards. The set of keys is what the layout depends on: a card that came or went moves
+ * the ones under it; a minute's tick or a change of the page's width measures nothing.
+ */
+function Stack({ area, wave, slots }: { area: string; wave: number; slots: readonly DaySlot[] }) {
+  const keys = slots.map((slot) => slot.key).join(" ");
+  return (
+    <div className="day-stack" data-area={area} style={{ "--wave": wave } as CSSProperties}>
+      <LayoutGroup id={`today-${area}`}>
+        <AnimatePresence initial={false} mode="popLayout">
+          {slots.map((slot, index) => (
+            <motion.div
+              key={slot.key}
+              layout="position"
+              layoutDependency={keys}
+              transition={MOVE}
+              initial={CARD_FROM}
+              animate={CARD_IN}
+              exit={CARD_OUT}
+              className="day-slot"
+              data-slot={slot.key}
+              style={{ "--slot": index } as CSSProperties}
+            >
+              {slot.node}
             </motion.div>
           ))}
         </AnimatePresence>
-      </div>
-      {/* one column in the screen's order; on a wide monitor the day's words, figures, air and feed
-          stand beside the work as a second column, so a row never runs the width of the monitor (D-214) */}
-      <div className="day-cols">
-        <div className="day-main">
-          <div className="day-slot" data-slot="work">
-            {work}
-          </div>
-          <div className="day-slot" data-slot="pult">
-            {pult}
-          </div>
-          <div className="day-slot" data-slot="people">
-            {people}
-          </div>
-        </div>
-        <div className="day-aside">
-          <div className="day-slot" data-slot="yours">
-            {yours}
-          </div>
-          <div className="day-slot" data-slot="figures">
-            {figures}
-          </div>
-          <div className="day-slot" data-slot="ether">
-            {/* the card comes with the day's first announcement and goes with the last: it unfolds, like «Сейчас» */}
-            <AnimatePresence initial={false}>
-              {ether ? (
-                <motion.div key="ether" {...BAND} className="day-now-item">
-                  {ether}
-                </motion.div>
-              ) : null}
-            </AnimatePresence>
-          </div>
-          <div className="day-slot" data-slot="feed">
-            {feed}
-          </div>
-        </div>
-      </div>
+      </LayoutGroup>
     </div>
   );
 }

@@ -1,8 +1,10 @@
-/* «Сегодня» → «Заявки» (D-196, components/desk/today/day/DayPult.tsx): what the keypad needs beyond app/desk/today.css. */
+/* «Сегодня» → «Заявки» (D-196, D-250; components/desk/today/day/DayPult.tsx): the secretary's keypad
+   as tiles as tall as the card, the field, the lines on their way. Keyframes live in today.css. */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
-  /* the round keys take their size from the card's width (today.css, .day-pad) */
+  /* the card fills its cell of the band and lays its parts out by its own width */
   .day-pult {
+    height: 100%;
     container-type: inline-size;
   }
   /* who is at the desk sits in the head: the name of the block keeps its width, the presence gives way */
@@ -44,12 +46,437 @@
     }
   }
 
-  /* «…ещё N — в «Заявках»» under the rows */
+  /* ---- the card's layout (D-250) ------------------------------------------------------------ */
+  /* Up to ~1000 px of card: the head, the keys taking all the height left, the field, the lines.
+     The keys stand in one row of equal tiles; when a tile of that row would be narrower than 88 px,
+     in two rows of equal tiles («Охрана» takes what is left of the last one). Every width is said in
+     the card's own units (cqi); the choice is a clamp used as a switch: `--key-wrap` = (88 px − a
+     tile of one row) × 9999 is far below zero when one row fits and far above when it does not.
+     `--keys` (the tiles), `--keys-half` (half of them, rounded up) and `--key-apart` (the wider gap
+     before «Охрана», 0 without it) come from the component. */
+  .day-pult-body {
+    --key-gap: 8px;
+    /* the largest a tile grows: past it a strip gives the room to the field */
+    --key-max: 128px;
+    /* the room the keys may take, and a tile of one row if they took all of it */
+    --key-room: 100cqi;
+    --key-fit: calc((var(--key-room) - (var(--keys) - 1) * var(--key-gap) - var(--key-apart)) / var(--keys));
+    --key-wrap: calc((88px - var(--key-fit)) * 9999);
+    /* the keypad's own width: all the room in the band */
+    --key-pad: var(--key-room);
+    /* a tile: of one row, or of two; a hair under, so the row never breaks on a rounding. In two
+       rows «Охрана» gives its wider gap out of its own width (it takes what is left of its row) */
+    --key-one: calc((var(--key-pad) - (var(--keys) - 1) * var(--key-gap) - var(--key-apart)) / var(--keys));
+    --key-two: calc((var(--key-pad) - (var(--keys-half) - 1) * var(--key-gap)) / var(--keys-half));
+    --key-w: calc(clamp(var(--key-one), var(--key-wrap), var(--key-two)) - 0.25px);
+    /* the tile's own height before the card stretches it: a square in one row, 96 px in two */
+    --key-h: min(var(--key-w), clamp(96px, calc(var(--key-wrap) * -1), var(--key-max)));
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 0 2px;
+  }
+  .day-pult-keys {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+  .day-pult-side {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* From ~1000 px (a full-width strip): the keys are squares of the strip's height on the left, the
+     field with its lines on the right — the field keeps at least 300 px, the keys take the rest up
+     to their largest size; a line's time takes less room there. */
+  @container (min-width: 968px) {
+    .day-pult-body:not([data-bare]) {
+      --key-room: calc(100cqi - 316px);
+      --key-pad: clamp(
+        min(var(--key-room), var(--keys-half) * var(--key-max) + (var(--keys-half) - 1) * var(--key-gap)),
+        calc(var(--key-wrap) * -1),
+        min(var(--key-room), var(--keys) * var(--key-max) + (var(--keys) - 1) * var(--key-gap) + var(--key-apart))
+      );
+      display: grid;
+      grid-template-columns: var(--key-pad) minmax(0, 1fr);
+      column-gap: 16px;
+    }
+    .day-pult-body:not([data-bare]) .day-pult-lines .day-row {
+      grid-template-columns: 44px minmax(0, 1fr) auto;
+    }
+  }
+
+  /* ---- the keypad --------------------------------------------------------------------------- */
+  /* equal tiles in a row (or two), stretched to the height the card gives them; everything moves
+     by transform and opacity, a calm keypad stands still */
+  .day-pad {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-content: stretch;
+    gap: var(--key-gap);
+  }
+  .day-key {
+    position: relative;
+    flex: 0 0 var(--key-w);
+    min-width: 0;
+    min-height: var(--key-h);
+    border-radius: 12px;
+    color: var(--ink);
+    text-align: center;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+
+    &:not([data-state]):not(.day-sos):hover .day-key-tile {
+      translate: 0 -3px;
+      background: color-mix(in srgb, var(--tone) 22%, var(--surface-2));
+      box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--tone) 50%, transparent),
+        0 12px 22px -12px rgb(0 0 0 / 0.65);
+    }
+    &:not([data-state]):not([data-holding]):not(:disabled):hover .day-key-icon > * {
+      animation: day-wiggle 420ms var(--day-snap) 1;
+    }
+    &:not(.day-sos):active .day-key-tile {
+      scale: 0.96;
+      translate: 0 0;
+      transition-duration: 80ms;
+    }
+    /* a state outweighs the hover: the tile under the hand still says what it is doing */
+    &[data-state="held"] .day-key-tile {
+      background: color-mix(in srgb, var(--pen) 16%, var(--surface-2));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pen) 45%, transparent);
+    }
+    &[data-state="sent"] .day-key-tile {
+      background: color-mix(in srgb, var(--ok-ink) 20%, var(--surface-2));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok-ink) 60%, transparent);
+      animation: day-pop-soft 380ms var(--day-pop) both;
+    }
+    &[data-state="sent"] .day-key-icon > * {
+      animation: day-pop 300ms var(--day-pop) both;
+    }
+    &[data-state="sent"] .day-key-word {
+      color: var(--ok-deep);
+    }
+    &[data-state="on"] .day-key-tile {
+      background: color-mix(in srgb, var(--violet) 24%, var(--surface-2));
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--violet) 70%, transparent);
+    }
+    &[data-state="on"] .day-key-note {
+      color: var(--violet);
+    }
+  }
+  /* the first showing in a tab: the tiles come up one after another, left to right */
+  .day-pad[data-arrive] > .day-key {
+    animation: day-key-in 560ms var(--day-pop) backwards;
+    animation-delay: calc(120ms + var(--i, 0) * 45ms);
+  }
+  /* the tile: the request's ink over the plate, its sign in the middle, its name at the bottom */
+  .day-key-tile {
+    --tone: var(--ok-ink);
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 6px 9px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tone) 12%, var(--surface-2));
+    /* its size comes from the key, never from what is inside: the sign is measured by its smaller side (cqmin) */
+    container-type: size;
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--tone) 28%, transparent),
+      var(--lift);
+    transition:
+      translate 320ms var(--day-pop),
+      scale 320ms var(--day-pop),
+      background-color 140ms linear,
+      box-shadow 140ms linear;
+  }
+  &[data-desk-theme="light"] .day-key:not([data-state]):not(.day-sos) .day-key-tile {
+    background: color-mix(in srgb, var(--tone) 9%, var(--sheet));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent),
+      0 1px 2px rgb(15 17 22 / 0.08);
+  }
+  &[data-desk-theme="light"] .day-key:not([data-state]):not(.day-sos):hover .day-key-tile {
+    background: color-mix(in srgb, var(--tone) 15%, var(--sheet));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--tone) 50%, transparent),
+      0 10px 18px -10px rgb(15 17 22 / 0.3);
+  }
+  /* the sign: some 38 % of the tile's smaller side (cqmin counts inside its padding), centred in
+     what the words leave */
+  .day-key-icon {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    color: var(--tone);
+
+    > svg {
+      width: 44cqmin;
+      height: 44cqmin;
+      max-height: 100%;
+    }
+    /* a request of the company's own keeps its emoji */
+    > span {
+      font-size: 38cqmin !important;
+    }
+  }
+  /* the words keep one height in every tile, so the signs of a row stand on one line */
+  .day-key-words {
+    display: flex;
+    width: 100%;
+    height: 46px;
+    flex-shrink: 0;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .day-key-word {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    transition: color 140ms linear;
+  }
+  .day-key-note {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* the five seconds of a press running out along the tile's border */
+  .day-key-window,
+  .day-sos-fuse {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+
+    > rect {
+      x: 1px;
+      y: 1px;
+      width: calc(100% - 2px);
+      height: calc(100% - 2px);
+      fill: none;
+      stroke-dasharray: 100;
+      stroke-linecap: round;
+    }
+  }
+  .day-key-window > rect {
+    stroke: var(--pen);
+    stroke-width: 2.5;
+    animation: day-ring-left var(--window, 5s) linear both;
+  }
+  /* the bones while the catalogue lands: tiles of the same shape */
+  .day-key-bone {
+    display: flex;
+    min-height: var(--key-h);
+    flex: 0 0 var(--key-w);
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+    padding-bottom: 14px;
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px var(--rule-soft);
+
+    > i {
+      display: block;
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: var(--surface-2);
+    }
+  }
+
+  /* «Охрана»: the last tile, set apart by a hairline, red through; a hold of two seconds runs the
+     fuse along its border, and while an alarm is up the tile stays lit and does not press */
+  .day-sos {
+    --sos: #e5392f;
+    /* a wider gap before it, the hairline in its middle; it takes what is left of its row */
+    flex: 1 0 calc(var(--key-w) - clamp(0px, var(--key-wrap), var(--key-apart)));
+    margin-left: var(--key-apart);
+
+    &::before {
+      position: absolute;
+      top: 14px;
+      bottom: 14px;
+      left: calc((var(--key-gap) + var(--key-apart)) / -2 - 0.5px);
+      width: 1px;
+      background: color-mix(in srgb, var(--ink-3) 45%, transparent);
+      content: "";
+    }
+    &:first-child {
+      margin-left: 0;
+    }
+    &:first-child::before {
+      display: none;
+    }
+    &:hover:not(:disabled) .day-sos-tile {
+      translate: 0 -3px;
+      box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--sos) 60%, black),
+        inset 0 1px 0 rgb(255 255 255 / 0.22),
+        0 14px 24px -12px rgb(0 0 0 / 0.7);
+    }
+    &[data-holding] .day-sos-tile,
+    &[data-holding]:hover .day-sos-tile {
+      translate: 0 0;
+      scale: 0.97;
+      transition-duration: 140ms;
+    }
+    &[data-holding] .day-sos-siren > svg {
+      animation: day-shake 300ms ease-in-out infinite;
+    }
+    &[data-holding] .day-sos-fuse > rect {
+      stroke-dashoffset: 0;
+      transition: stroke-dashoffset var(--hold, 2s) linear;
+    }
+    &[data-gone] {
+      cursor: default;
+      opacity: 1;
+    }
+    &[data-gone] .day-sos-tile {
+      animation: day-pop-soft 420ms var(--day-pop) both;
+    }
+    &[data-gone] .day-sos-fuse > rect {
+      stroke-dashoffset: 0;
+      transition: none;
+    }
+  }
+  &[data-desk-theme="light"] .day-sos {
+    --sos: #d2342a;
+  }
+  /* a flat red with a quiet shade from the top down; the siren and the words white */
+  .day-sos-tile {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--sos) 92%, white), color-mix(in srgb, var(--sos) 90%, black));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--sos) 70%, black),
+      inset 0 1px 0 rgb(255 255 255 / 0.18);
+    color: #fff;
+
+    .day-key-icon {
+      color: #fff;
+    }
+    .day-key-word {
+      color: #fff;
+      font-weight: 600;
+    }
+    .day-key-note {
+      color: rgb(255 255 255 / 0.8);
+    }
+  }
+  /* the fuse: burns in from the tile's corner, clockwise; it runs back when let go early */
+  .day-sos-fuse > rect {
+    stroke: rgb(255 255 255 / 0.92);
+    stroke-dashoffset: 100;
+    stroke-width: 3;
+    transition: stroke-dashoffset 200ms var(--ease-out);
+  }
+
+  /* «Своими словами»: the send sits in the field and wakes when there are words */
+  .day-ask {
+    display: flex;
+    height: 36px;
+    flex-shrink: 0;
+    align-items: center;
+    padding: 0 5px 0 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    box-shadow: 0 0 0 1px var(--rule);
+    transition: box-shadow 140ms linear;
+
+    &:focus-within {
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--pen) 60%, transparent),
+        0 0 0 3px color-mix(in srgb, var(--pen) 14%, transparent);
+    }
+  }
+  .day-ask-input {
+    min-width: 0;
+    flex: 1;
+    background: none;
+    color: var(--ink);
+    font-size: 13px;
+    outline: none;
+
+    &::placeholder {
+      color: var(--ink-3);
+    }
+  }
+  .day-ask-send {
+    display: inline-flex;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    color: var(--ink-3);
+    transition:
+      scale 200ms var(--day-pop),
+      background-color 140ms linear,
+      color 140ms linear;
+
+    &:disabled {
+      scale: 0.82;
+      opacity: 0.55;
+    }
+  }
+  .day-ask[data-ready] .day-ask-send {
+    background: var(--btn-main);
+    color: var(--btn-main-ink);
+    box-shadow: var(--btn-main-edge);
+  }
+
+  /* ---- the lines on their way ---------------------------------------------------------------- */
+  /* a line that leaves is lifted out of the flow at once (popLayout): the list is its frame */
+  .day-pult-lines {
+    position: relative;
+  }
+  /* a request on its way: the scene's plate, the words that change in place, the way to the promised time */
+  .day-errand-icon {
+    display: inline-flex;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--rule-soft);
+    color: var(--ink-2);
+  }
+  .day-eta {
+    --tone: var(--ok-ink);
+    margin-top: 5px;
+  }
+  .day-eta > i {
+    animation: none;
+    transition: transform 900ms linear;
+  }
+  /* «…ещё N — в «Заявках»» under the lines */
   .day-pult-more {
     display: flex;
     height: 28px;
     align-items: center;
-    align-self: flex-start;
     border-radius: 6px;
     color: var(--ink-3);
     font-size: 12px;

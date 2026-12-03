@@ -1,9 +1,11 @@
 /**
- * «Лента дня» of the desk's «Сегодня» (D-235): the company's day read out of the wall's events
- * (`tv_events`). Pure: a task is one move of the day, however many steps it took; the day's line
- * stands its events in columns of a quarter of an hour; the total counts each kind.
+ * «Лента дня» and «Линия дня» of the desk's «Сегодня» (D-235, D-250): the company's day read out of
+ * the wall's events (`tv_events`), and the director's own day beside it. Pure: a task is one move of
+ * the day, however many steps it took; the day's line stands its events in columns of a quarter of
+ * an hour and the director's meetings and deadlines under its axis; the total counts each kind.
  */
 import { AQTOBE_OFFSET_MS, aqtobeDay } from "@/lib/ai/time";
+import { endMs } from "@/lib/calendar/agenda";
 import { lineOf, type TvEvent, type TvKind, type TvLine } from "@/lib/tv/feed";
 
 /** The steps of a task the wall tells, in the order a task takes them. */
@@ -116,4 +118,85 @@ export function pulseColumns(lines: readonly DayLine[]): PulseColumn[] {
     else bySlot.set(slot, [line]);
   }
   return [...bySlot.entries()].sort((a, b) => a[0] - b[0]).map(([slot, list]) => ({ slot, lines: list }));
+}
+
+/** The line's caption: how much of the working day has gone, or that it has not begun or is over. */
+export function dayPassedWords(now: Date): string {
+  const minute = minuteOf(now);
+  if (minute < DAY_FROM) return "день ещё не начался";
+  if (minute >= DAY_TO) return "рабочий день закончен";
+  return `прошло ${Math.round(shareOf(minute) * 100)} % рабочего дня`;
+}
+
+/** Whether now stands inside the working day, where the line draws its stroke. */
+export function inWorkingDay(now: Date): boolean {
+  const minute = minuteOf(now);
+  return minute >= DAY_FROM && minute < DAY_TO;
+}
+
+/**
+ * A meeting under the line's axis: where it runs on 08–19 (0…1), the lane it takes so two meetings
+ * at one time never lie over each other, and how it stands to now.
+ */
+export type LineMeeting = { id: string; from: number; to: number; lane: 0 | 1; state: "over" | "on" | "ahead" };
+
+/** The narrowest stretch a meeting counts as when lanes are dealt: about four minutes of the line. */
+const MIN_SPAN = 0.006;
+
+/**
+ * Today's meetings on the line, the earliest first. A meeting without an end lasts an hour (`endMs`,
+ * D-180); one that ends past midnight runs to the line's end, one that began before today and is
+ * still on today starts from the line's beginning. A meeting that shares a stretch with
+ * the one before takes the second lane; a third at once lies over the lane that frees first.
+ */
+export function lineMeetings(events: readonly { id: string; starts_at: string; ends_at?: string | null }[], now: Date): LineMeeting[] {
+  const day = aqtobeDay(now);
+  const ends = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  return events
+    .filter((event) => aqtobeDay(new Date(event.starts_at)) <= day && aqtobeDay(new Date(endMs(event))) >= day)
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+    .map((event) => {
+      const start = new Date(event.starts_at);
+      const end = new Date(endMs(event));
+      const from = aqtobeDay(start) < day ? 0 : shareOf(minuteOf(start));
+      const to = aqtobeDay(end) > day ? 1 : Math.max(from, shareOf(minuteOf(end)));
+      const free = ends.findIndex((laneEnd) => from >= laneEnd);
+      const lane = (free >= 0 ? free : (ends[0] ?? 0) <= (ends[1] ?? 0) ? 0 : 1) as 0 | 1;
+      ends[lane] = Math.max(to, from + MIN_SPAN);
+      const state = end.getTime() < now.getTime() ? "over" : start.getTime() <= now.getTime() ? "on" : "ahead";
+      return { id: event.id, from, to, lane, state };
+    });
+}
+
+/**
+ * Marks that must each stay a mark of its own (the deadlines under the axis): their ideal places in
+ * pixels, pushed apart to at least `gap` from each other. Marks that crowd together spread evenly
+ * around where they meant to stand; a crowd at an end is kept inside 0…`width`. The places come back
+ * in the order they were given.
+ */
+export function spreadMarks(at: readonly number[], width: number, gap: number): number[] {
+  type Crowd = { sum: number; items: number[] };
+  const startOf = (crowd: Crowd) => {
+    const span = (crowd.items.length - 1) * gap;
+    return Math.max(0, Math.min(Math.max(0, width - span), crowd.sum / crowd.items.length - span / 2));
+  };
+  const crowds: Crowd[] = [];
+  for (const index of at.map((_, i) => i).sort((a, b) => (at[a] ?? 0) - (at[b] ?? 0))) {
+    crowds.push({ sum: at[index] ?? 0, items: [index] });
+    // a crowd that reaches into the one before it joins it, and the two stand as one
+    while (crowds.length > 1) {
+      const last = crowds[crowds.length - 1]!;
+      const before = crowds[crowds.length - 2]!;
+      if (startOf(before) + before.items.length * gap <= startOf(last)) break;
+      crowds.splice(-2, 2, { sum: before.sum + last.sum, items: [...before.items, ...last.items] });
+    }
+  }
+  const placed = new Array<number>(at.length).fill(0);
+  for (const crowd of crowds) {
+    const start = startOf(crowd);
+    crowd.items.forEach((index, k) => {
+      placed[index] = start + k * gap;
+    });
+  }
+  return placed;
 }

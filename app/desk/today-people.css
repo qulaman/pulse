@@ -11,6 +11,12 @@
    ========================================================================================== */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
+  /* the first showing in a tab: the circles come one after another along each row */
+  .day-side[data-arrive] .desk-crew-tile {
+    animation: day-face-in 320ms var(--ease-spring) backwards;
+    animation-delay: calc(280ms + var(--i, 0) * 16ms);
+  }
+
   .day-crew {
     display: flex;
     min-width: 0;
