@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowUp } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -7,9 +8,12 @@ import { DeskConfirm } from "@/components/desk/DeskConfirm";
 import { InPanel } from "@/components/desk/ui/DeskPanel";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
+import { Tooltip } from "@/components/desk/ui/Tooltip";
+import { useLineBreakSend } from "@/components/desk/ui/useLineBreakSend";
 import { cancelDeskVoice } from "@/components/desk/voice/control";
 import { MicButton, RecordingHint } from "@/components/desk/voice/MicButton";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
+import { isSendEnter } from "@/lib/desk/enter";
 import { formatWhen } from "@/lib/desk/when";
 import { COMMAND_FIELD_ID } from "@/lib/desk/keys";
 import { commandHint, DEPARTMENTS_SECTION, matchCommands, matchSections, matchTasks, taskLookup } from "@/lib/desk/palette";
@@ -99,6 +103,13 @@ function rowKey(row: Row): string {
  * the order for the pinned person or for whoever the words name — the phone's pipeline, the same
  * parse. The panel on the right opens the moment a phrase starts — «Слушаю…», «Разбираю…» with
  * the words — and the parsed order replaces it there.
+ *
+ * A tablet sends without a physical Enter: «Отправить» stands beside the microphone while there
+ * are words (it does what Enter does), the on-screen keyboard's action key
+ * is «send» (`enterKeyHint`) — without it Chrome on Android makes that key «Next» when another
+ * field follows on the screen and moves the caret there — and its Enter counts while the
+ * keyboard's predicted word is still open (`isSendEnter`); a keyboard that types its Enter as a
+ * line break sends too (`useLineBreakSend`).
  */
 export function CommandLine() {
   const router = useRouter();
@@ -267,9 +278,11 @@ export function CommandLine() {
     else if (IN_FLIGHT.has(now.stage)) setHiddenFor(now.clientRequestId);
     else reset();
   };
+  // the words go now — never while the microphone listens (its own «Готово» takes the recording),
+  // never while a phrase is on its way; the field empties first, so a second call finds nothing
   const submit = () => {
     const text = value.trim();
-    if (!text || working) return;
+    if (!text || working || recording) return;
     const person = pin;
     setValue("");
     setPin(null);
@@ -278,6 +291,14 @@ export function CommandLine() {
     // the address still goes in front, so the words read as an order to that person
     void submitText(person ? `${person.address}${text}` : text, person ? { id: person.id, name: person.name } : undefined);
   };
+  // what Enter does: the picked row opens, otherwise the words go
+  const enter = (alt: boolean) => {
+    if (picked) act(picked, alt);
+    else submit();
+  };
+  useLineBreakSend(field, () => enter(false));
+  // «Отправить» stands in the line while there are words to send
+  const sendable = Boolean(value.trim()) && !working && !recording;
 
   return (
     <div className="relative min-w-0 flex-1">
@@ -310,7 +331,6 @@ export function CommandLine() {
             setChosen(-1);
           }}
           onKeyDown={(event) => {
-            const composing = event.nativeEvent.isComposing;
             if (!open && event.code === "ArrowDown" && rows.length > 0) {
               // the list hidden by Esc comes back with its first row picked
               event.preventDefault();
@@ -331,10 +351,9 @@ export function CommandLine() {
               if (row.kind === "pin") pinPerson(row.person);
               return;
             }
-            if (event.key === "Enter" && !composing) {
+            if (isSendEnter(event.nativeEvent)) {
               event.preventDefault();
-              if (picked) act(picked, event.shiftKey);
-              else submit();
+              enter(event.shiftKey);
               return;
             }
             if (open && event.key === "Escape") {
@@ -354,9 +373,10 @@ export function CommandLine() {
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls={open ? LIST_ID : undefined}
-          aria-activedescendant={picked ? `${LIST_ID}-${chosen}` : undefined}
+          aria-activedescendant={picked ? `${LIST_ID}-${current}` : undefined}
           autoComplete="off"
           spellCheck={false}
+          enterKeyHint="send"
           data-testid="command-line"
           className="min-w-0 flex-1 bg-transparent text-[14px] leading-5 outline-none placeholder:text-text/45"
           style={{ caretColor: "var(--accent)" }}
@@ -367,6 +387,23 @@ export function CommandLine() {
           <span className="shrink-0 text-[12px] font-medium leading-4 text-accent" data-testid="command-stage">
             {STAGE_LINE[stage]}
           </span>
+        ) : sendable ? (
+          <Tooltip label="Отправить поручение" keys={["Enter"]} side="bottom">
+            <button
+              type="button"
+              // the caret stays in the line: a press must not take the focus (and a tablet's keyboard) first
+              onMouseDown={(event) => event.preventDefault()}
+              // what Enter does: a move picked by its words («удалить Ерлана») opens, anything else is sent
+              onClick={() => enter(false)}
+              aria-label="Отправить поручение"
+              data-testid="command-send"
+              // 32 px drawn inside the 36 px line; the strip above and below makes a finger's 40
+              className="desk-move desk-focus relative flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-[13px] font-medium leading-4 after:absolute after:inset-x-0 after:-inset-y-1"
+            >
+              Отправить
+              <ArrowUp aria-hidden size={14} />
+            </button>
+          </Tooltip>
         ) : (
           <span className="hidden shrink-0 items-center gap-1 lg:flex" aria-hidden>
             <Kbd>Ctrl</Kbd>

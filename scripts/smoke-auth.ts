@@ -30,8 +30,9 @@ async function main() {
   const tvRoster = await tv.supabase.from("profiles").select("id");
   record("tv: profiles = 1 строка (своя)", !tvRoster.error && tvRoster.data?.length === 1, tvRoster.error?.message ?? `rows=${tvRoster.data?.length}`);
 
-  await director.supabase.auth.signOut();
-  await tv.supabase.auth.signOut();
+  // only the script's own sessions: the default "global" would sign the real accounts out everywhere
+  await director.supabase.auth.signOut({ scope: "local" });
+  await tv.supabase.auth.signOut({ scope: "local" });
 }
 
 main()

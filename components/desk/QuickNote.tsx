@@ -15,6 +15,7 @@ import { useDeskVoiceClaim } from "@/components/desk/voice/claim";
 import { DictationMic, toastReceipt, useDeskDictationKeys } from "@/components/desk/voice/DictationMic";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
+import { isSendEnter } from "@/lib/desk/enter";
 import { COMMAND_FIELD_ID } from "@/lib/desk/keys";
 import { useDictation, type Receipt } from "@/lib/notes/dictation";
 import { remindPresets } from "@/lib/notes/list";
@@ -280,7 +281,8 @@ export function QuickNote({ me }: { me: { userId: string; companyId: string } })
         rows={2}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
-          if ((event.key === "Enter" || event.code === "NumpadEnter") && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) {
+          // an on-screen keyboard's Enter counts while its predicted word is still open (`isSendEnter`)
+          if (isSendEnter(event.nativeEvent) && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
             event.preventDefault();
             save();
           }

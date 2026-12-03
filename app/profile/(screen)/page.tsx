@@ -23,7 +23,9 @@ import { BUILD, versionLabel } from "@/lib/version";
 async function signOut() {
   "use server";
   const supabase = await createServerSupabase();
-  await supabase.auth.signOut();
+  // this device only: supabase-js defaults to "global", which would end every session of the
+  // account; «Выйти со всех устройств» is its own action (`revoke_sessions`)
+  await supabase.auth.signOut({ scope: "local" });
   redirect("/login");
 }
 

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { DictationMic } from "@/components/desk/voice/DictationMic";
+import { isSendEnter } from "@/lib/desk/enter";
 import type { Dictation } from "@/lib/notes/dictation";
 
 
@@ -108,7 +109,8 @@ export function Capture({
         value={text}
         onChange={(event) => change(event.target.value)}
         onKeyDown={(event) => {
-          if ((event.key === "Enter" || event.code === "NumpadEnter") && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.nativeEvent.isComposing) {
+          // an on-screen keyboard's Enter counts while its predicted word is still open (`isSendEnter`)
+          if (isSendEnter(event.nativeEvent) && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
             event.preventDefault();
             save();
           }

@@ -10,8 +10,9 @@
  * where their work lives («Задачи человека», «Отчёты человека», «Начислить очки…»), today's
  * availability, the login, and the move that ends something, last and red.
  */
-import { canChangeAccess, canEditPerson, canHeadEdit, canResetLogin, type Who } from "@/lib/people/access";
+import { canChangeAccess, canEditPerson, canHeadEdit, canIssueCode, type Who } from "@/lib/people/access";
 import { isTeamMember } from "@/lib/people/team";
+import { canManageTeam } from "@/lib/routes";
 import type { Database } from "@/lib/supabase/types";
 
 type Profile = Database["public"]["Tables"]["profiles"]["Row"];
@@ -91,7 +92,8 @@ export function personMoves(person: MovePerson, ctx: MoveContext): PersonMoveSet
       : [{ key: "back", label: "На работе с сегодня" }];
 
   const login: Move[] = [];
-  if (person.is_active && canResetLogin(viewer, person)) login.push({ key: "login", label: "Выдать код входа…" });
+  // the code by its own rule — another director's too; one's own other device is the profile's, not a card's
+  if (person.is_active && canManageTeam(viewer.role) && canIssueCode(viewer, person)) login.push({ key: "login", label: "Выдать код входа…" });
   if (!person.is_active && director && access && (ctx.held ?? 0) > 0) login.push({ key: "pass", label: "Передать задачи…" });
 
   const end: Move[] = access

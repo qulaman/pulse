@@ -131,7 +131,8 @@ async function main() {
   record("director: revoke_task (уборка)", !revoked.error, revoked.error?.message ?? "ok");
 
   for (const channel of channels) await channel.unsubscribe();
-  await Promise.all([director, marat, erlan].map((s) => s.supabase.auth.signOut()));
+  // only the script's own sessions: the default "global" would sign the real accounts out everywhere
+  await Promise.all([director, marat, erlan].map((s) => s.supabase.auth.signOut({ scope: "local" })));
 }
 
 main()

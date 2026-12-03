@@ -8,7 +8,7 @@ import { PersonPushCard } from "@/components/people/PersonPushCard";
 import { PersonForm, draftOf, patchOf } from "@/components/people/PersonForm";
 import { PageHead } from "@/components/ui/PageHead";
 import { EditPersonSkeleton } from "@/components/ui/PageSkeletons";
-import { assignableRoles, canChangeAccess, canEditPerson, canResetLogin } from "@/lib/people/access";
+import { assignableRoles, canChangeAccess, canEditPerson, canIssueCode, canResetLogin } from "@/lib/people/access";
 import { ROLE_LABEL, usePeople, usePerson, useUpdatePerson } from "@/lib/people/queries";
 import { useMe } from "@/lib/tasks/queries";
 
@@ -72,7 +72,8 @@ export default function EditPersonPage({ searchParams }: { searchParams: Promise
               roster={(people.data ?? []).filter((m) => m.id !== id && m.is_active && m.role !== "tv")}
               pending={update.isPending}
               onSubmit={(draft) => update.mutateAsync({ id, patch: patchOf(draft, canChangeAccess(editor, p)) })}
-              footer={canResetLogin(editor, p) ? <LoginCard person={p} /> : null}
+              // the code by its own rule (another director's too); the rest of the login by `canResetLogin`
+              footer={canIssueCode(editor, p) ? <LoginCard person={p} manage={canResetLogin(editor, p)} /> : null}
             />
           </div>
           {/* does their phone hear the work (D-114): the truth and «Прислать проверку», no switches */}

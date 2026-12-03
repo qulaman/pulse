@@ -201,10 +201,11 @@ async function main() {
     `status=${asEmployee.status}`,
   );
 
+  // only the script's own sessions: the default "global" would sign the real accounts out everywhere
   await Promise.all([
-    director.supabase.auth.signOut(),
-    marat.supabase.auth.signOut(),
-    erlan.supabase.auth.signOut(),
+    director.supabase.auth.signOut({ scope: "local" }),
+    marat.supabase.auth.signOut({ scope: "local" }),
+    erlan.supabase.auth.signOut({ scope: "local" }),
   ]);
 }
 

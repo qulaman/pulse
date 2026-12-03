@@ -9,6 +9,7 @@ import { useVoiceClaim, voiceClaimed } from "@/components/desk/voice/claim";
 import { keysTaken } from "@/components/desk/ui/layers";
 import { cancelDeskVoice, finishDeskVoice, startDeskVoice, type VoicePin } from "@/components/desk/voice/control";
 import { toast } from "@/components/ui/Toast";
+import { isSendEnter } from "@/lib/desk/enter";
 import { isTypingTarget } from "@/lib/desk/keys";
 import { CAN_START, IN_FLIGHT, isVoiceKey, VOICE_KEY } from "@/lib/desk/voice";
 import { subscribeIngestLevel, useIngestStore, type IngestStage } from "@/lib/store/ingest";
@@ -133,7 +134,8 @@ function useVoiceKeys(pin: VoicePin | null) {
   useEffect(() => {
     const onCapture = (event: KeyboardEvent) => {
       if (useIngestStore.getState().stage !== "recording") return;
-      const enter = (event.code === "Enter" || event.code === "NumpadEnter") && !event.isComposing;
+      // an on-screen keyboard's Enter has no `code` (`isSendEnter`)
+      const enter = isSendEnter(event);
       const again = isVoiceKey(event) && !isTypingTarget(event.target);
       if (event.key === "Escape") {
         event.preventDefault();

@@ -239,11 +239,13 @@ function FreshCredentials({ person, email, password, onDone }: { person: Person;
  * «Вход» on the person's desk card (D-104, D-135; wave 3): the one-time code with its QR, the
  * email the person signs in with and when they last did, a new password, «Выйти со всех
  * устройств» — a lost phone. The same hooks and words as the phone's `LoginCard`, in rows and
- * dialogs of the desk. `manage` — where `canResetLogin` allows; without it only the login just
- * created is handed over (a new director's, as the phone does). `focus` — opened by «Выдать код
- * входа…» from the team's menu: in sight, the button under the caret, nothing issued.
+ * dialogs of the desk. `code` — where `canIssueCode` allows: the code panel; `manage` — where
+ * `canResetLogin` allows too: the email, the password, the sessions, and only then the login is
+ * asked about (another director's card has the code alone). Without either only the login just
+ * created is handed over, as the phone does. `focus` — opened by «Выдать код входа…» from the
+ * team's menu: in sight, the button under the caret, nothing issued.
  */
-export function LoginBlock({ person, handed, manage, focus = false }: { person: Person; handed: Handed | null; manage: boolean; focus?: boolean }) {
+export function LoginBlock({ person, handed, code, manage, focus = false }: { person: Person; handed: Handed | null; code: boolean; manage: boolean; focus?: boolean }) {
   const login = usePersonLogin(person.id, manage);
   const reset = useResetPassword();
   const changeEmail = useChangeLoginEmail();
@@ -305,13 +307,13 @@ export function LoginBlock({ person, handed, manage, focus = false }: { person: 
     );
   };
 
-  if (!manage && !fresh) return null;
+  if (!code && !manage && !fresh) return null;
 
   return (
     <CardSection id="person-login" title="Вход" testId="desk-login">
       <section ref={box} className="login-box scroll-mt-24" data-testid="desk-login-code" data-focus={focus ? "" : undefined}>
         {freshCredentials ? <FreshCredentials person={person} email={freshCredentials.email} password={freshCredentials.password} onDone={() => setFresh(null)} /> : null}
-        {manage || !freshCredentials ? (
+        {code || manage || !freshCredentials ? (
           <CodePanel
             key={codeKey}
             person={person}

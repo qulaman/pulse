@@ -20,7 +20,10 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     start_url: "/",
     display: "standalone",
-    orientation: "portrait",
+    // no `orientation`: an installed copy turns with the device as its auto-rotate switch says
+    // (Chrome on Android reads the absence as the user's own setting; iOS ignores the member).
+    // A lock here would hold a tablet — and the desk on it — upright; a page cannot lift it, since
+    // Chrome on Android lets `screen.orientation.lock()` work only in fullscreen
     background_color: "#0B0F14",
     theme_color: "#0B0F14",
     icons: [

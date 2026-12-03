@@ -84,7 +84,8 @@ export function canHeadEdit(editor: Who, target: Who & { is_active?: boolean }, 
  * them (live pass 2026-12-01: a head's cards asked on every mount and got 403): the login itself
  * (`/api/people/[id]/login`) — the director and the secretary; the last code
  * (`/api/people/[id]/login-code`) — they, and anybody about themselves (a code for one's own
- * other device). Who of them may then change it is `canResetLogin`, the route's own rule.
+ * other device). Who of them may then act is the route's own rule: `canResetLogin` for the login,
+ * `canIssueCode` for the code.
  */
 export function mayAskLogin(viewer: { userId: string; role: string } | null | undefined, targetId: string, what: "login" | "code"): boolean {
   if (!viewer) return false;
@@ -98,6 +99,20 @@ export function mayAskLogin(viewer: { userId: string; role: string } | null | un
  */
 export function canResetLogin(editor: Who, target: Who): boolean {
   if (editor.role === "director") return target.role !== "director" || target.id === editor.id;
+  if (editor.role === "secretary") return target.role !== "director";
+  return false;
+}
+
+/**
+ * A one-time sign-in code (D-135): anybody to themselves («Войти на другом устройстве»); the
+ * director to any person, another director too: his card offers the code alone (the password, the
+ * email and the sessions stay `canResetLogin`'s), though a code is a whole way in — directors trust
+ * each other with it, and the card says who issued the last one; the secretary to anyone but a director, so nobody walks
+ * into a director's account by her hand. The route checks the company apart.
+ */
+export function canIssueCode(editor: Who, target: Who): boolean {
+  if (editor.id === target.id) return true;
+  if (editor.role === "director") return true;
   if (editor.role === "secretary") return target.role !== "director";
   return false;
 }

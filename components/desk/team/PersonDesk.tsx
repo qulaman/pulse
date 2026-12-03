@@ -28,7 +28,7 @@ import { todayYmd } from "@/lib/datetime/calendar";
 import { pointsTone } from "@/lib/desk/format";
 import { DESK_STATUS_LABEL } from "@/lib/desk/tasks";
 import { useCompanySettings } from "@/lib/dictionary-queries";
-import { assignableRoles, canChangeAccess, canEditPerson, canHeadEdit, canResetLogin, type Who } from "@/lib/people/access";
+import { assignableRoles, canChangeAccess, canEditPerson, canHeadEdit, canIssueCode, canResetLogin, type Who } from "@/lib/people/access";
 import { usePhones, useSavePhone, useSavePhoto, useSetWorking, useStanding } from "@/lib/people/card-queries";
 import { alarmLoad, useOwnRule, useTeamLoads } from "@/lib/people/loads";
 import { bossOf, branchOf, departmentOf, departmentPath, hasDepartment, headedBy, looseManager, type Department } from "@/lib/people/org";
@@ -46,6 +46,7 @@ import {
 } from "@/lib/people/queries";
 import { useTeamBalances } from "@/lib/points/queries";
 import { usePushHealth } from "@/lib/push/health-query";
+import { canManageTeam } from "@/lib/routes";
 import { useComposeStore } from "@/lib/store/compose";
 import { useMe, useMyTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { personFeedHref } from "@/lib/desk/reports-address";
@@ -562,7 +563,8 @@ function PersonBone() {
  * facts, which «Изменить» turns into fields in place (`?edit=1` opens it at once; Ctrl+S saves,
  * Esc cancels), the tasks and the last messages. On the right the login: the code with a large QR, the email, the password,
  * «Выйти со всех устройств» (`?login=1` — opened from the team's menu, the code's button under
- * the caret), and the pushes. The secretary gets what her phone editor gives her (D-104).
+ * the caret), and the pushes; another director's card has the code alone. The secretary gets what
+ * her phone editor gives her (D-104).
  * «⋯» holds the move that ends something — «Удалить…» (Delete), one word for everybody: the dialog
  * says whether the card is erased or the person leaves the team with their history (D-160); for a
  * person who left the head says «Вернуть в команду», «⋯» — «Удалить насовсем…». A person who left
@@ -713,6 +715,9 @@ export function PersonDesk({ id }: { id: string }) {
   const access = canChangeAccess(editor, p);
   const roster = people.data ?? [];
   const manageLogin = canResetLogin(editor, p);
+  // the code is the card's for the director and the secretary (another director's too, by its own
+  // rule); one's own other device is the profile's, so a head's own card has none
+  const issueCode = canManageTeam(editor.role) && canIssueCode(editor, p);
   const revive = () =>
     setWorking.mutate(
       { id: p.id, working: true },
@@ -845,8 +850,10 @@ export function PersonDesk({ id }: { id: string }) {
           </div>
 
           <div className="person-side flex min-w-0 flex-col gap-7">
-            {/* a login just created is handed over even where it cannot be managed later (a new director); who left has none */}
-            {p.is_active && (manageLogin || handed) ? <LoginBlock person={p} handed={handed} manage={manageLogin} focus={focusLogin} /> : null}
+            {/* a login just created is handed over even where it cannot be managed later; who left has none */}
+            {p.is_active && (issueCode || manageLogin || handed) ? (
+              <LoginBlock person={p} handed={handed} code={issueCode} manage={manageLogin} focus={focusLogin} />
+            ) : null}
             {p.is_active && manageLogin ? <NextWithoutLogin personId={p.id} /> : null}
             {/* «Прислать проверку» is the director's and the secretary's (D-229) */}
             {mayEdit && works && !isHead ? <PushBlock userId={p.id} /> : null}

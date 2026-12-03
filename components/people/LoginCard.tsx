@@ -25,11 +25,12 @@ const FIELD =
  * пароль» — a ready password in one tap, handed over by copy or share. A person added without
  * an email carries a service address in Auth: it shows as «нет», and a password waits for a
  * real email (lib/people/email.ts). Last, «Выйти со всех устройств» — a lost phone: every
- * session goes at once, with the push devices. Shown only where `canResetLogin` allows; the
- * routes check the same rule.
+ * session goes at once, with the push devices. Shown where `canIssueCode` allows; `manage` — where
+ * `canResetLogin` allows too: without it (another director's card) only «Код входа», and the
+ * login is not asked about. The routes check the same rules.
  */
-export function LoginCard({ person }: { person: Person }) {
-  const login = usePersonLogin(person.id, true);
+export function LoginCard({ person, manage }: { person: Person; manage: boolean }) {
+  const login = usePersonLogin(person.id, manage);
   const reset = useResetPassword();
   const changeEmail = useChangeLoginEmail();
   const revoke = useRevokeSessions();
@@ -96,33 +97,37 @@ export function LoginCard({ person }: { person: Person }) {
             setSheet("code");
           }}
         />
-        <Row
-          icon={<MailIcon />}
-          title="Почта"
-          value={login.isLoading ? "…" : login.isError ? "не прочиталась" : (shownEmail ?? "нет")}
-          onClick={login.data ? openEmail : undefined}
-        />
-        <Row
-          icon={<ClockIcon />}
-          title="Последний вход"
-          tone="muted"
-          value={login.isLoading ? "…" : last ? humanAqtobe(new Date(last)) : login.data ? "ни разу" : "—"}
-          valueColor={login.data && !last ? "var(--warn)" : undefined}
-        />
-        {login.data && !shownEmail ? (
-          <Row icon={<KeyIcon />} title="Пароль" value="нужна почта" onClick={openEmail} />
-        ) : (
-          <Row icon={<KeyIcon />} title="Сбросить пароль" value="новый" onClick={openPassword} />
-        )}
-        <Row
-          icon={<ExitIcon />}
-          title="Выйти со всех устройств"
-          tone="danger"
-          onClick={() => {
-            setError(null);
-            setSheet("signout");
-          }}
-        />
+        {manage ? (
+          <>
+            <Row
+              icon={<MailIcon />}
+              title="Почта"
+              value={login.isLoading ? "…" : login.isError ? "не прочиталась" : (shownEmail ?? "нет")}
+              onClick={login.data ? openEmail : undefined}
+            />
+            <Row
+              icon={<ClockIcon />}
+              title="Последний вход"
+              tone="muted"
+              value={login.isLoading ? "…" : last ? humanAqtobe(new Date(last)) : login.data ? "ни разу" : "—"}
+              valueColor={login.data && !last ? "var(--warn)" : undefined}
+            />
+            {login.data && !shownEmail ? (
+              <Row icon={<KeyIcon />} title="Пароль" value="нужна почта" onClick={openEmail} />
+            ) : (
+              <Row icon={<KeyIcon />} title="Сбросить пароль" value="новый" onClick={openPassword} />
+            )}
+            <Row
+              icon={<ExitIcon />}
+              title="Выйти со всех устройств"
+              tone="danger"
+              onClick={() => {
+                setError(null);
+                setSheet("signout");
+              }}
+            />
+          </>
+        ) : null}
       </RowGroup>
       {login.data && !last ? (
         <p className="mt-2 px-1 text-[13px] leading-4 text-muted">

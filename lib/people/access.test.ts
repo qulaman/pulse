@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assignableRoles, canChangeAccess, canDeletePerson, canEditPerson, canHeadEdit, canResetLogin, headEditable, managerByStructure, mayAskLogin } from "./access";
+import { assignableRoles, canChangeAccess, canDeletePerson, canEditPerson, canHeadEdit, canIssueCode, canResetLogin, headEditable, managerByStructure, mayAskLogin } from "./access";
 
 const director = { id: "d1", role: "director" as const };
 const director2 = { id: "d2", role: "director" as const };
@@ -102,6 +102,34 @@ describe("canResetLogin", () => {
 
   it("nobody else resets anything", () => {
     expect(canResetLogin(marat, marat)).toBe(false);
+  });
+});
+
+describe("canIssueCode", () => {
+  const head = { id: "m1", role: "manager" as const };
+
+  it("the director hands a code to anybody, another director too — the code only, not his login", () => {
+    expect(canIssueCode(director, marat)).toBe(true);
+    expect(canIssueCode(director, kiosk)).toBe(true);
+    expect(canIssueCode(director, director)).toBe(true);
+    expect(canIssueCode(director, director2)).toBe(true);
+    expect(canResetLogin(director, director2)).toBe(false);
+  });
+
+  it("the secretary — anyone but a director", () => {
+    expect(canIssueCode(secretary, marat)).toBe(true);
+    expect(canIssueCode(secretary, secretary)).toBe(true);
+    expect(canIssueCode(secretary, kiosk)).toBe(true);
+    expect(canIssueCode(secretary, director)).toBe(false);
+  });
+
+  it("anybody to themselves, nobody else to anyone", () => {
+    expect(canIssueCode(marat, marat)).toBe(true);
+    expect(canIssueCode(head, head)).toBe(true);
+    expect(canIssueCode(marat, secretary)).toBe(false);
+    expect(canIssueCode(marat, director)).toBe(false);
+    expect(canIssueCode(head, marat)).toBe(false);
+    expect(canIssueCode(head, director)).toBe(false);
   });
 });
 

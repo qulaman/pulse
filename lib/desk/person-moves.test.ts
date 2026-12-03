@@ -58,10 +58,16 @@ describe("personMoves — one set, one order on every desk card", () => {
     });
   });
 
-  it("another director's card: no task to give, no game, no availability", () => {
+  it("another director's card: no task to give, no game, no availability; his code — from a director only", () => {
     const other = { id: "d2", role: "director" as const, is_active: true, availability: "active" as const };
-    expect(keys(personMoves(other, at("card")))).toEqual({ main: ["edit", "card"], more: ["tasks", "|", "remove"] });
+    expect(keys(personMoves(other, at("card")))).toEqual({ main: ["edit", "card"], more: ["tasks", "|", "login", "|", "remove"] });
     expect(keys(personMoves(other, at("card", { viewer: SECRETARY })))).toEqual({ main: ["card"], more: [] });
+    expect(keys(personMoves({ ...other, is_active: false }, at("card"))).more).not.toContain("login");
+  });
+
+  it("one's own card: the director and the secretary have the code there, as on anybody's", () => {
+    expect(keys(personMoves({ ...worker, id: DIRECTOR.id, role: "director" }, at("page"))).more).toContain("login");
+    expect(keys(personMoves({ ...worker, id: SECRETARY.id, role: "secretary" }, at("page", { viewer: SECRETARY }))).more).toContain("login");
   });
 
   it("nobody gives a task to themselves or removes themselves", () => {

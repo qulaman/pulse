@@ -8,6 +8,7 @@ import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { keysTaken } from "@/components/desk/ui/layers";
 import { markPageRecording } from "@/components/desk/voice/control";
 import { MicGlyph, RecordingPill } from "@/components/desk/voice/MicButton";
+import { isSendEnter } from "@/lib/desk/enter";
 import { isTypingTarget } from "@/lib/desk/keys";
 import { isVoiceKey, VOICE_KEY } from "@/lib/desk/voice";
 import { toast } from "@/components/ui/Toast";
@@ -38,7 +39,8 @@ export function useDeskDictationKeys(dictation: Dictation, isMine: () => boolean
     const onCapture = (event: KeyboardEvent) => {
       const d = live.current;
       if (d.stage !== "recording" || !isMine()) return;
-      const enter = (event.code === "Enter" || event.code === "NumpadEnter") && !event.isComposing;
+      // an on-screen keyboard's Enter has no `code` (`isSendEnter`)
+      const enter = isSendEnter(event);
       const again = isVoiceKey(event) && !isTypingTarget(event.target);
       if (event.key === "Escape") {
         event.preventDefault();

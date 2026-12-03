@@ -4,7 +4,7 @@ import { withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import type { SessionProfile } from "@/lib/auth";
 import { issueLoginCode, signInLink } from "@/lib/login-code/server";
-import { canResetLogin } from "@/lib/people/access";
+import { canIssueCode } from "@/lib/people/access";
 import { createServiceSupabase } from "@/lib/supabase/service";
 
 const BodySchema = z.strictObject({
@@ -14,9 +14,10 @@ const BodySchema = z.strictObject({
 type Target = { id: string; role: SessionProfile["role"]; company_id: string; is_active: boolean; full_name: string };
 
 /**
- * Who may hand a sign-in code to whom (D-135 §1): anyone to themselves («Войти на другом
- * устройстве»), the director and the secretary to a person of their company by the rule of
- * the password reset (`canResetLogin`: a director's login is touched only by that director).
+ * Who may hand a sign-in code to whom (D-135 §1), a person of their own company only, by
+ * `canIssueCode`: anyone to themselves («Войти на другом устройстве»), the director to anybody —
+ * another director too (his password, email and sessions stay his, `canResetLogin`), the
+ * secretary to anyone but a director.
  */
 type Loaded =
   | { ok: false; error: Response }
@@ -36,10 +37,10 @@ async function loadTarget(profile: SessionProfile, rawId: string | undefined): P
   if (!target || target.company_id !== profile.companyId) {
     return { ok: false, error: apiError(404, "not_found", "Сотрудник не найден") };
   }
-  const self = target.id === profile.userId;
-  const staff = profile.role === "director" || profile.role === "secretary";
-  if (!self && !(staff && canResetLogin({ id: profile.userId, role: profile.role }, target))) {
-    return { ok: false, error: apiError(403, "forbidden", "Вход директора выдаёт только он сам") };
+  if (!canIssueCode({ id: profile.userId, role: profile.role }, target)) {
+    // the screens ask only where the rule allows: this is a secretary about a director, or a hand-made request
+    const words = target.role === "director" ? "Код директору выдаёт директор" : "Код входа выдают директор и секретарь";
+    return { ok: false, error: apiError(403, "forbidden", words) };
   }
 
   const { data: company } = await service.from("companies").select("name, slug").eq("id", target.company_id).maybeSingle();
