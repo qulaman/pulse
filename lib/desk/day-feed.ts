@@ -4,7 +4,7 @@
  * the day, however many steps it took; the day's line stands its events in columns of a quarter of
  * an hour and the director's meetings and deadlines under its axis; the total counts each kind.
  */
-import { AQTOBE_OFFSET_MS, aqtobeDay } from "@/lib/ai/time";
+import { aqtobeDay, aqtobeMinutes } from "@/lib/ai/time";
 import { endMs } from "@/lib/calendar/agenda";
 import { lineOf, type TvEvent, type TvKind, type TvLine } from "@/lib/tv/feed";
 
@@ -95,11 +95,6 @@ export const DAY_TO = 19 * 60;
 export const SLOT_MINUTES = 15;
 export const SLOTS = (DAY_TO - DAY_FROM) / SLOT_MINUTES;
 
-/** Minutes since midnight on the Aqtobe wall clock (a fixed +05:00). */
-export function minuteOf(at: Date): number {
-  return Math.floor((at.getTime() + AQTOBE_OFFSET_MS) / 60_000) % 1440;
-}
-
 /** Where a minute of the day stands on the 08–19 line, 0…1, clamped to its ends. */
 export function shareOf(minute: number): number {
   return Math.max(0, Math.min(1, (minute - DAY_FROM) / (DAY_TO - DAY_FROM)));
@@ -112,7 +107,7 @@ export type PulseColumn = { slot: number; lines: DayLine[] };
 export function pulseColumns(lines: readonly DayLine[]): PulseColumn[] {
   const bySlot = new Map<number, DayLine[]>();
   for (const line of [...lines].sort((a, b) => a.at.getTime() - b.at.getTime())) {
-    const slot = Math.max(0, Math.min(SLOTS - 1, Math.floor((minuteOf(line.at) - DAY_FROM) / SLOT_MINUTES)));
+    const slot = Math.max(0, Math.min(SLOTS - 1, Math.floor((aqtobeMinutes(line.at) - DAY_FROM) / SLOT_MINUTES)));
     const list = bySlot.get(slot);
     if (list) list.push(line);
     else bySlot.set(slot, [line]);
@@ -122,7 +117,7 @@ export function pulseColumns(lines: readonly DayLine[]): PulseColumn[] {
 
 /** The line's caption: how much of the working day has gone, or that it has not begun or is over. */
 export function dayPassedWords(now: Date): string {
-  const minute = minuteOf(now);
+  const minute = aqtobeMinutes(now);
   if (minute < DAY_FROM) return "день ещё не начался";
   if (minute >= DAY_TO) return "рабочий день закончен";
   return `прошло ${Math.round(shareOf(minute) * 100)} % рабочего дня`;
@@ -130,7 +125,7 @@ export function dayPassedWords(now: Date): string {
 
 /** Whether now stands inside the working day, where the line draws its stroke. */
 export function inWorkingDay(now: Date): boolean {
-  const minute = minuteOf(now);
+  const minute = aqtobeMinutes(now);
   return minute >= DAY_FROM && minute < DAY_TO;
 }
 
@@ -146,7 +141,7 @@ export type AskRange = { from: number; to: number };
  * is ahead.
  */
 export function askRange(now: Date): AskRange | null {
-  const from = Math.max(DAY_FROM, (Math.floor(minuteOf(now) / ASK_STEP) + 1) * ASK_STEP);
+  const from = Math.max(DAY_FROM, (Math.floor(aqtobeMinutes(now) / ASK_STEP) + 1) * ASK_STEP);
   return from <= DAY_TO ? { from, to: DAY_TO } : null;
 }
 
@@ -203,8 +198,8 @@ export function lineMeetings(events: readonly { id: string; starts_at: string; e
     .map((event) => {
       const start = new Date(event.starts_at);
       const end = new Date(endMs(event));
-      const from = aqtobeDay(start) < day ? 0 : shareOf(minuteOf(start));
-      const to = aqtobeDay(end) > day ? 1 : Math.max(from, shareOf(minuteOf(end)));
+      const from = aqtobeDay(start) < day ? 0 : shareOf(aqtobeMinutes(start));
+      const to = aqtobeDay(end) > day ? 1 : Math.max(from, shareOf(aqtobeMinutes(end)));
       const free = ends.findIndex((laneEnd) => from >= laneEnd);
       const lane = (free >= 0 ? free : (ends[0] ?? 0) <= (ends[1] ?? 0) ? 0 : 1) as 0 | 1;
       ends[lane] = Math.max(to, from + MIN_SPAN);

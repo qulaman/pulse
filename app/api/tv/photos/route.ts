@@ -16,7 +16,8 @@ export const GET = withAuth(["tv", "director"], async ({ req, profile }) => {
   const params = new URL(req.url).searchParams;
   const taskId = params.get("task_id");
   const employeeId = params.get("employee_id");
-  if ((taskId !== null && !z.uuid().safeParse(taskId).success) || (employeeId !== null && !z.uuid().safeParse(employeeId).success)) {
+  // guid: seed ids are not RFC-4122
+  if ((taskId !== null && !z.guid().safeParse(taskId).success) || (employeeId !== null && !z.guid().safeParse(employeeId).success)) {
     return apiError(400, "validation_error", "Неверный запрос");
   }
   const role = profile.role === "tv" ? "tv" : "director";

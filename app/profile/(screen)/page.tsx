@@ -1,5 +1,3 @@
-import { redirect } from "next/navigation";
-
 import { ReportIcon } from "@/components/daily-report/icons";
 import { PulseMark } from "@/components/brand/PulseMark";
 import { SoundHapticsRow } from "@/components/profile/SoundHapticsRow";
@@ -15,19 +13,10 @@ import { Row, RowGroup } from "@/components/ui/Row";
 import { SignOutRow } from "@/components/profile/SignOutRow";
 import { VersionRow } from "@/components/profile/VersionRow";
 import { getSessionProfile } from "@/lib/auth";
+import { signOut } from "@/lib/auth-actions";
 import { loadBrand } from "@/lib/brand";
 import { canManageTeam, isTeamRole } from "@/lib/routes";
-import { createServerSupabase } from "@/lib/supabase/server";
 import { BUILD, versionLabel } from "@/lib/version";
-
-async function signOut() {
-  "use server";
-  const supabase = await createServerSupabase();
-  // this device only: supabase-js defaults to "global", which would end every session of the
-  // account; «Выйти со всех устройств» is its own action (`revoke_sessions`)
-  await supabase.auth.signOut({ scope: "local" });
-  redirect("/login");
-}
 
 /**
  * Профиль (D-244): the person and this device — nothing of the company's. The large title (D-113),

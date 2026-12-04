@@ -92,6 +92,8 @@ export function createRecorder(): Recorder {
   let audioContext: AudioContext | null = null;
   let rafId: number | null = null;
   let startedAt = 0;
+  // when the system stopped the recording by itself (a call, Siri, another app took the microphone)
+  let haltedAt = 0;
   // getUserMedia is in flight, and whether stop()/cancel() came meanwhile: the stream that arrives
   // after them has no owner — it must be closed on arrival, or the microphone stays on (2026-11-26)
   let opening = false;
@@ -195,6 +197,11 @@ export function createRecorder(): Recorder {
         recorder.ondataavailable = (event) => {
           if (event.data.size > 0) chunks.push(event.data);
         };
+        haltedAt = 0;
+        // stop() and cancel() put their own handler here: this one sees only a stop nobody asked for
+        recorder.onstop = () => {
+          haltedAt = Date.now();
+        };
         recorder.start();
       } catch (cause) {
         // the stream is open and the caller will hear only the error: close it here
@@ -219,6 +226,18 @@ export function createRecorder(): Recorder {
     stop() {
       return new Promise<RecordedAudio>((resolve, reject) => {
         const active = recorder;
+        if (active && active.state === "inactive" && chunks.length > 0) {
+          // the system stopped the recording itself: what was said until then is kept — a voice
+          // message is never lost (principle 5). The meter ran on past the halt, so no peak is
+          // given: an unmeasured recording is never «silent»
+          const mime = active.mimeType || pickMimeType() || "audio/webm";
+          const blob = new Blob(chunks, { type: mime });
+          const durationMs = (haltedAt || Date.now()) - startedAt;
+          recorder = null;
+          teardown();
+          resolve({ blob, mime, durationMs });
+          return;
+        }
         if (!active || active.state === "inactive") {
           // still opening: the stream that comes later is closed on arrival (start() sees `dropped`)
           if (opening) dropped = true;

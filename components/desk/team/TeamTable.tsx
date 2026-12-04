@@ -34,6 +34,7 @@ import { personFeedHref } from "@/lib/desk/reports-address";
 import { useCompanySettings } from "@/lib/dictionary-queries";
 import { canChangeAccess, canEditPerson, canHeadEdit, type Who } from "@/lib/people/access";
 import { usePhones, useSetWorking } from "@/lib/people/card-queries";
+import { positionBeyondRole } from "@/lib/people/labels";
 import { alarmLoad, byUrgency, useOwnRule, useTeamLoads, useTeamWork, type Load, type WorkRow } from "@/lib/people/loads";
 import { departmentOf, departmentPath, hasDepartment, headedBy, type Department } from "@/lib/people/org";
 import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
@@ -46,7 +47,8 @@ import { useComposeStore } from "@/lib/store/compose";
 import { useMe, useSentTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { noPushIds, taskAttention } from "@/lib/tasks/attention";
 import { useHeadTasks } from "@/lib/tasks/department-queries";
-import { isOverdue, pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
+import { isWorking } from "@/lib/tasks/lifecycle";
+import { isOverdue, pluralRu } from "@/lib/tasks/status-text";
 
 import { HeroBone, DeskHero, type HeroFact } from "./Hero";
 import { arrowOf, onControl, stepKey, useScreenKeys } from "./keys";
@@ -66,8 +68,6 @@ const NO_BALANCES: Record<string, number> = {};
 const NO_TASKS: TaskWithPeople[] = [];
 const NO_WORK: WorkRow[] = [];
 const NO_DEPARTMENTS: Department[] = [];
-/** What a person is on now: handed in or not sent yet is not «now». */
-const NOW_STATUSES: TaskStatus[] = ["sent", "accepted", "in_progress", "rework"];
 /** Below this width of the table a column steps aside, the least needed first (the panel open, a narrow window). */
 const ROOM: Partial<Record<string, number>> = { login: 900, report: 800, points: 720, department: 640 };
 const ROWS = '[data-testid="desk-team-table"] [data-row-key]';
@@ -133,7 +133,7 @@ function LoginCell({ person, health }: { person: Person; health: Health | undefi
 
 /** The name, the position after it, «в отпуске» when so — one line, so the row stays 34 px. */
 function NameCell({ person }: { person: Person }) {
-  const position = person.position && person.position.toLowerCase() !== ROLE_LABEL[person.role].toLowerCase() ? person.position : null;
+  const position = positionBeyondRole(person);
   return (
     <span className={`flex min-w-0 items-baseline gap-2.5 ${person.is_active ? "" : "opacity-55"}`}>
       <span className="truncate" title={[person.full_name, person.position].filter(Boolean).join(" · ")}>
@@ -321,7 +321,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
   // what each person is on: their most urgent open task of all their work (R17), whoever gave it
   const current = useMemo(() => {
     const map = new Map<string, WorkRow>();
-    const open = work.filter((task) => NOW_STATUSES.includes(task.status));
+    // what a person is on now: handed in or not sent yet is not «now»
+    const open = work.filter((task) => isWorking(task.status));
     for (const task of byUrgency(open, now)) if (!map.has(task.assignee_id)) map.set(task.assignee_id, task);
     return map;
   }, [work, now]);

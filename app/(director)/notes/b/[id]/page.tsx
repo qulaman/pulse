@@ -16,6 +16,7 @@ import { AssignSheet } from "@/components/notes/AssignSheet";
 import { PeoplePicker } from "@/components/people/PeoplePicker";
 import { BoardSkeleton } from "@/components/ui/PageSkeletons";
 import { toast } from "@/components/ui/Toast";
+import { hmAt } from "@/lib/datetime/calendar";
 import { haptic } from "@/lib/haptics";
 import { afterPlace, chainEnd } from "@/lib/mindboard/branch";
 import { boardOnWall } from "@/lib/mindboard/list";
@@ -42,8 +43,6 @@ import { useQuietHours } from "@/lib/voice/quietHours";
 const RECEIPT_MS = 4_000;
 /** A line just given its place reaches the cache within this; past it, the cache is the truth. */
 const IN_FLIGHT_MS = 3_000;
-
-const TIME = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Aqtobe" });
 
 const quote = (text: string) => {
   const line = firstLine(text);
@@ -187,7 +186,7 @@ export default function BoardPage() {
 
   // the wall (D-121): the board on it, till when, and the point the presenter lit
   const onWall = boardOnWall(tv.data, board.id, now);
-  const until = onWall && tv.data?.board_until ? TIME.format(new Date(tv.data.board_until)) : null;
+  const until = onWall && tv.data?.board_until ? hmAt(new Date(tv.data.board_until)) : null;
   const spot = onWall ? boardPointOf(tv.data ?? null, now) : null;
   // the wall as it will draw this board (D-140): the preview reads the phone, not the kiosk
   const preview = wallBoardOf(board, rows.filter((row) => !phone.has(row.id)), { view: boardViewOf(tv.data ?? null), focus: spot }, (row) => {
@@ -277,7 +276,7 @@ export default function BoardPage() {
                     row.guest && !row.board_guest
                       ? "Доска на стене, но скрыта · гость в кабинете"
                       : row.board_until
-                        ? `Рисунок во весь экран · доска на стене до ${TIME.format(new Date(row.board_until))}`
+                        ? `Рисунок во весь экран · доска на стене до ${hmAt(new Date(row.board_until))}`
                         : "Рисунок во весь экран",
                   ),
               },
@@ -367,14 +366,14 @@ export default function BoardPage() {
             onShow={(minutes) =>
               control.mutate(
                 { board: board.id, ...(minutes ? { boardMinutes: minutes } : {}) },
-                { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${TIME.format(new Date(row.board_until))}` : "Доска на стене") },
+                { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${hmAt(new Date(row.board_until))}` : "Доска на стене") },
               )
             }
             onExtend={() =>
               boardControl.mutate(
                 // from the row as the cache holds it this instant: taps in a row add up, a repeat does not
                 { until: boardExtendTo(queryClient.getQueryData<TvState | null>(tvKeys.state) ?? null, EXTEND_MINUTES, new Date()).toISOString() },
-                { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${TIME.format(new Date(row.board_until))}` : "Продлил") },
+                { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${hmAt(new Date(row.board_until))}` : "Продлил") },
               )
             }
             onEject={() => {

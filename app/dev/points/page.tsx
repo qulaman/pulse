@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { RollingNumber } from "@/components/ui/RollingNumber";
 import type { RatingRow } from "@/lib/points/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { POINTS_FORMS } from "@/lib/text/plural";
 
 /**
  * Component sandbox (D-165): points as a scoreboard and «+N» into the counter, with no points given
@@ -47,7 +48,7 @@ export default function PointsSandbox() {
   const award = (amount: number) => {
     const key = arrival + 1;
     setArrival(key);
-    setPill({ key, text: `+${amount} ${pluralRu(amount, ["очко", "очка", "очков"])}` });
+    setPill({ key, text: `+${amount} ${pluralRu(amount, POINTS_FORMS)}` });
     later(PILL_MS, () => setPill((current) => (current?.key === key ? null : current)));
     later(REFETCH_MS, () => {
       setOrdered(false);

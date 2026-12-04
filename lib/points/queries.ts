@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { toast } from "@/components/ui/Toast";
 import { useRealtimeInvalidate, useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
+import { withRequestKey } from "@/lib/request-key";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 export type RatingPeriod = "week" | "month" | "all";
@@ -155,19 +156,22 @@ export function usePointsArrival(userId: string | undefined, enabled: boolean): 
 export function useAwardPoints() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { userId: string; amount: number; reason: string; isPublic?: boolean }) => {
-      const supabase = createBrowserSupabase();
-      const { data, error } = await supabase.rpc("award_points", {
-        p_user_id: input.userId,
-        p_amount: input.amount,
-        p_reason: input.reason,
-        client_request_id: crypto.randomUUID(),
-        // «Сказать в Эфире» (D-133); the database keeps a minus off Эфир whatever comes here
-        p_public: input.isPublic ?? true,
-      });
-      if (error) throw new Error(error.message);
-      return data as { balance: number };
-    },
+    // the key is the award's, not the attempt's: an answer lost on the way back must not write
+    // the points a second time on the retry or on the next tap (principles 4 and 7)
+    mutationFn: (input: { userId: string; amount: number; reason: string; isPublic?: boolean }) =>
+      withRequestKey(`award:${input.userId}:${input.amount}:${input.isPublic ?? true}:${input.reason}`, async (client_request_id) => {
+        const supabase = createBrowserSupabase();
+        const { data, error } = await supabase.rpc("award_points", {
+          p_user_id: input.userId,
+          p_amount: input.amount,
+          p_reason: input.reason,
+          client_request_id,
+          // «Сказать в Эфире» (D-133); the database keeps a minus off Эфир whatever comes here
+          p_public: input.isPublic ?? true,
+        });
+        if (error) throw new Error(error.message);
+        return data as { balance: number };
+      }),
     onSuccess: (_data, input) => {
       void queryClient.invalidateQueries({ queryKey: ["points"] });
       toast(input.amount > 0 ? `🔥 +${input.amount} — ${input.reason}` : `${input.amount}: ${input.reason}`);

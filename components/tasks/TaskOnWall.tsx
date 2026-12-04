@@ -2,12 +2,10 @@
 
 import { HeadButton } from "@/components/ui/HeadButton";
 import { toast } from "@/components/ui/Toast";
+import { ON_WALL } from "@/lib/tasks/lifecycle";
 import { useTvControl } from "@/lib/tv/mutations";
 import { useTvState } from "@/lib/tv/queries";
 import { effectiveMode } from "@/lib/tv/state";
-
-/** What can go up on the wall: a live order or an accepted one — never a declined or revoked (D-45). */
-const ON_WALL = new Set(["sent", "accepted", "in_progress", "rework", "pending_review", "done"]);
 
 /**
  * «На экран» on the director's task screen (D-123): the same gesture as on a person's card and

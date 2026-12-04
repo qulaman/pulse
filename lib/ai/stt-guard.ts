@@ -1,4 +1,5 @@
 import { normalize, tokens } from "../text/normalize";
+import { containsSequence } from "../text/sequence";
 import { hintSurfaces, hintsToPrompt } from "./stt";
 
 export type GuardCode = "too_dense" | "phantom" | "too_short" | "prompt_echo" | "loop" | "low_density" | "silent";
@@ -70,16 +71,6 @@ const ECHO_MIN_WORDS = 3;
 const ECHO_NGRAM = 4;
 const ECHO_SHARE = 0.6;
 const LOOP_COVERAGE = 0.7;
-
-function containsSequence(haystack: string[], needle: string[]): boolean {
-  outer: for (let i = 0; i + needle.length <= haystack.length; i++) {
-    for (let j = 0; j < needle.length; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
-    }
-    return true;
-  }
-  return false;
-}
 
 /**
  * Verbatim chunk of the roster prompt, or a transcript built almost entirely out of

@@ -5,7 +5,7 @@ import { normalizeKinds } from "@/lib/ai/kinds/names";
 import { PARSER_RULES_HISTORY_MAX, PARSER_RULES_MAX } from "@/lib/ai/rules";
 import { DEFAULT_WORD_KINDS, KIND_LABEL_MAX, WORD_KINDS_MAX } from "@/lib/dictionary";
 import { DESK_SCENES } from "@/lib/errands/scene";
-import { STT_PROVIDERS } from "@/lib/settings-plain";
+import { RETENTION_DEFAULTS, STT_PROVIDERS } from "@/lib/settings-plain";
 
 // Plain values and helpers without zod live in settings-plain.ts — the pages that only need a
 // label or a code helper import them there and stay free of zod (D-126). Re-exported here, so
@@ -308,8 +308,8 @@ export function mergeDailyReport(current: DailyReportSettings, patch: DailyRepor
  * defaults (`voice_retention_*()`, tasks/027); transcripts and texts are kept for good.
  */
 export const VoiceRetentionSchema = z.object({
-  closed_days: z.number().int().min(7).max(3650).default(90),
-  orphan_days: z.number().int().min(7).max(3650).default(30),
+  closed_days: z.number().int().min(7).max(3650).default(RETENTION_DEFAULTS.closed_days),
+  orphan_days: z.number().int().min(7).max(3650).default(RETENTION_DEFAULTS.orphan_days),
 });
 
 /**
@@ -391,7 +391,7 @@ export const CompanySettingsSchema = z.object({
   /** The employee's morning brief (D-191); a broken section reads as on, never the whole settings. */
   morning_brief: MorningBriefSchema.prefault({}).catch({ enabled: true }),
   /** How long voice recordings are kept (D-155 §3); a broken section reads as the defaults. */
-  voice_retention: VoiceRetentionSchema.prefault({}).catch({ closed_days: 90, orphan_days: 30 }),
+  voice_retention: VoiceRetentionSchema.prefault({}).catch({ ...RETENTION_DEFAULTS }),
   /** The threshold of the departments' line in the director's digests (D-224); broken reads as 2. */
   departments: DepartmentsSettingsSchema.prefault({}).catch({ overdue_days: 2 }),
 });

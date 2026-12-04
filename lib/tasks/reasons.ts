@@ -22,6 +22,15 @@ export type DeskReason = "review" | "time" | "question" | "declined" | "overdue"
 /** The order of the queue: what only the director can move first. */
 export const REASON_ORDER: readonly DeskReason[] = ["review", "time", "question", "declined", "overdue"];
 
+/** The reason as the state word of a director's card: one task, so the singular. */
+export const REASON_WORD: Record<DeskReason, string> = {
+  review: "на проверке",
+  time: "просит срок",
+  question: "вопрос",
+  declined: "отказ",
+  overdue: "просрочена",
+};
+
 export type DeskItem = { task: BoardTask; reason: DeskReason };
 
 /**

@@ -6,6 +6,7 @@ import { PeoplePicker } from "@/components/people/PeoplePicker";
 import { useAssignNote } from "@/lib/notes/assign";
 import { firstLine } from "@/lib/notes/list";
 import type { Note } from "@/lib/notes/queries";
+import { requestKey } from "@/lib/request-key";
 import { useQuietHours } from "@/lib/voice/quietHours";
 
 /**
@@ -49,7 +50,8 @@ export function AssignSheet({ note, onClose, me }: { note: Note | null; onClose:
         ) : null
       }
       onPick={(person) => {
-        if (note) assign.mutate({ note, person, forceNow: now, client_request_id: crypto.randomUUID() });
+        // the key is the pick's (principle 7): a second tap on the name after a lost answer lands on the task already made
+        if (note) assign.mutate({ note, person, forceNow: now, client_request_id: requestKey(`assign:${note.id}:${person.id}:${now}`) });
       }}
     />
   );

@@ -81,3 +81,19 @@ export const PARSER_MODEL_LABEL: Record<string, string> = {
   "deepseek-chat": "DeepSeek V3 (chat) — без рассуждений, лаборатория",
   "deepseek-reasoner": "DeepSeek R1 (reasoner) — с рассуждениями, медленно, лаборатория",
 };
+
+/* ---- the choices of the settings screens, the phone's and the desk's alike ------------------------ */
+
+/** «Слова о сроках»: how sure a deadline is. Below 0.8 the deadline is a yellow chip on the confirmation. */
+export const CONFIDENCE_STEPS: readonly number[] = [0.5, 0.6, 0.7, 0.8, 0.9, 1];
+
+/** How long a voice recording is kept (D-155 §3), in days: after what it belongs to is closed, and with nothing come of it. */
+export const RETENTION_CLOSED_STEPS: readonly number[] = [30, 90, 180, 365];
+export const RETENTION_ORPHAN_STEPS: readonly number[] = [7, 30, 90];
+/** The terms a company has until it sets its own — the schema's defaults (lib/settings.ts) and the sweep's. */
+export const RETENTION_DEFAULTS = { closed_days: 90, orphan_days: 30 };
+
+/** The steps of a choice and the value set now: a value set some other way (SQL, an older screen) is its own choice, never «none chosen». */
+export function stepsWith(steps: readonly number[], value: number): number[] {
+  return [...new Set([...steps, value])].sort((a, b) => a - b);
+}

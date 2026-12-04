@@ -15,6 +15,8 @@
  * is picked on the same screen (D-193).
  */
 
+import { readStored, resetStoredForTest, writeStored } from "@/lib/store/storedChoice";
+
 /** The tap's own tick: short enough to feel like a press, not a buzz. */
 export const TAP_MS = 10;
 /** A pattern this close before the tap's click was that tap's own (a pointerdown, a handler). */
@@ -32,26 +34,15 @@ let lastTapAt = -Infinity;
 /** One touch, two clicks (a label hands its click to its control): one tick. */
 const SAME_TOUCH_MS = 60;
 
-function read(key: string): string | null {
-  try {
-    return globalThis.localStorage?.getItem(key) ?? null;
-  } catch {
-    return null;
-  }
-}
-
+/** A private window or blocked storage: the switch lasts until the tab closes (`writeStored`). */
 function write(key: string, value: string): void {
-  try {
-    globalThis.localStorage?.setItem(key, value);
-  } catch {
-    // a private window or blocked storage: the switch lasts until the tab closes
-  }
+  writeStored(key, value);
   globalThis.dispatchEvent?.(new Event(CHANGED));
 }
 
 /** On by default; a phone that said «выключить» stays quiet. */
 export function hapticsOn(): boolean {
-  return read(ON_KEY) !== "off";
+  return readStored(ON_KEY) !== "off";
 }
 
 export function setHapticsOn(on: boolean): void {
@@ -88,13 +79,13 @@ export function isIosWeb(): boolean {
 /** The iPhone's way chosen on this phone; off until the person picks one (Профиль → «Вибрация», D-193). */
 export function iosHapticMode(): IosHapticMode {
   if (!isIosWeb() || !hapticsOn()) return "off";
-  const mode = read(IOS_KEY);
+  const mode = readStored(IOS_KEY);
   return mode === "label" || mode === "input" ? mode : "off";
 }
 
 /** The person has picked a way on this phone — «Без щелчка» included (Профиль → «Вибрация», D-193). */
 export function iosHapticPicked(): boolean {
-  return read(IOS_KEY) !== null;
+  return readStored(IOS_KEY) !== null;
 }
 
 export function setIosHapticMode(mode: IosHapticMode): void {
@@ -115,8 +106,9 @@ export function subscribeHaptics(onChange: () => void): () => void {
   };
 }
 
-/** Tests only: forget the last pattern. */
+/** Tests only: forget the last pattern and what storage refused to keep. */
 export function resetHapticsForTest(): void {
   lastAt = 0;
   lastTapAt = -Infinity;
+  resetStoredForTest();
 }

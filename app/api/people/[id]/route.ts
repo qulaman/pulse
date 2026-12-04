@@ -4,12 +4,14 @@ import { withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { canChangeAccess } from "@/lib/people/access";
 import { AVATAR_BUCKET, avatarPathOf, loadOtherCardPhotos, removableAvatarPath } from "@/lib/people/avatar";
-import { LIVE_SUBTASK, OPEN, openWork, type OpenTask } from "@/lib/people/handover";
+import { OPEN, openWork, type OpenTask } from "@/lib/people/handover";
 import { AUTO_ROWS, HISTORY_SOURCES, STILL_REFERENCED, deleteRefusal, historyLines, sourceKey, type HistorySource } from "@/lib/people/history";
 import { departmentBranch, headedBy, type Department } from "@/lib/people/org";
 import type { Role } from "@/lib/routes";
 import { createServiceSupabase } from "@/lib/supabase/service";
 import { headOverTask } from "@/lib/tasks/department";
+import { DECISION_STATUSES } from "@/lib/tasks/head-decisions";
+import { LIVE_SUBTASK } from "@/lib/tasks/lifecycle";
 
 type Service = ReturnType<typeof createServiceSupabase>;
 
@@ -100,7 +102,7 @@ async function decisionsOf(service: Service, companyId: string, personId: string
     .select("department_id, assignee_id, status")
     .eq("company_id", companyId)
     .in("department_id", tree)
-    .in("status", ["pending_review", "declined"]);
+    .in("status", [...DECISION_STATUSES]);
   if (error) throw new Error(`decisions read failed: ${error.message}`);
   if (!data?.length) return 0;
   // who has left and who is away (D-236): a head on vacation or sick leave is stood in for, as `task_owner()` does

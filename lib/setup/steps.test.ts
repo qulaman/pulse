@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  aqtobeDay,
   channelOf,
   currentStep,
   entryLine,
@@ -152,12 +151,5 @@ describe("pushAdvice (D-190)", () => {
     expect(pushAdvice("iphone", "Safari").steps.join(" ")).toContain("Фокусирование");
     expect(pushAdvice("huawei", "Chrome").steps[0]).toContain("нет сервисов Google");
     expect(pushAdvice("android", "Chrome").steps[0]).toContain("«Без ограничений»");
-  });
-});
-
-describe("aqtobeDay", () => {
-  it("is the day in Aqtobe, not in UTC", () => {
-    expect(aqtobeDay(new Date("2026-11-24T20:30:00Z"))).toBe("2026-11-25");
-    expect(aqtobeDay(new Date("2026-11-24T18:30:00Z"))).toBe("2026-11-24");
   });
 });

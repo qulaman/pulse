@@ -7,15 +7,23 @@ import {
   compareYmd,
   daysBetween,
   humanYmd,
+  ISO_WEEKDAYS_SHORT_RU,
+  isoWeekday,
   isWithin,
+  minutesOfHm,
   monthMatrix,
+  MONTHS_ABBR_RU,
+  MONTHS_RU_OF,
+  MONTHS_SHORT_RU,
   monthTitleRu,
   nowHm,
   parseHm,
   parseYmd,
   todayYmd,
   weeksInMonth,
+  ymdAt,
   ymdHmToAqtobeIso,
+  ymdLineRu,
 } from "./calendar";
 
 /** 2026-09-17 21:30 UTC is already 2026-09-18 02:30 in Aqtobe — the day is the local one. */
@@ -37,11 +45,38 @@ describe("the day on the Aqtobe clock", () => {
     expect(parseYmd("2024-02-29")).toEqual({ year: 2024, month: 2, day: 29 });
   });
 
+  it("is the day in Aqtobe, not in UTC", () => {
+    expect(ymdAt(new Date("2026-11-24T20:30:00Z"))).toBe("2026-11-25");
+    expect(ymdAt(new Date("2026-11-24T18:30:00Z"))).toBe("2026-11-24");
+  });
+
+  it("counts the ISO weekday as the settings do, and 0 for what is not a day", () => {
+    expect(isoWeekday("2026-11-16")).toBe(1);
+    expect(isoWeekday("2026-11-22")).toBe(7);
+    // a day that does not exist is no weekday at all — never a Monday
+    expect(isoWeekday("2026-02-31")).toBe(0);
+    expect(ISO_WEEKDAYS_SHORT_RU[isoWeekday("2026-11-22")]).toBe("вс");
+    expect(ISO_WEEKDAYS_SHORT_RU[0]).toBe("");
+  });
+
   it("refuses a time that does not exist", () => {
     expect(parseHm("24:00")).toBeNull();
     expect(parseHm("08:60")).toBeNull();
     expect(parseHm("8:00")).toBeNull();
     expect(parseHm("08:00")).toEqual({ hours: 8, minutes: 0 });
+  });
+
+  it("writes a day out in words, whatever clock the device keeps", () => {
+    expect(ymdLineRu("2026-10-28")).toBe("среда, 28 октября");
+    expect(ymdLineRu("2026-11-22")).toBe("воскресенье, 22 ноября");
+    expect(ymdLineRu("2026-02-31")).toBeNull();
+  });
+
+  it("counts the minutes of an «HH:MM», 0 for what is not one", () => {
+    expect(minutesOfHm("09:05")).toBe(545);
+    expect(minutesOfHm("00:00")).toBe(0);
+    expect(minutesOfHm("23:59")).toBe(1439);
+    expect(minutesOfHm("24:00")).toBe(0);
   });
 });
 
@@ -81,6 +116,17 @@ describe("the month grid", () => {
     expect(addMonths({ year: 2026, month: 1 }, -1)).toEqual({ year: 2025, month: 12 });
     expect(addMonths({ year: 2026, month: 3 }, -14)).toEqual({ year: 2025, month: 1 });
     expect(monthTitleRu({ year: 2026, month: 9 })).toBe("сентябрь 2026");
+  });
+
+  it("names a month in a date three ways", () => {
+    expect(MONTHS_RU_OF[4]).toBe("мая");
+    expect(MONTHS_SHORT_RU[8]).toBe("сен");
+    expect(MONTHS_ABBR_RU[8]).toBe("сент.");
+    // the dotted forms are exactly what Intl prints for `month: "short"`
+    const intl = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: "UTC" });
+    for (let month = 0; month < 12; month++) {
+      expect(intl.format(new Date(Date.UTC(2026, month, 3)))).toBe(`3 ${MONTHS_ABBR_RU[month]}`);
+    }
   });
 });
 

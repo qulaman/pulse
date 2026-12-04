@@ -9,18 +9,8 @@ import { useLoginCode } from "@/components/people/useLoginCode";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
-import { codeMessage, formatCode } from "@/lib/login-code/code";
-
-/** «14:35» on the clock of Aqtobe. */
-function hm(iso: string): string {
-  return new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Aqtobe" });
-}
-
-/** «12:41» left on a code. */
-function left(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
+import { hmAt } from "@/lib/datetime/calendar";
+import { codeLeft, codeMessage, formatCode } from "@/lib/login-code/code";
 
 /**
  * A one-time sign-in code handed over (D-135): eight digits in large type, how long they
@@ -83,7 +73,7 @@ export function LoginCodePanel({
             {last.state === "used" && last.used_at
               ? `Последний вход по коду — ${last.device ?? "устройство"}, ${humanAqtobe(new Date(last.used_at))}.`
               : last.state === "open" && last.issued_at && last.expires_at
-                ? `Код выдан в ${hm(last.issued_at)}${last.issued_by ? ` (${last.issued_by})` : ""} и ждёт входа до ${hm(last.expires_at)}. Новый отменит его.`
+                ? `Код выдан в ${hmAt(new Date(last.issued_at))}${last.issued_by ? ` (${last.issued_by})` : ""} и ждёт входа до ${hmAt(new Date(last.expires_at))}. Новый отменит его.`
                 : "Последний код так и не ввели."}
           </p>
         ) : null}
@@ -103,7 +93,7 @@ export function LoginCodePanel({
         </span>
         <p className="font-display text-[19px] font-semibold leading-6">{tv ? "Экран подключён" : "Вход выполнен"}</p>
         <p className="text-[14px] leading-[18px] text-muted">
-          {status.data?.device ?? "Устройство"} · {status.data?.used_at ? hm(status.data.used_at) : ""}
+          {status.data?.device ?? "Устройство"} · {status.data?.used_at ? hmAt(new Date(status.data.used_at)) : ""}
         </p>
         <Button block onClick={onDone}>
           Готово
@@ -132,7 +122,7 @@ export function LoginCodePanel({
           {formatCode(issued.code.code)}
         </span>
         <span className="nums text-[13px] leading-4 text-muted" data-testid="code-left">
-          действует ещё {left(leftMs)}
+          действует ещё {codeLeft(leftMs)}
         </span>
       </div>
 

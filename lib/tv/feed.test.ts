@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lineOf, type TvEvent } from "./feed";
+import { lineOf, payloadOf, type TvEvent } from "./feed";
 
 const base: TvEvent = {
   id: "e1",
@@ -47,5 +47,14 @@ describe("lineOf", () => {
     expect(line.detail).toBe("Планёрка");
     expect(line.name).toBe("Компания");
     expect(lineOf(event, true).detail).toBeNull();
+  });
+});
+
+describe("payloadOf — a row's payload as the wall and the desk's day read it", () => {
+  it("keeps the fields of their kind, nulls the rest", () => {
+    expect(payloadOf({ name: "Айгуль", title: "КП", amount: 5 })).toEqual({ name: "Айгуль", title: "КП", amount: 5 });
+    expect(payloadOf({ name: 7, title: null, amount: "5" })).toEqual({ name: null, title: null, amount: null });
+    expect(payloadOf(null)).toEqual({ name: null, title: null, amount: null });
+    expect(payloadOf(["Айгуль"])).toEqual({ name: null, title: null, amount: null });
   });
 });

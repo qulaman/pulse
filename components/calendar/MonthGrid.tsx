@@ -5,7 +5,7 @@ import { useRef } from "react";
 
 import { useGlideOn } from "@/components/ui/motion";
 
-import { compareYmd, humanYmd, monthTitleRu, parseYmd, WEEKDAYS_SHORT_RU, weeksInMonth, ymdOf, type Month, type Ymd, addDays } from "@/lib/datetime/calendar";
+import { compareYmd, humanYmd, monthTitleRu, parseYmd, weekdayOf, WEEKDAYS_SHORT_RU, weeksInMonth, ymdOf, type Month, type Ymd, addDays } from "@/lib/datetime/calendar";
 
 import type { CalendarNav } from "./useCalendarNav";
 
@@ -23,11 +23,6 @@ type Cell = { ymd: Ymd; outside: boolean };
 
 /** A sideways flick of this many pixels turns the page — less is a wobbly tap. */
 const SWIPE_PX = 48;
-
-const weekdayOf = (ymd: Ymd) => {
-  const { year, month, day } = parseYmd(ymd)!;
-  return (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7; // 0 = Monday
-};
 
 /** The weeks of a month, Monday first, the edges filled with the neighbours' days. */
 function monthCells(month: Month): Cell[][] {

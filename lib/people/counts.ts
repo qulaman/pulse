@@ -5,12 +5,10 @@
  * the card's list of all finished tasks is «История», not a second «Закрытые» with another number.
  * The work a head passed down is counted once, on the person who did it (`isEcho`, D-230). Pure.
  */
+import { isClosed, isWorking, LIVE_SUBTASK } from "@/lib/tasks/lifecycle";
 import { pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
 
 export const CLOSED_WINDOW_MS = 30 * 86_400_000;
-
-/** Finished, whichever way: accepted, refused, recalled — the card's «История». */
-export const FINISHED: readonly TaskStatus[] = ["done", "declined", "revoked"];
 
 /**
  * The subtasks of a task, embedded in the same read (D-223: `delegated_from` points up, PostgREST
@@ -27,7 +25,6 @@ export type Subtasks = readonly { status: TaskStatus; closed_at?: string | null 
 /** A task as `isEcho` reads it: its status, its closing (a crossing is told by it) and its subtasks. */
 export type EchoTask = { status: TaskStatus; closed_at?: string | null; subs?: Subtasks };
 
-const LIVE_SUB: readonly TaskStatus[] = ["scheduled", "sent", "accepted", "in_progress", "rework", "pending_review"];
 const HANDED_SUB: readonly TaskStatus[] = ["done", "pending_review"];
 
 /**
@@ -53,8 +50,8 @@ function crossed(task: EchoTask, sub: { status: TaskStatus; closed_at?: string |
  */
 export function isEcho(task: EchoTask): boolean {
   const subs = task.subs ?? [];
-  if (task.status === "sent" || task.status === "accepted" || task.status === "in_progress" || task.status === "rework") {
-    return subs.some((sub) => LIVE_SUB.includes(sub.status));
+  if (isWorking(task.status)) {
+    return subs.some((sub) => LIVE_SUBTASK.includes(sub.status));
   }
   if (task.status === "pending_review" || task.status === "done") return subs.some((sub) => HANDED_SUB.includes(sub.status) || crossed(task, sub));
   return false;
@@ -72,9 +69,9 @@ export function closedIn30(tasks: readonly CountTask[], now: number): number {
   return tasks.filter((task) => task.status === "done" && task.closed_at !== null && now - Date.parse(task.closed_at) < CLOSED_WINDOW_MS && !isEcho(task)).length;
 }
 
-/** The card's «История · N»: every finished task, all time. */
+/** The card's «История · N»: every finished task — accepted, refused, recalled — all time. */
 export function finishedOf<T extends CountTask>(tasks: readonly T[]): T[] {
-  return tasks.filter((task) => FINISHED.includes(task.status));
+  return tasks.filter((task) => isClosed(task.status));
 }
 
 /**

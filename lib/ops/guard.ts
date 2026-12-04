@@ -12,6 +12,12 @@ export const OPS_HEADERS: Record<string, string> = {
   "Cache-Control": "no-store",
 };
 
+/** Stamped on every answer of the console, its API and its proxy alike: never kept or indexed. */
+export function stamp<R extends Response>(response: R): R {
+  for (const [name, value] of Object.entries(OPS_HEADERS)) response.headers.set(name, value);
+  return response;
+}
+
 /** Lower case, the first of a forwarded list. */
 function cleanHost(host: string | null | undefined): string | null {
   const first = host?.split(",")[0]?.trim().toLowerCase();

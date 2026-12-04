@@ -13,6 +13,7 @@ import { useComposeStore } from "@/lib/store/compose";
 import { useIngestStore } from "@/lib/store/ingest";
 import { useKeyboardDock } from "@/lib/ui/keyboard";
 import { isCountable } from "@/lib/confirm/entities";
+import { counted, ENTITIES_FORMS } from "@/lib/text/plural";
 
 /**
  * What the director's screens share around the input (docs/FRONTEND.md "FAB"). The floating
@@ -59,7 +60,7 @@ export function DirectorFab() {
             {/* a «не разобрал» draft: the small face is puzzled — at this size it plays no acts */}
             <Mascot state="thinking" size={32} />
             <Link href="/confirm" className="text-[14px] font-medium leading-[18px]">
-              {unparsed ? "Не разобрал · открыть" : `Черновик: ${count} ${count === 1 ? "сущность" : count < 5 ? "сущности" : "сущностей"} · открыть`}
+              {unparsed ? "Не разобрал · открыть" : `Черновик: ${counted(count, ENTITIES_FORMS)} · открыть`}
             </Link>
             <button
               type="button"

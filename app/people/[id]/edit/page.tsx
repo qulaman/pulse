@@ -9,6 +9,7 @@ import { PersonForm, draftOf, patchOf } from "@/components/people/PersonForm";
 import { PageHead } from "@/components/ui/PageHead";
 import { EditPersonSkeleton } from "@/components/ui/PageSkeletons";
 import { assignableRoles, canChangeAccess, canEditPerson, canIssueCode, canResetLogin } from "@/lib/people/access";
+import { positionBeyondRole } from "@/lib/people/labels";
 import { ROLE_LABEL, usePeople, usePerson, useUpdatePerson } from "@/lib/people/queries";
 import { useMe } from "@/lib/tasks/queries";
 
@@ -44,7 +45,7 @@ export default function EditPersonPage({ searchParams }: { searchParams: Promise
           title={p.full_name}
           sub={[
             ROLE_LABEL[p.role],
-            p.position?.toLowerCase() === ROLE_LABEL[p.role].toLowerCase() ? null : p.position,
+            positionBeyondRole(p),
             p.is_active ? null : "не работает",
           ]
             .filter(Boolean)

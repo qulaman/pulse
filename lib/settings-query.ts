@@ -1,4 +1,4 @@
-import { parseCompanySettings, type CompanySettings } from "@/lib/settings";
+import { parseCompanySettings, type CompanySettings, type SettingsPatch } from "@/lib/settings";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 /** One cache entry for the company settings: the settings tabs and the dictionary share it. */
@@ -10,6 +10,18 @@ export const settingsRowKey = [...settingsKey, "row"] as const;
 export async function fetchSettings(): Promise<CompanySettings> {
   const res = await fetch("/api/settings", { credentials: "include" });
   if (!res.ok) throw new Error("settings failed");
+  return ((await res.json()) as { settings: CompanySettings }).settings;
+}
+
+/** Any subset of the sections in one PATCH (the settings' draft, «Лаборатория для всех»): the settings as saved. */
+export async function patchSettings(patch: SettingsPatch): Promise<CompanySettings> {
+  const res = await fetch("/api/settings", {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error("save failed");
   return ((await res.json()) as { settings: CompanySettings }).settings;
 }
 

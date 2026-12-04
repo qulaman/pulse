@@ -1,4 +1,4 @@
-import { humanAqtobe, toAqtobeIso } from "@/lib/ai/time";
+import { atAqtobe, humanAqtobe, toAqtobeIso } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import type { Json } from "@/lib/supabase/types";
 
@@ -19,8 +19,37 @@ export const WORKING: readonly TaskStatus[] = ["sent", "accepted", "in_progress"
 /** On the director's board: still working, or waiting for him (a report to check, a refusal to settle). Closed ones leave it. */
 export const ON_BOARD: readonly TaskStatus[] = [...WORKING, "pending_review", "declined"];
 
+/** Taken up and not handed in yet: work the person has said yes to (a new, unaccepted one aside). */
+export const TAKEN_UP: ReadonlySet<string> = new Set<TaskStatus>(["accepted", "in_progress", "rework"]);
+
+/** Work the person still holds: in work, or handed in and not accepted yet — a person's open load. */
+export const IN_HAND: readonly TaskStatus[] = [...WORKING, "pending_review"];
+
+/** Every task still in play: not sent yet, in work, or waiting for a decision — only `done` and `revoked` are history. */
+export const IN_PLAY: readonly TaskStatus[] = [...ON_BOARD, "scheduled"];
+
+/** Still to be done: in the person's hands or not sent yet — handed in, refused and closed ones aside. */
+export const TO_DO: readonly TaskStatus[] = [...WORKING, "scheduled"];
+
+/**
+ * A subtask still being done (R3, D-223) — the statuses SQL `transition_task` counts as `subtask_open`:
+ * not sent yet, in work or handed in. While one lives, its parent is not its holder's to pass or refuse.
+ */
+export const LIVE_SUBTASK: readonly TaskStatus[] = [...WORKING, "pending_review", "scheduled"];
+
+/** Closed, whichever way: accepted, refused or recalled. Closed tasks come a page at a time (D-130). */
+export const CLOSED_STATUSES = ["done", "declined", "revoked"] as const satisfies readonly TaskStatus[];
+
+/** What can go up on the wall: a live order or an accepted one — never a declined or revoked (D-45, `tv_control`). */
+export const ON_WALL: ReadonlySet<string> = new Set<TaskStatus>(["sent", "accepted", "in_progress", "rework", "pending_review", "done"]);
+
 export function isWorking(status: TaskStatus): boolean {
   return WORKING.includes(status);
+}
+
+/** Done, refused or recalled (`CLOSED_STATUSES`); takes any string, so a loosely typed row reads it too. */
+export function isClosed(status: string): boolean {
+  return (CLOSED_STATUSES as readonly string[]).includes(status);
 }
 
 export function metaOf(meta: Json | null | undefined): Record<string, unknown> {
@@ -84,15 +113,7 @@ export const TIME_ANSWER_WORD: Record<TimeAnswer, string> = {
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const OFFSET = 5 * HOUR; // Asia/Aqtobe, +05:00 all year
 const QUARTER = 15 * MINUTE;
-
-/** An instant `shift` days after the Aqtobe day of `base`, at hh:mm on its wall clock. */
-function atWall(base: number, shift: number, hours: number, minutes: number): number {
-  const dayStart = Math.floor((base + OFFSET) / DAY) * DAY;
-  return dayStart + shift * DAY + hours * HOUR + minutes * MINUTE - OFFSET;
-}
 
 export type TimeChoice = { iso: string; label: string };
 
@@ -107,9 +128,9 @@ export function timeChoices(now: Date, deadline: string | null): TimeChoice[] {
   const floor = base + 30 * MINUTE;
   const candidates = [
     Math.ceil((base + HOUR) / QUARTER) * QUARTER,
-    atWall(base, 0, 18, 0),
-    atWall(base, 1, 10, 0),
-    atWall(base, 1, 18, 0),
+    atAqtobe(new Date(base), 0, 18, 0).getTime(),
+    atAqtobe(new Date(base), 1, 10, 0).getTime(),
+    atAqtobe(new Date(base), 1, 18, 0).getTime(),
   ];
   const picked: number[] = [];
   for (const at of candidates) {

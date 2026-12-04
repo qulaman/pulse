@@ -1,3 +1,4 @@
+import { AQTOBE_OFFSET } from "@/lib/ai/time";
 import { compareYmd, daysInMonth, isWithin, parseYmd, todayYmd, type Ymd } from "@/lib/datetime/calendar";
 
 /**
@@ -43,8 +44,8 @@ export function parseRange(from: string | null | undefined, to: string | null | 
 /** The instants of a range as a query asks them: `>= gte` and `< lt`, the end day whole (+05:00 all year). */
 export function rangeBounds(range: DayRange | null): { gte: string | null; lt: string | null } {
   return {
-    gte: range?.from ? `${range.from}T00:00:00+05:00` : null,
-    lt: range?.to ? `${shift(range.to, 1)}T00:00:00+05:00` : null,
+    gte: range?.from ? `${range.from}T00:00:00${AQTOBE_OFFSET}` : null,
+    lt: range?.to ? `${shift(range.to, 1)}T00:00:00${AQTOBE_OFFSET}` : null,
   };
 }
 

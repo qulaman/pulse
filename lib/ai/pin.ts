@@ -1,12 +1,9 @@
 import type { PostprocessedEntity } from "./postprocess";
 import type { RosterUser } from "../matchName";
+import { firstNameOf } from "../text/normalize";
 
 /** Kinds that carry one person: the pin applies to them and to nothing else. */
 const PINNABLE = new Set(["task", "points", "recurrence", "delegation"]);
-
-function firstName(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-}
 
 /**
  * The person was chosen before a word was said (D-84): the director tapped their circle on
@@ -29,7 +26,7 @@ export function pinAssignee(entities: PostprocessedEntity[], roster: RosterUser[
   return entities.map((entity) => {
     if (!PINNABLE.has(entity.kind) || !("assignee_id" in entity)) return entity;
     const heard = entity.assignee?.status === "matched" && entity.assignee.user_id ? byId.get(entity.assignee.user_id) : undefined;
-    if (heard && heard.id !== person.id && firstName(heard.full_name) !== firstName(person.full_name)) return entity;
+    if (heard && heard.id !== person.id && firstNameOf(heard.full_name).toLowerCase() !== firstNameOf(person.full_name).toLowerCase()) return entity;
 
     const pinned = { ...entity } as PostprocessedEntity & {
       assignee_id: string | null;

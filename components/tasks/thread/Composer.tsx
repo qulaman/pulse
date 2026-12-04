@@ -118,7 +118,18 @@ export function Composer({ taskId, companyId, actions, inline = false, micFirst 
     ticker.current = null;
   };
 
-  useEffect(() => stopTicking, []);
+  // leaving mid-recording (the row went away, the person stepped back): the timer stops and the
+  // microphone is let go — nobody is left to send what it would record
+  useEffect(
+    () => () => {
+      stopTicking();
+      // a microphone still starting finds the finger «lifted» and lets itself go
+      armed.current = false;
+      recorder.current?.cancel();
+      recorder.current = null;
+    },
+    [],
+  );
 
   const showHoldHint = () => {
     if (hintTimer.current) clearTimeout(hintTimer.current);

@@ -1,9 +1,10 @@
 import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import type { Health } from "@/lib/push/health";
+import { counted, TASKS_FORMS } from "@/lib/text/plural";
 
 import { WORKING } from "./lifecycle";
-import { REASON_ORDER, reasonOf, type DeskReason } from "./reasons";
+import { REASON_ORDER, REASON_WORD, reasonOf, type DeskReason } from "./reasons";
 import { pluralRu, type TaskStatus } from "./status-text";
 
 /**
@@ -110,14 +111,6 @@ const ACTION: Record<AttentionReason, AttentionVerdict["action"]> = {
   unaccepted: "nudge",
 };
 
-const DECISION_WORD: Record<DeskReason, string> = {
-  review: "на проверке",
-  time: "просит срок",
-  question: "вопрос",
-  declined: "отказ",
-  overdue: "просрочена",
-};
-
 const byDeadline = (a: AttentionTask, b: AttentionTask) =>
   (a.deadline ?? "9999") < (b.deadline ?? "9999") ? -1 : (a.deadline ?? "9999") > (b.deadline ?? "9999") ? 1 : sentAtOf(a) - sentAtOf(b);
 
@@ -131,22 +124,20 @@ function titled(task: AttentionTask): string {
   return `${(cut > 16 ? head.slice(0, cut) : head).replace(/[\s,;:—-]+$/, "")}…`;
 }
 
-const count = (n: number, forms: [string, string, string]) => `${n} ${pluralRu(n, forms)}`;
-
 /** The words of one reason: the task by name when it is the only one, else the count. */
 function reasonWords(reason: AttentionReason, tasks: readonly AttentionTask[], input: AttentionInput, now: Date): string {
   const first = tasks[0];
   const one = tasks.length === 1;
   switch (reason) {
     case "overdue":
-      return one ? `${titled(first)} · просрочена` : count(tasks.length, ["просрочена", "просрочены", "просрочено"]);
+      return one ? `${titled(first)} · просрочена` : counted(tasks.length, ["просрочена", "просрочены", "просрочено"]);
     case "decision": {
       if (!one) return `${tasks.length} ${pluralRu(tasks.length, ["ждёт решения", "ждут решения", "ждут решения"])}`;
       const desk = input.reasons?.get(first.id) ?? reasonOf({ status: first.status, deadline: first.deadline, question: first.question ?? null, request: Boolean(first.time_request) }, now);
-      return `${titled(first)} · ${desk ? DECISION_WORD[desk] : "ждёт решения"}`;
+      return `${titled(first)} · ${desk ? REASON_WORD[desk] : "ждёт решения"}`;
     }
     case "soon": {
-      if (!one) return `${count(tasks.length, ["задача", "задачи", "задач"])} — срок меньше чем через час`;
+      if (!one) return `${counted(tasks.length, TASKS_FORMS)} — срок меньше чем через час`;
       // the time itself is the foot's «Ближайший срок»: the words say how much is left
       const left = Math.max(1, Math.round((new Date(first.deadline as string).getTime() - now.getTime()) / 60_000));
       return `${titled(first)} · осталось ${left} мин`;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { aqtobeDay } from "@/lib/ai/time";
 
-import { describeDay, describeRule, firstOn, instantOf, nextOn, normalizeRule, ruleOfEventRepeat, runAtOf, type RepeatRule } from "./schedule";
+import { describeDay, describeRule, firstOn, instantOf, nextOn, normalizeRule, parseClock, ruleOfEventRepeat, runAtOf, type RepeatRule } from "./schedule";
 
 const dayOf = (iso: string) => aqtobeDay(new Date(iso));
 const at = (h: number, m = 0) => ({ hours: h, minutes: m });
@@ -11,6 +11,20 @@ const weekly = (weekdays: number[], interval = 1): RepeatRule => ({ every: "week
 // 2026-10-22 is a Thursday; 2026-10-26 a Monday
 const THU = dayOf("2026-10-22T12:00:00+05:00");
 const MON = dayOf("2026-10-26T12:00:00+05:00");
+
+describe("parseClock", () => {
+  // a stored due_time; the model's bare hour «9» is lib/ai/timeref's, not this reader's
+  it("reads HH:MM and Postgres's HH:MM:SS", () => {
+    expect(parseClock("17:00")).toEqual(at(17));
+    expect(parseClock("09:30:00")).toEqual(at(9, 30));
+  });
+  it("refuses a bare hour, an impossible time and nothing", () => {
+    expect(parseClock("9")).toBeNull();
+    expect(parseClock("24:00")).toBeNull();
+    expect(parseClock("")).toBeNull();
+    expect(parseClock(null)).toBeNull();
+  });
+});
 
 describe("normalizeRule", () => {
   it("gives an empty week a Monday and caps the interval", () => {

@@ -2,14 +2,13 @@
 
 import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, type KeyboardEvent } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
 import { useDeskParams } from "@/components/desk/DeskAddress";
+import { DraftKeeper } from "@/components/desk/settings/DraftKeeper";
 import { GroupLink, landOn, NumberInput, SaveBar, SettingRow, SettingsGroup, TextInput } from "@/components/desk/settings/form";
 import { patchOf, resetOf } from "@/components/desk/settings/sections";
-import { useLeaveGuard } from "@/components/desk/team/useLeaveGuard";
-import { Dialog } from "@/components/desk/ui/Dialog";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { Select } from "@/components/desk/ui/Toolbar";
 import { useOptionalDraft } from "@/components/settings/draft";
@@ -391,71 +390,8 @@ function useSecretarySave() {
  * (the desk's leave guard: the side nav, «G + буква», Back; the tabs are the same page and ask nothing).
  */
 export function SecretaryDraftKeeper({ view }: { view: SecretaryView }) {
-  const { changes, busy, save, reset } = useSecretarySave();
-  const dirty = changes.length > 0;
-  const passed = useRef(false);
-  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
-  useLeaveGuard(dirty, passed, (go) => setLeaving({ go }), (url) => url.pathname === window.location.pathname);
-
-  const latest = useRef({ save, active: dirty || isSettingsView(view) });
-  useLayoutEffect(() => {
-    latest.current = { save, active: dirty || isSettingsView(view) };
-  });
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.code !== "KeyS" || !latest.current.active) return;
-      if (document.body.hasAttribute("data-dialog-open") || document.body.hasAttribute("data-sheet-open")) return;
-      event.preventDefault();
-      // a number typed and not yet left settles on blur: let it, then save
-      (document.activeElement as HTMLElement | null)?.blur?.();
-      setTimeout(() => latest.current.save(), 0);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  const go = (then: (() => void) | undefined) => {
-    passed.current = true;
-    then?.();
-  };
-  return (
-    <Dialog open={leaving !== null} onClose={() => setLeaving(null)} title="Сохранить правки?" width="sm">
-      <div className="flex flex-col gap-4" data-testid="secretary-leave">
-        <p className="text-[14px] leading-5 text-muted">Не сохранено: {changes.join(", ").toLowerCase()}.</p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setLeaving(null)} data-testid="leave-stay">
-            Остаться
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              const then = leaving?.go;
-              setLeaving(null);
-              reset();
-              go(then);
-            }}
-            data-testid="leave-discard"
-          >
-            Не сохранять
-          </Button>
-          <Button
-            size="sm"
-            loading={busy}
-            data-autofocus
-            onClick={() => {
-              const then = leaving?.go;
-              setLeaving(null);
-              save(() => go(then));
-            }}
-            data-testid="leave-save"
-          >
-            Сохранить
-          </Button>
-        </div>
-      </div>
-    </Dialog>
-  );
+  const section = useSecretarySave();
+  return <DraftKeeper section={section} active={isSettingsView(view)} testId="secretary-leave" />;
 }
 
 /**

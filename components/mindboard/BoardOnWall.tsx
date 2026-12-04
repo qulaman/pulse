@@ -4,13 +4,12 @@ import { useRef } from "react";
 
 import { HeadButton } from "@/components/ui/HeadButton";
 import { toast } from "@/components/ui/Toast";
+import { hmAt } from "@/lib/datetime/calendar";
 import { haptic } from "@/lib/haptics";
 import { boardOnWall } from "@/lib/mindboard/list";
 import { useTvControl } from "@/lib/tv/mutations";
 import { useTvState } from "@/lib/tv/queries";
 import { afterBoard } from "@/lib/tv/state";
-
-const TIME = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Aqtobe" });
 
 /** A press this long is a hold: «Как на стене» instead of the tap's «до 21:00». */
 const HOLD_MS = 450;
@@ -73,7 +72,7 @@ export function BoardOnWall({ boardId, now, onHold, onEjected }: { boardId: stri
               if (onWall) {
                 if (onEjected) onEjected();
                 else toast("Доска убрана со стены");
-              } else toast(row.board_until ? `Доска на стене до ${TIME.format(new Date(row.board_until))}` : "Доска на стене");
+              } else toast(row.board_until ? `Доска на стене до ${hmAt(new Date(row.board_until))}` : "Доска на стене");
             },
           })
         }

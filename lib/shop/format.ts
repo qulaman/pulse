@@ -1,5 +1,5 @@
 import type { Database } from "@/lib/supabase/types";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, DAYS_FORMS, MINUTES_FORMS, pluralRu, POINTS_FORMS, TIMES_FORMS } from "@/lib/text/plural";
 
 type OrderStatus = Database["public"]["Enums"]["order_status"];
 
@@ -19,12 +19,7 @@ export const ORDER_STATUS: Record<OrderStatus, { text: string; tone: ShopTone }>
 
 /** Declension: 1 очко, 2 очка, 5 очков. */
 export function pointsWord(n: number): string {
-  const abs = Math.abs(n) % 100;
-  const tail = abs % 10;
-  if (abs > 10 && abs < 20) return "очков";
-  if (tail === 1) return "очко";
-  if (tail >= 2 && tail <= 4) return "очка";
-  return "очков";
+  return pluralRu(n, POINTS_FORMS);
 }
 
 /** How much more to save for the item; 0 — enough already. */
@@ -61,11 +56,11 @@ export function isOpenOrder(status: OrderStatus): boolean {
 export function waitingRu(created: Date, now: Date = new Date()): string {
   const minutes = Math.floor((now.getTime() - created.getTime()) / 60_000);
   if (minutes < 2) return "только что";
-  if (minutes < 60) return `${minutes} ${pluralRu(minutes, ["минуту", "минуты", "минут"])}`;
+  if (minutes < 60) return counted(minutes, MINUTES_FORMS);
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} ${pluralRu(hours, ["час", "часа", "часов"])}`;
   const days = Math.floor(hours / 24);
-  return `${days} ${pluralRu(days, ["день", "дня", "дней"])}`;
+  return counted(days, DAYS_FORMS);
 }
 
 /** The nearest reward by price that this balance cannot afford yet. */
@@ -119,5 +114,11 @@ export function recentDeliveries<T extends OrderFact>(orders: T[], limit = 3): T
 /** «взяли 3 раза» / «пока не брали» — the caption under the price on a tile. */
 export function takenLabel(count: number): string {
   if (count === 0) return "пока не брали";
-  return `взяли ${count} ${pluralRu(count, ["раз", "раза", "раз"])}`;
+  return `взяли ${counted(count, TIMES_FORMS)}`;
 }
+
+/** The icons a reward is given in one tap — the phone's editor and the desk's alike, so an icon chosen on one is chosen on the other. */
+export const ITEM_ICONS: readonly string[] = ["🎁", "🧥", "🦺", "🏖️", "💰", "☕", "🎟️", "🍽️", "🎧", "⛽", "📱", "🎫"];
+
+/** The prices offered in one tap beside the price field. */
+export const ITEM_PRICES: readonly number[] = [100, 200, 500, 1000, 2000];

@@ -6,6 +6,7 @@
  */
 
 import { allFit, fits, foldRu, searchPeople, searchWords } from "@/lib/people/search";
+import { isClosed } from "@/lib/tasks/lifecycle";
 
 /** @deprecated use `searchPeople` from lib/people/search */
 export { searchPeople } from "@/lib/people/search";
@@ -37,9 +38,6 @@ const SECTION_WORDS: Record<string, string> = {
   "/desk/profile": "аккаунт пароль уведомления выход",
 };
 
-/** Closed work: below the open in the palette, still found. */
-const CLOSED = new Set(["done", "revoked", "declined"]);
-
 /** The sections whose name (or its other words) fits every typed word; the name's own start first. */
 export function matchSections<T extends PaletteSection>(query: string, sections: readonly T[], limit = 3): T[] {
   const typed = searchWords(query);
@@ -61,7 +59,8 @@ export function matchTasks<T extends PaletteTask>(query: string, tasks: readonly
   if (head.length < 2) return [];
   const typed = searchWords(query);
   const hits = tasks.filter((task) => found.has(task.id) || allFit(typed, [...searchWords(task.title), ...searchWords(task.assignee), ...searchWords(task.department)]));
-  const rank = (task: T) => (CLOSED.has(task.status) ? 2 : 0) + (foldRu(task.title).startsWith(head) ? 0 : 1);
+  // closed work: below the open in the palette, still found
+  const rank = (task: T) => (isClosed(task.status) ? 2 : 0) + (foldRu(task.title).startsWith(head) ? 0 : 1);
   hits.sort((a, b) => rank(a) - rank(b) || b.created_at.localeCompare(a.created_at));
   return hits.slice(0, limit);
 }

@@ -18,7 +18,6 @@ import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { useExcuseDailyReport, usePersonDailyReports } from "@/lib/daily-report/actions";
 import {
   awayWord,
-  cellMark,
   cellTitle,
   diaryCalendar,
   disputeLine,
@@ -27,9 +26,9 @@ import {
   missedLine,
   missedMove,
   monthIn,
+  monthNameOf,
   monthRange,
   monthTally,
-  monthTitle,
   REASON_MAX,
   shiftMonth,
   shortDay,
@@ -42,6 +41,7 @@ import {
 import { taskMeta } from "@/lib/daily-report/format";
 import { dailyReportKeys, useReportSettings } from "@/lib/daily-report/queries";
 import { useCheckReports, useSeenOnScreen } from "@/lib/daily-report/review";
+import { cellSymbol } from "@/lib/daily-report/tabel";
 import type { PersonDailyReport } from "@/lib/daily-report/types";
 import { aqtobeIsoToYmdHm, WEEKDAYS_SHORT_RU, weeksInMonth, type Ymd } from "@/lib/datetime/calendar";
 import { usePeople, type Person } from "@/lib/people/queries";
@@ -178,7 +178,7 @@ export function Diary({ userId, focus, today, onDay, director, settle = director
       <section className="rep-diary-month" aria-label="Месяц">
         <div className="rep-diary-month-row">
           <h3 className="rep-diary-month-name" data-testid="desk-diary-month">
-            {monthTitle(range.month, today)}
+            {monthNameOf(range.month, today)}
           </h3>
           <div className="rep-diary-stepper">
             <IconButton label="Предыдущий месяц" icon={<ChevronLeft size={16} />} disabled={monthStart <= joinedMonth} onClick={() => step(-1)} testId="desk-diary-prev" />
@@ -313,7 +313,7 @@ function MonthGrid({
                 >
                   <span className="rep-diary-dn">{Number(cell.day.slice(8))}</span>
                   <span className="rep-diary-mark" data-long={cell.state === "pending" ? "" : undefined}>
-                    {cellMark(cell)}
+                    {cellSymbol(cell, { waiting: true, unknownAway: "" })}
                   </span>
                 </button>
               </Tooltip>

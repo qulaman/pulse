@@ -64,7 +64,8 @@ export function useSendMessage(me: Me | undefined) {
         enqueue({ id: input.id, kind: "message", path: "task_messages", payload: row });
         throw new NetworkError();
       }
-      if (error) throw new Error(GENERIC_ERROR);
+      // a duplicate id is this very row: it did land, only its answer was lost on the way back
+      if (error && error.code !== "23505") throw new Error(GENERIC_ERROR);
       dequeue(input.id);
       // the other side hears it now, not on the minute sweep (D-114)
       kickPush();

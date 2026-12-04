@@ -1,4 +1,5 @@
-import { humanAqtobe } from "@/lib/ai/time";
+import { atAqtobe, humanAqtobe } from "@/lib/ai/time";
+import { foldRu } from "@/lib/people/search";
 
 /**
  * The director's one-tap answers to an employee's question (D-142), by what the question asks.
@@ -35,17 +36,11 @@ const WHEN = new RegExp("^(когда|к какому|до какого|на к�
 const URGENT = new RegExp("(^|[\\s,])(срочно|горит)" + END, "u");
 
 export function questionKind(question: string): QuestionKind {
-  const q = question.trim().toLowerCase().replace(/ё/g, "е");
+  const q = foldRu(question.trim());
   if (URGENT.test(q)) return "urgent";
   if (WHEN.test(q)) return "when";
   if (OPEN_START.test(q)) return "open";
   return "yesno";
-}
-
-/** Aqtobe (UTC+5, no DST) wall time `dayShift` days from today, as an ISO string. */
-function aqtobeAt(dayShift: number, hours: number, now: Date): string {
-  const wall = new Date(now.getTime() + 5 * 3_600_000);
-  return new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + dayShift, hours - 5, 0, 0)).toISOString();
 }
 
 export function answersFor(question: string, deadline: string | null, now: Date = new Date()): QuickAnswer[] {
@@ -62,10 +57,10 @@ export function answersFor(question: string, deadline: string | null, now: Date 
         const when = humanAqtobe(new Date(deadline), now);
         answers.push({ label: `Как в задаче · ${when}`, text: `Срок как в задаче: ${when}` });
       }
-      const today = aqtobeAt(0, 18, now);
+      const today = atAqtobe(now, 0, 18, 0).toISOString();
       // «сегодня 18:00» only while there is still a working afternoon ahead
       if (new Date(today).getTime() - now.getTime() > 60 * 60_000) answers.push({ label: "Сегодня 18:00", text: "Сегодня до 18:00", deadlineIso: today });
-      answers.push({ label: "Завтра 12:00", text: "Завтра до 12:00", deadlineIso: aqtobeAt(1, 12, now) });
+      answers.push({ label: "Завтра 12:00", text: "Завтра до 12:00", deadlineIso: atAqtobe(now, 1, 12, 0).toISOString() });
       return answers;
     }
     case "open":

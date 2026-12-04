@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 
 import { Credentials } from "@/components/people/Credentials";
 import { LoginCodePanel } from "@/components/people/LoginCodePanel";
 import { PasswordField } from "@/components/people/PasswordField";
+import { useLoginEdit } from "@/components/people/useLoginEdit";
 import { ExitIcon } from "@/components/profile/icons";
 import { ClockIcon, KeyIcon, MailIcon, QrIcon } from "@/components/settings/icons";
 import { Button } from "@/components/ui/Button";
@@ -13,8 +14,8 @@ import { Sheet } from "@/components/ui/Sheet";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { visibleEmail } from "@/lib/people/email";
-import { generatePassword } from "@/lib/people/password";
-import { useChangeLoginEmail, usePersonLogin, useResetPassword, useRevokeSessions, type Person } from "@/lib/people/queries";
+import { usePersonLogin, useRevokeSessions, type Person } from "@/lib/people/queries";
+import { PASSWORD_MIN } from "@/lib/people/validate";
 
 const FIELD =
   "min-h-[52px] w-full field px-3 text-[16px] leading-[22px] outline-none transition-colors duration-[120ms] focus:border-accent";
@@ -31,56 +32,29 @@ const FIELD =
  */
 export function LoginCard({ person, manage }: { person: Person; manage: boolean }) {
   const login = usePersonLogin(person.id, manage);
-  const reset = useResetPassword();
-  const changeEmail = useChangeLoginEmail();
   const revoke = useRevokeSessions();
 
   const [sheet, setSheet] = useState<"code" | "password" | "email" | "signout" | null>(null);
-  const [password, setPassword] = useState("");
-  const [done, setDone] = useState(false);
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
   // a fresh panel per opening; the closing sheet keeps the last one on screen as it slides away
   const [codeKey, setCodeKey] = useState(0);
 
   const first = person.full_name.split(/\s+/)[0] || person.full_name;
   const shownEmail = visibleEmail(login.data?.email);
   const close = () => setSheet(null);
+  const { reset, changeEmail, password, setPassword, done, email, setEmail, error, setError, preparePassword, prepareEmail, submitPassword, submitEmail } = useLoginEdit(
+    person.id,
+    first,
+    shownEmail,
+    close,
+  );
 
   const openPassword = () => {
-    setPassword(generatePassword());
-    setDone(false);
-    setError(null);
+    preparePassword();
     setSheet("password");
   };
   const openEmail = () => {
-    setEmail(shownEmail ?? "");
-    setError(null);
+    prepareEmail();
     setSheet("email");
-  };
-
-  const submitPassword = (event: FormEvent) => {
-    event.preventDefault();
-    if (password.length < 6) return setError("Не короче 6 символов");
-    setError(null);
-    reset.mutate({ id: person.id, password }, { onSuccess: () => setDone(true), onError: (e) => setError(e.message) });
-  };
-  const submitEmail = (event: FormEvent) => {
-    event.preventDefault();
-    const next = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)) return setError("Похоже, в почте опечатка");
-    if (next === shownEmail) return close();
-    setError(null);
-    changeEmail.mutate(
-      { id: person.id, email: next },
-      {
-        onSuccess: () => {
-          toast(`Теперь ${first} может входить и с ${next}`);
-          close();
-        },
-        onError: (e) => setError(e.message),
-      },
-    );
   };
 
   const last = login.data?.last_sign_in_at;
@@ -157,7 +131,7 @@ export function LoginCard({ person, manage }: { person: Person; manage: boolean 
                 {error}
               </p>
             ) : null}
-            <Button block type="submit" loading={reset.isPending} disabled={password.length < 6}>
+            <Button block type="submit" loading={reset.isPending} disabled={password.length < PASSWORD_MIN}>
               Задать пароль
             </Button>
           </form>

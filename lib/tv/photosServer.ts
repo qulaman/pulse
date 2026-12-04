@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { inCompanyFolder } from "@/lib/files/folder";
+import { folderOwner, inCompanyFolder } from "@/lib/files/folder";
 import type { Database } from "@/lib/supabase/types";
 
 import type { TvPhoto } from "./photos";
@@ -71,7 +71,9 @@ export async function loadTvPhotos(
     : employeeId
       ? await reportPhotos(client, companyId, { since: daysBefore(now, PERSON_DAYS), sender: employeeId, limit: PERSON_LIMIT })
       : await reportPhotos(client, companyId, { since: daysBefore(now, RECENT_DAYS), sender: null, limit: RECENT_LIMIT });
-  const own = picked.filter((row) => inCompanyFolder(row.message.file_path, companyId));
+  // the company's folder, and in it only the sender's own file — the rule of `/api/files/url`: a
+  // message row is its sender's writing, one pointing at a colleague's file shows nothing
+  const own = picked.filter((row) => folderOwner(row.message.file_path, companyId) === row.message.sender_id);
   if (own.length === 0) return [];
   const named = await withNames(client, companyId, own);
   return sign(client, named);

@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useMemo, type ReactNode } from "react";
 
 import { springs } from "@/lib/design/tokens";
+import { positionBeyondRole } from "@/lib/people/labels";
 import { initialsOf, shortName } from "@/lib/people/names";
 import { branchSize, nodeSize, orgTree, type Department, type OrgNode } from "@/lib/people/org";
 import { ROLE_LABEL, type Person } from "@/lib/people/queries";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, PEOPLE_FORMS } from "@/lib/text/plural";
 
 export type RosterView = "list" | "structure";
 
@@ -47,8 +48,6 @@ export function RosterViewSwitch({ value, onChange }: { value: RosterView; onCha
   );
 }
 
-const people = (n: number) => `${n} ${pluralRu(n, ["человек", "человека", "человек"])}`;
-
 /** A row of the structure: a link to the card, or plain when the viewer has no card to open there. */
 function Row({ href, children }: { href: string | null; children: ReactNode }) {
   const base = "flex min-h-[48px] items-center gap-3 rounded-[12px] px-2 py-1.5";
@@ -76,7 +75,7 @@ function Circle({ person, big }: { person: Person; big: boolean }) {
 
 /** One person of the structure: the circle, the name, what they do; a tap opens their card. */
 function PersonLine({ person, href, head = false }: { person: Person; href: string | null; head?: boolean }) {
-  const what = head ? "руководитель" : person.position && person.position.toLowerCase() !== ROLE_LABEL[person.role].toLowerCase() ? person.position : ROLE_LABEL[person.role];
+  const what = head ? "руководитель" : (positionBeyondRole(person) ?? ROLE_LABEL[person.role]);
   return (
     <li>
       <Row href={href}>
@@ -99,7 +98,7 @@ function DepartmentBlock({ node, hrefOf, depth }: { node: OrgNode<Person>; hrefO
       <h3 className="flex items-baseline gap-2 px-2">
         <span className={`min-w-0 truncate font-semibold ${depth === 0 ? "text-[17px] leading-[22px]" : "text-[15px] leading-5"}`}>{node.department.name}</span>
         <span className="nums shrink-0 text-[13px] leading-4 text-muted">
-          {people(own)}
+          {counted(own, PEOPLE_FORMS)}
           {node.children.length > 0 ? ` · всего ${all}` : ""}
         </span>
       </h3>
@@ -176,7 +175,7 @@ export function StructureList({ people: roster, departments, failed, loading, hr
         <section className="rounded-[16px] border border-dashed border-border px-2 py-3" aria-label="Без отдела" data-testid="structure-loose">
           <h3 className="flex items-baseline gap-2 px-2">
             <span className="text-[17px] font-semibold leading-[22px]">Без отдела</span>
-            <span className="nums text-[13px] leading-4 text-muted">{people(tree.loose.length)} · подчиняются директору</span>
+            <span className="nums text-[13px] leading-4 text-muted">{counted(tree.loose.length, PEOPLE_FORMS)} · подчиняются директору</span>
           </h3>
           <ul className="mt-1">
             {tree.loose.map((person) => (

@@ -4,16 +4,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { usePushTest } from "@/components/push/usePushTest";
-import { toast } from "@/components/ui/Toast";
-import { enablePush, pushPlatform, pushState, thisDeviceEndpoint } from "@/lib/push/client";
+import { ymdAt } from "@/lib/datetime/calendar";
+import { pushPlatform, pushState, thisDeviceEndpoint } from "@/lib/push/client";
+import { enablePushAndSay } from "@/lib/push/enable";
 import { useInstallOffer } from "@/lib/push/install";
 import type { TestVerdict } from "@/lib/push/health";
-import { pushEnabledToast } from "@/lib/push/words";
 import { isTeamRole, type Role } from "@/lib/routes";
 import { browserApp, inAppBrowser, phoneMaker } from "@/lib/setup/device";
 import { useSetupMarks, writeMarks } from "@/lib/setup/marks";
 import {
-  aqtobeDay,
   channelOf,
   setupProgress,
   setupSteps,
@@ -188,13 +187,7 @@ export function useSetup(): SetupModel | null {
       enablePush: async () => {
         setPushBusy(true);
         try {
-          const next = await enablePush();
-          if (next === "granted") {
-            const done = pushEnabledToast(pushPlatform());
-            toast(done.text, { lifetimeMs: done.lifetimeMs });
-          } else if (next === "denied") toast("Уведомления запрещены в настройках браузера");
-        } catch {
-          toast("Не получилось включить уведомления");
+          await enablePushAndSay();
         } finally {
           setPushBusy(false);
           refresh();
@@ -207,7 +200,7 @@ export function useSetup(): SetupModel | null {
       },
       micDone: () => writeMarks(userId, { mic: "done" }),
       skip: (id) => writeMarks(userId, { [id]: "skipped" }),
-      later: () => writeMarks(userId, { later: aqtobeDay(new Date()) }),
+      later: () => writeMarks(userId, { later: ymdAt(new Date()) }),
     };
   }, [userId, installApp, queryClient, refresh, runTest]);
 

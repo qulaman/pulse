@@ -1,8 +1,8 @@
-import { aqtobeWall, atAqtobe } from "@/lib/ai/time";
+import { aqtobeMinutes, atAqtobe } from "@/lib/ai/time";
 import { hmAt, ymdAt, ymdHmToAqtobeIso } from "@/lib/datetime/calendar";
 import { shortName } from "@/lib/people/names";
 import type { SecretaryAction } from "@/lib/settings";
-import { normalize } from "@/lib/text/normalize";
+import { capitalize, lowerFirst, normalize } from "@/lib/text/normalize";
 
 import type { Errand } from "./queries";
 
@@ -175,13 +175,8 @@ export function urgencyOf(errand: Pick<Errand, "created_at" | "escalated_at" | "
   return waited >= 60_000 ? 1 : 0;
 }
 
-/** Minutes since midnight on the Aqtobe wall clock — the office's, whatever the phone says. */
-function wallMinutes(date: Date): number {
-  const wall = aqtobeWall(date);
-  return wall.getUTCHours() * 60 + wall.getUTCMinutes();
-}
-
-function parseHm(value: string): number {
+/** Minutes since midnight of a delivery-window bound «08:00»; read loosely — the window is the company's setting. */
+function windowMinutes(value: string): number {
   const [h, m] = value.split(":").map(Number);
   return (h ?? 0) * 60 + (m ?? 0);
 }
@@ -195,18 +190,15 @@ function parseHm(value: string): number {
 export type Daypart = "morning" | "day" | "evening" | "night";
 
 export function daypartOf(now: Date, window: { from: string; to: string }): Daypart {
-  const at = wallMinutes(now);
-  const from = parseHm(window.from);
-  const to = parseHm(window.to);
+  const at = aqtobeMinutes(now);
+  const from = windowMinutes(window.from);
+  const to = windowMinutes(window.to);
   const open = from <= to ? at >= from && at < to : at >= from || at < to;
   if (!open) return "night";
   if (at >= from && at < from + 90) return "morning";
   if (at >= 18 * 60) return "evening";
   return "day";
 }
-
-/** @deprecated use `ymdAt` from lib/datetime/calendar.ts — lib/ai/time.ts' `aqtobeDay` is a day NUMBER, this one a "YYYY-MM-DD" */
-export const aqtobeDay = ymdAt;
 
 export type DayTally = { items: { kind: string; label: string; icon: string; count: number }[]; averageMin: number | null; total: number };
 
@@ -261,10 +253,6 @@ export function quickStreak(errands: readonly Errand[], meId: string, now: Date)
   return streak;
 }
 
-function lower(label: string): string {
-  return label.charAt(0).toLowerCase() + label.slice(1);
-}
-
 /** What the face is doing, in the first person — no gender in a present-tense verb (DESIGN §4). */
 const DOING: Record<DeskScene, string> = {
   coffee: "Варю кофе",
@@ -289,10 +277,10 @@ export function deskLine(focus: DeskFocus, now: Date = new Date()): string {
   if (phase === "rest" || !errand || !scene) return "Заявок нет — на месте";
   if (phase === "asked") {
     if (scene === "security") return "Директор: вызови охрану!";
-    return `Директор просит: ${lower(errand.label)}${errand.due_at ? ` · ${atLine(errand.due_at, now)}` : ""}`;
+    return `Директор просит: ${lowerFirst(errand.label)}${errand.due_at ? ` · ${atLine(errand.due_at, now)}` : ""}`;
   }
-  if (phase === "done") return `Готово · ${lower(errand.label)}`;
-  return DOING[scene] || `В работе: ${lower(errand.label)}`;
+  if (phase === "done") return `Готово · ${lowerFirst(errand.label)}`;
+  return DOING[scene] || `В работе: ${lowerFirst(errand.label)}`;
 }
 
 /**
@@ -458,6 +446,5 @@ export function choicesOf(question: string): [string, string] | null {
   if (parts.length !== 2) return null;
   const sides = parts.map((part) => part.trim().replace(/^[,;:—–-]+|[,;:—–-]+$/gu, "").trim());
   if (sides.some((side) => !side || side.length > 24 || side.split(/\s+/).length > 3)) return null;
-  const cap = (side: string) => side.charAt(0).toUpperCase() + side.slice(1);
-  return [cap(sides[0]), cap(sides[1])];
+  return [capitalize(sides[0]), capitalize(sides[1])];
 }

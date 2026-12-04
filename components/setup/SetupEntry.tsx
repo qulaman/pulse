@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { useSetup } from "@/components/setup/useSetup";
+import { ymdAt } from "@/lib/datetime/calendar";
 import { markSeen, registerWorker } from "@/lib/push/client";
-import { aqtobeDay, entryLine, progressLabel } from "@/lib/setup/steps";
+import { entryLine, progressLabel } from "@/lib/setup/steps";
 
 /**
  * The home screens' one line about the phone (D-190): «Настроить телефон · 2 из 4 ›» and, under it,
@@ -17,7 +18,7 @@ import { aqtobeDay, entryLine, progressLabel } from "@/lib/setup/steps";
 export function SetupEntry({ from = "feed" }: { from?: "feed" | "pulse" }) {
   const setup = useSetup();
   // the day is read once per mount: «×» hides the line until the next day's home screen
-  const [today] = useState(() => aqtobeDay(new Date()));
+  const [today] = useState(() => ymdAt(new Date()));
 
   useEffect(() => {
     const timer = setTimeout(() => {

@@ -12,6 +12,7 @@ import { entryHref, searchSettings, type SettingEntry } from "@/components/desk/
 import { DIRECTOR_TEAM_TAB } from "@/components/desk/settings/sections";
 import { DeskLinks, goDesk } from "@/components/desk/ui/DeskLinks";
 import { DeskIcon, type DeskIconName } from "@/components/desk/ui/icons";
+import { keysTaken } from "@/components/desk/ui/layers";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { SearchField } from "@/components/desk/ui/Toolbar";
@@ -265,7 +266,7 @@ function useFindKey(settingsSearch: RefObject<HTMLInputElement | null>, pageSear
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.code !== "KeyF") return;
-      if (document.body.hasAttribute("data-dialog-open") || document.body.hasAttribute("data-sheet-open")) return;
+      if (keysTaken()) return;
       const own = pageSearch.current?.current ?? null;
       const field = own && own.offsetParent !== null ? own : settingsSearch.current;
       if (!field || document.activeElement === field) return;

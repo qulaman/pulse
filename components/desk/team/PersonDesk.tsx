@@ -7,6 +7,7 @@ import { useEffect, useState, ViewTransition, type ReactNode } from "react";
 
 import { useDeskParams, writeDeskAddress } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
+import { Face } from "@/components/desk/ui/Face";
 import { Morph } from "@/components/desk/ui/Morph";
 import { DataGrid, type Column } from "@/components/desk/ui/DataGrid";
 import { EmptyState } from "@/components/desk/ui/EmptyState";
@@ -48,6 +49,7 @@ import { useTeamBalances } from "@/lib/points/queries";
 import { usePushHealth } from "@/lib/push/health-query";
 import { canManageTeam } from "@/lib/routes";
 import { useComposeStore } from "@/lib/store/compose";
+import { isClosed, TO_DO } from "@/lib/tasks/lifecycle";
 import { useMe, useMyTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { personFeedHref } from "@/lib/desk/reports-address";
 import { deadlineLabel, isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
@@ -65,10 +67,8 @@ import { personFacts } from "./PersonPeek";
 import { PersonStats } from "./PersonStats";
 import { RemoveDialog, type RemoveMode } from "./RemoveDialog";
 import { addressOf, AVAILABILITY_TONE, GridBone, LoadFailed, loadWords, reviveWords, roleLine, StateWord, workNote } from "./shared";
-import { stateTone, TileFace, tileState } from "./TeamGrid";
+import { stateTone, tileState } from "./TeamGrid";
 
-const OPEN: TaskStatus[] = ["scheduled", "sent", "accepted", "in_progress", "rework"];
-const CLOSED: TaskStatus[] = ["done", "declined", "revoked"];
 const NO_DEPARTMENTS: Department[] = [];
 const NO_PERSON_TASKS: TaskWithPeople[] = [];
 
@@ -90,7 +90,7 @@ function isCrew(person: Person): boolean {
 /** The ring of the face, the director's: read from the team's loads, the alarm from his own tasks (R17). */
 function LoadedFace({ person, size }: { person: Person; size: number }) {
   const loads = useTeamLoads();
-  return <TileFace person={person} size={size} state={tileState(person, alarmLoad(loads.data?.[person.id]), isCrew(person))} />;
+  return <Face person={person} size={size} state={tileState(person, alarmLoad(loads.data?.[person.id]), isCrew(person))} />;
 }
 
 /** The load in words, as the grid's card says it. */
@@ -151,7 +151,7 @@ function PersonHero({
         {/* the circle and the name came from the tile or the card in «Команда» (D-184) */}
         <span className="person-hero-face">
           <Morph part="face" id={person.id}>
-            {director && works ? <LoadedFace person={person} size={88} /> : <TileFace person={person} size={88} state={tileState(person, undefined, false)} />}
+            {director && works ? <LoadedFace person={person} size={88} /> : <Face person={person} size={88} state={tileState(person, undefined, false)} />}
           </Morph>
         </span>
         <div className="person-hero-who">
@@ -267,8 +267,8 @@ function DirectorLists({ person, meId, now }: { person: Person; meId: string; no
   const loaded = works && (person.role !== "director" || (load?.active ?? 0) > 0);
   const tasks = mine.data ?? NO_PERSON_TASKS;
   const review = tasks.filter((t) => t.status === "pending_review");
-  const open = tasks.filter((t) => OPEN.includes(t.status));
-  const closed = tasks.filter((t) => CLOSED.includes(t.status));
+  const open = tasks.filter((t) => TO_DO.includes(t.status));
+  const closed = tasks.filter((t) => isClosed(t.status));
   // what waits for the director first — his own handed in; the rest by urgency, the stage rings tell
   // the rest, no group titles over the rows
   const rows = [...review.filter(owns), ...open, ...review.filter((t) => !owns(t)), ...(showClosed ? closed : [])];

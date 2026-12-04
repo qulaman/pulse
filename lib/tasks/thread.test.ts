@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TaskMessage } from "./queries";
-import { applyMessageUpdate, closedThreadNote, dayLabel, markFailed, messageState, startsNewDay, withoutPassedRevoke } from "./thread";
+import { applyMessageUpdate, closedThreadNote, dayLabel, durationOf, markFailed, messageState, startsNewDay, withoutPassedRevoke } from "./thread";
 
 function said(id: string, content: string, meta: TaskMessage["meta"] = {}): TaskMessage {
   return {
@@ -102,5 +102,15 @@ describe("the line under a closed thread (D-142, D-226)", () => {
     expect(closedThreadNote({ status: "revoked", passed_to: "gleb" })).toBe("Задача передана — переписка закрыта");
     expect(closedThreadNote({ status: "accepted", passed_to: null })).toBeNull();
     expect(closedThreadNote({ status: "done" })).toBeNull();
+  });
+});
+
+describe("durationOf — a voice's length, the phone's thread and the desk's alike", () => {
+  it("reads the sender's measure; none, zero or not a number — unknown", () => {
+    expect(durationOf(said("v1", "", { duration_ms: 7_400 }))).toBe(7_400);
+    expect(durationOf(said("v2", "", {}))).toBeNull();
+    expect(durationOf(said("v3", "", { duration_ms: 0 }))).toBeNull();
+    expect(durationOf(said("v4", "", { duration_ms: "7" }))).toBeNull();
+    expect(durationOf(said("v5", "", null))).toBeNull();
   });
 });

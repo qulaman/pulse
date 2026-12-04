@@ -1,5 +1,5 @@
 import { humanAqtobe } from "@/lib/ai/time";
-import { ON_BOARD } from "@/lib/tasks/lifecycle";
+import { ON_BOARD, TAKEN_UP } from "@/lib/tasks/lifecycle";
 import type { TaskStatus } from "@/lib/tasks/status-text";
 import { TONE_VAR, toneOf } from "@/lib/tasks/tone";
 
@@ -66,7 +66,6 @@ export type Look = {
  * work, quietly: the same grey and dashed mark the task has on «Задачи» (D-139).
  */
 export const HELD_CREW: TaskStatus = "scheduled";
-const MOVING: readonly TaskStatus[] = ["accepted", "in_progress", "rework"];
 
 /** A deadline is his problem only while the work is his: handed in, it waits for the director. */
 export function isLate(task: CrewTask): boolean {
@@ -103,12 +102,12 @@ function quietRing(task: CrewTask): Ring {
 }
 
 function quietTone(task: CrewTask): string {
-  return MOVING.includes(task.status) || task.status === "pending_review" ? "var(--ok)" : "var(--text-muted)";
+  return TAKEN_UP.has(task.status) || task.status === "pending_review" ? "var(--ok)" : "var(--text-muted)";
 }
 
 /** Among a department's tasks: work in hand first, then handed in, then not taken up yet. */
 function quietUrgency(task: CrewTask): number {
-  if (MOVING.includes(task.status)) return 0;
+  if (TAKEN_UP.has(task.status)) return 0;
   if (task.status === "pending_review") return 1;
   return 2;
 }
@@ -125,7 +124,7 @@ export function lookOf(tasks: CrewTask[]): Look {
   const own = open.filter((t) => !t.department);
   const done = tasks.find((t) => t.status === "done" && !t.department) ?? null;
   const held = tasks.find((t) => t.status === HELD_CREW) ?? null;
-  const moving = open.filter((t) => MOVING.includes(t.status)).length;
+  const moving = open.filter((t) => TAKEN_UP.has(t.status)).length;
   const arcs = Math.max(1, Math.min(3, moving)) as 1 | 2 | 3;
   if (!open.length) {
     // the last one accepted: the ring closes in gold before the circle goes back down

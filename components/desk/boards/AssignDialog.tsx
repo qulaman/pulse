@@ -13,6 +13,7 @@ import { firstLine } from "@/lib/notes/list";
 import type { Note } from "@/lib/notes/queries";
 import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople, type Person } from "@/lib/people/queries";
+import { requestKey } from "@/lib/request-key";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { useQuietHours } from "@/lib/voice/quietHours";
 
@@ -69,7 +70,11 @@ function AssignForm({ note, kids, me, onDone }: { note: Note; kids: Note[]; me: 
   const submit = () => {
     if (!ready) return;
     // the pick is the confirmation: the answer comes as a toast, the thought keeps its button on a failure
-    assign.mutate({ note, person: chosen[0], people: chosen, forceNow: now, client_request_id: crypto.randomUUID(), deadlineIso, urgent, kids: whole ? kids : [] });
+    const given = whole ? kids : [];
+    // the key is the pick's (principle 7): the same line to the same people on the same terms, sent
+    // again after a lost answer, lands on the tasks already made
+    const signature = JSON.stringify(["assign", note.id, chosen.map((person) => person.id), deadlineIso, urgent, given.map((kid) => kid.id), now]);
+    assign.mutate({ note, person: chosen[0], people: chosen, forceNow: now, client_request_id: requestKey(signature), deadlineIso, urgent, kids: given });
     onDone();
   };
 
@@ -96,7 +101,7 @@ function AssignForm({ note, kids, me, onDone }: { note: Note; kids: Note[]; me: 
       <div className="grid grid-cols-[72px_minmax(0,1fr)] items-start gap-x-3 gap-y-3">
         <span className={LABEL}>Кому</span>
         <div className="min-w-0">
-          <WhoField autoFocus browse team={team} departments={departments.data ?? NO_DEPARTMENTS} chosen={chosen} onChange={setChosen} onSubmit={submit} placeholder="Имя или отдел" testId="desk-assign-who" />
+          <WhoField autoFocus browse team={team} departments={departments.data ?? NO_DEPARTMENTS} selfId={me?.userId ?? null} chosen={chosen} onChange={setChosen} onSubmit={submit} placeholder="Имя или отдел" testId="desk-assign-who" />
           {chosen.length > 1 ? <p className="mt-1 text-[12px] leading-4 text-muted">Каждому придёт своя задача</p> : null}
         </div>
 

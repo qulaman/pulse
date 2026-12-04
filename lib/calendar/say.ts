@@ -1,6 +1,7 @@
 import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { quoteTitleOf, type Phrase } from "@/lib/pulse/board";
+import { counted, MINUTES_FORMS, PEOPLE_FORMS } from "@/lib/text/plural";
 
 import { hhmm, nextEvent, peopleCount, ymdOfEvent } from "./agenda";
 import type { CalendarEvent } from "./queries";
@@ -13,15 +14,6 @@ import type { CalendarEvent } from "./queries";
  */
 
 const MINUTE_MS = 60 * 1000;
-
-function peopleWord(count: number): string {
-  const mod100 = count % 100;
-  const mod10 = count % 10;
-  if (mod100 >= 11 && mod100 <= 14) return "человек";
-  if (mod10 === 1) return "человек";
-  if (mod10 >= 2 && mod10 <= 4) return "человека";
-  return "человек";
-}
 
 export function describeCalendar(
   prev: readonly CalendarEvent[],
@@ -56,7 +48,7 @@ export function describeCalendar(
         left <= 0
           ? { text: `Началось: ${quote}`, tone: "warn", source: "calendar" }
           : {
-              text: `Через ${left} ${left === 1 ? "минуту" : left < 5 ? "минуты" : "минут"} — ${quote}, ${peopleCount(event)} ${peopleWord(peopleCount(event))}`,
+              text: `Через ${counted(left, MINUTES_FORMS)} — ${quote}, ${counted(peopleCount(event), PEOPLE_FORMS)}`,
               tone: "warn",
               source: "calendar",
             },
@@ -98,6 +90,5 @@ export function nextEventLine(events: readonly CalendarEvent[] | undefined, now:
   // today only: what is tomorrow is not news for the line under the greeting
   const today = ymdOfEvent({ starts_at: now.toISOString() });
   if (ymdOfEvent(event) !== today) return null;
-  const count = peopleCount(event);
-  return `Сегодня в ${hhmm(event.starts_at)} — ${quoteTitleOf(event.title)}, ${count} ${peopleWord(count)}`;
+  return `Сегодня в ${hhmm(event.starts_at)} — ${quoteTitleOf(event.title)}, ${counted(peopleCount(event), PEOPLE_FORMS)}`;
 }

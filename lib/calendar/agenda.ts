@@ -5,6 +5,7 @@ import {
   hmAt,
   hmFrom,
   humanYmd,
+  minutesOfHm,
   nowHm,
   parseHm,
   todayYmd,
@@ -147,25 +148,20 @@ export function defaultStartHm(day: Ymd, now: Date): Hm {
   return hmFrom(Math.min(23, parseHm(nowHm(now))!.hours + 1), 0);
 }
 
-const minutesOf = (hm: Hm) => {
-  const parts = parseHm(hm)!;
-  return parts.hours * 60 + parts.minutes;
-};
-
 /**
  * A moved start takes the end along, so the meeting keeps its length; an end pushed past
  * midnight is dropped — a meeting here lives within one day.
  */
 export function shiftEnd(startBefore: Hm, end: Hm | null, startAfter: Hm): Hm | null {
   if (!end) return null;
-  const moved = minutesOf(end) + minutesOf(startAfter) - minutesOf(startBefore);
-  if (moved >= 24 * 60 || moved <= minutesOf(startAfter)) return null;
+  const moved = minutesOfHm(end) + minutesOfHm(startAfter) - minutesOfHm(startBefore);
+  if (moved >= 24 * 60 || moved <= minutesOfHm(startAfter)) return null;
   return hmFrom(Math.floor(moved / 60), moved % 60);
 }
 
 /** The end must come after the start — on the same day, by the rule above. */
 export function endIsBeforeStart(start: Hm | null, end: Hm | null): boolean {
-  return Boolean(start && end && minutesOf(end) <= minutesOf(start));
+  return Boolean(start && end && minutesOfHm(end) <= minutesOfHm(start));
 }
 
 export function startsSoon(event: { starts_at: string } | null, now: Date, withinMs = SOON_MS): boolean {
@@ -246,6 +242,26 @@ export function draftOf(event: CalendarEvent): EventDraft {
     everyone: event.everyone,
     participant_ids: event.everyone ? [] : event.participants.map((p) => p.user_id).filter((id) => id !== event.author_id),
   };
+}
+
+/** A meeting's reminder before it begins, in minutes: the choices of every form (D-180); the database's default is 30. */
+export const REMIND_MINUTES: readonly number[] = [10, 30, 60, 1440];
+
+/** «за час», «за день», else «за 10 мин» — or, the desk's word (`long`), «за 10 минут». */
+export function remindLabel(min: number, long = false): string {
+  if (min === 60) return "за час";
+  if (min === 1440) return "за день";
+  return `за ${min} ${long ? "минут" : "мин"}`;
+}
+
+export type RemindChoice = { min: number; label: string };
+/** The reminder's choices as the phone says them, «за 10 мин», and as the desk does, «за 10 минут». */
+export const REMIND_PHONE: readonly RemindChoice[] = REMIND_MINUTES.map((min) => ({ min, label: remindLabel(min) }));
+export const REMIND_DESK: readonly RemindChoice[] = REMIND_MINUTES.map((min) => ({ min, label: remindLabel(min, true) }));
+
+/** The choices and the value set now: one set some other way stands among them in its place, «за 120 мин». */
+export function remindChoicesWith(choices: readonly RemindChoice[], value: number): readonly RemindChoice[] {
+  return choices.some((option) => option.min === value) ? choices : [...choices, { min: value, label: remindLabel(value) }].sort((a, b) => a.min - b.min);
 }
 
 /**

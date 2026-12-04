@@ -1,5 +1,6 @@
 "use client";
 
+import { isClosed } from "@/lib/tasks/lifecycle";
 import { deadlineLabel, SHORT_STATUS, TEXT, type TaskStatus } from "@/lib/tasks/status-text";
 import { deadlineToneOf, pillStyle, TONE_VAR, toneOf, type Tone } from "@/lib/tasks/tone";
 
@@ -90,7 +91,7 @@ export function DeadlinePill({
 /** Urgent, open, and nobody named a time — the flag is all the «when» this task has. */
 export function isUrgentNow(task: { deadline: string | null; status: TaskStatus; priority?: string | null }): boolean {
   if (task.deadline || task.priority !== "high") return false;
-  return !(["done", "declined", "revoked"] as TaskStatus[]).includes(task.status);
+  return !isClosed(task.status);
 }
 
 /** Who it is on: initials in the brand circle and the name as the caller wants it. */

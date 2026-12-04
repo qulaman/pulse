@@ -1,8 +1,7 @@
-import { isoWeekday } from "@/lib/desk/busy";
 import { hhmm, ymdOfEvent } from "@/lib/calendar/agenda";
 import { endOf } from "@/lib/calendar/overview";
 import type { CalendarEvent } from "@/lib/calendar/queries";
-import { ymdOf, type Ymd } from "@/lib/datetime/calendar";
+import { isoWeekday, ymdOf, type Ymd } from "@/lib/datetime/calendar";
 import { wallOf } from "@/lib/desk/when";
 
 /**
@@ -67,7 +66,7 @@ export function bandsOf(events: readonly CalendarEvent[], from = DAY_FROM, to = 
 }
 
 /** «10:00», «10:00–11:30», a night that runs into the next day — «22:00→01:00». */
-export function clockOf(event: CalendarEvent): string {
+export function spanClock(event: CalendarEvent): string {
   const start = hhmm(event.starts_at);
   if (!event.ends_at) return start;
   return `${start}${spanOf(event).overnight ? "→" : "–"}${hhmm(event.ends_at)}`;

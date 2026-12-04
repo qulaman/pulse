@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/Toast";
 import { peopleKeys, type Person } from "@/lib/people/queries";
 import { DEFAULT_REACTION_PRICES, REACTION_GLYPH, reactionPricesOf, type ReactionCode, type ReactionPrices } from "@/lib/points/reactions";
 import { useRealtimeInvalidate } from "@/lib/realtime/useRealtimeQuery";
+import { callKey, withRequestKey } from "@/lib/request-key";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { dativeName } from "@/lib/tasks/issued";
 
@@ -112,7 +113,8 @@ export function useReactToTask() {
         p_task: input.taskId,
         // null takes the reaction back; the generated types cannot say a SQL argument may be null
         p_code: input.code as string,
-        client_request_id: crypto.randomUUID(),
+        // one key per tap, shared by its retries (principle 7); the next tap is a new reaction
+        client_request_id: callKey(input),
       });
       if (error) throw new Error(error.message);
       // `doer_id` — on a task passed down, whom the reaction went to (D-237); absent before its migration
@@ -222,15 +224,16 @@ export function useOpenDisputes(enabled: boolean) {
 export function useDisputePoints(userId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { transactionId: string; text: string }) => {
-      const supabase = createBrowserSupabase();
-      const { error } = await supabase.rpc("dispute_points", {
-        p_transaction: input.transactionId,
-        p_text: input.text,
-        client_request_id: crypto.randomUUID(),
-      });
-      if (error) throw new Error(error.message);
-    },
+    mutationFn: (input: { transactionId: string; text: string }) =>
+      withRequestKey(`dispute:${input.transactionId}:${input.text}`, async (client_request_id) => {
+        const supabase = createBrowserSupabase();
+        const { error } = await supabase.rpc("dispute_points", {
+          p_transaction: input.transactionId,
+          p_text: input.text,
+          client_request_id,
+        });
+        if (error) throw new Error(error.message);
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: disputeKeys.mine(userId ?? "") });
       toast("Отправил директору");
@@ -251,16 +254,18 @@ export function useDisputePoints(userId: string | undefined) {
 export function useResolveDispute() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { id: string; refund: boolean; answer?: string }) => {
-      const supabase = createBrowserSupabase();
-      const { error } = await supabase.rpc("resolve_points_dispute", {
-        p_dispute: input.id,
-        p_refund: input.refund,
-        p_answer: input.answer || undefined,
-        client_request_id: crypto.randomUUID(),
-      });
-      if (error) throw new Error(error.message);
-    },
+    // a refund is money: the answer's key outlives a lost reply (principles 4 and 7)
+    mutationFn: (input: { id: string; refund: boolean; answer?: string }) =>
+      withRequestKey(`resolve:${input.id}:${input.refund}:${input.answer ?? ""}`, async (client_request_id) => {
+        const supabase = createBrowserSupabase();
+        const { error } = await supabase.rpc("resolve_points_dispute", {
+          p_dispute: input.id,
+          p_refund: input.refund,
+          p_answer: input.answer || undefined,
+          client_request_id,
+        });
+        if (error) throw new Error(error.message);
+      }),
     // the answered line leaves the queue at once
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: disputeKeys.open });

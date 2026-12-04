@@ -13,7 +13,7 @@ import type { SecretaryAction } from "@/lib/settings";
 import { receiptLine } from "@/lib/tasks/receipts";
 
 import { ErrandTile, PersonFace, SceneTile } from "./look";
-import { canNudge, clockOf, isDoor, stageOf, towardDone, tripFigure } from "./pult";
+import { canNudge, errandTime, isDoor, stageOf, towardDone, tripFigure } from "./pult";
 import { canCancel, cancelWord } from "./words";
 
 /*
@@ -52,9 +52,9 @@ export function Track({ errand, now, finished = false, alarm = false }: { errand
   const who = shortName(errand.claimed?.full_name ?? "");
   const done = errand.done_at ?? (finished ? now.toISOString() : null);
   const nodes = [
-    { word: alarm ? "Подняли" : "Попросили", time: clockOf(errand.created_at, now), state: "done" },
-    { word: stage >= 1 && who ? (alarm ? `${who} вызывает` : who) : "Взяли", time: errand.accepted_at ? clockOf(errand.accepted_at, now) : "", state: stage >= 1 ? "done" : "now" },
-    { word: alarm ? "Охрана на месте" : "Готово", time: done ? clockOf(done, now) : errand.eta_at ? `к ${clockOf(errand.eta_at, now)}` : "", state: stage >= 2 ? "end" : stage === 1 ? "now" : "todo" },
+    { word: alarm ? "Подняли" : "Попросили", time: errandTime(errand.created_at, now), state: "done" },
+    { word: stage >= 1 && who ? (alarm ? `${who} вызывает` : who) : "Взяли", time: errand.accepted_at ? errandTime(errand.accepted_at, now) : "", state: stage >= 1 ? "done" : "now" },
+    { word: alarm ? "Охрана на месте" : "Готово", time: done ? errandTime(done, now) : errand.eta_at ? `к ${errandTime(errand.eta_at, now)}` : "", state: stage >= 2 ? "end" : stage === 1 ? "now" : "todo" },
   ] as const;
   const label = `${nodes[0].word} ${nodes[0].time} → ${stage >= 1 ? `взято${who ? ` · ${who}` : ""}` : "ещё никто не взял"} → ${stage >= 2 ? "готово" : "ещё не готово"}`;
   return (

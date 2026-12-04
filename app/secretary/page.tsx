@@ -8,7 +8,7 @@ import { ErrandCards } from "@/components/secretary/ErrandCards";
 import { PageHead } from "@/components/ui/PageHead";
 import { Sheet } from "@/components/ui/Sheet";
 import { SecretarySkeleton } from "@/components/secretary/SecretarySkeleton";
-import { humanAqtobe } from "@/lib/ai/time";
+import { atAqtobe, humanAqtobe } from "@/lib/ai/time";
 import { ERRAND_STATUS_WORD, isActive, useErrandHistory, waitedFor, type Errand } from "@/lib/errands/queries";
 import { averageDoneMinutes, humanMinutes, tallyByPerson, unclaimedCount } from "@/lib/errands/stats";
 import { shortName, useNamesKey } from "@/lib/people/names";
@@ -47,8 +47,8 @@ function SecretaryScreen() {
   const focused = rows.find((row) => row.id === (openId ?? deepLink)) ?? null;
 
   const today = useMemo(() => {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
+    // the company's day (Asia/Aqtobe), whatever time zone the phone is set to
+    const start = atAqtobe(now, 0, 0, 0);
     return rows.filter((row) => !isActive(row) && new Date(row.created_at) >= start);
   }, [rows, now]);
 

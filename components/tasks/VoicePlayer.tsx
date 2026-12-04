@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
+import { clockOfSeconds } from "@/lib/datetime/duration";
 
 /**
  * A voice in a task card, played by us and not by the browser. The native
@@ -42,8 +43,7 @@ function barsFor(seed: string): number[] {
 }
 
 function clock(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  return clockOfSeconds(Math.max(0, Math.round(ms / 1000)));
 }
 
 /**

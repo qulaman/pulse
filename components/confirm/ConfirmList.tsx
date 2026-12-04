@@ -16,6 +16,10 @@ import { useMe } from "@/lib/tasks/queries";
 /** Five and up: the list turns into one-liners and the screen stops being a wall (FRONTEND). */
 const COMPACT_FROM = 5;
 
+let keySeq = 0;
+/** A key for a card that is its own for as long as the card lives. */
+const freshKey = () => `entity-${++keySeq}`;
+
 /**
  * The parsed phrase as cards, with everything that edits them — the roster, the assignee
  * picker and the deadline sheet. Shared by the two places a phrase is confirmed: inline
@@ -39,7 +43,17 @@ export function ConfirmList({
   const myId = me.data?.userId;
   const pointsEnabled = usePointsEnabled().data === true;
 
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  // A card's own state — «раскрыта», an open editor, words half typed — follows its entity, not its
+  // place in the list: with the place as the key, removing a card handed its draft to the next one.
+  const [keys, setKeys] = useState<string[]>(() => entities.map(freshKey));
+  // the list changed by itself (a new parse): the places are all there is to go by
+  if (keys.length !== entities.length) setKeys(entities.map((_, index) => keys[index] ?? freshKey()));
+  const remove = (index: number) => {
+    setKeys((was) => was.filter((_, at) => at !== index));
+    removeEntity(index);
+  };
+
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [deadlineIndex, setDeadlineIndex] = useState<number | null>(null);
 
   // The task is clear but the person is not: the people are listed right on the card.
@@ -70,11 +84,11 @@ export function ConfirmList({
   const nameOf = useMemo(() => namesById(roster.data, entities), [roster.data, entities]);
 
   const compact = entities.length >= COMPACT_FROM;
-  const toggle = (index: number) =>
+  const toggle = (key: string) =>
     setExpanded((prev) => {
       const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
 
@@ -86,14 +100,15 @@ export function ConfirmList({
       <div className="space-y-3" data-entity-list="">
         {entities.map((entity, index) => (
           <EntityCard
-            key={`${entity.kind}-${index}`}
+            // with the kind: a new parse that puts another kind in the same place starts its card afresh
+            key={`${keys[index] ?? index}:${entity.kind}`}
             entity={entity}
             index={index}
             compact={compact}
-            expanded={expanded.has(index)}
-            onToggle={() => toggle(index)}
+            expanded={expanded.has(keys[index] ?? "")}
+            onToggle={() => toggle(keys[index] ?? "")}
             onPatch={(patch) => editEntity(index, patch)}
-            onRemove={() => removeEntity(index)}
+            onRemove={() => remove(index)}
             onOpenAssignee={() => onAssigneeIndex(index)}
             onPickAssignee={(user) => pickAssignee(index, user)}
             people={people}

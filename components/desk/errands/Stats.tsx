@@ -3,8 +3,9 @@
 import { useMemo, useState, type CSSProperties } from "react";
 
 import { RollingNumber } from "@/components/ui/RollingNumber";
+import { ymdAt } from "@/lib/datetime/calendar";
 import type { Errand } from "@/lib/errands/queries";
-import { aqtobeDay, sceneOf, type DeskScene } from "@/lib/errands/scene";
+import { sceneOf, type DeskScene } from "@/lib/errands/scene";
 import { medianDoneMinutes, outcomesOf, spanWords, tallyByPerson } from "@/lib/errands/stats";
 import { shortName } from "@/lib/people/names";
 import type { SecretaryAction } from "@/lib/settings";
@@ -25,11 +26,11 @@ function dayWord(day: string): string {
 function perDay(rows: readonly Errand[], now: Date): { day: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const row of rows) {
-    const day = aqtobeDay(new Date(row.created_at));
+    const day = ymdAt(new Date(row.created_at));
     counts.set(day, (counts.get(day) ?? 0) + 1);
   }
   return Array.from({ length: DAYS }, (_, index) => {
-    const day = aqtobeDay(new Date(now.getTime() - (DAYS - 1 - index) * DAY_MS));
+    const day = ymdAt(new Date(now.getTime() - (DAYS - 1 - index) * DAY_MS));
     return { day, count: counts.get(day) ?? 0 };
   });
 }

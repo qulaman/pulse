@@ -9,19 +9,18 @@ import { Face } from "@/components/desk/ui/Face";
 import { RollingNumber } from "@/components/ui/RollingNumber";
 import { Bone } from "@/components/ui/Skeleton";
 import { aqtobeDay, toAqtobeIso } from "@/lib/ai/time";
+import { MONTHS_SHORT_RU } from "@/lib/datetime/calendar";
 import { formatNum } from "@/lib/desk/format";
 import { usePeople } from "@/lib/people/queries";
 import { useRating, type RatingPeriod } from "@/lib/points/queries";
 import type { Hands } from "@/lib/shop/hands";
 import { useCompanyLedger, type LedgerRow } from "@/lib/shop/queries";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { firstNameOf } from "@/lib/text/normalize";
+import { counted, DAYS_FORMS, pluralRu, POINTS_FORMS } from "@/lib/text/plural";
 
 type Summary = { earned30: number; spent: number };
 
-const POINTS = (value: number) => pluralRu(Math.abs(value), ["очко", "очка", "очков"]);
-
 const DAYS = 30;
-const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"] as const;
 
 /** The shop's own lines are not points given: a hold and its return only move points around. */
 const SHOP = new Set(["shop_hold", "shop_release"]);
@@ -49,7 +48,7 @@ function useGivenByDay(): Day[] | null {
     const first = today - (whole - 1);
     const days: Day[] = Array.from({ length: whole }, (_, index) => {
       const iso = toAqtobeIso(new Date((first + index) * 86_400_000 + 12 * 3_600_000));
-      return { day: first + index, label: `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`, given: 0 };
+      return { day: first + index, label: `${Number(iso.slice(8, 10))} ${MONTHS_SHORT_RU[Number(iso.slice(5, 7)) - 1]}`, given: 0 };
     });
     for (const row of rows) {
       if (row.amount <= 0 || SHOP.has(row.source)) continue;
@@ -80,7 +79,7 @@ function GivenChart({ days }: { days: Day[] }) {
       </div>
       <div className="pts-chart-axis">
         <span>{days[0]?.label}</span>
-        <span>{any ? `${days.length} ${pluralRu(days.length, ["день", "дня", "дней"])}` : `за ${days.length} ${pluralRu(days.length, ["день", "дня", "дней"])} очков не давали`}</span>
+        <span>{any ? counted(days.length, DAYS_FORMS) : `за ${counted(days.length, DAYS_FORMS)} очков не давали`}</span>
         <span>сегодня</span>
       </div>
     </div>
@@ -125,7 +124,7 @@ function Podium({ period }: { period: RatingPeriod }) {
           <li key={row.user_id} className="rate-step" data-place={place}>
             <Link href={`/desk/team/${row.user_id}`} prefetch={false} className="rate-step-who desk-focus" title={`${row.display_name}: +${formatNum(row.points)}`}>
               <Face person={person ?? { id: row.user_id, full_name: row.display_name, avatar_url: null }} size={place === 1 ? 56 : 44} />
-              <span className="rate-step-name">{row.display_name.split(" ")[0]}</span>
+              <span className="rate-step-name">{firstNameOf(row.display_name)}</span>
               <span className="rate-step-points nums">+{formatNum(row.points)}</span>
             </Link>
             <span className="rate-step-block nums" aria-label={`${place} место`}>
@@ -203,14 +202,14 @@ export function ShopHero({ summary, hands, waiting, onQueue }: { summary: Summar
       <div className="pts-hero-total">
         <p className="pts-hero-label">На руках у команды</p>
         {hands ? (
-          <p className="pts-hero-figure desk-figure nums" title={`${formatNum(hands.team)} ${POINTS(hands.team)}`} data-testid="points-hero-hands">
+          <p className="pts-hero-figure desk-figure nums" title={`${formatNum(hands.team)} ${pluralRu(hands.team, POINTS_FORMS)}`} data-testid="points-hero-hands">
             <Count value={hands.team} />
           </p>
         ) : (
           <Bone h={44} w={220} className="my-1" />
         )}
         {/* the figure is the sum of the team's balances; points of who left stay theirs and are said apart */}
-        <p className="text-[13px] leading-[18px] text-muted">{hands ? POINTS(hands.team) : "очков"} — их могут принести в магазин</p>
+        <p className="text-[13px] leading-[18px] text-muted">{hands ? pluralRu(hands.team, POINTS_FORMS) : "очков"} — их могут принести в магазин</p>
         {hands && hands.gone !== 0 ? (
           <p className="nums text-[13px] leading-[18px] text-muted" data-testid="points-hero-gone">
             ещё {formatNum(hands.gone)} — у ушедших

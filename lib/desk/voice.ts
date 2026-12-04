@@ -2,6 +2,7 @@ import type { Entity } from "@/lib/ai/schema";
 import { quoteTitle } from "@/lib/pulse/briefing";
 import type { IngestErrorCode, IngestStage } from "@/lib/store/ingest";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, TASKS_FORMS } from "@/lib/text/plural";
 
 /**
  * The voice of the desk's order line (D-164): which key starts the microphone, what the panel
@@ -91,7 +92,6 @@ export type SentItem = { kind: Entity["kind"]; title: string; who: string | null
 
 export type SentNotice = { text: string; href: string | null };
 
-const TASK_FORMS: [string, string, string] = ["задача", "задачи", "задач"];
 const TASK_FORMS_ACC: [string, string, string] = ["задачу", "задачи", "задач"];
 
 function names(list: string[]): string {
@@ -132,7 +132,7 @@ export function sentNotice(items: readonly SentItem[], result: Record<string, un
   } else if (tasks.length > 1) {
     const people = [...new Set(tasks.map((task) => task.who).filter((who): who is string => Boolean(who)))];
     if (people.length === 1) {
-      parts.push(`${people[0]} — ${tasks.length} ${pluralRu(tasks.length, TASK_FORMS)}`);
+      parts.push(`${people[0]} — ${counted(tasks.length, TASKS_FORMS)}`);
       named = true;
     } else {
       parts.push(`${tasks.length} ${pluralRu(tasks.length, TASK_FORMS_ACC)}${people.length > 0 ? `: ${names(people)}` : ""}`);

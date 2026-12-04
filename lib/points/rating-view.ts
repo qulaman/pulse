@@ -12,6 +12,7 @@
  *     when the period went below zero, «пока нет» only when it is really nothing.
  */
 import { formatNum } from "@/lib/desk/format";
+import { capitalize } from "@/lib/text/normalize";
 
 import type { RatingRow } from "./queries";
 
@@ -68,11 +69,7 @@ export function myRatingWords(
   if (me.points < 0) {
     // «на счету 910» never breaks between the words and the number
     const tail = balance === undefined ? "" : ` · на счету ${formatNum(balance)}`;
-    return { kind: "minus", text: `${capital(PERIOD_WORDS[period])} у вас ${formatNum(me.points)}${tail}` };
+    return { kind: "minus", text: `${capitalize(PERIOD_WORDS[period])} у вас ${formatNum(me.points)}${tail}` };
   }
-  return { kind: "none", text: `${capital(PERIOD_WORDS[period])} очков пока нет. Закрытая в срок задача — первые очки` };
-}
-
-function capital(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return { kind: "none", text: `${capitalize(PERIOD_WORDS[period])} очков пока нет. Закрытая в срок задача — первые очки` };
 }

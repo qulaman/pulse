@@ -1,5 +1,6 @@
 import { departmentPath, orgTree, type Department, type OrgNode, type OrgPerson } from "@/lib/people/org";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, PEOPLE_FORMS } from "@/lib/text/plural";
 
 /**
  * «Люди» on the desk's «Сегодня» by department (D-239): the circles of the people stand in the
@@ -137,7 +138,6 @@ export function crewLanes<P extends OrgPerson, R extends { id: string }>(
   return lanes;
 }
 
-const PEOPLE: [string, string, string] = ["человек", "человека", "человек"];
 const LATE: [string, string, string] = ["просрочка", "просрочки", "просрочек"];
 
 /**
@@ -153,7 +153,7 @@ export function laneFacts(lane: Pick<CrewLane<OrgPerson, unknown>, "rows" | "tot
 } {
   const own = lane.rows.length;
   return {
-    people: own > 0 ? `${own} ${pluralRu(own, PEOPLE)}` : null,
+    people: own > 0 ? counted(own, PEOPLE_FORMS) : null,
     total: lane.nested && lane.total > own ? `всего ${lane.total}` : null,
     late: lane.late > 0 ? `${lane.late} ${pluralRu(lane.late, LATE)}` : null,
     empty: own > 0 ? null : lane.total > 0 ? "Люди — в группах ниже" : "В отделе пока никого",

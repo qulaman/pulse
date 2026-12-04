@@ -1,4 +1,4 @@
-import { aqtobeDay } from "@/lib/ai/time";
+import { aqtobeDay, aqtobeWall } from "@/lib/ai/time";
 
 import { timeAnswerOf, type TimeAnswer } from "./lifecycle";
 import type { TaskMessage, TaskMessageRow } from "./query-core";
@@ -128,9 +128,9 @@ export function dayLabel(iso: string, now: Date = new Date()): string {
   const today = aqtobeDay(now);
   if (day === today) return "Сегодня";
   if (day === today - 1) return "Вчера";
-  const wall = new Date(new Date(iso).getTime() + 5 * 3_600_000);
+  const wall = aqtobeWall(new Date(iso));
   const date = `${String(wall.getUTCDate()).padStart(2, "0")}.${String(wall.getUTCMonth() + 1).padStart(2, "0")}`;
-  const nowWall = new Date(now.getTime() + 5 * 3_600_000);
+  const nowWall = aqtobeWall(now);
   return wall.getUTCFullYear() === nowWall.getUTCFullYear() ? date : `${date}.${wall.getUTCFullYear()}`;
 }
 
@@ -180,6 +180,12 @@ export function messageFlags(message: TaskMessage): MessageFlags {
     handoffNote: record.handoff_note === true,
     newStatus: typeof record.new_status === "string" ? record.new_status : null,
   };
+}
+
+/** How long a voice message is, as the sender's device measured it (D-66); older rows have none. */
+export function durationOf(message: Pick<TaskMessage, "meta">): number | null {
+  const value = (message.meta as { duration_ms?: unknown } | null)?.duration_ms;
+  return typeof value === "number" && value > 0 ? value : null;
 }
 
 /** The newest decline reason of the thread — the card shows it next to «Отказ». */

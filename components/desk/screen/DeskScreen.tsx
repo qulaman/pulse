@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useDeskScope } from "@/components/desk/DeskScope";
 import { DeskPresenter } from "@/components/desk/screen/DeskPresenter";
+import { keysTaken } from "@/components/desk/ui/layers";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
@@ -27,7 +28,7 @@ import { useNotes } from "@/lib/notes/queries";
 import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
 import { useMe, useSentTasks } from "@/lib/tasks/queries";
-import { tvTime } from "@/lib/tv/clock";
+import { hmAt } from "@/lib/datetime/calendar";
 import { useTvBoardControl, useTvControl, useTvWeekBoard, type TvControlInput } from "@/lib/tv/mutations";
 import { cartridgeLine } from "@/lib/tv/presenter";
 import { tvKeys, useTvState, type TvState } from "@/lib/tv/queries";
@@ -59,6 +60,7 @@ import {
   type ClockStyle,
   type RatingView,
 } from "@/lib/tv/state";
+import { useNow } from "@/lib/useNow";
 import { useAnswerVisit } from "@/lib/visits/mutations";
 import { useVisits } from "@/lib/visits/queries";
 import { awaitingDirector, unreadMessages } from "@/lib/visits/text";
@@ -67,16 +69,6 @@ import { SceneCards, type SceneKey } from "./SceneCards";
 import { BoardsPick, ConnectDialog, PeoplePick, Section, SettingRow, Switch, TaskPick, Visits } from "./ScreenParts";
 import { useRoom } from "./useRoom";
 import { WallFrame } from "./WallFrame";
-
-/** «ещё N мин» melts by itself: every ten seconds is enough, the minute is never late. */
-function useTick(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 10_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
 
 type Pick = "people" | "task" | "board";
 
@@ -100,7 +92,8 @@ const PICK_MIN = 300;
  * PageUp/PageDown) lead the meeting. No queue: without network a command says so (D-76 §3).
  */
 export function DeskScreen() {
-  const now = useTick();
+  // «ещё N мин» melts by itself: every ten seconds is enough, the minute is never late
+  const now = useNow(10_000);
   const router = useRouter();
   const queryClient = useQueryClient();
   const { pointsEnabled: points } = useDeskScope();
@@ -256,8 +249,7 @@ export function DeskScreen() {
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat) return;
-      if (document.body.hasAttribute("data-sheet-open") || document.body.hasAttribute("data-dialog-open")) return;
+      if (event.defaultPrevented || event.repeat || keysTaken()) return;
       if (keys.current(event)) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
@@ -344,15 +336,15 @@ export function DeskScreen() {
                     size="sm"
                     variant="secondary"
                     className={awake ? "" : "desk-move"}
-                    onClick={() => show({ wake: awake === null }, awake === null ? `Экран проснулся до ${tvTime(new Date(Date.now() + WAKE_MS))}` : "Экран снова спит")}
+                    onClick={() => show({ wake: awake === null }, awake === null ? `Экран проснулся до ${hmAt(new Date(Date.now() + WAKE_MS))}` : "Экран снова спит")}
                     data-testid="desk-screen-wake"
                   >
-                    {awake ? `Не спит до ${tvTime(awake)} · усыпить` : "Разбудить на два часа"}
+                    {awake ? `Не спит до ${hmAt(awake)} · усыпить` : "Разбудить на два часа"}
                   </Button>
                 ) : null}
                 {/* a guest switched on by hand stays till a hand switches it off: here, where the director looks */}
                 {guest ? (
-                  <Tooltip label={guestEnds ? `Имена вернутся сами в ${tvTime(guestEnds)}` : "Имена на стене снова будут видны"} side="bottom">
+                  <Tooltip label={guestEnds ? `Имена вернутся сами в ${hmAt(guestEnds)}` : "Имена на стене снова будут видны"} side="bottom">
                     <Button size="sm" variant="secondary" onClick={() => show({ guest: false }, "Гость ушёл: имена снова видны")} data-testid="desk-screen-guest-gone">
                       Гость ушёл
                     </Button>
@@ -411,7 +403,7 @@ export function DeskScreen() {
                       boardControl.mutate(
                         // from the row as the cache holds it this instant: clicks in a row add up, a repeat does not
                         { until: boardExtendTo(queryClient.getQueryData<TvState | null>(tvKeys.state) ?? row, EXTEND_MINUTES, new Date()).toISOString() },
-                        { onSuccess: (next) => toast(next.board_until ? `Доска на стене до ${tvTime(new Date(next.board_until))}` : "Продлил") },
+                        { onSuccess: (next) => toast(next.board_until ? `Доска на стене до ${hmAt(new Date(next.board_until))}` : "Продлил") },
                       )
                     }
                   >
@@ -457,7 +449,7 @@ export function DeskScreen() {
                   ? "Его задачи, числа недели и фото — на 10 минут"
                   : shownPick === "task"
                     ? "Задача целиком, её путь и фото — на 10 минут"
-                    : `На стене до ${tvTime(boardUntilFrom(now))}; «Неделя» — в круг до воскресенья`}
+                    : `На стене до ${hmAt(boardUntilFrom(now))}; «Неделя» — в круг до воскресенья`}
               </p>
             </div>
             <div ref={pickBox} className="screen-pick desk-fields flex min-h-0 flex-col [&_label]:!w-full" style={pickRoom ? { maxHeight: pickRoom } : undefined} data-testid="desk-screen-pick">
@@ -512,7 +504,7 @@ export function DeskScreen() {
                 <SegmentTabs<RatingView> aria-label="Рейтинг на стене" value={ratingView} onChange={setRating} items={RATING_VIEWS.map((value) => ({ value, label: RATING_LABEL[value] }))} />
               </SettingRow>
             ) : null}
-            <SettingRow label="Гость в кабинете" hint={guest ? (guestEnds ? `Имена скрыты до ${tvTime(guestEnds)}` : "Имена скрыты") : "Имена на стене видны"}>
+            <SettingRow label="Гость в кабинете" hint={guest ? (guestEnds ? `Имена скрыты до ${hmAt(guestEnds)}` : "Имена скрыты") : "Имена на стене видны"}>
               <Switch on={guest} label="Гость в кабинете" testId="desk-screen-guest" onToggle={() => show({ guest: !guest }, guest ? "Гость ушёл: имена снова видны" : "Гость в кабинете: имена скрыты")} />
             </SettingRow>
           </Section>

@@ -12,7 +12,7 @@ import { DateField } from "@/components/ui/datetime/DateField";
 import { ClockIcon, PickerPanel, PickerTrigger, useDismiss } from "@/components/ui/datetime/PickerShell";
 import { Row, RowGroup } from "@/components/ui/Row";
 import { Sheet } from "@/components/ui/Sheet";
-import { defaultStartHm, endIsBeforeStart, shiftEnd } from "@/lib/calendar/agenda";
+import { defaultStartHm, endIsBeforeStart, REMIND_PHONE, remindChoicesWith, shiftEnd } from "@/lib/calendar/agenda";
 import { useCreateEvent, useEditEvent, type EventDraft } from "@/lib/calendar/mutations";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import { aqtobeIsoToYmdHm, todayYmd, ymdHmToAqtobeIso, type Hm, type Ymd } from "@/lib/datetime/calendar";
@@ -30,13 +30,6 @@ type Props = {
   /** The server has the meeting — with its start as saved (the month may follow it) and, for a new one, its id. */
   onSaved?: (startsAt: string, id?: string | null) => void;
 };
-
-const REMIND: { min: number; label: string }[] = [
-  { min: 10, label: "за 10 мин" },
-  { min: 30, label: "за 30 мин" },
-  { min: 60, label: "за час" },
-  { min: 1440, label: "за день" },
-];
 
 const LABEL = "text-[14px] font-medium leading-[18px] text-muted";
 const FIELD = "min-h-[44px] w-full field px-3 text-[16px] leading-[22px]";
@@ -89,9 +82,7 @@ function EditorBody({ event, day, meId, now: nowProp, onClose, onSaved }: Omit<P
   const badEnd = endIsBeforeStart(start, end);
 
   // a meeting said by voice may carry an offset the chips do not have — it keeps its own chip
-  const reminders = REMIND.some((option) => option.min === remind)
-    ? REMIND
-    : [...REMIND, { min: remind, label: `за ${remind} мин` }].sort((a, b) => a.min - b.min);
+  const reminders = remindChoicesWith(REMIND_PHONE, remind);
 
   const who = (() => {
     if (everyone) return "Все сотрудники";

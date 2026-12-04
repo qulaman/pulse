@@ -7,11 +7,14 @@ import { KIND_ICON, KIND_LABEL } from "@/components/desk/confirm/kinds";
 import { PeopleField, PersonField, type PickPerson } from "@/components/desk/confirm/PersonField";
 import { EventRepeatField, RecurrenceFields } from "@/components/desk/confirm/RepeatFields";
 import { WhenField } from "@/components/desk/confirm/WhenField";
-import { TileFace } from "@/components/desk/team/TeamGrid";
+import { Face } from "@/components/desk/ui/Face";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { Select } from "@/components/desk/ui/Toolbar";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import type { PostprocessedEntity } from "@/lib/ai/postprocess";
+import { REMIND_DESK } from "@/lib/calendar/agenda";
+import { hmAt } from "@/lib/datetime/calendar";
+import { lengthWords } from "@/lib/desk/busy";
 import { shortName } from "@/lib/people/names";
 import { departmentStatus, headLabel, shortlistOf } from "@/lib/confirm/department";
 import { chosenId, describeParticipants, hasAssignee, mainField } from "@/lib/confirm/entities";
@@ -227,7 +230,7 @@ export function EntityEditor({
                   >
                     {ctx.digitsFor === index ? <Kbd>{at + 1}</Kbd> : null}
                     <span aria-hidden className="tasks-ico tasks-candidate-face">
-                      <TileFace person={{ id: pick.user_id, full_name: pick.full_name, avatar_url: null }} size={20} />
+                      <Face person={{ id: pick.user_id, full_name: pick.full_name, avatar_url: null }} size={20} />
                     </span>
                     {/* several departments fit: the button is the department, its face is the head who gets it */}
                     {pick.label ?? shortName(pick.full_name)}
@@ -329,7 +332,7 @@ export function EntityEditor({
                 className="w-full"
                 data-testid="desk-entity-remind"
               >
-                {EVENT_REMIND.map((option) => (
+                {REMIND_DESK.map((option) => (
                   <option key={option.min} value={option.min}>
                     {option.label}
                   </option>
@@ -372,26 +375,12 @@ export function EntityEditor({
   );
 }
 
-/** The reminder of a meeting before it begins — the full form's choices (D-180); the database's default is 30. */
-const EVENT_REMIND: readonly { min: number; label: string }[] = [
-  { min: 10, label: "за 10 минут" },
-  { min: 30, label: "за 30 минут" },
-  { min: 60, label: "за час" },
-  { min: 1440, label: "за день" },
-];
+/** The database's default reminder of a meeting, in minutes before it begins (the choices are the full form's, D-180). */
 const DEFAULT_REMIND = 30;
 
 /** How long a meeting said without its end lasts: the one rule of the calendar (D-180). */
 const NO_END_MIN = 60;
 const LENGTHS = [30, 45, 60, 90, 120, 180] as const;
-const AQTOBE_HM = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Aqtobe" });
-
-function lengthWords(min: number): string {
-  if (min < 60) return `${min} мин`;
-  const hours = Math.floor(min / 60);
-  const rest = min % 60;
-  return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
-}
 
 /**
  * «До» of a meeting in the confirm (D-180): a phrase rarely says its end, and the parser leaves it
@@ -414,7 +403,7 @@ function EventEndField({ start, end, title, onChange }: { start: string | null; 
     >
       {options.map((min) => (
         <option key={min} value={min}>
-          {`до ${AQTOBE_HM.format(new Date(from + min * 60_000))} · ${lengthWords(min)}${min === NO_END_MIN && said === null ? " (обычно)" : ""}`}
+          {`до ${hmAt(new Date(from + min * 60_000))} · ${lengthWords(min)}${min === NO_END_MIN && said === null ? " (обычно)" : ""}`}
         </option>
       ))}
     </Select>

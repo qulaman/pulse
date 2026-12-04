@@ -1,4 +1,6 @@
-import { reassignNeedsDeadline } from "./lifecycle";
+import { firstNameOf } from "@/lib/text/normalize";
+
+import { IN_PLAY, reassignNeedsDeadline } from "./lifecycle";
 import type { TaskWithPeople } from "./query-core";
 import type { TaskStatus } from "./status-text";
 
@@ -9,10 +11,8 @@ import type { TaskStatus } from "./status-text";
  */
 
 /** Every open task: closed ones (`done`, `revoked`) stay history. */
-export const EDITABLE: readonly TaskStatus[] = ["scheduled", "sent", "accepted", "in_progress", "rework", "pending_review", "declined"];
-
 export function canEdit(status: TaskStatus): boolean {
-  return EDITABLE.includes(status);
+  return IN_PLAY.includes(status);
 }
 
 /** Handed-in work is judged first — «Принять» or «На доработку» — and only then changes hands. */
@@ -95,12 +95,10 @@ export function problemOf(task: Editable, draft: EditDraft, now: Date = new Date
   }
   // a deadline behind (or all but gone) would reach the new person late at birth (D-128)
   if (plan.assignee && !plan.deadline && task.status !== "scheduled" && reassignNeedsDeadline(task.deadline, now)) {
-    return { field: "deadline", text: `Срок прошёл или вот-вот — назначьте новый для: ${firstName(plan.assignee.name)}` };
+    return { field: "deadline", text: `Срок прошёл или вот-вот — назначьте новый для: ${firstNameOf(plan.assignee.name)}` };
   }
   return null;
 }
-
-const firstName = (full: string | null | undefined) => (full ?? "").trim().split(/\s+/)[0] ?? "";
 
 /** Who the form tells about: the screen's short names, and how the word reaches the holder. */
 export type NoticeReach = {
@@ -119,12 +117,12 @@ export type NoticeReach = {
  * and when (principle 8): a held task changes quietly, a new person gets it anew, the holder gets
  * «Задача изменена» — or nothing, when his pushes do not reach; at night it waits for the morning.
  */
-export function noticeOf(task: Editable, plan: EditPlan, reach: NoticeReach = { now: firstName(task.assignee?.full_name) }): string {
+export function noticeOf(task: Editable, plan: EditPlan, reach: NoticeReach = { now: firstNameOf(task.assignee?.full_name) }): string {
   if (!plan.changed) return "Пока ничего не изменено";
   if (task.status === "scheduled") return "Задача ещё не ушла — уйдёт уже с правкой, отдельного уведомления не будет";
   const when = reach.waitsUntil ? ` в ${reach.waitsUntil}, когда начнётся рабочее время` : "";
   if (plan.assignee) {
-    const next = reach.next || firstName(plan.assignee.name);
+    const next = reach.next || firstNameOf(plan.assignee.name);
     const gets = reach.noPush ? `${next} увидит задачу, когда откроет приложение: уведомления у него не включены` : `${next} получит задачу заново, уже с правкой${when}`;
     return reach.now ? `${gets}. ${reach.now} увидит у себя «Задача передана»` : gets;
   }

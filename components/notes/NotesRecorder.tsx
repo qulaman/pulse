@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { clockOfSeconds } from "@/lib/datetime/duration";
 import { splitCounts, splitLabel, splitList, type SplitPoint } from "@/lib/mindboard/split";
 import type { Dictation, Receipt } from "@/lib/notes/dictation";
 import type { NotesHero } from "@/lib/notes/list";
@@ -15,8 +16,7 @@ import css from "./notes.module.css";
 
 
 function clock(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  return clockOfSeconds(Math.max(0, Math.floor(ms / 1000)));
 }
 
 const BARS = 36;

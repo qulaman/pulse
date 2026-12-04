@@ -3,10 +3,12 @@
 import { BellOff, CalendarOff, Phone } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Face } from "@/components/desk/ui/Face";
 import { Morph } from "@/components/desk/ui/Morph";
 import { SegmentTabs } from "@/components/desk/ui/Toolbar";
 import { assignableRoles, canChangeAccess, canEditPerson, canHeadEdit, type Who } from "@/lib/people/access";
 import { useSavePhone, useSavePhoto } from "@/lib/people/card-queries";
+import { positionBeyondRole } from "@/lib/people/labels";
 import type { Load } from "@/lib/people/loads";
 import { looseManager } from "@/lib/people/org";
 import { useDepartments } from "@/lib/people/org-queries";
@@ -21,7 +23,7 @@ import { CardFacts, PushBlock } from "./PersonDesk";
 import { OpenTasks, type OpenList } from "./PersonPeek";
 import { PersonEditor } from "./PersonEditor";
 import { loadWords } from "./shared";
-import { stateTone, TileFace, tileState } from "./TeamGrid";
+import { stateTone, tileState } from "./TeamGrid";
 
 /** The card's three faces: the numbers, the data (read or edited), the open work. */
 export type CardTab = "stats" | "data" | "tasks";
@@ -103,7 +105,7 @@ export function TeamCard({
   ];
   const current: CardTab = tabs.some((item) => item.value === tab) ? tab : tabs[0].value;
   const state = tileState(person, load, crew, stale);
-  const position = person.position && person.position.toLowerCase() !== ROLE_LABEL[person.role].toLowerCase() ? person.position : null;
+  const position = positionBeyondRole(person);
   // a manager who heads nothing and belongs nowhere: the role is said with it (D-221)
   const loose = looseManager(person, useDepartments().data ?? []);
   const away = person.is_active && person.role !== "tv" && person.availability !== "active";
@@ -117,7 +119,7 @@ export function TeamCard({
     <article className="team-card" data-testid="team-card" data-person={person.id} aria-label={`Карточка: ${person.full_name}`}>
       <header className="team-card-head">
         <Morph part="face" id={person.id}>
-          <TileFace person={person} size={72} state={state} />
+          <Face person={person} size={72} state={state} />
         </Morph>
         <div className="min-w-0 flex-1">
           <Morph part="name" id={person.id}>

@@ -14,6 +14,7 @@ import { useCompanyCard } from "@/lib/desk/settings-queries";
 import { isTeamMember, type Person } from "@/lib/people/queries";
 import type { Health } from "@/lib/push/health";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { firstNameOf } from "@/lib/text/normalize";
 
 function readHidden(companyId: string): boolean {
   try {
@@ -130,7 +131,7 @@ export function LaunchChecklist({
     team: team.length,
     anyLogin: logins.data?.anyLogin ?? false,
     nextPersonId: logins.data?.nextPersonId ?? null,
-    firstName: team[0]?.full_name.trim().split(/\s+/)[0] ?? null,
+    firstName: team[0] ? firstNameOf(team[0].full_name) : null,
   });
   const next = nextStep(steps);
   const left = steps.filter((step) => !step.done).length;

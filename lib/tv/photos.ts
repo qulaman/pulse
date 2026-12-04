@@ -2,6 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 
+import { aqtobeDay } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
+
 /**
  * Photos from task reports on the wall (D-185). The kiosk's role reads no task tables and no
  * storage (G.5): `GET /api/tv/photos` picks the photos on the server, inside the caller's company
@@ -31,14 +34,7 @@ export const tvPhotoKeys = {
   person: (employeeId: string) => ["tv", "photos", "person", employeeId] as const,
 };
 
-const AQTOBE_OFFSET_MS = 5 * 3_600_000;
-const DAY_MS = 86_400_000;
-const timeFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", hour: "2-digit", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", day: "numeric", month: "long" });
-
-function dayIndex(date: Date): number {
-  return Math.floor((date.getTime() + AQTOBE_OFFSET_MS) / DAY_MS);
-}
 
 /**
  * The caption's time: «готово в 14:22» today, «готово вчера в 14:22», «готово 17 ноября» earlier in
@@ -46,9 +42,9 @@ function dayIndex(date: Date): number {
  */
 export function handedIn(photo: Pick<TvPhoto, "at" | "done_at">, now: Date): string {
   const at = new Date(photo.done_at ?? photo.at);
-  const days = dayIndex(now) - dayIndex(at);
-  if (days <= 0) return `готово в ${timeFmt.format(at)}`;
-  if (days === 1) return `готово вчера в ${timeFmt.format(at)}`;
+  const days = aqtobeDay(now) - aqtobeDay(at);
+  if (days <= 0) return `готово в ${hmAt(at)}`;
+  if (days === 1) return `готово вчера в ${hmAt(at)}`;
   return `готово ${dayFmt.format(at)}`;
 }
 

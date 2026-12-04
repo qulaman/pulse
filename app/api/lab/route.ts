@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { withAuth } from "@/lib/api/handler";
-import { apiOk } from "@/lib/api/respond";
+import { userSupabase, withAuth } from "@/lib/api/handler";
+import { apiOk, INVALID_SETTINGS, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
 import { MODEL_PRICES, STT_PRICE_PER_MINUTE } from "@/lib/ai/pricing";
 import { buildLabRows, type LabResponse, type LogRow } from "@/lib/lab/rows";
 import { loadCompanySettings } from "@/lib/roster";
@@ -49,30 +49,23 @@ const PatchSchema = z
   .partial()
   .strict();
 
-function asRecord(value: unknown): Record<string, Json | undefined> {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, Json | undefined>) : {};
-}
-
-/** Same shallow section merge as update_company_settings, for the director and the secretary (D-63). */
+/**
+ * The lab's two sections go through the settings merge (`update_company_settings`), each sent
+ * whole (D-63). Only they are written: a copy of the whole row read a moment ago would carry the
+ * other sections back over what another screen has just saved.
+ */
 export const PATCH = withAuth<z.infer<typeof PatchSchema>>(
   ["director", "secretary"],
-  async ({ profile, body }) => {
-    const supabase = createServiceSupabase();
-    const raw = await loadCompanySettings(profile.companyId);
-    const current = parseCompanySettings(raw);
-    // Unknown keys stay: other subsystems own theirs.
-    const next: Record<string, Json | undefined> = { ...asRecord(raw) };
-    if (body.stt) next.stt = { ...current.stt, ...body.stt };
-    if (body.parser) next.parser = { ...current.parser, ...body.parser };
+  async ({ req, profile, body }) => {
+    const supabase = await userSupabase(req);
+    const current = parseCompanySettings(await loadCompanySettings(profile.companyId));
+    const patch: Record<string, Json> = {};
+    if (body.stt) patch.stt = { ...current.stt, ...body.stt } as Json;
+    if (body.parser) patch.parser = { ...current.parser, ...body.parser } as Json;
 
-    const { data, error } = await supabase
-      .from("companies")
-      .update({ settings: next as Json })
-      .eq("id", profile.companyId)
-      .select("settings")
-      .single();
-    if (error) throw new Error(`lab settings write failed: ${error.message}`);
-    const saved = parseCompanySettings(data.settings);
+    const { data, error } = await supabase.rpc("update_company_settings", { patch: patch as Json });
+    if (error) return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: INVALID_SETTINGS }, "update_company_settings");
+    const saved = parseCompanySettings(data);
     return apiOk({ settings: { stt: saved.stt, parser: saved.parser } });
   },
   PatchSchema,

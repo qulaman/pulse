@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { shortName } from "@/lib/people/names";
 import { usePeople, type Person } from "@/lib/people/queries";
 import { useRoster } from "@/lib/people/roster";
 import { foldRu, searchPeople } from "@/lib/people/search";
+import { useHoldRoom } from "@/lib/ui/holdRoom";
 
 /** Matches shown under the field at once; the rest — by typing more. */
 const SHOWN = 6;
@@ -93,26 +94,7 @@ export function PeopleField({
   // until that click is over, so the button under the pointer stays under it and one click creates
   // (the phone's «Делегировать» keeps the tap on a name so, live pass 2026-12-01). On the window, in
   // capture: before the blur folds the list
-  const room = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!listed) return;
-    const hold = (event: PointerEvent) => {
-      const box = room.current;
-      if (!box || box.contains(event.target as Node)) return;
-      box.style.minHeight = `${box.offsetHeight}px`;
-      const free = () => {
-        window.removeEventListener("click", free, true);
-        window.removeEventListener("pointercancel", free, true);
-        requestAnimationFrame(() => {
-          box.style.minHeight = "";
-        });
-      };
-      window.addEventListener("click", free, true);
-      window.addEventListener("pointercancel", free, true);
-    };
-    window.addEventListener("pointerdown", hold, true);
-    return () => window.removeEventListener("pointerdown", hold, true);
-  }, [listed]);
+  const room = useHoldRoom(listed);
 
   return (
     <div ref={room} className="flex flex-col gap-1" data-testid={testId}>

@@ -5,9 +5,10 @@
  * wall clock is plain arithmetic. Pure: the confirm editor renders, this one reads and writes time.
  */
 
+import { AQTOBE_OFFSET, aqtobeIsoWeekday, aqtobeWall } from "@/lib/ai/time";
+import { hmAt, ISO_WEEKDAYS_SHORT_RU } from "@/lib/datetime/calendar";
 import { foldRu } from "@/lib/people/search";
 
-const OFFSET_MS = 5 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 
 /** A day said without an hour is due by the end of the working day. */
@@ -19,21 +20,21 @@ const pad = (n: number) => String(n).padStart(2, "0");
 export type Wall = { y: number; m: number; d: number; h: number; min: number; weekday: number };
 
 export function wallOf(date: Date): Wall {
-  const w = new Date(date.getTime() + OFFSET_MS);
+  const w = aqtobeWall(date);
   return {
     y: w.getUTCFullYear(),
     m: w.getUTCMonth() + 1,
     d: w.getUTCDate(),
     h: w.getUTCHours(),
     min: w.getUTCMinutes(),
-    weekday: ((w.getUTCDay() + 6) % 7) + 1,
+    weekday: aqtobeIsoWeekday(date),
   };
 }
 
 /** Wall-clock fields (any overflow normalised) as the parser's ISO: «2026-11-07T18:00:00+05:00». */
 export function isoAt(y: number, m: number, d: number, h: number, min: number): string {
   const at = new Date(Date.UTC(y, m - 1, d, h, min, 0, 0));
-  return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}T${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}:00+05:00`;
+  return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}T${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}:00${AQTOBE_OFFSET}`;
 }
 
 /** `days` after today in Aqtobe, at the given wall time. */
@@ -46,8 +47,6 @@ function dayAt(now: Date, days: number, h: number, min: number): string {
 function daysTo(now: Date, weekday: number): number {
   return (weekday - wallOf(now).weekday + 7) % 7;
 }
-
-const WEEKDAY_SHORT = ["", "пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 
 /** The value of a `datetime-local` field for an ISO: «2026-11-07T18:00» on the Aqtobe clock. */
 export function toLocalInput(iso: string | null | undefined): string {
@@ -75,14 +74,14 @@ export function formatWhen(iso: string | null | undefined, now: Date = new Date(
   if (Number.isNaN(date.getTime())) return iso;
   const w = wallOf(date);
   const today = wallOf(now);
-  const time = `${pad(w.h)}:${pad(w.min)}`;
+  const time = hmAt(date);
   const dayIndex = (x: Wall) => Date.UTC(x.y, x.m - 1, x.d) / DAY_MS;
   const shift = dayIndex(w) - dayIndex(today);
   if (shift === 0) return `сегодня ${time}`;
   if (shift === 1) return `завтра ${time}`;
   if (shift === -1) return `вчера ${time}`;
   if (w.y !== today.y) return `${pad(w.d)}.${pad(w.m)}.${w.y} ${time}`;
-  return `${WEEKDAY_SHORT[w.weekday]} ${pad(w.d)}.${pad(w.m)} ${time}`;
+  return `${ISO_WEEKDAYS_SHORT_RU[w.weekday]} ${pad(w.d)}.${pad(w.m)} ${time}`;
 }
 
 export type WhenPreset = { key: string; label: string; iso: string | null };

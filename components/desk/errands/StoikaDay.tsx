@@ -4,9 +4,10 @@ import { ArrowRight, Heart } from "lucide-react";
 import { Fragment } from "react";
 
 import { RollingNumber } from "@/components/ui/RollingNumber";
+import { ymdAt } from "@/lib/datetime/calendar";
 import { wallHm } from "@/lib/desk/busy";
 import type { Errand } from "@/lib/errands/queries";
-import { aqtobeDay, sceneOf, type DeskScene } from "@/lib/errands/scene";
+import { sceneOf, type DeskScene } from "@/lib/errands/scene";
 import { doneSpanMinutes, median, spanWords } from "@/lib/errands/stats";
 import type { SecretaryAction } from "@/lib/settings";
 
@@ -33,9 +34,9 @@ export type DayClosed = {
 const closedAt = (errand: Errand) => errand.done_at ?? errand.updated_at ?? errand.created_at;
 
 export function dayClosedOf(rows: readonly Errand[], meId: string, now: Date, catalogue: readonly SecretaryAction[]): DayClosed {
-  const today = aqtobeDay(now);
+  const today = ymdAt(now);
   const mine = rows
-    .filter((e) => (e.status === "done" || e.status === "declined") && e.claimed_by === meId && aqtobeDay(new Date(closedAt(e))) === today)
+    .filter((e) => (e.status === "done" || e.status === "declined") && e.claimed_by === meId && ymdAt(new Date(closedAt(e))) === today)
     .sort((a, b) => closedAt(a).localeCompare(closedAt(b)));
   const counts = new Map<DeskScene, number>();
   for (const errand of mine) {

@@ -5,12 +5,11 @@ import { useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { Icon } from "@/components/tasks/icons";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
-import { entryDay, monthRange, monthTally, monthTitle, tallyParts } from "@/lib/daily-report/diary";
-import { capitalized, pointsText, reviewFacts } from "@/lib/daily-report/format";
+import { entryDay, monthNameOf, monthRange, monthTally, tallyParts } from "@/lib/daily-report/diary";
+import { pointsText, reviewFacts } from "@/lib/daily-report/format";
 import { finedMiss } from "@/lib/daily-report/history";
 import {
   blankMonth,
-  cellMark,
   cellTone,
   dayWords,
   monthOfDay,
@@ -21,9 +20,11 @@ import {
   type MyTabelCell,
 } from "@/lib/daily-report/my-tabel";
 import { useMyReportMonth, useTabelContext } from "@/lib/daily-report/queries";
+import { cellSymbol } from "@/lib/daily-report/tabel";
 import type { DailyReport, MyDailyReportDay } from "@/lib/daily-report/types";
 import { parseYmd, WEEKDAYS_SHORT_RU, ymdOf, type Month, type Ymd } from "@/lib/datetime/calendar";
 import type { ReportRules } from "@/lib/people/stats";
+import { capitalize } from "@/lib/text/normalize";
 
 import { DayTasks } from "./DayTasks";
 import { ReviewFacts } from "./ReviewFacts";
@@ -151,7 +152,7 @@ export function MyTabelCard({
     >
       <div className="flex items-center justify-between pl-2.5">
         <h3 className="font-display text-[19px] font-semibold leading-6 tracking-[-0.02em]" aria-live="polite" data-testid="my-tabel-month">
-          {monthTitle(month, today)}
+          {monthNameOf(month, today)}
         </h3>
         <div className="flex items-center">
           <Arrow label="Предыдущий месяц" icon="left" disabled={!prev} onClick={() => step(-1)} />
@@ -168,7 +169,7 @@ export function MyTabelCard({
             <Bone h={13} w={132} className="mt-[3px]" />
           </SkeletonGroup>
         ) : parts?.length ? (
-          capitalized(parts.map((part) => part.text).join(" · "))
+          capitalize(parts.map((part) => part.text).join(" · "))
         ) : (
           "Отчётов за этот месяц нет"
         )}
@@ -253,7 +254,7 @@ function ringOf(cell: MyTabelCell, picked: boolean): string | undefined {
 
 function Day({ cell, words, picked, onPick }: { cell: MyTabelCell; words: string; picked: boolean; onPick: () => void }) {
   const tone = cellTone(cell);
-  const mark = cellMark(cell);
+  const mark = cellSymbol(cell);
   // a day nothing was asked on — a day off, a holiday, a day still to come — steps back
   const dim = tone === "quiet" && (cell.weekend || cell.holiday || cell.state === "future");
   return (
@@ -313,7 +314,7 @@ function PickedDay({ cell, rules }: { cell: MyTabelCell; rules: ReportRules }) {
       ) : (
         <>
           <p className="nums text-[13px] leading-[18px] text-muted" data-testid="my-tabel-words">
-            {capitalized(dayWords(cell, rules))}
+            {capitalize(dayWords(cell, rules))}
           </p>
           {report && finedMiss(report) ? (
             <p className="mt-1 text-[13px] leading-[18px] text-muted">Минус можно оспорить в истории очков — «Профиль», карточка очков.</p>

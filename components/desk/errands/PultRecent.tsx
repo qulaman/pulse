@@ -10,10 +10,11 @@ import type { Errand } from "@/lib/errands/queries";
 import { doneSpanMinutes, spanWords } from "@/lib/errands/stats";
 import { shortName } from "@/lib/people/names";
 import type { SecretaryAction } from "@/lib/settings";
+import { lowerFirst } from "@/lib/text/normalize";
 
 import { ErrandTile, PersonFace } from "./look";
-import { clockOf, endOf } from "./pult";
-import { canThank, lower } from "./words";
+import { endOf, errandTime } from "./pult";
+import { canThank } from "./words";
 
 /*
  * «Только что» and «Сегодня» of the director's «Пульт» (D-175): what the secretary closed — done
@@ -77,7 +78,7 @@ function Row({
   const span = doneSpanMinutes(errand);
   const end = endOf(errand);
   const line = declined
-    ? `не смогли${errand.decline_reason ? `: ${lower(errand.decline_reason)}` : ""}`
+    ? `не смогли${errand.decline_reason ? `: ${lowerFirst(errand.decline_reason)}` : ""}`
     : errand.result
       ? `«${errand.result}»`
       : errand.note && errand.note !== errand.label
@@ -117,7 +118,7 @@ function Row({
         <span className="truncate">{who}</span>
       </span>
       <span role="gridcell" className="pult-done-when nums" title={declined ? "Когда отказались" : "Когда готово · сколько ждали"}>
-        {end ? clockOf(end, now) : ""}
+        {end ? errandTime(end, now) : ""}
         {span !== null ? <span className="pult-done-span"> · {spanWords(span)}</span> : null}
       </span>
       <span role="gridcell" className="pult-done-move">

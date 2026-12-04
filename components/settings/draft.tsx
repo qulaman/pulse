@@ -6,18 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SettingsSectionsBone } from "@/components/ui/Skeleton";
 import { toast } from "@/components/ui/Toast";
 import type { CompanySettings, SettingsPatch } from "@/lib/settings";
-import { fetchSettings, settingsKey } from "@/lib/settings-query";
-
-async function patchSettings(patch: SettingsPatch): Promise<CompanySettings> {
-  const res = await fetch("/api/settings", {
-    method: "PATCH",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(patch),
-  });
-  if (!res.ok) throw new Error("save failed");
-  return ((await res.json()) as { settings: CompanySettings }).settings;
-}
+import { fetchSettings, patchSettings, settingsKey } from "@/lib/settings-query";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 

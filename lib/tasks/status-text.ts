@@ -1,5 +1,6 @@
 import { humanAqtobe } from "@/lib/ai/time";
 import type { Database } from "@/lib/supabase/types";
+import { pluralRu } from "@/lib/text/plural";
 
 import { WORKING } from "./lifecycle";
 
@@ -128,14 +129,8 @@ export function deadlineLabel(
   return { text, overdue: isOverdue(task, now), none: false };
 }
 
-/** «1 просрочка / 2 просрочки / 5 просрочек» — [one, few, many]. */
-export function pluralRu(count: number, forms: [string, string, string]): string {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) return forms[0];
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return forms[1];
-  return forms[2];
-}
+/** The plural rule's home is lib/text/plural; the many modules that read it here keep doing so. */
+export { pluralRu };
 
 /**
  * «Очистить закрытые» in words (D-224): `count` — the director's lane closed and refused, the very

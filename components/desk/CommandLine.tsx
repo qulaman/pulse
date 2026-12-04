@@ -168,7 +168,11 @@ export function CommandLine() {
         if (state.requestId === previous.requestId) return;
         const request = useComposeStore.getState().consume();
         setPin(request.pin);
-        if (request.prefill) setValue(request.prefill);
+        if (request.prefill) {
+          setValue(request.prefill);
+          // the hint under the line reads the word at the caret: it stands after the words put in
+          setCaret(request.prefill.length);
+        }
         field.current?.focus();
       }),
     [],

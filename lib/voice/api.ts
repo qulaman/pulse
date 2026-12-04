@@ -1,4 +1,4 @@
-import { ApiError, postJson } from "@/lib/api/client";
+import { ApiError, postJson, readJson } from "@/lib/api/client";
 
 import type { PostprocessedEntity } from "../ai/postprocess";
 import type { Entity } from "../ai/schema";
@@ -109,14 +109,6 @@ function errorCodeOf(body: unknown, status: number): string {
   if (status === 504) return "ai_timeout";
   if (status === 429) return "rate_limited";
   return "unknown";
-}
-
-async function readJson(res: Response): Promise<unknown> {
-  try {
-    return await res.json();
-  } catch {
-    return null;
-  }
 }
 
 /** No outbox: a phrase keeps itself on the phone (lib/voice/kept.ts) and comes back by its own replay. */

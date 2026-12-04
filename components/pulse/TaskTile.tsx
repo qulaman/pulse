@@ -20,18 +20,8 @@ import { directorByline, type Delegate } from "@/lib/tasks/issued";
 import { untilWords } from "@/lib/tasks/lifecycle";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { BUTTON, TEXT } from "@/lib/tasks/status-text";
+import { TONE_VAR, type Tone } from "@/lib/tasks/tone";
 import { QuickAnswers, sendQuickAnswer } from "@/components/tasks/director/QuickAnswers";
-
-type Tone = "danger" | "warn" | "ok" | "accent" | "gold" | "muted";
-
-const TONE_VAR: Record<Tone, string> = {
-  danger: "var(--danger)",
-  warn: "var(--warn)",
-  ok: "var(--ok)",
-  accent: "var(--accent)",
-  gold: "var(--gold)",
-  muted: "var(--text-muted)",
-};
 
 /**
  * One colour per lane — the rail, the tint and the lane word all say the same thing, by the one map

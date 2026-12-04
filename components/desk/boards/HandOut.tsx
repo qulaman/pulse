@@ -16,6 +16,7 @@ import type { Note } from "@/lib/notes/queries";
 import { shortName } from "@/lib/people/names";
 import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople, type Person } from "@/lib/people/queries";
+import { requestKey } from "@/lib/request-key";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { pluralRu, SHORT_STATUS } from "@/lib/tasks/status-text";
 import { useQuietHours } from "@/lib/voice/quietHours";
@@ -59,8 +60,6 @@ export function HandOut({
   const [picks, setPicks] = useState<Map<string, LinePick>>(() => new Map());
   const [common, setCommon] = useState<string | null>(null);
   const [today] = useState(() => new Date());
-  // the key of a request lives as long as the request is the same (principle 7)
-  const keys = useRef(new Map<string, string>());
   const box = useRef<HTMLDivElement>(null);
 
   const team = useMemo(() => (people.data ?? []).filter((person: Person) => person.is_active && person.role !== "tv" && person.id !== me.userId), [people.data, me.userId]);
@@ -88,9 +87,9 @@ export function HandOut({
   const send = () => {
     if (sends.length === 0 || assign.isPending) return;
     const inputs: AssignInput[] = sends.map((item) => {
-      const signature = sendSignature(item);
-      const key = keys.current.get(signature) ?? crypto.randomUUID();
-      keys.current.set(signature, key);
+      // the key of a request lives as long as the request is the same (principle 7) — past this
+      // panel too: leaving the hand-out and coming back must not send the same line under a new key
+      const key = requestKey(`handout:${sendSignature(item)}`);
       return { note: item.row, person: item.people[0], people: item.people, forceNow: now, client_request_id: key, deadlineIso: item.deadlineIso, urgent: item.urgent, kids: item.kids };
     });
     assign.mutate(inputs, {
@@ -168,6 +167,7 @@ export function HandOut({
                     handout
                     team={team}
                     departments={departments.data ?? NO_DEPARTMENTS}
+                    selfId={me.userId}
                     chosen={pick?.people ?? []}
                     placeholder={inside ? `в задаче: ${inside.map(addresseeLabel).join(", ")}` : "Кому"}
                     onChange={(list: Addressee[]) => change(row, { people: list })}

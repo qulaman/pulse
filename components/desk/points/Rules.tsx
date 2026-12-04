@@ -2,18 +2,15 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
 import { useDeskParams } from "@/components/desk/DeskAddress";
+import { DraftKeeper, SettingsCardsBone } from "@/components/desk/settings/DraftKeeper";
 import { landOn, NumberInput, SaveBar, Segmented, SettingRow, SettingsGroup } from "@/components/desk/settings/form";
 import { patchOf, resetOf } from "@/components/desk/settings/sections";
-import { useLeaveGuard } from "@/components/desk/team/useLeaveGuard";
-import { Dialog } from "@/components/desk/ui/Dialog";
 import { Switch } from "@/components/desk/ui/Switch";
 import { useDraft, useOptionalDraft } from "@/components/settings/draft";
-import { Button } from "@/components/ui/Button";
-import { Bone } from "@/components/ui/Skeleton";
 import { toast } from "@/components/ui/Toast";
 import { REACTION_CODES, REACTION_LABEL } from "@/lib/points/reactions";
 import type { CompanySettings } from "@/lib/settings";
@@ -172,100 +169,8 @@ function usePointsSave(name: string) {
  * guard: the side nav, «G + буква», Back; the tabs are the same page and ask nothing).
  */
 export function PointsDraftKeeper({ name, open }: { name: string; open: boolean }) {
-  const { changes, busy, save, reset } = usePointsSave(name);
-  const dirty = changes.length > 0;
-  const passed = useRef(false);
-  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
-  useLeaveGuard(dirty, passed, (go) => setLeaving({ go }), (url) => url.pathname === window.location.pathname);
-
-  const latest = useRef({ save, active: dirty || open });
-  useLayoutEffect(() => {
-    latest.current = { save, active: dirty || open };
-  });
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.code !== "KeyS" || !latest.current.active) return;
-      if (document.body.hasAttribute("data-dialog-open") || document.body.hasAttribute("data-sheet-open")) return;
-      event.preventDefault();
-      // a number typed and not yet left settles on blur: let it, then save
-      (document.activeElement as HTMLElement | null)?.blur?.();
-      setTimeout(() => latest.current.save(), 0);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  const go = (then: (() => void) | undefined) => {
-    passed.current = true;
-    then?.();
-  };
-  return (
-    <Dialog open={leaving !== null} onClose={() => setLeaving(null)} title="Сохранить правки?" width="sm">
-      <div className="flex flex-col gap-4" data-testid="points-leave">
-        <p className="text-[14px] leading-5 text-muted">Не сохранено: {changes.join(", ").toLowerCase()}.</p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setLeaving(null)} data-testid="leave-stay">
-            Остаться
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              const then = leaving?.go;
-              setLeaving(null);
-              reset();
-              go(then);
-            }}
-            data-testid="leave-discard"
-          >
-            Не сохранять
-          </Button>
-          <Button
-            size="sm"
-            loading={busy}
-            data-autofocus
-            onClick={() => {
-              const then = leaving?.go;
-              setLeaving(null);
-              save(() => go(then));
-            }}
-            data-testid="leave-save"
-          >
-            Сохранить
-          </Button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
-/** The shape of the cards while the settings load. */
-function RulesBone({ cards }: { cards: number }) {
-  return (
-    <div className="flex flex-col gap-6" aria-hidden>
-      {Array.from({ length: cards }, (_, card) => (
-        <div key={card} className="set-card">
-          <div className="set-card-head">
-            <div className="flex flex-col gap-1.5">
-              <Bone h={16} w={140} />
-              <Bone h={12} w={320} />
-            </div>
-          </div>
-          <div className="set-card-rows desk-list">
-            {[0, 1].map((row) => (
-              <div key={row} className="set-row flex items-center justify-between gap-6">
-                <div className="flex flex-col gap-1.5">
-                  <Bone h={14} w={180} />
-                  <Bone h={12} w={280} />
-                </div>
-                <Bone h={20} w={36} />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
+  const section = usePointsSave(name);
+  return <DraftKeeper section={section} active={open} testId="points-leave" />;
 }
 
 /**
@@ -317,7 +222,7 @@ export function RulesBlock({ name, cards, testId, children }: { name: string; ca
           </button>
         </p>
       ) : !ready ? (
-        <RulesBone cards={cards} />
+        <SettingsCardsBone rows={Array.from({ length: cards }, () => 2)} />
       ) : (
         children
       )}

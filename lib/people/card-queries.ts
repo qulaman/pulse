@@ -6,7 +6,7 @@ import { toast } from "@/components/ui/Toast";
 import { AVATAR_BUCKET, avatarPath } from "@/lib/people/avatar";
 import type { OpenWork } from "@/lib/people/handover";
 import type { HistoryLine } from "@/lib/people/history";
-import { peopleKeys } from "@/lib/people/queries";
+import { failure, peopleKeys } from "@/lib/people/queries";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 /**
@@ -16,11 +16,6 @@ import { createBrowserSupabase } from "@/lib/supabase/client";
 export type Standing = { deletable: boolean; history: HistoryLine[] | null; open: OpenWork };
 
 const standingKey = (id: string, full = false) => ["people", id, "standing", full ? "full" : "quick"] as const;
-
-async function failure(res: Response, fallback: string): Promise<Error> {
-  const body = (await res.json().catch(() => ({}))) as { error?: { message_ru?: string } };
-  return new Error(body.error?.message_ru ?? fallback);
-}
 
 /** `GET /api/people/[id]`, for those who may remove and erase: always read afresh, it decides destructive moves. */
 export function useStanding(id: string, enabled: boolean, full = false) {

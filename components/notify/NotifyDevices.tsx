@@ -8,8 +8,9 @@ import { usePushTest } from "@/components/push/usePushTest";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
-import { enablePush, pushPlatform, pushState, type PushState } from "@/lib/push/client";
-import { pushBlocker, pushEnabledToast } from "@/lib/push/words";
+import { pushPlatform, pushState, type PushState } from "@/lib/push/client";
+import { enablePushAndSay } from "@/lib/push/enable";
+import { pushBlocker } from "@/lib/push/words";
 
 type Device = {
   id: string;
@@ -99,17 +100,9 @@ export function NotifyDevices() {
   });
 
   const enableHere = async () => {
-    try {
-      const next = await enablePush();
-      setState(next);
-      if (next === "granted") {
-        const done = pushEnabledToast(pushPlatform(), "Уведомления включены на этом устройстве");
-        toast(done.text, { lifetimeMs: done.lifetimeMs });
-        void queryClient.invalidateQueries({ queryKey: devicesKey });
-      } else if (next === "denied") toast("Уведомления запрещены в настройках браузера");
-    } catch {
-      toast("Не получилось включить уведомления");
-    }
+    const next = await enablePushAndSay("Уведомления включены на этом устройстве");
+    if (next) setState(next);
+    if (next === "granted") void queryClient.invalidateQueries({ queryKey: devicesKey });
   };
 
   const list = devices.data ?? [];

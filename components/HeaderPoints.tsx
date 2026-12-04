@@ -2,7 +2,7 @@
 
 import { RollingNumber } from "@/components/ui/RollingNumber";
 import { useBalance } from "@/lib/shop/queries";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { pluralRu, POINTS_FORMS } from "@/lib/text/plural";
 
 /**
  * The person's points under their name in the brand bar of Лента: the sum of the
@@ -31,7 +31,7 @@ export function PointsLine({ points }: { points: number | undefined }) {
         " "
       ) : (
         <>
-          <RollingNumber value={points} /> {pluralRu(Math.abs(points), ["очко", "очка", "очков"])}
+          <RollingNumber value={points} /> {pluralRu(points, POINTS_FORMS)}
         </>
       )}
     </span>

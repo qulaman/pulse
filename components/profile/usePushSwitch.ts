@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-import { toast } from "@/components/ui/Toast";
-import { enablePush, pushPlatform, pushState, type PushState } from "@/lib/push/client";
-import { pushEnabledToast } from "@/lib/push/words";
+import { pushState, type PushState } from "@/lib/push/client";
+import { enablePushAndSay } from "@/lib/push/enable";
 
 /**
  * This browser's push (D-114), the phone's row and the desk's alike: where it stands — read after
@@ -22,14 +21,8 @@ export function usePushSwitch() {
   const enable = async () => {
     setBusy(true);
     try {
-      const next = await enablePush();
-      setState(next);
-      if (next === "granted") {
-        const done = pushEnabledToast(pushPlatform());
-        toast(done.text, { lifetimeMs: done.lifetimeMs });
-      } else if (next === "denied") toast("Уведомления запрещены в настройках браузера");
-    } catch {
-      toast("Не получилось включить уведомления");
+      const next = await enablePushAndSay();
+      if (next) setState(next);
     } finally {
       setBusy(false);
     }

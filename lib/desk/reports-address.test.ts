@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asksSheet, clampCustom, holdsToday, monthTitle, periodRange, personFeedHref, readAddress, stepPeriod, writeAddress, type ReportsAddress } from "./reports-address";
+import { asksSheet, clampCustom, holdsToday, monthKeyTitle, periodRange, personFeedHref, readAddress, stepPeriod, writeAddress, type ReportsAddress } from "./reports-address";
 
 const FEED: ReportsAddress = { day: null, period: null, person: null, who: null, q: "", unchecked: false };
 const read = (query: string) => readAddress(new URLSearchParams(query));
@@ -64,6 +64,7 @@ describe("reports address", () => {
   });
 
   it("names a month", () => {
-    expect(monthTitle("2026-11")).toBe("Ноябрь 2026");
+    expect(monthKeyTitle("2026-11")).toBe("Ноябрь 2026");
+    expect(monthKeyTitle("2025-01")).toBe("Январь 2025");
   });
 });

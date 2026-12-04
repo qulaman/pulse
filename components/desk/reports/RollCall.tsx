@@ -6,10 +6,10 @@ import { useState, type CSSProperties, type MouseEvent, type ReactNode } from "r
 
 import { Face } from "@/components/desk/ui/Face";
 import { useRemindDailyReport } from "@/lib/daily-report/actions";
-import { pointsText, shortHm, timeOf } from "@/lib/daily-report/format";
-import { reminderWho } from "@/lib/daily-report/hand";
+import { pointsText, reminderReceipt, shortHm, timeOf } from "@/lib/daily-report/format";
+import type { reminderWho } from "@/lib/daily-report/hand";
 import { useReportSettings } from "@/lib/daily-report/queries";
-import type { DailyReportReminder, TeamDay, TeamDayRow } from "@/lib/daily-report/types";
+import type { TeamDay, TeamDayRow } from "@/lib/daily-report/types";
 import { nowHm } from "@/lib/datetime/calendar";
 
 
@@ -28,16 +28,6 @@ export function beforeWindow(now: Date, window: Window = DEFAULT_WINDOW): boolea
 /** Past the window's end: a push now would come tomorrow, about a day that is over — the server refuses it (`late`). */
 export function afterWindow(now: Date, window: Window = DEFAULT_WINDOW): boolean {
   return nowHm(now) >= window.to;
-}
-
-/**
- * «напомнил 17:32 · увидел» / «· не открывал» / «авто 18:00 · уйдёт в 8:00» — principle 8, never «не
- * получил»; another's reminder by the role who sent it, «руководитель напомнил 17:32» (`reminderWho`).
- */
-export function receiptText(reminder: DailyReportReminder, now: Date, window: Window = DEFAULT_WINDOW, reader: ReminderReader = DIRECTOR_READER): string {
-  const who = `${reminderWho(reminder, reader)} ${timeOf(reminder.at)}`;
-  const state = reminder.seen_at ? "увидел" : reminder.sent_at ? "не открывал" : beforeWindow(now, window) ? `уйдёт в ${shortHm(window.from)}` : "в очереди";
-  return `${who} · ${state}`;
 }
 
 /** The day's people counted as the roll call says them; who owed nothing is left out. */
@@ -269,7 +259,7 @@ export function RollCall({
                 key={row.user_id}
                 row={row}
                 select={select}
-                note={reminder ? <span title={reminder.seen_at ? `Увидел в ${timeOf(reminder.seen_at)}` : undefined}>{receiptText(reminder, now, window, reader)}</span> : null}
+                note={reminder ? <span title={reminder.seen_at ? `Увидел в ${timeOf(reminder.seen_at)}` : undefined}>{reminderReceipt(reminder, reader, early ? window.from : null)}</span> : null}
                 end={
                   askable(row) ? (
                     <button

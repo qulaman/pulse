@@ -2,6 +2,7 @@ import { headDeadlineTasks } from "@/lib/calendar/head-deadlines";
 import type { Department } from "@/lib/people/org";
 import { isTeamMember, type TeamPerson } from "@/lib/people/team";
 import type { Reach } from "@/lib/tasks/department";
+import { IN_PLAY } from "@/lib/tasks/lifecycle";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
 import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 import { closedTodayCount, type Segment, type StatusScreen } from "@/lib/tasks/overview";
@@ -10,6 +11,7 @@ import { compareTasks, type Groupable } from "@/lib/tasks/grouping";
 import { isOverdue, pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
 import type { BarTone } from "@/lib/tasks/tone";
 import type { BoardTask } from "@/lib/pulse/board";
+import { counted } from "@/lib/text/plural";
 
 import { matchesDue, worstLoad, type LoadState } from "./tasks";
 
@@ -20,9 +22,7 @@ import { matchesDue, worstLoad, type LoadState } from "./tasks";
  * of D-236), so the number here and «Ждут меня» never disagree. Pure: the screen reads, this decides.
  */
 
-const OPEN: readonly TaskStatus[] = ["sent", "accepted", "in_progress", "rework", "pending_review", "declined", "scheduled"];
-
-const isOpen = (task: { status: TaskStatus }) => OPEN.includes(task.status);
+const isOpen = (task: { status: TaskStatus }) => IN_PLAY.includes(task.status);
 
 /**
  * The departments of a head's branch as their own company: the one he heads at the top (its place
@@ -118,8 +118,6 @@ export function isMissingFunction(error: { code?: string; message: string } | nu
   return error.code === "42883" && error.message.includes(fn);
 }
 
-const plural = (count: number, forms: [string, string, string]) => `${count} ${pluralRu(count, forms)}`;
-
 type Counted = { status: TaskStatus; deadline: string | null; closed_at: string | null; updated_at: string };
 
 /**
@@ -150,11 +148,11 @@ export function headMoment(work: Pick<HeadWork<BoardTask, { status: TaskStatus; 
   if (waiting > 0) {
     const parts: string[] = [];
     if (by.review) parts.push(`${by.review} на проверке`);
-    if (by.time) parts.push(plural(by.time, ["просьба о сроке", "просьбы о сроке", "просьб о сроке"]));
-    if (by.question) parts.push(plural(by.question, ["вопрос", "вопроса", "вопросов"]));
-    if (by.declined) parts.push(plural(by.declined, ["отказ", "отказа", "отказов"]));
-    if (work.own.length) parts.push(plural(work.own.length, ["ваше поручение", "ваших поручения", "ваших поручений"]));
-    if (late) parts.push(plural(late, ["просрочка в отделе", "просрочки в отделе", "просрочек в отделе"]));
+    if (by.time) parts.push(counted(by.time, ["просьба о сроке", "просьбы о сроке", "просьб о сроке"]));
+    if (by.question) parts.push(counted(by.question, ["вопрос", "вопроса", "вопросов"]));
+    if (by.declined) parts.push(counted(by.declined, ["отказ", "отказа", "отказов"]));
+    if (work.own.length) parts.push(counted(work.own.length, ["ваше поручение", "ваших поручения", "ваших поручений"]));
+    if (late) parts.push(counted(late, ["просрочка в отделе", "просрочки в отделе", "просрочек в отделе"]));
     return {
       ...base,
       eyebrow: "Ваш ход",

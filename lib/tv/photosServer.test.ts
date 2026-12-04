@@ -94,13 +94,15 @@ function task(id: string, company: string, patch: Row = {}): Row {
 }
 
 function photo(id: string, taskRow: Row, hours: number, patch: Row = {}): Row {
+  // a photo lies in its sender's own folder: `{company}/{sender}/{file}`
+  const sender = patch.sender_id ?? taskRow.assignee_id;
   return {
     id,
     company_id: taskRow.company_id,
     task_id: taskRow.id,
-    sender_id: taskRow.assignee_id,
+    sender_id: sender,
     type: "photo",
-    file_path: `${String(taskRow.company_id)}/${String(taskRow.id)}/${id}.jpg`,
+    file_path: `${String(taskRow.company_id)}/${String(sender)}/${id}.jpg`,
     created_at: ago(hours),
     ...patch,
   };
@@ -173,10 +175,10 @@ describe("loadTvPhotos — the round", () => {
       title: "Дело north",
       at: ago(2),
       done_at: ago(1),
-      url: `https://signed.test/${A}/north/n1.jpg`,
+      url: `https://signed.test/${A}/north-worker/n1.jpg`,
     });
     // one signing call for the list, an hour long, in the photos bucket
-    expect(signed).toEqual([{ bucket: "photos", paths: [`${A}/north/n1.jpg`, `${A}/north/n2.jpg`], seconds: SIGN_SECONDS }]);
+    expect(signed).toEqual([{ bucket: "photos", paths: [`${A}/north-worker/n1.jpg`, `${A}/north-worker/n2.jpg`], seconds: SIGN_SECONDS }]);
     expect(SIGN_SECONDS).toBe(3600);
   });
 
@@ -285,6 +287,15 @@ describe("loadTvPhotos — only the company's own folder is signed (principle 6)
     tables.task_messages.push(photo("n-forged", north, 0.2, { file_path: `${B}/x/y.jpg` }));
     const photos = await loadTvPhotos(fakeBase(tables).client, A, { taskId: "north", now: NOW });
     expect(photos.map((p) => p.id)).not.toContain("n-forged");
+  });
+
+  it("drops a message that points at a colleague's file in the same company", async () => {
+    const { north, tables } = base();
+    tables.task_messages.push(photo("n-borrowed", north, 0.2, { file_path: `${A}/someone-else/private.jpg` }));
+    const { client, signed } = fakeBase(tables);
+    const photos = await loadTvPhotos(client, A, { now: NOW });
+    expect(photos.map((p) => p.id)).not.toContain("n-borrowed");
+    expect(signed.flatMap((call) => call.paths)).not.toContain(`${A}/someone-else/private.jpg`);
   });
 
   it("knows the folder by its whole first segment", () => {

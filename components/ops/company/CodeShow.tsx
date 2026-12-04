@@ -9,17 +9,9 @@ import { copyText } from "@/components/people/copy";
 import { QrCode } from "@/components/people/QrCode";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
-import { codeMessage, formatCode } from "@/lib/login-code/code";
+import { hmAt } from "@/lib/datetime/calendar";
+import { codeLeft, codeMessage, formatCode } from "@/lib/login-code/code";
 import type { IssuedCode } from "@/lib/ops/contract";
-
-function hm(iso: string): string {
-  return new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Aqtobe" });
-}
-
-function left(ms: number): string {
-  const seconds = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
 
 /**
  * A sign-in code in the operator's hands (D-135): the QR large, the eight digits, the address and
@@ -54,7 +46,7 @@ export function CodeShow({ login, tv = false }: { login: IssuedCode; tv?: boolea
             <CopyButton text={() => login.code} label="Скопировать код" done="Скопировал код" />
           </div>
           <p className="nums text-[13px] leading-[18px]" style={alive ? undefined : { color: "var(--warn)" }} data-testid="ops-code-left">
-            {alive ? `Действует ещё ${left(until - now)}, до ${hm(login.expires_at)}` : "Срок вышел: этот код уже не сработает, выдай новый"}
+            {alive ? `Действует ещё ${codeLeft(until - now)}, до ${hmAt(new Date(login.expires_at))}` : "Срок вышел: этот код уже не сработает, выдай новый"}
           </p>
           <div className="flex min-w-0 items-center gap-1 text-[13px] leading-[18px] text-muted">
             <span className="min-w-0 select-all truncate font-mono text-text" title={login.link} data-testid="ops-code-address">

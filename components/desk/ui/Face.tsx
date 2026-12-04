@@ -6,7 +6,7 @@ import { hashOf, initialsOf } from "@/lib/idle/people";
 import { usePeople, type Person } from "@/lib/people/queries";
 
 /** What a person is doing, for the ring of their circle (`.team-face[data-state]`, D-172). */
-export type FaceState = "gone" | "away" | "late" | "review" | "work" | "free" | "quiet";
+export type FaceState = "gone" | "away" | "late" | "review" | "stale" | "work" | "waiting" | "free" | "quiet";
 
 const NOBODY: ReadonlyMap<string, string | null> = new Map();
 const maps = new WeakMap<readonly Person[], ReadonlyMap<string, string | null>>();

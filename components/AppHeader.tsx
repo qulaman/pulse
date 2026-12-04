@@ -5,14 +5,7 @@ import { HeaderPoints } from "@/components/HeaderPoints";
 import { HomeOnly } from "@/components/HomeOnly";
 import { StillLogo } from "@/components/ui/StillLogo";
 import { loadBrand } from "@/lib/brand";
-import { firstNameOf } from "@/lib/text/normalize";
-
-function initials(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "";
-  const second = parts[1]?.[0] ?? "";
-  return (first + second).toUpperCase() || "•";
-}
+import { firstNameOf, initialsOf } from "@/lib/text/normalize";
 
 /**
  * The brand of the home screens (Пульс, Лента): the client's logo on the left and its name in the
@@ -63,7 +56,7 @@ export async function AppHeader({ fullName, companyId, pointsFor }: { fullName: 
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-bg"
               style={{ background: "linear-gradient(135deg, var(--accent), #1FA88F)" }}
             >
-              {initials(fullName)}
+              {initialsOf(fullName)}
             </span>
           </Link>
         </div>

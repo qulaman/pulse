@@ -1,5 +1,6 @@
 import { shortName } from "@/lib/people/names";
 import type { Phrase } from "@/lib/pulse/board";
+import { lowerFirst } from "@/lib/text/normalize";
 
 import type { Errand } from "./queries";
 
@@ -10,10 +11,6 @@ import type { Errand } from "./queries";
  * a name gives no gender, so «Айгуль · кофе принят», not «приняла» (D-79 §9).
  */
 
-function lower(label: string): string {
-  return label.charAt(0).toLowerCase() + label.slice(1);
-}
-
 /** To the director: who took a request, who closed it and who could not. */
 export function describeErrandsForDirector(prev: readonly Errand[], next: readonly Errand[]): Phrase[] {
   const before = new Map(prev.map((row) => [row.id, row]));
@@ -23,14 +20,14 @@ export function describeErrandsForDirector(prev: readonly Errand[], next: readon
     const was = before.get(row.id);
     if (!was || was.status === row.status) continue;
     const who = shortName(row.claimed?.full_name ?? "");
-    const what = lower(row.label);
+    const what = lowerFirst(row.label);
 
     if (row.status === "accepted") {
       phrases.push({ text: who ? `${who} · ${what} принят` : `${what} принят`, tone: "ok", source: "errand" });
     } else if (row.status === "done") {
       phrases.push({ text: who ? `${who} · ${what} готов` : `${what} готов`, tone: "ok", source: "errand" });
     } else if (row.status === "declined") {
-      const why = row.decline_reason ? `: ${lower(row.decline_reason)}` : "";
+      const why = row.decline_reason ? `: ${lowerFirst(row.decline_reason)}` : "";
       phrases.push({ text: `${what} не выйдет${why}`, tone: "warn", source: "errand" });
     }
   }
@@ -48,7 +45,7 @@ export function describeErrandsForSecretary(
 
   for (const row of next) {
     const was = before.get(row.id);
-    const what = lower(row.label);
+    const what = lowerFirst(row.label);
 
     if (!was) {
       if (row.status === "sent") {

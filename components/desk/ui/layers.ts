@@ -23,12 +23,21 @@ export function isTopLayer(id: number): boolean {
 }
 
 /**
+ * A dialog or a sheet is up: it holds the whole page. For what must still act under a popover, a
+ * menu or a task's form — Esc that closes, a card's own key while the card is open.
+ */
+export function modalOpen(): boolean {
+  if (typeof document === "undefined") return true;
+  const body = document.body;
+  return body.hasAttribute("data-dialog-open") || body.hasAttribute("data-sheet-open");
+}
+
+/**
  * Something of the desk holds the keys right now: a dialog, a sheet, a popover or a menu.
  * Screen and panel shortcuts ask this first — the one place the rule lives.
  */
 export function keysTaken(): boolean {
   if (typeof document === "undefined") return true;
-  const body = document.body;
   // a task's form in the panel (D-203) keeps the letters off its buttons as a dialog does
-  return body.hasAttribute("data-dialog-open") || body.hasAttribute("data-sheet-open") || body.hasAttribute("data-task-edit") || document.querySelector(".desk-pop") !== null;
+  return modalOpen() || document.body.hasAttribute("data-task-edit") || document.querySelector(".desk-pop") !== null;
 }

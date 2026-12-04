@@ -1,7 +1,8 @@
+import { aqtobeDay } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { waitedSince } from "@/lib/visits/text";
 
-import { tvTime } from "./clock";
 import type { TvEventRow, TvOverlay } from "./queries";
 
 /**
@@ -175,20 +176,14 @@ export type MeetingLine = { time: string; when: string | null; title: string; pl
 
 /** Within this many minutes the wall counts down to a meeting instead of naming its hour only. */
 const MEETING_SOON_MIN = 60;
-const AQTOBE_OFFSET_MS = 5 * 3_600_000;
-const DAY_MS = 86_400_000;
-
-function aqtobeDay(ms: number): number {
-  return Math.floor((ms + AQTOBE_OFFSET_MS) / DAY_MS);
-}
 
 export function meetingOf(event: TvEventRow, now: Date): MeetingLine {
   const start = new Date(event.starts_at).getTime();
   const left = Math.ceil((start - now.getTime()) / 60_000);
-  const days = aqtobeDay(start) - aqtobeDay(now.getTime());
+  const days = aqtobeDay(new Date(start)) - aqtobeDay(now);
   const when = left <= 0 ? "идёт" : left < MEETING_SOON_MIN ? `через ${left} мин` : days >= 1 ? "завтра" : null;
   return {
-    time: tvTime(new Date(start)),
+    time: hmAt(new Date(start)),
     when,
     title: event.title?.trim() || UNTITLED,
     place: event.location?.trim() || null,

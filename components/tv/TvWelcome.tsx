@@ -3,7 +3,8 @@
 import type { CSSProperties } from "react";
 
 import { StillLogo } from "@/components/ui/StillLogo";
-import { tvDate, tvTime } from "@/lib/tv/clock";
+import { dateLineRu } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
 import type { TvEventRow } from "@/lib/tv/queries";
 
 import { TvMascot } from "./TvMascot";
@@ -37,9 +38,9 @@ export function TvWelcome({ company, logoUrl, now }: { company: string; logoUrl:
           )}
           <p className="tv-body tv-in mt-[6vh] flex flex-wrap items-baseline gap-x-[3vh]" style={{ "--tv-i": 2 } as CSSProperties}>
             <span className="tv-num font-semibold" style={{ color: "color-mix(in srgb, var(--tv-text) 82%, transparent)" }}>
-              {tvTime(now)}
+              {hmAt(now)}
             </span>
-            <span className="text-muted first-letter:uppercase">{tvDate(now)}</span>
+            <span className="text-muted first-letter:uppercase">{dateLineRu(now)}</span>
           </p>
         </div>
 

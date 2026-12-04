@@ -2,7 +2,7 @@
 
 import { PlaceLine } from "@/components/people/PlaceLine";
 import { Chip } from "@/components/ui/Chip";
-import { aqtobeIsoToYmdHm, parseYmd } from "@/lib/datetime/calendar";
+import { aqtobeIsoToYmdHm, MONTHS_RU_OF, parseYmd } from "@/lib/datetime/calendar";
 import { useDepartments } from "@/lib/people/org-queries";
 import { placeOf } from "@/lib/people/place";
 import { AVAILABILITY_LABEL, ROLE_LABEL, usePeople, type Role } from "@/lib/people/queries";
@@ -15,24 +15,9 @@ type Props =
   /** The card before the page knows who this is (the route skeleton, D-122): same boxes, grey. */
   | { pending: true; role: Role; userId?: undefined; fullName?: undefined };
 
-const MONTHS_GENITIVE = [
-  "января",
-  "февраля",
-  "марта",
-  "апреля",
-  "мая",
-  "июня",
-  "июля",
-  "августа",
-  "сентября",
-  "октября",
-  "ноября",
-  "декабря",
-];
-
 function sinceLabel(iso: string | null): string | null {
   const day = parseYmd(aqtobeIsoToYmdHm(iso)?.ymd);
-  return day ? `с ${MONTHS_GENITIVE[day.month - 1]} ${day.year}` : null;
+  return day ? `с ${MONTHS_RU_OF[day.month - 1]} ${day.year}` : null;
 }
 
 const sum = (values: number[]) => values.reduce((total, n) => total + n, 0);

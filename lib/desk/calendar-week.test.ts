@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { earliest, minutesAt, movedTo, ahead, slotOf } from "@/components/desk/calendar/slots";
-import { isoWeekday } from "@/lib/desk/busy";
+import { isoWeekday } from "@/lib/datetime/calendar";
 import {
   bandOf,
   bandsOf,
-  clockOf,
   columnsOf,
   dayShares,
   hourPxFor,
   layoutDay,
   SHARE,
+  spanClock,
   spanOf,
   yOf,
   type Placed,
@@ -49,17 +49,17 @@ function ev(start: string, end: string | null, title = `m${++serial}`, endDay = 
 
 const byTitle = (placed: Placed[]) => new Map(placed.map((item) => [item.event.title, item]));
 
-describe("spanOf / clockOf", () => {
+describe("spanOf / spanClock", () => {
   it("a meeting without an end lasts an hour", () => {
     expect(spanOf(ev("10:00", null))).toEqual({ start: 600, end: 660, overnight: false });
-    expect(clockOf(ev("10:00", null))).toBe("10:00");
+    expect(spanClock(ev("10:00", null))).toBe("10:00");
   });
 
   it("a night meeting closes at midnight on its own day and reads «22:00→01:00»", () => {
     const night = ev("22:00", "01:00", "night", NEXT);
     expect(spanOf(night)).toEqual({ start: 1320, end: 1440, overnight: true });
-    expect(clockOf(night)).toBe("22:00→01:00");
-    expect(clockOf(ev("10:00", "11:30"))).toBe("10:00–11:30");
+    expect(spanClock(night)).toBe("22:00→01:00");
+    expect(spanClock(ev("10:00", "11:30"))).toBe("10:00–11:30");
   });
 });
 

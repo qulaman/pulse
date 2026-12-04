@@ -1,9 +1,6 @@
 import type { Tone } from "@/components/desk/ui/tone";
-import { aqtobeDay } from "@/lib/errands/scene";
+import { ymdAt } from "@/lib/datetime/calendar";
 import { ERRAND_STATUS_WORD, isActive, type Errand, type ErrandStatus } from "@/lib/errands/queries";
-
-/** «Кофе» → «кофе» inside a sentence. */
-export const lower = (text: string) => (text ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 
 /** A request's state in one word — the phone's `/secretary` words, from lib. */
 export const STATUS_WORD = ERRAND_STATUS_WORD;
@@ -29,7 +26,7 @@ export function cancelWord(errand: Pick<Errand, "urgent">): string {
 
 /** Asked today on the Aqtobe clock — «Сегодня закрыто», a «спасибо» still in place. */
 export function today(iso: string | null, now: Date): boolean {
-  return Boolean(iso) && aqtobeDay(new Date(iso as string)) === aqtobeDay(now);
+  return Boolean(iso) && ymdAt(new Date(iso as string)) === ymdAt(now);
 }
 
 /** «Спасибо ♥» for a request closed today and not thanked yet — behind the points switch, as on the phone (D-97). */

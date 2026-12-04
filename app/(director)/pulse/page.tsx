@@ -62,13 +62,13 @@ import { activeCount, isActive } from "@/lib/errands/queries";
 import { etaLeftMin, sceneOfAction, untilLine, urgencyOf } from "@/lib/errands/scene";
 import { useEther } from "@/lib/ether/queries";
 import { crewTree, fieldMembers } from "@/lib/idle/crew";
-import { tasksOf, type Member, type Pick } from "@/lib/idle/people";
+import { crewRowOf, tasksOf, type Member, type Pick } from "@/lib/idle/people";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
 import { useOpenDisputes } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
-import { countsOf, emptyLanes, hasMessage, hasUnread, HELD_STATUS, isOnBoard, lanesOf, type BoardTask, type Lanes } from "@/lib/pulse/board";
+import { countsOf, emptyLanes, hasMessage, HELD_STATUS, isOnBoard, lanesOf, type BoardTask, type Lanes } from "@/lib/pulse/board";
 import { quoteTitle } from "@/lib/pulse/briefing";
 import { markHeard, useHeard } from "@/lib/pulse/heard";
 import { LESSON_WORDS, type Lesson } from "@/lib/pulse/lessons";
@@ -646,30 +646,7 @@ export default function PulsePage() {
     const byPerson = tasksOf(
       (allRows ?? []).map((t) =>
         // a department's task in a vacant branch waits for the director (D-224): his own, loud
-        isDepartmentTask(t) && !vacant.has(t.id)
-          ? {
-              id: t.id,
-              assignee_id: t.assignee_id,
-              status: t.status,
-              deadline: t.deadline,
-              title: t.title,
-              decline_reason: t.decline_reason,
-              scheduled_send_at: t.scheduled_send_at,
-              department: true,
-              from: fromName(t.author?.full_name) || null,
-            }
-          : {
-              id: t.id,
-              assignee_id: t.assignee_id,
-              status: t.status,
-              deadline: t.deadline,
-              title: t.title,
-              question: t.question,
-              request: t.time_request && t.time_request.senderId !== meId ? t.time_request.proposed : null,
-              decline_reason: t.decline_reason,
-              unread: hasUnread(t, meId),
-              scheduled_send_at: t.scheduled_send_at,
-            },
+        isDepartmentTask(t) && !vacant.has(t.id) ? crewRowOf(t, meId, { department: true, from: fromName(t.author?.full_name) || null, bare: true }) : crewRowOf(t, meId),
       ),
       now.getTime(),
     );

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Dot } from "@/components/notes/NoteCard";
 import { NoteIcon } from "@/components/notes/icons";
+import { clockOfSeconds } from "@/lib/datetime/duration";
 import { flatLines } from "@/lib/mindboard/split";
 import type { Dictation } from "@/lib/notes/dictation";
 
@@ -13,8 +14,7 @@ function RecTimer({ startedAt }: { startedAt: number | null }) {
   useEffect(() => {
     const paint = () => {
       if (!node.current) return;
-      const total = Math.max(0, Math.floor((startedAt ? Date.now() - startedAt : 0) / 1000));
-      node.current.textContent = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+      node.current.textContent = clockOfSeconds(Math.max(0, Math.floor((startedAt ? Date.now() - startedAt : 0) / 1000)));
     };
     paint();
     const id = setInterval(paint, 250);

@@ -10,6 +10,7 @@ import { WallSheet } from "@/components/mindboard/WallSheet";
 import { TabBar } from "@/components/TabBar";
 import { HeadButton } from "@/components/ui/HeadButton";
 import { toast } from "@/components/ui/Toast";
+import { hmAt } from "@/lib/datetime/calendar";
 import { afterPlace } from "@/lib/mindboard/branch";
 import { nextPlaceIn } from "@/lib/mindboard/tree";
 import { wallBoardOf } from "@/lib/mindboard/wall";
@@ -318,7 +319,7 @@ export function BoardSandbox({ which }: { which: BoardCase }) {
   };
   const points = live.filter((row) => row.parent_id === null && row.text.trim());
   const preview = wallBoardOf({ id: BOARD_ID, title, updated_at: now.toISOString() }, live.filter((row) => !fixture.phone.includes(row.id)), { view, focus: spot }, () => null);
-  const until = onWall && wall?.board_until ? new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Aqtobe" }).format(new Date(wall.board_until)) : null;
+  const until = onWall && wall?.board_until ? hmAt(new Date(wall.board_until)) : null;
 
   return (
     <div className="app-shell flex min-h-dvh flex-col" data-sandbox-case={which}>

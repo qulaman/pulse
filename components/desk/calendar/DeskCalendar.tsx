@@ -220,8 +220,13 @@ export function DeskCalendar() {
   const [quick, setQuick] = useState<QuickState | null>(null);
 
   // a link's `?e`: the grid turns to that meeting's day once it is read; `?e` itself stays
+  // — once per meeting and day: after that T, W and M turn the grid freely under the open window
   const linkedDay = openId && opened.data?.id === openId ? ymdOfEvent(opened.data) : null;
+  const turnedTo = useRef<string | null>(null);
   useEffect(() => {
+    const link = linkedDay ? `${openId}:${linkedDay}` : null;
+    if (turnedTo.current === link) return;
+    turnedTo.current = link;
     if (linkedDay && !days.includes(linkedDay)) go({ d: linkedDay, day: view === "week" ? linkedDay : null });
   });
 

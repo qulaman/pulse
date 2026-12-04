@@ -15,7 +15,7 @@ import { pointsText, timeOf } from "@/lib/daily-report/format";
 import { useMyDailyReport, useRefreshAfterReplay, useReportDue, useSubmitDailyReport, useSubmitWaiting } from "@/lib/daily-report/queries";
 import { springs } from "@/lib/design/tokens";
 import { isNetworkError } from "@/lib/net";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { pluralRu, POINTS_FORMS } from "@/lib/text/plural";
 import { Icon } from "@/components/tasks/icons";
 
 type Look = "quiet" | "asking" | "submitted";
@@ -148,7 +148,7 @@ export function ReportDueRowView({
   ) : asking ? (
     "Напишите пару строк о дне"
   ) : due.reward > 0 ? (
-    `${pointsText(due.reward)} ${pluralRu(due.reward, ["очко", "очка", "очков"])} за сданный`
+    `${pointsText(due.reward)} ${pluralRu(due.reward, POINTS_FORMS)} за сданный`
   ) : (
     "До конца дня"
   );

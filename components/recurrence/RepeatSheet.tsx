@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Sheet } from "@/components/ui/Sheet";
 import { TimeField } from "@/components/ui/datetime/TimeField";
+import { ISO_WEEKDAYS_SHORT_RU } from "@/lib/datetime/calendar";
 import {
   describeDay,
   describeRule,
@@ -14,7 +15,6 @@ import {
   firstOn,
   normalizeRule,
   parseClock,
-  WEEKDAY_SHORT,
   type EventRepeat,
   type RepeatEvery,
   type RepeatRule,
@@ -128,7 +128,7 @@ function RepeatBody({ value, onDone }: { value: RepeatValue; onDone: (value: Rep
                     on ? "border-accent bg-accent text-bg" : "border-border bg-surface-2 text-text"
                   }`}
                 >
-                  {WEEKDAY_SHORT[day]}
+                  {ISO_WEEKDAYS_SHORT_RU[day]}
                 </button>
               );
             })}

@@ -3,6 +3,7 @@ import { departmentPath, type Department } from "@/lib/people/org";
 
 import { doerStatus } from "./department";
 import type { DepartmentOverview } from "./department-queries";
+import { TAKEN_UP } from "./lifecycle";
 import { pluralRu, type TaskStatus } from "./status-text";
 
 /**
@@ -48,8 +49,6 @@ export function figuresWords(figures: Figures | undefined): string {
  */
 export type LaneFigures = { open: number; in_work: number; untaken: number; back: number };
 
-const LANE_IN_WORK = new Set(["accepted", "in_progress", "rework"]);
-
 /**
  * The figures of the director's open tasks given to a department's people (`scheduled` waits for the
  * morning: not open yet). `doers` — the live subtask of each task a head passed down, by task id
@@ -63,7 +62,7 @@ export function laneFigures(tasks: readonly { id?: string; status: string }[], d
     const status: string = delegate ? doerStatus(task as { status: TaskStatus }, delegate) : task.status;
     if (status === "done" || status === "revoked" || status === "scheduled") continue;
     figures.open += 1;
-    if (LANE_IN_WORK.has(status)) figures.in_work += 1;
+    if (TAKEN_UP.has(status)) figures.in_work += 1;
     else if (status === "sent") figures.untaken += 1;
     else figures.back += 1;
   }
@@ -112,7 +111,7 @@ export function staleLine(overview: readonly Pick<DepartmentOverview, "stale">[]
   if (!overview || overdueDays <= 0) return null;
   const stale = overview.reduce((sum, row) => sum + Math.max(0, row.stale), 0);
   if (stale === 0) return null;
-  const days = overdueDays % 10 === 1 && overdueDays % 100 !== 11 ? "дня" : "дней";
+  const days = pluralRu(overdueDays, ["дня", "дней", "дней"]);
   return `В отделах: ${stale} ${pluralRu(stale, ["просрочена", "просрочены", "просрочено"])} больше ${overdueDays} ${days}`;
 }
 

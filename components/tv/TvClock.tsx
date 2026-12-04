@@ -2,7 +2,8 @@
 
 import type { CSSProperties } from "react";
 
-import { tvDate, tvTime } from "@/lib/tv/clock";
+import { dateLineRu } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
 import { meetingOf } from "@/lib/tv/overlay";
 import type { TvEventRow } from "@/lib/tv/queries";
 import type { ClockStyle } from "@/lib/tv/state";
@@ -42,7 +43,7 @@ export function TvClock({
   const meeting = next ? meetingOf(next, now) : null;
 
   if (clock === "analog") {
-    const [weekday, date] = splitDate(tvDate(now));
+    const [weekday, date] = splitDate(dateLineRu(now));
     return (
       <div className="tv-box" data-testid="tv-clock" data-clock="analog">
         {/* the wall's two columns: the dial in the main one, the day and the meeting from the side column's line */}
@@ -67,10 +68,10 @@ export function TvClock({
         className="tv-num tv-in font-bold"
         style={{ ...step(0), fontSize: `${DIGITS_VH}vh`, lineHeight: 0.82, letterSpacing: "-0.035em", color: "var(--tv-text)", marginLeft: "-0.04em" }}
       >
-        {tvTime(now)}
+        {hmAt(now)}
       </p>
       <p className="tv-lead tv-in mt-[5vh] first-letter:uppercase" style={{ ...step(2), color: "var(--tv-text)" }}>
-        {tvDate(now)}
+        {dateLineRu(now)}
       </p>
       {meeting ? <TvMeetingLine meeting={meeting} single className="tv-in mt-[3vh]" style={step(3)} /> : null}
     </div>

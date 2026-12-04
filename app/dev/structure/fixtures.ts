@@ -1,4 +1,4 @@
-import type { TileState } from "@/components/desk/team/TeamGrid";
+import type { FaceState } from "@/components/desk/ui/Face";
 import type { WorkRow } from "@/lib/people/loads";
 import type { Department } from "@/lib/people/org";
 import type { Person } from "@/lib/people/queries";
@@ -212,7 +212,7 @@ export function workOf(people: readonly Person[], departments: readonly Departme
 }
 
 /** A ring for each circle, so the tree is seen with its colours: the same every time. */
-export function stateFor(person: Person): TileState | undefined {
+export function stateFor(person: Person): FaceState | undefined {
   if (person.role === "director") return "quiet";
   if (person.availability !== "active") return "away";
   const n = Number(person.id.replace(/\D/g, "")) || 0;

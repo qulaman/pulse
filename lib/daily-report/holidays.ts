@@ -3,7 +3,7 @@
  * into `settings.daily_report.holidays`. Курбан айт (lunar) and the government's moved days off
  * change every year — the director adds those himself.
  */
-import { ymdOf, type Ymd } from "@/lib/datetime/calendar";
+import { MONTHS_SHORT_RU, parseYmd, weekdayOf, WEEKDAYS_SHORT_RU, ymdOf, type Ymd } from "@/lib/datetime/calendar";
 
 /** [month, day, name] of every fixed-date holiday, in calendar order. */
 const KZ_FIXED: readonly (readonly [number, number, string])[] = [
@@ -33,4 +33,12 @@ export function kzHolidayName(day: Ymd): string | null {
 /** The fixed-date holidays of a year as "YYYY-MM-DD", in order. */
 export function kzFixedHolidays(year: number): Ymd[] {
   return KZ_FIXED.map(([month, day]) => ymdOf(year, month, day));
+}
+
+/** «21 мар, сб» — a holiday's chip in the settings; a year other than `thisYear` is written out. */
+export function holidayLabel(ymd: Ymd, thisYear: number): string {
+  const parts = parseYmd(ymd);
+  if (!parts) return ymd;
+  const date = `${parts.day} ${MONTHS_SHORT_RU[parts.month - 1]}${parts.year === thisYear ? "" : ` ${parts.year}`}`;
+  return `${date}, ${WEEKDAYS_SHORT_RU[weekdayOf(ymd)]}`;
 }

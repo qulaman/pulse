@@ -4,6 +4,8 @@
  * ticked by hand, and the list goes by itself with the first task sent.
  */
 
+import { counted, PEOPLE_FORMS } from "@/lib/text/plural";
+
 /** What says a company has been at work. `sentTasks` — tasks that have ever left a director's hands. */
 export type CompanyHistory = { sentTasks: number; announcements: number };
 
@@ -60,14 +62,6 @@ export type LaunchStep = {
   action?: { label: string; href: string | null };
 };
 
-const people = (count: number) => {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) return "человек";
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "человека";
-  return "человек";
-};
-
 /** The four steps, in the order a company takes them. The last one is what ends the list. */
 export function launchSteps(facts: LaunchFacts): LaunchStep[] {
   const named = Boolean(facts.companyName?.trim());
@@ -84,7 +78,7 @@ export function launchSteps(facts: LaunchFacts): LaunchStep[] {
       key: "people",
       title: "Люди добавлены",
       done: staffed,
-      hint: staffed ? `${facts.team} ${people(facts.team)} в команде` : "По одному или сразу списком из Excel",
+      hint: staffed ? `${counted(facts.team, PEOPLE_FORMS)} в команде` : "По одному или сразу списком из Excel",
       action: { label: staffed ? "Добавить ещё" : "Добавить", href: "/desk/team/new" },
     },
     {

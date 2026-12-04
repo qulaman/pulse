@@ -17,7 +17,8 @@ const WEEKDAYS_RU = [
   "суббота",
 ] as const;
 
-const WEEKDAYS_SHORT_RU = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"] as const;
+/** «вс» … «сб» in `Date#getUTCDay()` order, Sunday first — the Monday-first table of a grid is lib/datetime/calendar's. */
+export const WEEKDAYS_SHORT_RU_SUNDAY_FIRST = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"] as const;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -34,6 +35,17 @@ export function fromAqtobeWall(wall: Date): Date {
 /** Days since the epoch on the Aqtobe wall clock — the bucket key of a per-day strip. */
 export function aqtobeDay(date: Date): number {
   return Math.floor(aqtobeWall(date).getTime() / 86_400_000);
+}
+
+/** The hour on the Aqtobe wall clock, 0 … 23 — whatever clock the device keeps. */
+export function aqtobeHour(date: Date): number {
+  return aqtobeWall(date).getUTCHours();
+}
+
+/** Minutes since midnight on the Aqtobe wall clock: 09:05 is 545. */
+export function aqtobeMinutes(date: Date): number {
+  const w = aqtobeWall(date);
+  return w.getUTCHours() * 60 + w.getUTCMinutes();
 }
 
 export function toAqtobeIso(date: Date): string {
@@ -69,7 +81,7 @@ export function humanAqtobe(date: Date, now: Date = new Date()): string {
   if (diff === 0) return `сегодня ${time}`;
   if (diff === 1) return `завтра ${time}`;
   if (diff === -1) return `вчера ${time}`;
-  if (diff > 1 && diff < 7) return `${WEEKDAYS_SHORT_RU[w.getUTCDay()]} ${time}`;
+  if (diff > 1 && diff < 7) return `${WEEKDAYS_SHORT_RU_SUNDAY_FIRST[w.getUTCDay()]} ${time}`;
   const day = `${pad(w.getUTCDate())}.${pad(w.getUTCMonth() + 1)}`;
   return w.getUTCFullYear() === n.getUTCFullYear() ? `${day} ${time}` : `${day}.${w.getUTCFullYear()} ${time}`;
 }

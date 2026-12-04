@@ -7,8 +7,8 @@ import { NoteIcon } from "@/components/notes/icons";
 import { toast } from "@/components/ui/Toast";
 import type { BoardSummary } from "@/lib/mindboard/list";
 import type { MindBoard } from "@/lib/mindboard/queries";
-import { pluralRu } from "@/lib/tasks/status-text";
-import { tvTime } from "@/lib/tv/clock";
+import { counted, ITEMS_FORMS, pluralRu, SUBITEMS_FORMS } from "@/lib/text/plural";
+import { hmAt } from "@/lib/datetime/calendar";
 
 /** What the head of a desk board counts: its points, what can be handed out, carried, unticked. */
 export type BoardCounts = {
@@ -36,8 +36,6 @@ export type BoardCommands = {
   finish: (on: boolean) => void;
   bin: () => void;
 };
-
-const pointsWord = (n: number) => `${n} ${pluralRu(n, ["пункт", "пункта", "пунктов"])}`;
 
 /** «⋯» of a desk board (D-177): the board's own actions, the wall's, then finishing and the bin. */
 export function boardMenu(board: MindBoard, onWall: boolean, counts: BoardCounts, run: BoardCommands): MenuItem[] {
@@ -84,9 +82,9 @@ export function boardMenu(board: MindBoard, onWall: boolean, counts: BoardCounts
 export function boardStateLine(board: MindBoard, counts: BoardCounts, at: { until: Date | null; online: boolean }): string {
   const { summary, handed } = counts;
   return [
-    at.until ? `на стене до ${tvTime(at.until)}` : "",
-    summary.total > 0 ? pointsWord(summary.total) : "Пока пусто",
-    summary.subs > 0 ? `${summary.subs} ${pluralRu(summary.subs, ["подпункт", "подпункта", "подпунктов"])}` : "",
+    at.until ? `на стене до ${hmAt(at.until)}` : "",
+    summary.total > 0 ? counted(summary.total, ITEMS_FORMS) : "Пока пусто",
+    summary.subs > 0 ? counted(summary.subs, SUBITEMS_FORMS) : "",
     summary.done > 0 ? `${summary.done} ${pluralRu(summary.done, ["отмечен", "отмечено", "отмечено"])}` : "",
     handed > 0 ? `${handed} ${pluralRu(handed, ["поручен", "поручено", "поручено"])}` : "",
     board.finished_at ? "завершена" : board.pinned_at ? "закреплена" : "",

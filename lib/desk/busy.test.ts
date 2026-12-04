@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { aqtobeMinutes } from "@/lib/ai/time";
+import { isoWeekday } from "@/lib/datetime/calendar";
+
 import {
   busyByDay,
   busyChunks,
@@ -12,12 +15,10 @@ import {
   doorOf,
   freeWindows,
   holdBlock,
-  isoWeekday,
   lengthWords,
   mergeSpans,
   minuteHm,
   nearestWindows,
-  wallMinutes,
   windowCopy,
   windowDayOf,
   type BusySpan,
@@ -310,7 +311,7 @@ describe("words", () => {
     expect(lengthWords(60)).toBe("1 ч");
     expect(lengthWords(90)).toBe("1 ч 30 мин");
     expect(minuteHm(495)).toBe("08:15");
-    expect(wallMinutes(at("2026-11-20T09:05:00"))).toBe(545);
+    expect(aqtobeMinutes(at("2026-11-20T09:05:00"))).toBe(545);
   });
 
   it("counts the weekday as the settings do", () => {

@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { ReportPerson, ReportRules } from "@/lib/people/stats";
 
 import { monthTally, tallyParts } from "./diary";
-import { blankMonth, cellMark, cellTone, dayWords, monthOfDay, monthSteps, myTabelMonth, withToday, type MyTabelCell } from "./my-tabel";
+import { blankMonth, cellTone, dayWords, monthOfDay, monthSteps, myTabelMonth, withToday, type MyTabelCell } from "./my-tabel";
 import { reportRulesOf } from "./rules";
+import { cellSymbol } from "./tabel";
 import type { DailyReport } from "./types";
 
 const TODAY = "2026-11-18"; // a Wednesday
@@ -101,7 +102,7 @@ describe("myTabelMonth — the person's month in the director's states (D-219)",
   });
 });
 
-describe("cellTone, cellMark — how a square is painted", () => {
+describe("cellTone, cellSymbol — how a square is painted", () => {
   it("is red only for a miss that cost points", () => {
     expect(cellTone(cellOf("2026-11-03"))).toBe("fined");
     expect(cellTone(cellOf("2026-11-04"))).toBe("missed");
@@ -113,14 +114,14 @@ describe("cellTone, cellMark — how a square is painted", () => {
   });
 
   it("marks what happened and leaves a day off empty", () => {
-    expect(cellMark(cellOf("2026-11-02"))).toBe("✓");
-    expect(cellMark(cellOf("2026-11-03"))).toBe("✕");
-    expect(cellMark(cellOf("2026-11-06"))).toBe("у");
-    expect(cellMark(cellOf("2026-11-10"))).toBe("о/б");
-    expect(cellMark({ state: "away", away: "vacation" })).toBe("о");
-    expect(cellMark({ state: "away", away: "sick" })).toBe("б");
-    expect(cellMark(cellOf("2026-11-08"))).toBe("");
-    expect(cellMark(cellOf(TODAY))).toBe("");
+    expect(cellSymbol(cellOf("2026-11-02"))).toBe("✓");
+    expect(cellSymbol(cellOf("2026-11-03"))).toBe("✕");
+    expect(cellSymbol(cellOf("2026-11-06"))).toBe("у");
+    expect(cellSymbol(cellOf("2026-11-10"))).toBe("о/б");
+    expect(cellSymbol({ state: "away", away: "vacation" })).toBe("о");
+    expect(cellSymbol({ state: "away", away: "sick" })).toBe("б");
+    expect(cellSymbol(cellOf("2026-11-08"))).toBe("");
+    expect(cellSymbol(cellOf(TODAY))).toBe("");
   });
 });
 

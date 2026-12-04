@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { TvFrame } from "@/components/tv/TvFrame";
-import { useClock } from "@/components/tv/useKiosk";
+import { AQTOBE_OFFSET_MS, aqtobeDay } from "@/lib/ai/time";
 import type { TvBoard, TvBoardItem } from "@/lib/tv/board";
 import { lineOf, type TvEvent } from "@/lib/tv/feed";
 import { overlayOf } from "@/lib/tv/overlay";
@@ -20,6 +20,7 @@ import type {
 import { carouselScene, type ClockStyle, type TvScene } from "@/lib/tv/state";
 import { tickerItems } from "@/lib/tv/ticker";
 import { speechOf, type TvMood } from "@/lib/tv/voice";
+import { useNow } from "@/lib/useNow";
 
 import { boardCase, boardDemo, DEMO_STEP_MS, type BoardCase, type BoardDemo } from "./boardFixtures";
 import { bigTeam, momentFixture, photoFixtures, type MomentCase } from "./sceneFixtures";
@@ -67,9 +68,8 @@ const at = (base: number, minutes: number) => new Date(base + minutes * MIN).toI
 
 /** Today at hh:mm in Aqtobe (+05:00), relative to the moment the sandbox opened. */
 function todayAt(base: number, hh: number, mm = 0, dayOffset = 0): string {
-  const offset = 5 * 3_600_000;
-  const day = Math.floor((base + offset) / 86_400_000) + dayOffset;
-  return new Date(day * 86_400_000 - offset + (hh * 60 + mm) * MIN).toISOString();
+  const day = aqtobeDay(new Date(base)) + dayOffset;
+  return new Date(day * 86_400_000 - AQTOBE_OFFSET_MS + (hh * 60 + mm) * MIN).toISOString();
 }
 
 /** Seven open orders of the person on the wall — every stage, voice and typed, with and without a deadline. */
@@ -121,8 +121,7 @@ function storyOf(status: string, base: number, id: string): TvStoryEvent[] {
 
 /** The company's last seven days ending today in Aqtobe, `done` per day — as `tv_summary.week` sends them. */
 function weekOf(base: number, done: readonly number[]): { day: string; done: number }[] {
-  const offset = 5 * 3_600_000;
-  const today = Math.floor((base + offset) / 86_400_000);
+  const today = aqtobeDay(new Date(base));
   return done.map((count, i) => ({ day: new Date((today - (done.length - 1 - i)) * 86_400_000).toISOString().slice(0, 10), done: count }));
 }
 
@@ -540,7 +539,7 @@ export function WallSandbox({
   // on the minute: the fixtures are built on the server and again in the browser, and
   // they have to be the same fixtures for hydration
   const [base] = useState(() => Date.now() - (Date.now() % 60_000));
-  const live = useClock();
+  const live = useNow(10_000);
   const step = useDemoStep(demo !== null);
   const news = useDemoStep(tick, TICK_MS);
   const route: readonly WalkCase[] | null = walk && walk in WALKS ? WALKS[walk as WallWalk] : null;

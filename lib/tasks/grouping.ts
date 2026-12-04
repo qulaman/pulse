@@ -1,5 +1,6 @@
 import { aqtobeDay } from "@/lib/ai/time";
 
+import { isClosed } from "./lifecycle";
 import { isOverdue, type TaskStatus } from "./status-text";
 
 /**
@@ -53,13 +54,11 @@ function orderOf(reviewFirst: boolean): Bucket[] {
     : ["overdue", "urgent", ...TIME_BUCKETS, "review", "closed"];
 }
 
-const CLOSED: readonly TaskStatus[] = ["done", "declined", "revoked"];
-
 export type TaskGroup<T> = { key: Bucket | string; title: string; tasks: T[] };
 
 /** Which pile a task falls into. A closed task is never «просрочено» — it is history. */
 export function bucketOf(task: Groupable, now: Date = new Date()): Bucket {
-  if (CLOSED.includes(task.status)) return "closed";
+  if (isClosed(task.status)) return "closed";
   // handed in and waiting for the director: nobody can work on it, so it is neither
   // «срочно» nor a date — it is a pile of its own (D-05: приёмка is a lane)
   if (task.status === "pending_review") return "review";
@@ -122,7 +121,7 @@ export function groupTasks<T extends Groupable>(
 export function nearestDeadline(tasks: Groupable[], now: Date = new Date()): string | null {
   let soonest: string | null = null;
   for (const task of tasks) {
-    if (CLOSED.includes(task.status) || !task.deadline) continue;
+    if (isClosed(task.status) || !task.deadline) continue;
     if (new Date(task.deadline).getTime() < now.getTime()) continue;
     if (!soonest || task.deadline < soonest) soonest = task.deadline;
   }
@@ -139,7 +138,7 @@ export function mostUrgent<T extends Groupable>(tasks: readonly T[], now: Date =
   let next: T | null = null;
   const time = (task: T) => new Date(task.deadline as string).getTime();
   for (const task of tasks) {
-    if (!task.deadline || CLOSED.includes(task.status) || task.status === "pending_review" || task.status === "scheduled") continue;
+    if (!task.deadline || isClosed(task.status) || task.status === "pending_review" || task.status === "scheduled") continue;
     if (isOverdue(task, now)) {
       if (!late || time(task) < time(late)) late = task;
     } else if (time(task) >= now.getTime() && (!next || time(task) < time(next))) {

@@ -245,6 +245,9 @@ describe("a repeating order (D-148): the model names the rule, code fixes the ho
 
   it("a named hour is a working hour, a part of the day is the company's", () => {
     expect(fromModelEntity({ ...said, time: "5:00" }, NOW)).toMatchObject({ due_time: "17:00" });
+    // the hour alone is a time too, as on a one-off task
+    expect(fromModelEntity({ ...said, time: "9" }, NOW)).toMatchObject({ due_time: "09:00" });
+    expect(fromModelEntity({ ...said, time: "5" }, NOW)).toMatchObject({ due_time: "17:00" });
     expect(fromModelEntity({ ...said, time: "09:30", part: "morning" }, NOW)).toMatchObject({ due_time: "09:30" });
     expect(fromModelEntity({ ...said, part: "before_lunch" }, NOW)).toMatchObject({ due_time: "13:00" });
     const own = [{ key: "before_lunch" as const, phrase: "до обеда", time: "12:00", day: "same" as const, confidence: 0.7 }];

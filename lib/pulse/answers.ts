@@ -2,8 +2,9 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { WORKING } from "@/lib/tasks/lifecycle";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
-import { pluralRu, SHORT_STATUS, type TaskStatus } from "@/lib/tasks/status-text";
+import { SHORT_STATUS, type TaskStatus } from "@/lib/tasks/status-text";
 import { firstNameOf, stem, tokens } from "@/lib/text/normalize";
+import { counted, TASKS_FORMS } from "@/lib/text/plural";
 import { toBriefTask, type BoardTask, type Lanes } from "./board";
 import { quoteTitle, type BriefTask } from "./briefing";
 
@@ -124,8 +125,6 @@ function taskLine(task: BriefTask & { status?: TaskStatus }, now: Date, opts: Li
   return `${who}${quoteTitle(task.title)} — ${tail}`;
 }
 
-const TASKS_FORM: [string, string, string] = ["задача", "задачи", "задач"];
-
 export function answer(input: AnswerInput): Answer {
   const { question, now } = input;
   const q = tokens(question).join(" ");
@@ -177,7 +176,7 @@ export function answer(input: AnswerInput): Answer {
     const mine = input.open.filter(theirs);
     const late = input.overdue.filter(theirs);
     if (mine.length === 0) return { understood: true, lines: [`${name}: задач в работе нет.`] };
-    const head = `${name}: ${mine.length} ${pluralRu(mine.length, TASKS_FORM)} в работе${late.length ? `, ${late.length} с просрочкой` : ""}:`;
+    const head = `${name}: ${counted(mine.length, TASKS_FORMS)} в работе${late.length ? `, ${late.length} с просрочкой` : ""}:`;
     return { understood: true, lines: [head, ...mine.map((t) => taskLine(t, now, { status: true }))] };
   }
 
@@ -203,7 +202,7 @@ export function answer(input: AnswerInput): Answer {
     const people = new Set(done.map((t) => t.assignee).filter(Boolean)).size;
     const head = done.length === 0
       ? "За неделю ничего не закрыто."
-      : `За неделю закрыто ${done.length} ${pluralRu(done.length, TASKS_FORM)}${people > 1 ? `, ${people} человек` : ""}.`;
+      : `За неделю закрыто ${counted(done.length, TASKS_FORMS)}${people > 1 ? `, ${people} человек` : ""}.`;
     const tail = `Сейчас в работе ${input.open.length}${input.overdue.length ? `, просрочено ${input.overdue.length}` : ""}.`;
     return { understood: true, lines: [`${head} ${tail}`] };
   }
@@ -211,7 +210,7 @@ export function answer(input: AnswerInput): Answer {
   // 6. the general picture
   if (/сколько|в работе|что сегодня|что у нас|как дела|обстановк|что нового|итог|сводк|все ли|всё ли/.test(q)) {
     const parts: string[] = [];
-    parts.push(`В работе ${input.open.length} ${pluralRu(input.open.length, TASKS_FORM)}.`);
+    parts.push(`В работе ${counted(input.open.length, TASKS_FORMS)}.`);
     if (input.overdue.length) parts.push(`Просрочено ${input.overdue.length}.`);
     if (input.questions.length) parts.push(`Ждут ответа ${input.questions.length}.`);
     if (input.review.length) parts.push(`На проверке ${input.review.length}.`);

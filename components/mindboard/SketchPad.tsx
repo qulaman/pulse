@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { NoteIcon } from "@/components/notes/icons";
@@ -27,6 +27,7 @@ import {
   type Turn,
   type Weight,
 } from "@/lib/mindboard/sketch";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 
 import { SketchView } from "./SketchView";
 
@@ -59,17 +60,6 @@ function sheetForPhone(): Sheet {
 
 // the phone held sideways — the same test as Tailwind's `landscape:`; the pad opens only on a tap, never on the server
 const SIDEWAYS = "(orientation: landscape)";
-const onTurnPhone = (change: () => void) => {
-  const query = window.matchMedia(SIDEWAYS);
-  query.addEventListener("change", change);
-  return () => query.removeEventListener("change", change);
-};
-const useSideways = () =>
-  useSyncExternalStore(
-    onTurnPhone,
-    () => window.matchMedia(SIDEWAYS).matches,
-    () => false,
-  );
 
 /**
  * The pad of «Рисунок» (D-141): a sheet over the whole screen, drawn with a finger — three inks,
@@ -92,7 +82,7 @@ export function SketchPad({ initial, caption: initialCaption, onSave, onClose, e
   const [past, setPast] = useState<(Sketch | null)[]>([]);
   const [sheet, setSheet] = useState<Sheet>(() => (initial ? sheetOf(initial) : sheetForPhone()));
   const [turn, setTurn] = useState<Turn>(() => (initial ? turnOf(initial) : defaultTurn(sheet)));
-  const sideways = useSideways();
+  const sideways = useMediaQuery(SIDEWAYS);
   const [ink, setInk] = useState<Ink>("text");
   const [weight, setWeight] = useState<Weight>(1);
   const [caption, setCaption] = useState(initialCaption);

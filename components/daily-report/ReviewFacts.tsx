@@ -3,7 +3,8 @@
 import { AnimatePresence, motion } from "motion/react";
 
 import { Icon } from "@/components/tasks/icons";
-import { capitalized, type ReviewFact } from "@/lib/daily-report/format";
+import type { ReviewFact } from "@/lib/daily-report/format";
+import { capitalize } from "@/lib/text/normalize";
 
 /**
  * What happened to a handed-in report, in one quiet line (D-198): «Сдан 17:52 · просмотрен 18:40 ·
@@ -17,7 +18,7 @@ export function ReviewFacts({ facts, capital = false, className = "" }: { facts:
     <span className={`nums ${className}`} data-testid="report-facts">
       <AnimatePresence initial={false}>
         {facts.map((fact, index) => {
-          const text = capital && index === 0 ? capitalized(fact.text) : fact.text;
+          const text = capital && index === 0 ? capitalize(fact.text) : fact.text;
           return (
             <motion.span
               key={fact.kind}

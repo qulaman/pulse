@@ -1,11 +1,13 @@
 import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
+import { counted, TASKS_FORMS } from "@/lib/text/plural";
 
 import { attentionOf, isStaleUnaccepted, type AttentionVerdict } from "./attention";
 import { REASON_ORDER, reasonOf, type DeskReason } from "./reasons";
 import { compareTasks, groupTasks, mostUrgent, nearestDeadline, type Bucket, type Groupable } from "./grouping";
 import { doerStatus } from "./department";
 import { runnerOf } from "./issued";
+import { isClosed } from "./lifecycle";
 import { awaitsMyMove } from "./my-move";
 import { isOverdue, pluralRu, SHORT_STATUS, type TaskStatus } from "./status-text";
 import type { BarTone, Tone } from "./tone";
@@ -292,11 +294,9 @@ export type StatusScreen = {
 function nearestOf<T extends ListTask>(tasks: readonly T[], now: Date, who: (task: T) => string): Nearest | null {
   const at = nearestDeadline([...tasks], now);
   if (!at) return null;
-  const task = tasks.find((t) => t.deadline === at && !["done", "revoked", "declined"].includes(t.status));
+  const task = tasks.find((t) => t.deadline === at && !isClosed(t.status));
   return task ? { id: task.id, title: task.title, who: who(task), at } : null;
 }
-
-const plural = (count: number, forms: [string, string, string]) => `${count} ${pluralRu(count, forms)}`;
 
 /**
  * The director's status screen. Loudest first: what waits for the director (in red while
@@ -373,10 +373,10 @@ export function directorScreen<T extends ListTask>(
   if (yours > 0) {
     const parts: string[] = [];
     if (byReason.review) parts.push(`${byReason.review} на проверке`);
-    if (byReason.time) parts.push(plural(byReason.time, ["просьба о сроке", "просьбы о сроке", "просьб о сроке"]));
-    if (byReason.question) parts.push(plural(byReason.question, ["вопрос", "вопроса", "вопросов"]));
-    if (byReason.declined) parts.push(plural(byReason.declined, ["отказ", "отказа", "отказов"]));
-    if (byReason.overdue) parts.push(plural(byReason.overdue, ["просрочка", "просрочки", "просрочек"]));
+    if (byReason.time) parts.push(counted(byReason.time, ["просьба о сроке", "просьбы о сроке", "просьб о сроке"]));
+    if (byReason.question) parts.push(counted(byReason.question, ["вопрос", "вопроса", "вопросов"]));
+    if (byReason.declined) parts.push(counted(byReason.declined, ["отказ", "отказа", "отказов"]));
+    if (byReason.overdue) parts.push(counted(byReason.overdue, ["просрочка", "просрочки", "просрочек"]));
     // «давно» only past the grace; a push that does not reach is said as that, from the first minute
     const stale = attention.counts.unaccepted;
     const unreachable = attention.counts.no_push;
@@ -498,9 +498,9 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
 
   if (waiting > 0) {
     const parts: string[] = [];
-    if (fresh > 0) parts.push(plural(fresh, ["новая", "новые", "новых"]));
+    if (fresh > 0) parts.push(counted(fresh, ["новая", "новые", "новых"]));
     if (rework > 0) parts.push(`${rework} на доработке`);
-    if (late > 0) parts.push(plural(late, ["просрочена", "просрочены", "просрочено"]));
+    if (late > 0) parts.push(counted(late, ["просрочена", "просрочены", "просрочено"]));
     return {
       ...base,
       variant: "compact",
@@ -531,7 +531,7 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
       eyebrow: "На проверке",
       tone: "muted",
       value: null,
-      label: `${plural(review, ["задача", "задачи", "задач"])} на проверке`,
+      label: `${counted(review, TASKS_FORMS)} на проверке`,
       // who checks it: the director, a department's head (D-222), or both of them
       detail: { director: "директор посмотрит и закроет", head: "руководитель посмотрит и закроет", mixed: "посмотрят и закроют" }[reviewerOf(handedIn)],
     };
@@ -640,14 +640,8 @@ function step(key: string, label: string, at: string | null, state: StepState): 
   return { key, label, at, state };
 }
 
-/** The reason as the state word of a director's card: one task, so the singular. */
-export const REASON_WORD: Record<DeskReason, string> = {
-  review: "на проверке",
-  time: "просит срок",
-  question: "вопрос",
-  declined: "отказ",
-  overdue: "просрочена",
-};
+/** The reason's state word lives with the reasons; the card modules read it here beside `REASON_TONE`. */
+export { REASON_WORD } from "./reasons";
 
 /**
  * The state word of a card as its reader needs it. The director: a new task is «не

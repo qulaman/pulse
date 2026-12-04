@@ -13,6 +13,7 @@ import { rangeText } from "@/lib/daily-report/format";
 import { cellSymbol, cellWords, handedByDay, holidayWords, missedByDay, tabelPeriodWords, tabelTotals } from "@/lib/daily-report/tabel";
 import type { TeamPeriodRow } from "@/lib/daily-report/types";
 import { parseYmd, weekdayOf, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
+import { capitalize } from "@/lib/text/normalize";
 
 import type { Tabel, TabelDay, TabelPerson } from "./tabel-data";
 
@@ -80,7 +81,6 @@ function measures(width: number, days: number, excused: boolean, least: number =
 
 /* ---- words ---- */
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const weekday = (day: Ymd) => WEEKDAYS_SHORT_RU[weekdayOf(day)];
 /** «ср, 12 нояб.» */
 const dayLabel = (day: Ymd) => `${weekday(day)}, ${rangeText(day, day)}`;
@@ -221,14 +221,14 @@ function useSheetTip(tabel: Tabel | undefined, shown: readonly TabelPerson[], te
               : day.future
                 ? "ещё впереди"
                 : "отчёт не нужен";
-      return `${capital(dayLabel(day.day))} · ${said}${count.due > 0 ? " — к этому дню" : ""}`;
+      return `${capitalize(dayLabel(day.day))} · ${said}${count.due > 0 ? " — к этому дню" : ""}`;
     }
     if (cell.dataset.head !== undefined || cell.dataset.foot !== undefined) {
       const index = Number(cell.dataset.head ?? cell.dataset.foot);
       const day = tabel.days[index];
       if (!day) return null;
       const extra = day.holiday ? holidayWords(day.day) : day.weekend ? "выходной" : day.future ? "ещё впереди" : `не сдали ${missed[index] ?? 0}`;
-      return `${capital(dayLabel(day.day))} · ${extra}${cell.dataset.head !== undefined && !day.future ? " — к этому дню" : ""}`;
+      return `${capitalize(dayLabel(day.day))} · ${extra}${cell.dataset.head !== undefined && !day.future ? " — к этому дню" : ""}`;
     }
     const key = cell.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey;
     const person = key ? byId.get(key) : undefined;
@@ -322,7 +322,7 @@ function DayHeads({ days, mode, onDay }: { days: readonly TabelDay[]; mode: Mode
               data-testid="desk-tabel-day"
               data-day={day.day}
               disabled={day.future}
-              aria-label={`${capital(dayLabel(day.day))} — к отчётам этого дня`}
+              aria-label={`${capitalize(dayLabel(day.day))} — к отчётам этого дня`}
               onClick={() => onDay(day.day)}
             >
               {label ? <span className="rep-tabel-dnum nums">{number}</span> : null}
@@ -378,7 +378,7 @@ function Handed({ days, handed, mode, onDay }: { days: readonly TabelDay[]; hand
                 className="desk-focus rep-tabel-handed-button"
                 data-testid="desk-tabel-handed"
                 data-day={day.day}
-                aria-label={`${capital(dayLabel(day.day))}: сдали ${count.submitted} из ${due}`}
+                aria-label={`${capitalize(dayLabel(day.day))}: сдали ${count.submitted} из ${due}`}
                 onClick={() => onDay(day.day)}
               >
                 {mode === "marks" ? (

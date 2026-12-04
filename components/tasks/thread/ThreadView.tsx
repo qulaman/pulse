@@ -1,12 +1,11 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
 import { receiptLine, useThreadReceipt } from "@/lib/tasks/receipts";
 import type { TaskActions } from "@/lib/tasks/mutations";
-import { fetchEarlierMessages, isPendingMessage, prependMessages, THREAD_PAGE, type TaskMessage } from "@/lib/tasks/queries";
+import { isPendingMessage, THREAD_PAGE, useEarlierMessages, type TaskMessage } from "@/lib/tasks/queries";
 import { dayLabel, messageState, startsNewDay, withoutPassedRevoke } from "@/lib/tasks/thread";
 import { useDockSpace } from "@/components/ui/dock";
 import { onKeyboard, readKeyboard, useKeyboardDock } from "@/lib/ui/keyboard";
@@ -60,8 +59,6 @@ export type ThreadViewProps = {
  * раньше» walks back a page at a time — a year-old task must open as fast as a new one.
  */
 export function ThreadView({ taskId, companyId, messages, loading, userId, actions, isDirector = false, compact = false, closedNote = null, boss = null }: ThreadViewProps) {
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const section = useRef<HTMLElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   // the composer docked over the tab bar says how tall it is (--dock-space): the thread ends above
@@ -71,7 +68,6 @@ export function ThreadView({ taskId, companyId, messages, loading, userId, actio
   // and it stands on the keyboard when the keyboard is out (D-60: nothing hides the field), the
   // thread's tail growing by the keyboard so its last word can still scroll up above the field
   useKeyboardDock(dock, !compact && !closedNote, { page: section });
-  const queryClient = useQueryClient();
 
   const receipt = useThreadReceipt(taskId, isDirector, userId);
   const line = isDirector ? receiptLine(receipt.data) : null;
@@ -80,6 +76,7 @@ export function ThreadView({ taskId, companyId, messages, loading, userId, actio
   const rows = useMemo(() => withoutPassedRevoke(messages ?? []), [messages]);
   // one receipt, under the last word that is mine — a tick per bubble would be noise
   const lastMine = [...rows].reverse().find((message) => message.sender_id === userId && !isPendingMessage(message));
+  const { hasMore, loadingMore, showEarlier } = useEarlierMessages(taskId, rows);
 
   const scrollToEnd = useCallback(() => {
     if (compact) {
@@ -151,21 +148,6 @@ export function ThreadView({ taskId, companyId, messages, loading, userId, actio
       clearTimeout(timer);
     };
   }, [closedNote, scrollToEnd]);
-
-  const showEarlier = async () => {
-    const oldest = rows.find((message) => !isPendingMessage(message));
-    if (!oldest) return;
-    setLoadingMore(true);
-    try {
-      const page = await fetchEarlierMessages(taskId, oldest.seq);
-      if (page.length < THREAD_PAGE) setHasMore(false);
-      if (page.length > 0) {
-        prependMessages(queryClient, taskId, page);
-      }
-    } finally {
-      setLoadingMore(false);
-    }
-  };
 
   const retry = (message: TaskMessage) => {
     actions.sendMessage({

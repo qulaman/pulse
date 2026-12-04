@@ -8,14 +8,14 @@ import { Popover } from "@/components/desk/ui/Popover";
 import { Select } from "@/components/desk/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { Calendar } from "@/components/ui/datetime/Calendar";
-import { defaultStartHm, endIsBeforeStart, noticeOfEdit } from "@/lib/calendar/agenda";
+import { defaultStartHm, endIsBeforeStart, noticeOfEdit, REMIND_DESK, remindChoicesWith } from "@/lib/calendar/agenda";
 import { DESK_WORDS, useCreateEvent, useEditEvent, type EventDraft } from "@/lib/calendar/mutations";
 import type { CalendarEvent } from "@/lib/calendar/queries";
-import { aqtobeIsoToYmdHm, humanYmd, parseYmd, todayYmd, ymdHmToAqtobeIso, type Hm, type Ymd } from "@/lib/datetime/calendar";
+import { aqtobeIsoToYmdHm, humanYmd, minutesOfHm, parseYmd, todayYmd, ymdHmToAqtobeIso, type Hm, type Ymd } from "@/lib/datetime/calendar";
 import { EVENT_REPEAT_LABEL, EVENT_REPEATS, type EventRepeat } from "@/lib/recurrence/schedule";
 
 import { PeopleField } from "./PeopleField";
-import { endTimes, hmAt, minutesOfHm, startTimes, withOwn } from "./slots";
+import { endTimes, hmWithinDay, startTimes, withOwn } from "./slots";
 
 /** What a new meeting starts with when the grid or the quick card already knows some of it. */
 export type EventSeed = {
@@ -26,13 +26,6 @@ export type EventSeed = {
   ids?: string[];
   everyone?: boolean;
 };
-
-const REMIND: { min: number; label: string }[] = [
-  { min: 10, label: "за 10 минут" },
-  { min: 30, label: "за 30 минут" },
-  { min: 60, label: "за час" },
-  { min: 1440, label: "за день" },
-];
 
 const LABEL = "desk-label uppercase";
 const INPUT = "field h-9 w-full px-3 text-[14px] leading-5 outline-none placeholder:text-muted";
@@ -118,7 +111,7 @@ function FormBody({
   const [title, setTitle] = useState(event?.title ?? seed?.title ?? "");
   const [ymd, setYmd] = useState<Ymd>(firstDay);
   const [start, setStart] = useState<Hm>(startsAt?.hm ?? seed?.start ?? defaultStartHm(firstDay, now));
-  const [end, setEnd] = useState<Hm | null>(event ? (endsAt?.hm ?? null) : seed?.end !== undefined ? seed.end : hmAt(Math.min(24 * 60 - 1, minutesOfHm(seed?.start ?? defaultStartHm(firstDay, now)) + 60)));
+  const [end, setEnd] = useState<Hm | null>(event ? (endsAt?.hm ?? null) : seed?.end !== undefined ? seed.end : hmWithinDay(Math.min(24 * 60 - 1, minutesOfHm(seed?.start ?? defaultStartHm(firstDay, now)) + 60)));
   const [location, setLocation] = useState(event?.location ?? "");
   const [body, setBody] = useState(event?.body ?? "");
   const [remind, setRemind] = useState(event?.remind_before_min ?? 30);
@@ -132,7 +125,7 @@ function FormBody({
   const busy = create.isPending || edit.isPending;
   const name = title.trim();
   const badEnd = endIsBeforeStart(start, end);
-  const reminders = REMIND.some((option) => option.min === remind) ? REMIND : [...REMIND, { min: remind, label: `за ${remind} мин` }].sort((a, b) => a.min - b.min);
+  const reminders = remindChoicesWith(REMIND_DESK, remind);
   const past = !event && ymd < todayYmd(now);
 
   const pickStart = (next: Hm) => {
@@ -140,7 +133,7 @@ function FormBody({
     if (end) {
       const length = minutesOfHm(end) - minutesOfHm(start);
       const moved = minutesOfHm(next) + Math.max(15, length);
-      setEnd(moved < 24 * 60 ? hmAt(moved) : null);
+      setEnd(moved < 24 * 60 ? hmWithinDay(moved) : null);
     }
     setStart(next);
   };

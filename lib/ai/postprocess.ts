@@ -3,7 +3,7 @@ import { conventionFor, DEFAULT_CONVENTIONS, type Convention, type TimePart } fr
 import { routeToDepartment, type DepartmentRef } from "./departments";
 import type { ParseSource } from "./prompt";
 import type { Entity, ModelEntity } from "./schema";
-import { daytime, resolveTimeRef } from "./timeref";
+import { daytime, parseNamedClock, resolveTimeRef } from "./timeref";
 import { matchName, type AssigneeMatch, type RosterUser } from "../matchName";
 import { normalizeRule, parseClock } from "../recurrence/schedule";
 
@@ -84,7 +84,8 @@ const pad = (n: number) => String(n).padStart(2, "0");
  * of the working day (`day_default`, D-52).
  */
 export function repeatingDue(time: string, part: string, conventions: readonly Convention[]): string {
-  const named = parseClock(time);
+  // "17:00" and, from a model that named the hour alone, "9" — the one-off task reads both
+  const named = parseClock(time) ?? parseNamedClock(time);
   const said = part ? (part as TimePart) : null;
   const row = said ? conventionFor(conventions, said) : null;
   if (named) {

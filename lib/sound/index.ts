@@ -17,6 +17,8 @@
  * An iPhone on its silent switch stays silent; Android plays at the media volume.
  */
 
+import { readStored, resetStoredForTest, writeStored } from "@/lib/store/storedChoice";
+
 import { type Note, VOICES, type VoiceName } from "./voices";
 
 export { type Note, VOICE_NAMES, VOICES, type VoiceName, voiceMs } from "./voices";
@@ -76,31 +78,14 @@ const CHANGED = "pulse:sound";
 
 // ---- the switch and the bench's choices, per device ---------------------------------------------
 
-/** What storage refused to keep (a private window, blocked site data): the choice lasts until the tab closes. */
-const unkept = new Map<string, string | null>();
-
-function read(key: string): string | null {
-  if (unkept.has(key)) return unkept.get(key) ?? null;
-  try {
-    return globalThis.localStorage?.getItem(key) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function forgetRead(): void {
   on = null;
   picks = null;
 }
 
+/** What storage refuses to keep (a private window, blocked site data) lasts until the tab closes (`writeStored`). */
 function write(key: string, value: string | null): void {
-  try {
-    if (value === null) globalThis.localStorage?.removeItem(key);
-    else globalThis.localStorage?.setItem(key, value);
-    unkept.delete(key);
-  } catch {
-    unkept.set(key, value);
-  }
+  writeStored(key, value);
   forgetRead();
   globalThis.dispatchEvent?.(new Event(CHANGED));
 }
@@ -122,7 +107,7 @@ let on: boolean | null = null;
 /** On by default; a device that said «выключить» stays quiet. */
 export function soundOn(): boolean {
   watchStorage();
-  on ??= read(ON_KEY) !== "off";
+  on ??= readStored(ON_KEY) !== "off";
   return on;
 }
 
@@ -152,7 +137,7 @@ export function parsePicks(raw: string | null): Partial<Record<Cue, Pick>> {
 
 function readPicks(): Partial<Record<Cue, Pick>> {
   watchStorage();
-  picks ??= parsePicks(read(PICKS_KEY));
+  picks ??= parsePicks(readStored(PICKS_KEY));
   return picks;
 }
 
@@ -180,7 +165,7 @@ export function resetPicks(): void {
 
 /** The bench's loudness on this device; 1 until chosen. */
 export function soundGain(): number {
-  const value = Number(read(GAIN_KEY));
+  const value = Number(readStored(GAIN_KEY));
   return (GAINS as readonly number[]).includes(value) ? value : 1;
 }
 
@@ -454,6 +439,6 @@ export function resetSoundForTest(): void {
   lastCue = null;
   lastCueAt = -Infinity;
   lastOwnAt = -Infinity;
-  unkept.clear();
+  resetStoredForTest();
   forgetRead();
 }

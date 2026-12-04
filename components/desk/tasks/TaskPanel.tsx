@@ -29,7 +29,7 @@ export type PanelNext = { id: string | null; onGo: () => void };
  * table's own), «.» for «Ещё», the digits for the quick answers to an open question. They work
  * while the caret is inside `root` (not in a field), and — `onBody` — when it is nowhere at all.
  */
-export function useTaskKeys(desk: DeskTask, root: RefObject<HTMLElement | null>, onBody: boolean, now: Date) {
+export function useTaskKeys(desk: DeskTask, root: RefObject<HTMLElement | null>, now: Date) {
   useScreenKeys((event) => {
     // the panel in its form: its keys are the form's own (D-203)
     if (desk.editing) return false;
@@ -39,7 +39,10 @@ export function useTaskKeys(desk: DeskTask, root: RefObject<HTMLElement | null>,
     if (!box) return false;
     const inside = Boolean(target && box.contains(target));
     const nowhere = !target || target === document.body;
-    if (!inside && !(onBody && nowhere)) return false;
+    // the window stands over the page (D-252): a card left focused under the veil is «nowhere» too —
+    // the letters mean the task in the window, never a row behind it
+    const veiled = Boolean(target && box.closest(".desk-popup") && target.closest("#desk-main"));
+    if (!inside && !nowhere && !veiled) return false;
     const task = desk.task;
     if (!task) return false;
     return pressTaskKey(event.code, task, {
@@ -62,8 +65,8 @@ export function useTaskKeys(desk: DeskTask, root: RefObject<HTMLElement | null>,
  * thread runs longer than the panel (Enter sends). «Изменить» turns the panel into the task's form
  * (D-203). After a move the panel stays on the task; a task gone from its list says «Готово ·
  * следующая →». `focusToken` — the answer field is wanted (O); `editToken` — the form is wanted
- * (E on a row); `bodyKeys` — the task's letters work with the caret nowhere (the table's screen;
- * «Сегодня» keeps them for its own cursor).
+ * (E on a row). The task's letters work with the caret inside the panel, nowhere, or left on the
+ * page under the window.
  */
 export function TaskPanel({
   taskId,
@@ -79,7 +82,6 @@ export function TaskPanel({
   onFocused,
   editToken = 0,
   onEditing,
-  bodyKeys = true,
   limits,
   wide = false,
 }: {
@@ -99,7 +101,6 @@ export function TaskPanel({
   editToken?: number;
   /** the form is up: the screen drops its wish */
   onEditing?: () => void;
-  bodyKeys?: boolean;
   /** a head's hand (D-229): what is not his, whom he passes to, the tasks he only sees */
   limits?: DeskLimits;
   /** the panel under the screen (D-233): the task on the left, its thread on the right, each scrolling by itself */
@@ -108,7 +109,7 @@ export function TaskPanel({
   const root = useRef<HTMLDivElement>(null);
   const desk = useDeskTask({ taskId, me, row, base, now, onOpenTask, onReply: () => focusReply(root.current), afterRemove: onClose, limits });
   const ready = Boolean(desk.task);
-  useTaskKeys(desk, root, bodyKeys, now);
+  useTaskKeys(desk, root, now);
   useShortcuts("Панель задачи", [
     { keys: ["A", "R", "N", "D", "T"], label: "Принять, доработать, напомнить, срок, передать" },
     { keys: ["E"], label: "Изменить задачу — текст, срок, человек (Ctrl Enter — сохранить, Esc — выйти)" },

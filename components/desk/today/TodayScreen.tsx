@@ -23,7 +23,7 @@ import { formatNum } from "@/lib/desk/format";
 import { Bone } from "@/components/ui/Skeleton";
 import { isOver, nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
-import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
+import { aqtobeDay, dateLineRu, humanAqtobe } from "@/lib/ai/time";
 import { useTeamDailyReportDay } from "@/lib/daily-report/queries";
 import { todayYmd } from "@/lib/datetime/calendar";
 import { announcementOfLine } from "@/lib/desk/ether";
@@ -39,10 +39,10 @@ import { isTeamMember, usePeople, type Person } from "@/lib/people/queries";
 import { absenceOf } from "@/lib/people/team";
 import { useOpenDisputes, useResolveDispute } from "@/lib/points/game";
 import type { BoardTask } from "@/lib/pulse/board";
-import { HELD_STATUS, hasUnread } from "@/lib/pulse/board";
+import { HELD_STATUS } from "@/lib/pulse/board";
 import { greeting, quietLine } from "@/lib/pulse/briefing";
 import { lookOf } from "@/lib/idle/look";
-import { tasksOf } from "@/lib/idle/people";
+import { crewRowOf, groupByAssignee, tasksOf } from "@/lib/idle/people";
 import { useComposeStore } from "@/lib/store/compose";
 import { usePushHealth } from "@/lib/push/health-query";
 import { ordersWaiting } from "@/lib/shop/format";
@@ -58,6 +58,7 @@ import { directorScreen, directorTabOf } from "@/lib/tasks/overview";
 import { sortByUrgency, useMe, useSentTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useRemindersToday } from "@/lib/notes/reminders";
 import { isOverdue } from "@/lib/tasks/status-text";
+import { firstNameOf } from "@/lib/text/normalize";
 import type { TvEvent } from "@/lib/tv/feed";
 import { useTvDay } from "@/lib/tv/queries";
 import { useHydrated } from "@/lib/useHydrated";
@@ -472,46 +473,19 @@ function TodayView({
   const crew = useMemo(
     () =>
       tasksOf(
-        board.map((task) => ({
-          id: task.id,
-          assignee_id: task.assignee_id,
-          status: task.status,
-          deadline: task.deadline,
-          title: task.title,
-          question: task.question,
-          request: task.time_request && task.time_request.senderId !== me.userId ? task.time_request.proposed : null,
-          decline_reason: task.decline_reason,
-          unread: hasUnread(task, me.userId),
-          scheduled_send_at: task.scheduled_send_at,
-          // a department's task keeps the person busy, its alarms are its head's (D-224, lib/idle/look.ts)
-          department: isDepartmentTask(task),
-          from: task.author?.full_name ?? null,
-        })),
+        // a department's task keeps the person busy, its alarms are its head's (D-224, lib/idle/look.ts)
+        board.map((task) => crewRowOf(task, me.userId, { department: isDepartmentTask(task), from: task.author?.full_name ?? null })),
         now.getTime(),
       ),
     [board, me.userId, now],
   );
-  const byPerson = useMemo(() => {
-    const map = new Map<string, TaskWithPeople[]>();
-    for (const task of open) {
-      const list = map.get(task.assignee_id);
-      if (list) list.push(task);
-      else map.set(task.assignee_id, [task]);
-    }
-    return map;
-  }, [open]);
+  const byPerson = useMemo(() => groupByAssignee<TaskWithPeople>(open), [open]);
   // the person's work from their department (D-222): the board holds the company — shown under the
   // director's own on the person's card, quietly, never counted as his
-  const theirsByPerson = useMemo(() => {
-    const map = new Map<string, TaskWithPeople[]>();
-    for (const task of board) {
-      if (!isDepartmentTask(task) || task.status === "done" || task.status === "revoked") continue;
-      const list = map.get(task.assignee_id);
-      if (list) list.push(task);
-      else map.set(task.assignee_id, [task]);
-    }
-    return map;
-  }, [board]);
+  const theirsByPerson = useMemo(
+    () => groupByAssignee<TaskWithPeople>(board.filter((task) => isDepartmentTask(task) && task.status !== "done" && task.status !== "revoked")),
+    [board],
+  );
   const teamRows = useMemo(() => {
     const reportRows = new Map((reports.data?.rows ?? []).map((row) => [row.user_id, row]));
     const staff = (people.data ?? []).filter(isTeamMember);
@@ -648,6 +622,9 @@ function TodayView({
       setCursor(null);
       return true;
     }
+    // a window is open: the letters are its task's (the panel takes them) — never the row the
+    // cursor was left on, which may be another task under the veil
+    if (openId) return false;
     const item = itemOf(cursor);
     if (!item) return false;
     return pressTaskKey(event.code, item.task, {
@@ -678,7 +655,7 @@ function TodayView({
   const extrasLine = queue.length === 0 ? extrasWord(openDisputes.length, openOrders.length) : null;
   const moment = extrasLine ? { ...screen, eyebrow: "Ваш ход", tone: "warn" as const } : screen;
   // the phone's first words under the face: a greeting, and the quiet day said in one sentence
-  const firstName = me.fullName.trim().split(/\s+/)[0] ?? "";
+  const firstName = firstNameOf(me.fullName);
   const brief = calm
     ? quietLine(
         open.map((task) => ({
@@ -995,7 +972,7 @@ function TodayView({
       <div className={COLUMN}>
         <PageTitle
           title="Сегодня"
-          state={{ text: `${dateLine(now)} · ${greeting(now, firstName)}` }}
+          state={{ text: `${dateLineRu(now)} · ${greeting(now, firstName)}` }}
           actions={load.kind === "stale" ? <LoadNote state={load} failed="" now={now} onRetry={onRetry} /> : undefined}
         />
         <div className="@container">
@@ -1055,17 +1032,9 @@ function TodayView({
             onFocused={() => setFocus(null)}
             editToken={editFor === openId ? 1 : 0}
             onEditing={() => setEditFor(null)}
-            bodyKeys={false}
           />
         </InPanel>
       ) : null}
     </DeskPage>
   );
-}
-
-const DATE = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Aqtobe" });
-
-/** «вторник, 3 ноября» — the head's quiet line. */
-function dateLine(now: Date): string {
-  return DATE.format(now);
 }

@@ -1,6 +1,7 @@
 import type { Ymd } from "@/lib/datetime/calendar";
+import { isClosed } from "@/lib/tasks/lifecycle";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
-import { isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
+import { isOverdue } from "@/lib/tasks/status-text";
 
 import { DAY_FROM, DAY_TO, dayMinuteOf, type Band } from "./week";
 
@@ -9,9 +10,6 @@ import { DAY_FROM, DAY_TO, dayMinuteOf, type Band } from "./week";
  * done by the deadlines, so the week can show them in their hour. One mark per order; an order
  * given to several people at once (one `group_id`, one deadline) is one mark with a count.
  */
-
-/** Closed: nothing is due any more. */
-const CLOSED: ReadonlySet<TaskStatus> = new Set<TaskStatus>(["done", "declined", "revoked"]);
 
 export type DeadlineTone = "danger" | "warn" | "muted";
 
@@ -45,7 +43,8 @@ export function deadlineMarks(tasks: readonly TaskWithPeople[], days: readonly Y
   const shown = new Set(days);
   const groups = new Map<string, TaskWithPeople[]>();
   for (const task of tasks) {
-    if (!task.deadline || CLOSED.has(task.status)) continue;
+    // closed: nothing is due any more
+    if (!task.deadline || isClosed(task.status)) continue;
     if (!shown.has(dayMinuteOf(task.deadline).ymd)) continue;
     const key = task.group_id ? `${task.group_id}|${task.deadline}` : task.id;
     const list = groups.get(key);

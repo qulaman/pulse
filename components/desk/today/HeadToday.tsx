@@ -19,7 +19,7 @@ import { useContextMenu, type MenuItem } from "@/components/desk/ui/Menu";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
-import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
+import { aqtobeDay, dateLineRu, humanAqtobe } from "@/lib/ai/time";
 import { isOver, nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
 import { useTeamDailyReportDay } from "@/lib/daily-report/queries";
@@ -30,7 +30,7 @@ import { branchAudience, branchDepartments, branchRead, headDueToday, headMoment
 import { MissingRead, useBranchDay, useBranchPushReach, useBranchRating } from "@/lib/desk/head-today-queries";
 import { loadStateOf, personNow, rowMoves, worstLoad, type LoadState, type Move, type QueryView } from "@/lib/desk/tasks";
 import { lookOf } from "@/lib/idle/look";
-import { tasksOf } from "@/lib/idle/people";
+import { crewRowOf, groupByAssignee, tasksOf } from "@/lib/idle/people";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { alarmLoad, loadColor, useTeamLoads, useTeamWork } from "@/lib/people/loads";
 import { departmentBranch, type Department } from "@/lib/people/org";
@@ -38,7 +38,6 @@ import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { isTeamMember, usePeople, type Person } from "@/lib/people/queries";
 import { absenceOf } from "@/lib/people/team";
 import type { BoardTask } from "@/lib/pulse/board";
-import { hasUnread } from "@/lib/pulse/board";
 import { greeting } from "@/lib/pulse/briefing";
 import type { Reach } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
@@ -48,6 +47,7 @@ import { useTaskActions } from "@/lib/tasks/mutations";
 import { statusWord } from "@/lib/tasks/overview";
 import { useMe, useMyTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { deadlineLabel, isOverdue } from "@/lib/tasks/status-text";
+import { firstNameOf } from "@/lib/text/normalize";
 import { useHydrated } from "@/lib/useHydrated";
 import { untilLine } from "@/lib/errands/scene";
 import type { TvEvent } from "@/lib/tv/feed";
@@ -315,28 +315,15 @@ export function HeadTodayView({
   const crew = useMemo(
     () =>
       tasksOf(
-        lane.all.map((task) => ({
-          id: task.id,
-          assignee_id: task.assignee_id,
-          status: task.status,
-          deadline: task.deadline,
-          title: task.title,
-          question: task.question,
-          request: task.time_request && task.time_request.senderId !== me.userId ? task.time_request.proposed : null,
-          decline_reason: task.decline_reason,
-          unread: hasUnread(task, me.userId),
-          scheduled_send_at: task.scheduled_send_at,
-          // what he sees and does not run — the director's orders, a group's own work — keeps the person
-          // busy, never his alarm (D-224, D-234)
-          department: lane.quiet.has(task.id) || lane.far.has(task.id),
-          from: task.author?.full_name ?? null,
-        })),
+        // what he sees and does not run — the director's orders, a group's own work — keeps the person
+        // busy, never his alarm (D-224, D-234)
+        lane.all.map((task) => crewRowOf(task, me.userId, { department: lane.quiet.has(task.id) || lane.far.has(task.id), from: task.author?.full_name ?? null })),
         now.getTime(),
       ),
     [lane, me.userId, now],
   );
-  const runsByPerson = useMemo(() => groupBy(work.runs.filter((task) => !lane.far.has(task.id))), [work.runs, lane.far]);
-  const quietByPerson = useMemo(() => groupBy(lane.all.filter((task) => lane.quiet.has(task.id) && task.status !== "done" && task.status !== "revoked")), [lane]);
+  const runsByPerson = useMemo(() => groupByAssignee(work.runs.filter((task) => !lane.far.has(task.id))), [work.runs, lane.far]);
+  const quietByPerson = useMemo(() => groupByAssignee(lane.all.filter((task) => lane.quiet.has(task.id) && task.status !== "done" && task.status !== "revoked")), [lane]);
   const staff = useMemo(() => (people.data ?? NO_PEOPLE).filter((person) => branch.has(person.id) && isTeamMember(person)), [people.data, branch]);
   const teamRows = useMemo(() => {
     const reportRows = new Map((reports.data?.rows ?? []).map((row) => [row.user_id, row]));
@@ -511,7 +498,7 @@ export function HeadTodayView({
   ) : (
     <DayMoment screen={screen} detail={screen.detail || (department ? "Новая задача — в «Задачах»" : "решений от вас не ждут")} counters={counters} queue={0} act={act} inboxHref={null} />
   );
-  const firstName = me.fullName.trim().split(/\s+/)[0] ?? "";
+  const firstName = firstNameOf(me.fullName);
 
   /* the work of his lane: the decisions and the late ones as carousels (the branch's day stands under them) */
   const workSlots: DaySlot[] = [
@@ -627,7 +614,7 @@ export function HeadTodayView({
       <div className="flex w-full min-w-0 flex-col gap-5" data-testid="head-today">
         <PageTitle
           title={headTodayTitle(department)}
-          state={{ text: `${dateLine(now)} · ${greeting(now, firstName)}` }}
+          state={{ text: `${dateLineRu(now)} · ${greeting(now, firstName)}` }}
           actions={rowsLoad.kind === "stale" ? <LoadNote state={rowsLoad} failed="" now={now} onRetry={onRetry} /> : undefined}
         />
         {notice || !department ? (
@@ -717,28 +704,10 @@ export function HeadTodayView({
             onFocused={() => setFocus(null)}
             editToken={editFor === openId ? 1 : 0}
             onEditing={() => setEditFor(null)}
-            bodyKeys={false}
             limits={limits}
           />
         </InPanel>
       ) : null}
     </DeskPage>
   );
-}
-
-function groupBy<T extends { assignee_id: string }>(tasks: readonly T[]): Map<string, T[]> {
-  const map = new Map<string, T[]>();
-  for (const task of tasks) {
-    const list = map.get(task.assignee_id);
-    if (list) list.push(task);
-    else map.set(task.assignee_id, [task]);
-  }
-  return map;
-}
-
-const DATE = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Aqtobe" });
-
-/** «вторник, 3 ноября» — the head's quiet line, as the director's. */
-function dateLine(now: Date): string {
-  return DATE.format(now);
 }

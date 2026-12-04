@@ -1,4 +1,4 @@
-import { humanAqtobe } from "@/lib/ai/time";
+import { aqtobeWall, humanAqtobe } from "@/lib/ai/time";
 import { daysBetween, humanYmd, todayYmd, type Ymd } from "@/lib/datetime/calendar";
 import { pluralRu } from "@/lib/tasks/status-text";
 import type { Tone } from "@/lib/tasks/tone";
@@ -68,7 +68,7 @@ export type DayStrip = {
 };
 
 const wallHours = (ms: number) => {
-  const wall = new Date(ms + 5 * 60 * MINUTE);
+  const wall = aqtobeWall(new Date(ms));
   return wall.getUTCHours() + wall.getUTCMinutes() / 60;
 };
 

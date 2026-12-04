@@ -1,3 +1,4 @@
+import { atAqtobe } from "@/lib/ai/time";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 
 import { CAST, ROSTER } from "../fixtures/people";
@@ -15,10 +16,8 @@ const MIN = 60_000;
 
 /** An instant on the Aqtobe clock: `days` from today at hh:mm. */
 function atDay(now: Date, days: number, hm: string): string {
-  const wall = new Date(now.getTime() + 5 * 60 * MIN);
   const [h, m] = hm.split(":").map(Number);
-  const day = new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + days, h - 5, m));
-  return day.toISOString();
+  return atAqtobe(now, days, h, m).toISOString();
 }
 
 /** An instant so many minutes from now, on a round five minutes. */

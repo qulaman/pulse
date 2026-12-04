@@ -7,6 +7,7 @@
  */
 import { spanShort } from "@/lib/people/stats";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, TASKS_FORMS } from "@/lib/text/plural";
 
 export const ENOUGH = {
   /** «В срок» as a percent and a ring: tasks with a deadline handed in over the period. */
@@ -27,8 +28,6 @@ export function enough(kind: EnoughKind, count: number): boolean {
   return count >= ENOUGH[kind];
 }
 
-const tasks = (n: number) => `${n} ${pluralRu(n, ["задача", "задачи", "задач"])}`;
-
 /**
  * «В срок» in words while there is too little for a percent: «1 из 1 — в срок», «в срок 2 из 3,
  * 1 позже срока»; null when nothing with a deadline was handed in.
@@ -36,8 +35,8 @@ const tasks = (n: number) => `${n} ${pluralRu(n, ["задача", "задачи"
 export function onTimeWords(onTime: number, late: number): string | null {
   const total = onTime + late;
   if (total === 0) return null;
-  if (late === 0) return total === 1 ? "1 задача со сроком — сдана в срок" : `${tasks(total)} со сроком — все в срок`;
-  if (onTime === 0) return total === 1 ? "1 задача со сроком — сдана позже срока" : `${tasks(total)} со сроком — все позже срока`;
+  if (late === 0) return total === 1 ? "1 задача со сроком — сдана в срок" : `${counted(total, TASKS_FORMS)} со сроком — все в срок`;
+  if (onTime === 0) return total === 1 ? "1 задача со сроком — сдана позже срока" : `${counted(total, TASKS_FORMS)} со сроком — все позже срока`;
   return `в срок ${onTime} из ${total}, позже срока — ${late}`;
 }
 

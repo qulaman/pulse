@@ -1,6 +1,7 @@
 import type { Errand } from "@/lib/errands/queries";
 import { sceneOf } from "@/lib/errands/scene";
 import type { SecretaryAction } from "@/lib/settings";
+import { clip } from "@/lib/text/normalize";
 import { awaitingDirector, isMessage, statusLine, unreadMessages, type VisitLike } from "@/lib/visits/text";
 
 /**
@@ -49,11 +50,8 @@ export function alarmOf<T extends SignalErrand>(errands: readonly T[], catalogue
   return open.find((e) => e.status === "sent") ?? open[0] ?? null;
 }
 
-/** Long words cut short: a tab shows about thirty letters. */
-function clip(text: string, max = 40): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
-}
+/** Long words cut short, on one line: a tab shows about thirty letters. */
+const TAB_WORDS_MAX = 40;
 
 const fresh = (iso: string | null | undefined, now: Date) => {
   if (!iso) return false;
@@ -70,7 +68,7 @@ const fresh = (iso: string | null | undefined, now: Date) => {
 export function freshAnswer(errands: readonly SignalErrand[], visits: readonly SignalVisit[], meId: string, now: Date): string | null {
   const answers: { at: string; words: string }[] = [];
   for (const e of errands) {
-    if (e.claimed_by === meId && e.answer && fresh(e.answered_at, now)) answers.push({ at: e.answered_at as string, words: `Директор: ${clip(e.answer, 28)}` });
+    if (e.claimed_by === meId && e.answer && fresh(e.answered_at, now)) answers.push({ at: e.answered_at as string, words: `Директор: ${clip(e.answer, 28, { flat: true })}` });
   }
   for (const v of visits) {
     if (v.author_id === meId && v.status !== "waiting" && v.status !== "expired" && fresh(v.answered_at, now)) answers.push({ at: v.answered_at as string, words: statusLine(v) });
@@ -101,7 +99,7 @@ export function secretarySignal({
   const alarm = alarmOf(errands, catalogue);
   const ringing = alarm?.status === "sent";
   const answer = freshAnswer(errands, visits, meId, now);
-  const words = ringing ? "Охрана!" : (answer ?? (sent[0] ? clip(sent[0].label) : null));
+  const words = ringing ? "Охрана!" : (answer ?? (sent[0] ? clip(sent[0].label, TAB_WORDS_MAX, { flat: true }) : null));
   return {
     count: sent.length,
     words,
@@ -135,7 +133,7 @@ export function directorSignal({
   const asked = errands.filter((e) => e.author_id === meId && e.status === "accepted" && e.question && e.asked_at && !e.answered_at);
   return {
     count,
-    words: reminder ? `Напоминание: ${clip(reminder, 28)}` : null,
+    words: reminder ? `Напоминание: ${clip(reminder, 28, { flat: true })}` : null,
     dot: count > 0 || reminder ? "wait" : "none",
     chime: [...door.map((v) => `v:${v.id}`), ...asked.map((e) => `q:${e.id}:${e.asked_at}`)],
     ringing: false,

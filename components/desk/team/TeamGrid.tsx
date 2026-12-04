@@ -1,14 +1,15 @@
 "use client";
 
 import { ClipboardCheck, ClipboardX, Sparkles, ListChecks, BellOff } from "lucide-react";
-import { useState, type CSSProperties, type MouseEvent } from "react";
+import { type MouseEvent } from "react";
 
+import { Face, type FaceState } from "@/components/desk/ui/Face";
 import { Morph } from "@/components/desk/ui/Morph";
 import type { Group } from "@/components/desk/ui/DataGrid";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import type { TeamDayRow } from "@/lib/daily-report/types";
 import { formatNum } from "@/lib/desk/format";
-import { hashOf, initialsOf } from "@/lib/idle/people";
+import { positionBeyondRole } from "@/lib/people/labels";
 import type { Load } from "@/lib/people/loads";
 import { ROLE_LABEL, type Person } from "@/lib/people/queries";
 import type { Health } from "@/lib/push/health";
@@ -32,9 +33,7 @@ export type TileFacts = {
  * taken yet is grey (`waiting`), amber once nobody has taken it for half an hour or the pushes do not
  * reach (`stale`) — never green, whatever the brand.
  */
-export type TileState = "gone" | "away" | "late" | "review" | "stale" | "work" | "waiting" | "free" | "quiet";
-
-export function tileState(person: Person, load: Load | undefined, crew: boolean, stale = false): TileState {
+export function tileState(person: Person, load: Load | undefined, crew: boolean, stale = false): FaceState {
   if (!person.is_active) return "gone";
   if (!crew) return "quiet";
   if (person.availability !== "active") return "away";
@@ -48,14 +47,14 @@ export function tileState(person: Person, load: Load | undefined, crew: boolean,
 }
 
 /** The tone of a state's words and chips — the ring's colour (lib/tasks/tone.ts). */
-export function stateTone(state: TileState): "danger" | "warn" | "ok" | "muted" {
+export function stateTone(state: FaceState): "danger" | "warn" | "ok" | "muted" {
   if (state === "late") return "danger";
   if (state === "review" || state === "stale") return "warn";
   if (state === "work") return "ok";
   return "muted";
 }
 
-const STATE_WORD: Record<TileState, string> = {
+const STATE_WORD: Record<FaceState, string> = {
   gone: "больше не в команде",
   away: "не на месте",
   late: "есть просрочка",
@@ -66,25 +65,6 @@ const STATE_WORD: Record<TileState, string> = {
   free: "дел нет",
   quiet: "",
 };
-
-/** A person's circle (D-172): the photo, or the initials on a soft gradient of their own hue. */
-export function TileFace({ person, size, state }: { person: Pick<Person, "id" | "full_name" | "avatar_url">; size: number; state?: TileState }) {
-  const [broken, setBroken] = useState<string | null>(null);
-  const url = person.avatar_url && person.avatar_url !== broken ? person.avatar_url : null;
-  const hue = hashOf(person.id, 7) % 360;
-  return (
-    <span className="team-face" data-state={state} style={{ width: size, height: size, "--h": hue } as CSSProperties}>
-      {url ? (
-        // eslint-disable-next-line @next/next/no-img-element -- a profile photo from the public bucket
-        <img src={url} alt="" decoding="async" onError={() => setBroken(url)} className="team-face-photo" />
-      ) : (
-        <span className="team-face-initials" style={{ fontSize: Math.round(size * 0.36) }}>
-          {initialsOf(person.full_name)}
-        </span>
-      )}
-    </span>
-  );
-}
 
 /**
  * One person as a tile of the grid (D-172): the circle with its ring in the colour of their state,
@@ -113,7 +93,7 @@ function PersonTile({
   onDouble: () => void;
 }) {
   const state = tileState(person, facts.load, crew, facts.stale);
-  const position = person.position && person.position.toLowerCase() !== ROLE_LABEL[person.role].toLowerCase() ? person.position : ROLE_LABEL[person.role];
+  const position = positionBeyondRole(person) ?? ROLE_LABEL[person.role];
   const active = facts.load?.active ?? 0;
   const overdue = facts.load?.overdue ?? 0;
   const deaf = facts.push && (facts.push.state === "off" || facts.push.state === "broken");
@@ -137,7 +117,7 @@ function PersonTile({
     >
       <span className="team-tile-face">
         <Morph part="face" id={person.id} off={open}>
-          <TileFace person={person} size={60} state={state} />
+          <Face person={person} size={60} state={state} />
         </Morph>
         {director && crew && overdue > 0 ? (
           <span className="team-tile-badge" data-tone="danger" aria-hidden>

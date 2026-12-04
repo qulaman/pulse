@@ -6,10 +6,8 @@ import { ItemCard } from "@/components/shop/ItemCard";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Sheet } from "@/components/ui/Sheet";
+import { ITEM_ICONS, ITEM_PRICES } from "@/lib/shop/format";
 import { useDeleteShopItem, useSaveShopItem, type ItemDraft, type ShopItem } from "@/lib/shop/queries";
-
-const ICONS = ["🎁", "🧥", "🦺", "🏖️", "💰", "☕", "🎟️", "🍽️", "🎧", "⛽"];
-const PRICES = [100, 200, 500, 1000, 2000];
 
 const INPUT = "mt-1.5 min-h-[46px] w-full field px-3 text-[16px] outline-none";
 // the stock field stands next to the «сколько угодно» chip — a width of its own, no w-full
@@ -95,7 +93,7 @@ export function ItemEditor({
 
       <Field label="Значок">
         <div className="mt-1.5 flex flex-wrap gap-2">
-          {ICONS.map((emoji) => (
+          {ITEM_ICONS.map((emoji) => (
             <Chip key={emoji} tone={icon === emoji ? "accent" : "neutral"} onClick={() => setIcon(emoji)}>
               <span className="text-[16px] leading-5">{emoji}</span>
             </Chip>
@@ -121,7 +119,7 @@ export function ItemEditor({
 
       <Field label="Сколько стоит">
         <div className="mt-1.5 flex flex-wrap gap-2">
-          {PRICES.map((p) => (
+          {ITEM_PRICES.map((p) => (
             <Chip key={p} tone={priceNumber === p ? "accent" : "neutral"} onClick={() => setPrice(String(p))}>
               {p}
             </Chip>

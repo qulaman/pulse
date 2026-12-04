@@ -51,6 +51,31 @@ export function firstNameOf(fullName: string | null | undefined): string {
   return fullName?.trim().split(/\s+/)[0] ?? "";
 }
 
+/** Two letters of a name for the round face: «Марат Оспанов» → «МО», nothing — «•». */
+export function initialsOf(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "•";
+}
+
+/** «ноябрь» → «Ноябрь»: the first letter up, the rest as it is. */
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** «Кофе» → «кофе» inside a sentence: the first letter down, the rest as it is. */
+export function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/**
+ * A text cut to `max` characters with «…» at the end; a shorter one stays whole. `flat` first
+ * folds every run of spaces and line breaks into one space and trims the ends — for a one-line place.
+ */
+export function clip(text: string, max: number, { flat = false }: { flat?: boolean } = {}): string {
+  const line = flat ? text.replace(/\s+/g, " ").trim() : text;
+  return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
+}
+
 export function tokens(text: string): string[] {
   return normalize(text).split(" ").filter(Boolean);
 }

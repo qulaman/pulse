@@ -7,8 +7,9 @@
  * `?tab=period` (the card opens with its people — `asksSheet`). Pure: the page reads and writes
  * through these, the tests pin them. Days are Aqtobe wall-clock days ("YYYY-MM-DD").
  */
-import { addDays, daysInclusive, mondayOf, MONTHS_RU, parseYmd, ymdOf, type Ymd } from "@/lib/datetime/calendar";
+import { addDays, daysInclusive, mondayOf, monthTitleRu, parseYmd, ymdOf, type Ymd } from "@/lib/datetime/calendar";
 import { PERIOD_MAX_DAYS } from "@/lib/daily-report/format";
+import { capitalize } from "@/lib/text/normalize";
 
 /** «Месяц» — a calendar month, «Неделя» — Monday to Sunday, «Свой» — any days up to 92. */
 export type TabelPeriod = { kind: "month"; month: string } | { kind: "week"; monday: Ymd } | { kind: "custom"; from: Ymd; to: Ymd };
@@ -135,9 +136,10 @@ export function personFeedHref(userId: string, day?: Ymd | null): string {
   return `/desk/reports?${query.toString()}`;
 }
 
-/** «Ноябрь 2026» — a calendar month in the head. */
-export function monthTitle(month: string): string {
+/** «Ноябрь 2026» — the head's title of a "YYYY-MM" month of the address. */
+export function monthKeyTitle(month: string): string {
   const [year, number] = month.split("-").map(Number);
-  const name = MONTHS_RU[number - 1] ?? "";
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${year}`;
+  // a month the address spelled wrong has no name: the year alone, not a word made of «undefined»
+  if (!(number >= 1 && number <= 12)) return ` ${year}`;
+  return capitalize(monthTitleRu({ year, month: number }));
 }

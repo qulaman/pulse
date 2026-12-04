@@ -10,7 +10,8 @@ import { useMyBranch } from "@/lib/people/org-queries";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { useHeadDecisionCount } from "./department-queries";
 import { myMoveFilter } from "./my-move";
-import { CLOSED_PAGE, CLOSED_STATUSES, TASK_SELECT, taskKeys, useTaskDeletes, type Me, type TaskRow, type TaskWithPeople } from "./query-core";
+import { CLOSED_STATUSES } from "./lifecycle";
+import { CLOSED_PAGE, TASK_SELECT, taskKeys, useTaskDeletes, type Me, type TaskRow, type TaskWithPeople } from "./query-core";
 import { isOverdue } from "./status-text";
 
 /*
@@ -22,10 +23,9 @@ export { CLOSED_PAGE, taskKeys } from "./query-core";
 export type { Me, Role, TaskMessage, TaskMessageRow, TaskRow, TaskWithPeople } from "./query-core";
 export { SEARCH_HITS, useTaskArchive, useTaskSearch, type ArchiveFilter, type TaskSearch } from "./archive-queries";
 export {
-  fetchEarlierMessages,
   isPendingMessage,
-  prependMessages,
   THREAD_PAGE,
+  useEarlierMessages,
   useOwnReadSeq,
   useTask,
   useTaskMessages,

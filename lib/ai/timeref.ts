@@ -62,7 +62,11 @@ interface Clock {
   minutes: number;
 }
 
-function parseClock(value: string | null): Clock | null {
+/**
+ * A clock time the model named, or a convention row's: "17:00", and a bare hour "9" as 09:00;
+ * nothing after it. The stored `due_time` ("17:00:00") is read by lib/recurrence's `parseClock`.
+ */
+export function parseNamedClock(value: string | null): Clock | null {
   const match = value ? /^\s*(\d{1,2})(?::(\d{2}))?\s*$/.exec(value) : null;
   if (!match) return null;
   const hours = Number(match[1]);
@@ -116,7 +120,7 @@ export function resolveTimeRef(
   owner: TimeOwner,
 ): ResolvedTime | null {
   if (!ref) return null;
-  const named = parseClock(ref.time);
+  const named = parseNamedClock(ref.time);
   const row = ref.part ? conventionFor(conventions, ref.part) : null;
   const dateMatch = ref.date ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(ref.date.trim()) : null;
 
@@ -132,14 +136,14 @@ export function resolveTimeRef(
   if (named) {
     clock = daytime(named, ref.part);
   } else if (row) {
-    clock = parseClock(row.time) ?? EVENT_DAY_TIME;
+    clock = parseNamedClock(row.time) ?? EVENT_DAY_TIME;
     confidence = Math.min(confidence, row.confidence);
   } else if (owner === "event") {
     clock = EVENT_DAY_TIME;
     confidence = Math.min(confidence, EVENT_DAY_CONFIDENCE);
   } else {
     const fallback = conventionFor(conventions, weekday !== null && dayShift === null && !dateMatch ? "weekday_default" : "day_default");
-    clock = parseClock(fallback.time) ?? EVENT_DAY_TIME;
+    clock = parseNamedClock(fallback.time) ?? EVENT_DAY_TIME;
     confidence = Math.min(confidence, fallback.confidence);
   }
 

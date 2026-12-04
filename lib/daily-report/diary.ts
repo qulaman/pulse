@@ -31,8 +31,8 @@ export function shiftMonth(ymd: Ymd, delta: number): Ymd {
   return ymdOf(next.year, next.month, 1);
 }
 
-/** «Ноябрь»; another year than today's — «Ноябрь 2025». */
-export function monthTitle(month: Month, today: Ymd): string {
+/** «Ноябрь»; another year than today's — «Ноябрь 2025» (the year-always title is lib/datetime's `monthTitleRu`). */
+export function monthNameOf(month: Month, today: Ymd): string {
   const name = MONTHS_RU[month.month - 1] ?? "";
   const title = name.charAt(0).toUpperCase() + name.slice(1);
   return parseYmd(today)?.year === month.year ? title : `${title} ${month.year}`;
@@ -54,7 +54,7 @@ export function monthIn(month: Month): string {
  */
 export type DiaryDayState = TabelState;
 
-export type DiaryCell = {
+export type DiaryCell<R extends DailyReport = PersonDailyReport> = {
   day: Ymd;
   state: DiaryDayState;
   today: boolean;
@@ -62,20 +62,21 @@ export type DiaryCell = {
   away: AwayKind;
   /** The report was due that day (the табель's `isDueDay`). */
   due: boolean;
-  report: PersonDailyReport | null;
+  report: R | null;
 };
 
 /**
  * The month as weeks of Monday to Sunday — only the weeks the month touches; a day of a
- * neighbouring month is null. Every day carries its state and its report, if one came.
+ * neighbouring month is null. Every day carries its state and its report, if one came. The
+ * diary reads the director's rows, one's own month on the phone (`myTabelMonth`) the person's.
  */
-export function diaryCalendar(
+export function diaryCalendar<R extends DailyReport = PersonDailyReport>(
   month: Month,
-  reports: readonly PersonDailyReport[],
+  reports: readonly R[],
   today: Ymd,
   rules: ReportRules,
   person: ReportPerson,
-): (DiaryCell | null)[][] {
+): (DiaryCell<R> | null)[][] {
   const byDay = new Map(reports.map((report) => [report.report_date, report]));
   return monthMatrix(month)
     .filter((week) => week.some(Boolean))
@@ -89,24 +90,6 @@ export function diaryCalendar(
         return { day, state, today: day === today, away, due: isDueDay(day, today, rules, person, report !== null), report };
       }),
     );
-}
-
-/** The one mark inside a calendar square: ✓ handed in, ✕ missed, «у» excused, «о» / «б» away. */
-export function cellMark(cell: Pick<DiaryCell, "state" | "away">): string {
-  switch (cell.state) {
-    case "submitted":
-      return "✓";
-    case "missed":
-      return "✕";
-    case "excused":
-      return "у";
-    case "pending":
-      return "ждём";
-    case "away":
-      return cell.away === "vacation" ? "о" : cell.away === "sick" ? "б" : "";
-    default:
-      return "";
-  }
 }
 
 /** A day said short: «вт, 17 ноября». */

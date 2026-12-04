@@ -10,6 +10,7 @@ import { atLine } from "@/lib/errands/scene";
 import { useReplayRounds } from "@/lib/offline/rounds";
 import type { SecretaryAction } from "@/lib/settings";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import { clip } from "@/lib/text/normalize";
 
 /**
  * «Кофе» goes at once (D-101): holding the button for two seconds keeps a request from going by
@@ -95,10 +96,6 @@ export function sentLine(label: string, note: string | null, absence: string | n
   const words = note?.trim() ?? "";
   const head = !words ? label : words.toLowerCase().startsWith(label.toLowerCase()) ? clip(words, 48) : `${label} · ${clip(words, 32)}`;
   return `${head}${dueAt ? ` · ${atLine(dueAt)}` : ""} · отправлено${absence ? ` · ${absence}` : ""}`;
-}
-
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
 /** Only well-formed entries come back from the phone's storage. */

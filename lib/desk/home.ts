@@ -6,6 +6,7 @@
 import { humanAqtobe } from "@/lib/ai/time";
 import { atLine, untilLine } from "@/lib/errands/scene";
 import { hasMessage, isOnBoard, messageOf, type BoardTask } from "@/lib/pulse/board";
+import { clip } from "@/lib/text/normalize";
 
 /* -------------------------------------------------------------------------- */
 /* Time in the margin                                                          */
@@ -167,10 +168,6 @@ export function myErrandsOf<T extends ErrandLike>(rows: readonly T[], meId: stri
 
 /** How long «Отменить» holds a request on the desk before it goes (D-158: a request is taken back within 5 s). */
 export const GRACE_MS = 5_000;
-
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
-}
 
 /**
  * The toast of a request held for its five seconds: «Кофе · без сахара · отправлю через 5 с».

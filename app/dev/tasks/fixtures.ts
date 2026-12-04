@@ -1,3 +1,4 @@
+import { ymdAt } from "@/lib/datetime/calendar";
 import type { BoardTask } from "@/lib/pulse/board";
 import type { Rule } from "@/lib/recurrence/queries";
 import type { TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
@@ -250,7 +251,7 @@ export function messagesFor(task: TaskWithPeople, board: BoardTask | undefined):
   return rows.sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map((row, index) => ({ ...row, seq: index + 1 }));
 }
 
-const ymdIn = (days: number) => new Date(Date.now() + days * 86_400_000 + 5 * HOUR).toISOString().slice(0, 10);
+const ymdIn = (days: number) => ymdAt(new Date(Date.now() + days * 86_400_000));
 
 /** D-148: the company's repeating orders and a meeting series, as «Повторы» shows them. */
 export function rules(): Rule[] {

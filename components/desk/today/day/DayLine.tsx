@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 
-import { aqtobeDay } from "@/lib/ai/time";
+import { useBorderWidth } from "@/components/desk/ui/useBorderWidth";
+import { aqtobeDay, aqtobeMinutes } from "@/lib/ai/time";
 import { hhmm, spanOf } from "@/lib/calendar/agenda";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import {
@@ -17,7 +18,6 @@ import {
   dayPassedWords,
   inWorkingDay,
   lineMeetings,
-  minuteOf,
   pulseColumns,
   shareOf,
   SLOT_MINUTES,
@@ -73,22 +73,6 @@ const pct = (value: number) => `${(value * 100).toFixed(3)}%`;
 /** A place on the line as its step in the first showing's wave. */
 const stepOf = (share: number) => Math.min(STEPS - 1, Math.floor(share * STEPS));
 
-/** The width of the line's field, kept up to date: deadlines are spread apart in pixels. */
-function useWidth(ref: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const measure = () => setWidth(Math.round(node.getBoundingClientRect().width));
-    measure();
-    if (typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
 export function DayLine({
   feed,
   events,
@@ -115,10 +99,11 @@ export function DayLine({
   onAsk?: (text: string) => void;
 }) {
   const field = useRef<HTMLDivElement>(null);
-  const width = useWidth(field);
+  // the field's width in whole pixels: deadlines are spread apart in pixels
+  const width = useBorderWidth(field, { round: true });
   // the line stood while the day was loading: its marks rise as they land, not as the page shows
   const [startedLoading] = useState(loading);
-  const minute = minuteOf(now);
+  const minute = aqtobeMinutes(now);
   const at = shareOf(minute);
   const working = inWorkingDay(now);
   const range = onAsk ? askRange(now) : null;
@@ -261,7 +246,7 @@ function Marks({
   // the field's width is known after the first layout; until then the diamonds stand at their hours
   const room = width > 0 ? width : 1000;
   const placed = spreadMarks(
-    deadlines.map((item) => shareOf(minuteOf(new Date(item.deadline))) * room),
+    deadlines.map((item) => shareOf(aqtobeMinutes(new Date(item.deadline))) * room),
     room,
     DUE_GAP,
   );

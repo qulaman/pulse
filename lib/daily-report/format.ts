@@ -3,12 +3,14 @@
  * past day, the director's marks (D-198). Pure — the screens draw from these, the tests
  * pin them. Every clock here is the Aqtobe wall clock (lib/datetime/calendar.ts).
  */
-import { addDays, aqtobeIsoToYmdHm, humanYmd, parseYmd, weekdayOf, type Hm, type Ymd } from "@/lib/datetime/calendar";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { addDays, aqtobeIsoToYmdHm, humanYmd, MONTHS_ABBR_RU, parseYmd, ymdLineRu, type Hm, type Ymd } from "@/lib/datetime/calendar";
+import { counted, TASKS_FORMS } from "@/lib/text/plural";
 
+import { reminderWho } from "./hand";
 import type {
   DailyReport,
   DailyReportError,
+  DailyReportReminder,
   DailyReportTask,
   MyDailyReportDay,
   TeamDay,
@@ -38,12 +40,9 @@ export function timeOf(iso: string | null | undefined): string {
 }
 
 /** «Вторник, 28 октября» — the eyebrow of a day. */
-const LONG_DAY = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-
 export function dayTitle(ymd: Ymd): string {
-  const parts = parseYmd(ymd);
-  if (!parts) return "";
-  const text = LONG_DAY.format(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)));
+  const text = ymdLineRu(ymd);
+  if (!text) return "";
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -56,21 +55,14 @@ export function dayName(ymd: Ymd, now: Date = new Date()): string {
 /** @deprecated use `addDays` from lib/datetime/calendar.ts */
 export const addDaysYmd = addDays;
 
-/** ISO weekday of a day: 1 — Monday … 7 — Sunday. */
-export function isoWeekday(ymd: Ymd): number {
-  return parseYmd(ymd) ? weekdayOf(ymd) + 1 : 0;
-}
-
-const SHORT_MONTHS = ["янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.", "дек."] as const;
-
 /** «22 окт. – 28 окт.»; one month written once: «1–28 окт.». */
 export function rangeText(from: Ymd, to: Ymd): string {
   const a = parseYmd(from);
   const b = parseYmd(to);
   if (!a || !b) return "";
-  if (from === to) return `${a.day} ${SHORT_MONTHS[a.month - 1]}`;
-  if (a.year === b.year && a.month === b.month) return `${a.day}–${b.day} ${SHORT_MONTHS[b.month - 1]}`;
-  return `${a.day} ${SHORT_MONTHS[a.month - 1]} – ${b.day} ${SHORT_MONTHS[b.month - 1]}`;
+  if (from === to) return `${a.day} ${MONTHS_ABBR_RU[a.month - 1]}`;
+  if (a.year === b.year && a.month === b.month) return `${a.day}–${b.day} ${MONTHS_ABBR_RU[b.month - 1]}`;
+  return `${a.day} ${MONTHS_ABBR_RU[a.month - 1]} – ${b.day} ${MONTHS_ABBR_RU[b.month - 1]}`;
 }
 
 export type PeriodKind = "week" | "month" | "custom";
@@ -85,7 +77,7 @@ export function periodOf(kind: Exclude<PeriodKind, "custom">, today: Ymd): { fro
 
 /** «задача / задачи / задач» with the number. */
 export function tasksCount(n: number): string {
-  return `${n} ${pluralRu(n, ["задача", "задачи", "задач"])}`;
+  return counted(n, TASKS_FORMS);
 }
 
 /** What a task of the day says beside its title: «принята · в срок». */
@@ -136,7 +128,7 @@ function markAt(iso: string | null | undefined, reportDate: Ymd): string {
   if (!at) return "";
   if (at.ymd === reportDate) return shortHm(at.hm);
   const day = parseYmd(at.ymd);
-  return day ? `${day.day} ${SHORT_MONTHS[day.month - 1]}` : "";
+  return day ? `${day.day} ${MONTHS_ABBR_RU[day.month - 1]}` : "";
 }
 
 /**
@@ -167,11 +159,6 @@ export function reviewMark(report: Pick<DailyReport, "status" | "seen_at" | "che
   if (report.status !== "submitted") return null;
   if (report.checked_at) return "checked";
   return report.seen_at ? "seen" : null;
-}
-
-/** Capitalises the first letter: «Сдан 17:52». */
-export function capitalized(text: string): string {
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
 /**
@@ -353,6 +340,18 @@ export function personDayLine(row: TeamDay["rows"][number]): string {
  */
 export function markGone<R extends { user_id: string; gone?: boolean }>(rows: readonly R[], goneIds: ReadonlySet<string>): (R & { gone: boolean })[] {
   return rows.map((row) => ({ ...row, gone: row.gone ?? goneIds.has(row.user_id) })).sort((a, b) => Number(a.gone) - Number(b.gone));
+}
+
+/**
+ * The receipt of a report reminder, on the phone and the desk alike: «напомнил 17:32 · увидел» /
+ * «· не открывал» / «авто 18:00 · в очереди» — principle 8, never «не получил»; another's reminder by
+ * who sent it, «Марат напомнил 17:32» (`reminderWho`). `opensAt` — the delivery window's start
+ * («08:00») while it has not opened yet: a queued reminder says «уйдёт в 8:00». Not known — «в очереди».
+ */
+export function reminderReceipt(reminder: DailyReportReminder, reader: Parameters<typeof reminderWho>[1], opensAt: Hm | null = null): string {
+  const who = `${reminderWho(reminder, reader)} ${timeOf(reminder.at)}`;
+  const state = reminder.seen_at ? "увидел" : reminder.sent_at ? "не открывал" : opensAt ? `уйдёт в ${shortHm(opensAt)}` : "в очереди";
+  return `${who} · ${state}`;
 }
 
 /** «В отчёте: 9:05–18:10» — the times as the person wrote them, inside one report only (D-194). */

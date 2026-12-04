@@ -1,3 +1,4 @@
+import { aqtobeMinutes } from "@/lib/ai/time";
 import { useDeliveryWindow } from "@/lib/points/queries";
 import { useHydrated } from "@/lib/useHydrated";
 
@@ -7,15 +8,8 @@ import { useHydrated } from "@/lib/useHydrated";
  * Aqtobe is a fixed +05:00 all year, so the offset is arithmetic, not a timezone lookup.
  */
 
-const OFFSET_MS = 5 * 60 * 60 * 1000;
-
 export const WINDOW_OPEN_HOUR = 8;
 export const WINDOW_CLOSE_HOUR = 21;
-
-/** Wall-clock hour in Aqtobe for an instant. */
-export function aqtobeHour(now: Date = new Date()): number {
-  return new Date(now.getTime() + OFFSET_MS).getUTCHours();
-}
 
 /** The company's window as stored in `company.settings.delivery_window` («HH:MM» strings). */
 export type DeliveryWindow = { from?: string | null; to?: string | null };
@@ -30,8 +24,7 @@ function minutesOf(value: string | null | undefined, fallbackHour: number): numb
 }
 
 export function isWithinDeliveryWindow(now: Date = new Date(), window?: DeliveryWindow): boolean {
-  const wall = new Date(now.getTime() + OFFSET_MS);
-  const minute = wall.getUTCHours() * 60 + wall.getUTCMinutes();
+  const minute = aqtobeMinutes(now);
   const open = minutesOf(window?.from, WINDOW_OPEN_HOUR);
   const close = minutesOf(window?.to, WINDOW_CLOSE_HOUR);
   return minute >= open && minute < close;

@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/ui/Toast";
 import { errandKeys, secretaryKeys, type ErrandStatus, type SecretaryPerson } from "@/lib/errands/queries";
 import { kickPush } from "@/lib/push/client";
+import { withRequestKey } from "@/lib/request-key";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 export type ErrandTransition = {
@@ -21,19 +22,22 @@ export type ErrandTransition = {
 export function useErrandActions() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, to, reason }: ErrandTransition) => {
-      const supabase = createBrowserSupabase();
-      const { data, error } = await supabase.rpc("transition_errand", {
-        p_id: id,
-        p_to: to,
-        p_reason: reason ?? undefined,
-        client_request_id: crypto.randomUUID(),
-      });
-      if (error) throw new Error(error.message);
-      // «Принято» / «Не выйдет» reach the director now, not on the minute sweep (D-114)
-      kickPush();
-      return data;
-    },
+    // the key is the move's, not the attempt's: a retry after a lost answer gets the first
+    // call's result, not «заявка уже изменилась» about its own move
+    mutationFn: ({ id, to, reason }: ErrandTransition) =>
+      withRequestKey(`errand:${id}:${to}:${reason ?? ""}`, async (client_request_id) => {
+        const supabase = createBrowserSupabase();
+        const { data, error } = await supabase.rpc("transition_errand", {
+          p_id: id,
+          p_to: to,
+          p_reason: reason ?? undefined,
+          client_request_id,
+        });
+        if (error) throw new Error(error.message);
+        // «Принято» / «Не выйдет» reach the director now, not on the minute sweep (D-114)
+        kickPush();
+        return data;
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: errandKeys.root });
     },
@@ -62,12 +66,13 @@ export function useErrandActions() {
 export function useThankErrand() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const supabase = createBrowserSupabase();
-      const { data, error } = await supabase.rpc("thank_errand", { p_id: id, client_request_id: crypto.randomUUID() });
-      if (error) throw new Error(error.message);
-      return data;
-    },
+    mutationFn: (id: string) =>
+      withRequestKey(`thank:${id}`, async (client_request_id) => {
+        const supabase = createBrowserSupabase();
+        const { data, error } = await supabase.rpc("thank_errand", { p_id: id, client_request_id });
+        if (error) throw new Error(error.message);
+        return data;
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: errandKeys.root });
     },
@@ -93,9 +98,13 @@ type LinkCall =
   | { fn: "errand_result"; id: string; text: string }
   | { fn: "errand_nudge"; id: string };
 
-async function callLink(call: LinkCall) {
+/** What a short call is, as a key: the same words about the same request are the same call. */
+const linkSignature = (call: LinkCall) => `${call.fn}:${call.id}:${"text" in call ? call.text : "min" in call ? call.min : ""}`;
+
+const callLink = (call: LinkCall) => withRequestKey(linkSignature(call), (client_request_id) => sendLink(call, client_request_id));
+
+async function sendLink(call: LinkCall, client_request_id: string) {
   const supabase = createBrowserSupabase();
-  const client_request_id = crypto.randomUUID();
   const { data, error } =
     call.fn === "errand_eta"
       ? await supabase.rpc("errand_eta", { p_id: call.id, p_min: call.min, client_request_id })

@@ -54,6 +54,20 @@ describe("describeCalendar", () => {
     expect(phrase.source).toBe("calendar");
   });
 
+  it("declines the minutes left by the Russian rule: 21 минуту, 22 минуты, 25 минут", () => {
+    const before = event({ people: [{ user_id: ME, status: "going" }, { user_id: "u-1", status: "going" }] });
+    const after = { ...before, reminded_at: "2026-09-18T14:30:00+05:00" } as CalendarEvent;
+    const say = (at: string) => describeCalendar([before], [after], new Date(at), ME)[0].text;
+    expect(say("2026-09-18T14:59:00+05:00")).toBe("Через 1 минуту — «Планёрка», 2 человека");
+    expect(say("2026-09-18T14:58:00+05:00")).toBe("Через 2 минуты — «Планёрка», 2 человека");
+    expect(say("2026-09-18T14:55:00+05:00")).toBe("Через 5 минут — «Планёрка», 2 человека");
+    expect(say("2026-09-18T14:49:00+05:00")).toBe("Через 11 минут — «Планёрка», 2 человека");
+    expect(say("2026-09-18T14:39:00+05:00")).toBe("Через 21 минуту — «Планёрка», 2 человека");
+    expect(say("2026-09-18T14:38:00+05:00")).toBe("Через 22 минуты — «Планёрка», 2 человека");
+    expect(say("2026-09-18T14:35:00+05:00")).toBe("Через 25 минут — «Планёрка», 2 человека");
+    expect(say("2026-09-18T13:09:00+05:00")).toBe("Через 111 минут — «Планёрка», 2 человека");
+  });
+
   it("says the meeting has started when the reminder is late", () => {
     const before = event();
     const after = { ...before, reminded_at: "2026-09-18T15:01:00+05:00" } as CalendarEvent;

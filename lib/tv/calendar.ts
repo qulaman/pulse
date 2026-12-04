@@ -1,5 +1,8 @@
+import { AQTOBE_OFFSET_MS, aqtobeDay } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
+import { capitalize } from "@/lib/text/normalize";
+
 import { lineWidth, textLines } from "./boardText";
-import { tvTime } from "./clock";
 import type { TvCalendar, TvCalendarEvent } from "./queries";
 
 /**
@@ -10,7 +13,6 @@ import type { TvCalendar, TvCalendarEvent } from "./queries";
  * БД (D-33) — здесь пустое название становится «Мероприятие».
  */
 
-const AQTOBE_OFFSET_MS = 5 * 3_600_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 /** Мероприятие без конца считается часовым: иначе «идёт» не погасло бы никогда. */
@@ -41,23 +43,14 @@ export type CalendarRow = {
 const dayMonthFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", day: "numeric", month: "long" });
 const monthFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", month: "long" });
 
-/** Номер суток по Актобе — фиксированный +05:00 без летнего времени. */
-function dayIndex(date: Date): number {
-  return Math.floor((date.getTime() + AQTOBE_OFFSET_MS) / DAY_MS);
-}
-
 /** Полдень суток с этим номером — безопасная точка для форматирования даты. */
 function noonOf(index: number): Date {
   return new Date(index * DAY_MS - AQTOBE_OFFSET_MS + 12 * HOUR_MS);
 }
 
-/** 0 — воскресенье … 6 — суббота, по календарю Актобе. */
-function weekdayOf(index: number): number {
-  return new Date(index * DAY_MS).getUTCDay();
-}
-
-function capital(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+/** How far the Aqtobe day with this number is from its week's Monday: 0 — Monday … 6 — Sunday. */
+function daysSinceMonday(index: number): number {
+  return (new Date(index * DAY_MS).getUTCDay() + 6) % 7;
 }
 
 function startOf(event: TvCalendarEvent): number {
@@ -156,7 +149,7 @@ function statesOf(events: readonly TvCalendarEvent[], now: Date): Map<string, Ca
 function rowOf(event: TvCalendarEvent, state: CalendarState): CalendarRow {
   return {
     id: event.id,
-    time: tvTime(new Date(event.starts_at)),
+    time: hmAt(new Date(event.starts_at)),
     title: titleOf(event),
     place: event.location?.trim() || null,
     people: peopleOf(event),
@@ -226,8 +219,8 @@ export type WeekGrid = {
 
 /** Monday of the week `now` is in — the day's number. */
 export function weekStart(now: Date): number {
-  const today = dayIndex(now);
-  return today - ((weekdayOf(today) + 6) % 7);
+  const today = aqtobeDay(now);
+  return today - daysSinceMonday(today);
 }
 
 /** The same Monday as `YYYY-MM-DD` — for `tv_calendar(p_from)`. */
@@ -270,10 +263,10 @@ function weekHeight(rows: readonly WeekRow[], more: number): number {
 export function weekGrid(calendar: TvCalendar | null | undefined, now: Date): WeekGrid {
   const events = sorted(calendar);
   const states = statesOf(events, now);
-  const today = dayIndex(now);
+  const today = aqtobeDay(now);
   const monday = weekStart(now);
   const inWeek = (start: number) => events.filter((e) => {
-    const index = dayIndex(new Date(e.starts_at));
+    const index = aqtobeDay(new Date(e.starts_at));
     return index >= start && index < start + 7;
   });
   const left = inWeek(monday).some((e) => states.get(e.id) !== "past");
@@ -282,7 +275,7 @@ export function weekGrid(calendar: TvCalendar | null | undefined, now: Date): We
 
   const columns = Array.from({ length: 7 }, (_, d) => {
     const index = start + d;
-    const day = events.filter((e) => dayIndex(new Date(e.starts_at)) === index);
+    const day = events.filter((e) => aqtobeDay(new Date(e.starts_at)) === index);
     const order = index === today ? [...day.filter((e) => states.get(e.id) !== "past"), ...day.filter((e) => states.get(e.id) === "past")] : day;
     const weight = index === today ? (order.length > 0 ? 1.5 : 1) : order.length > 0 ? (index < today ? 0.85 : 1) : 0.5;
     return { d, index, order, weight };
@@ -294,7 +287,7 @@ export function weekGrid(calendar: TvCalendar | null | undefined, now: Date): We
     const rowOfEvent = (event: TvCalendarEvent): WeekRow => {
       const state = states.get(event.id) ?? "later";
       const row = rowOf(event, state);
-      return { ...row, until: state === "now" ? tvTime(new Date(endOf(event))) : null, ...weekTitle(row.title, width, state === "now" || row.birthday) };
+      return { ...row, until: state === "now" ? hmAt(new Date(endOf(event))) : null, ...weekTitle(row.title, width, state === "now" || row.birthday) };
     };
     // as many as fit whole under the date: the last one gives way into «ещё N» until they do
     let rows: WeekRow[] = [];
@@ -381,9 +374,9 @@ function indexOfDate(year: number, month: number, day: number): number {
 
 /** Понедельник недели, в которую попало первое число текущего месяца, — номер суток. */
 export function monthGridStart(now: Date): number {
-  const { year, month } = partsOf(dayIndex(now));
+  const { year, month } = partsOf(aqtobeDay(now));
   const first = indexOfDate(year, month, 1);
-  return first - ((weekdayOf(first) + 6) % 7);
+  return first - daysSinceMonday(first);
 }
 
 /** Тот же понедельник строкой `YYYY-MM-DD` — для `tv_calendar(p_from)`. */
@@ -500,7 +493,7 @@ const shortMonthFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe"
 export function monthGrid(calendar: TvCalendar | null | undefined, now: Date): MonthGrid {
   const events = sorted(calendar);
   const states = statesOf(events, now);
-  const today = dayIndex(now);
+  const today = aqtobeDay(now);
   const { year, month } = partsOf(today);
   const start = monthGridStart(now);
   const lastIndex = indexOfDate(year, month + 1, 0);
@@ -513,7 +506,7 @@ export function monthGrid(calendar: TvCalendar | null | undefined, now: Date): M
       const index = start + w * 7 + d;
       const parts = partsOf(index);
       const inMonth = parts.month === month;
-      const day = events.filter((e) => dayIndex(new Date(e.starts_at)) === index);
+      const day = events.filter((e) => aqtobeDay(new Date(e.starts_at)) === index);
       // today's cell leads with what is still ahead: the morning's meeting gives way, into «+N»
       const all = index === today ? [...day.filter((e) => states.get(e.id) !== "past"), ...day.filter((e) => states.get(e.id) === "past")] : day;
       const rows = all.slice(0, PER_CELL).map((event) => rowOf(event, states.get(event.id) ?? "later"));
@@ -534,12 +527,12 @@ export function monthGrid(calendar: TvCalendar | null | undefined, now: Date): M
 
   const last = start + weeksCount * 7;
   const onGrid = events.filter((e) => {
-    const index = dayIndex(new Date(e.starts_at));
+    const index = aqtobeDay(new Date(e.starts_at));
     return index >= start && index < last;
   });
   const ahead = onGrid.some((e) => states.get(e.id) !== "past");
   const note = ahead ? null : onGrid.length > 0 ? "дальше встреч нет" : "встреч нет";
-  return { month: capital(monthFmt.format(noonOf(today))), year, weekdays: [...WEEKDAYS], weeks, note };
+  return { month: capitalize(monthFmt.format(noonOf(today))), year, weekdays: [...WEEKDAYS], weeks, note };
 }
 
 /** The month on the wall has nothing ahead — in the round its turn gives way to «Сегодня», as an empty week does. */

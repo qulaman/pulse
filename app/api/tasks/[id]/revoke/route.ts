@@ -1,7 +1,9 @@
+import { after } from "next/server";
 import { z } from "zod";
 
 import { TASK_ID, userSupabase, withAuth } from "@/lib/api/handler";
 import { apiOk, NO_ACCESS, NO_TASK, rpcFailure, rpcResult, STATUS_MOVED } from "@/lib/api/respond";
+import { kickDeliveries } from "@/lib/push/send";
 
 const BodySchema = z.strictObject({
   client_request_id: z.uuid(),
@@ -26,6 +28,9 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
       return rpcFailure(error, { task_not_found: NO_TASK, forbidden: NO_ACCESS, invalid_transition: STATUS_MOVED }, "revoke_task");
     }
 
+    // «Отозвано» is queued by the trigger: it goes now, not on the next sweep — the person must
+    // not go on with work that is called off (principle 8)
+    after(() => kickDeliveries());
     return apiOk(rpcResult(data));
   },
   BodySchema,

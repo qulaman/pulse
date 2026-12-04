@@ -4,7 +4,7 @@ import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 
-import { TileFace } from "@/components/desk/team/TeamGrid";
+import { Face } from "@/components/desk/ui/Face";
 import { Dialog } from "@/components/desk/ui/Dialog";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
 import { SearchField } from "@/components/desk/ui/Toolbar";
@@ -16,7 +16,9 @@ import { shortName, useNamesKey } from "@/lib/people/names";
 import type { Department } from "@/lib/people/org";
 import type { Person } from "@/lib/people/queries";
 import { ROLE_LABEL } from "@/lib/people/queries";
+import { foldRu } from "@/lib/people/search";
 import { teamOf } from "@/lib/people/team";
+import { ON_WALL } from "@/lib/tasks/lifecycle";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { SHORT_STATUS } from "@/lib/tasks/status-text";
 import { countLine, type BoardCount } from "@/lib/tv/presenter";
@@ -27,10 +29,6 @@ import { pickGroups } from "@/lib/desk/screen-people";
 
 /** Rows a pick list shows before the search narrows it. */
 const PICK_ROWS = 8;
-/** What can go up on the wall: a live order or an accepted one — never a declined or revoked (D-45, `tv_control`). */
-const ON_WALL = new Set(["sent", "accepted", "in_progress", "rework", "pending_review", "done"]);
-
-const lower = (text: string) => text.toLowerCase().replace(/ё/g, "е");
 
 /**
  * A block of the panel: the section's label over a rule of print, its controls under the rule — in
@@ -146,7 +144,7 @@ function PersonPickLine({ person }: { person: Person }) {
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span className="screen-pick-face">
-        <TileFace person={person} size={26} />
+        <Face person={person} size={26} />
       </span>
       <span className="block min-w-0 truncate text-[14px] leading-5" title={person.full_name}>
         {shortName(person.full_name)}
@@ -215,9 +213,9 @@ export function PeoplePick({
 /** «Дело на стене» (D-123): one of the director's live orders, whole, for ten minutes. */
 export function TaskPick({ tasks, activeId, minutes, onPick }: { tasks: TaskWithPeople[]; activeId: string | null; minutes: number; onPick: (task: TaskWithPeople) => void }) {
   const [query, setQuery] = useState("");
-  const needle = lower(query.trim());
+  const needle = foldRu(query.trim());
   const live = tasks.filter((task) => ON_WALL.has(task.status));
-  const shown = live.filter((task) => !needle || lower(`${task.title} ${task.assignee?.full_name ?? ""}`).includes(needle)).slice(0, PICK_ROWS);
+  const shown = live.filter((task) => !needle || foldRu(`${task.title} ${task.assignee?.full_name ?? ""}`).includes(needle)).slice(0, PICK_ROWS);
   return (
     <>
       <SearchField value={query} onChange={setQuery} placeholder="Найти задачу" width={360} />

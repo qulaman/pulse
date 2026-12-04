@@ -117,9 +117,10 @@ const isGeneric = (word: string) => (word.length >= 2 && "отдел".startsWith
  * The departments a typed «Кому» fits (two letters at least): by the words of the name — «прод»,
  * «бухгалтерии» — and «отдел» alone lists them all, past `limit`. Whom the task goes to is the route of a spoken
  * «отделу продаж» (D-225, D-236): the head, or who stands in while the head is away; a department
- * with nobody to take it is shown with the reason and cannot be picked.
+ * with nobody to take it is shown with the reason and cannot be picked. `selfId` — who is giving
+ * the task (he is not among `people`): a department that comes to him says so, not «нет руководителя».
  */
-export function departmentOptions(typed: string, departments: readonly DepartmentRef[], people: readonly RosterRow[], limit = 4): DepartmentOption[] {
+export function departmentOptions(typed: string, departments: readonly DepartmentRef[], people: readonly RosterRow[], limit = 4, selfId: string | null = null): DepartmentOption[] {
   const words = searchWords(typed);
   if (words.join("").length < 2 || departments.length === 0) return [];
   const naming = words.filter((word) => !isGeneric(word));
@@ -139,7 +140,12 @@ export function departmentOptions(typed: string, departments: readonly Departmen
       if (head) {
         return { id: department.id, name: department.name, head: { id: head.id, full_name: head.full_name }, standsFor: address.away ? `за ${shortName(address.away.full_name)}: ${AWAY_WORD[address.away.availability]}` : null, why: null };
       }
-      const why = address.away ? `руководитель ${shortName(address.away.full_name) || "отдела"} ${AWAY_WORD[address.away.availability]}` : "нет руководителя";
+      const why =
+        selfId !== null && department.head_id === selfId
+          ? "руководитель — вы"
+          : address.away
+            ? `руководитель ${shortName(address.away.full_name) || "отдела"} ${AWAY_WORD[address.away.availability]}`
+            : "нет руководителя";
       return { id: department.id, name: department.name, head: null, standsFor: null, why };
     });
 }

@@ -16,7 +16,8 @@ import { BOARD_NOTES, BOARD_SELECT } from "./board-queries";
 import { batchesOf, fromDirectorLane, linksWanted, type ChainLink, type HeadTree, type Reach } from "./department";
 import { headAskCount, readHeadAsks, type HeadAsk } from "./head-decisions";
 import { setCompanyDepartments, useDepartmentsKey } from "./issued";
-import { CLOSED_PAGE, CLOSED_STATUSES, TASK_SELECT, taskKeys, useTaskDeletes, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
+import { CLOSED_STATUSES } from "./lifecycle";
+import { CLOSED_PAGE, TASK_SELECT, taskKeys, useTaskDeletes, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
 
 type BoardNote = Parameters<typeof toBoardTask>[1][number];
 type BoardMessage = NonNullable<Parameters<typeof toBoardTask>[2]>;

@@ -103,6 +103,24 @@ describe("createRecorder — released before the microphone opened (2026-11-26)"
     expect(mic.track.stop).not.toHaveBeenCalled();
   });
 
+  it("a recording the system stopped by itself (a call) is handed over on stop(), not lost", async () => {
+    const recorder = createRecorder();
+    const started = recorder.start();
+    mic.grant();
+    await started;
+
+    const media = MediaRecorderMock.mock.instances[0] as { state: string; ondataavailable: (event: { data: Blob }) => void; onstop: () => void };
+    // the browser flushes what it has and stops: nobody called stop()
+    media.ondataavailable({ data: new Blob(["speech"]) });
+    media.state = "inactive";
+    media.onstop();
+
+    const audio = await recorder.stop();
+    expect(audio.blob.size).toBe(6);
+    expect(audio.peak).toBeUndefined();
+    expect(mic.track.stop).toHaveBeenCalledTimes(1);
+  });
+
   it("a MediaRecorder that cannot start closes the stream it was given", async () => {
     MediaRecorderMock.mockImplementation(function () {
       throw new Error("NotSupportedError");

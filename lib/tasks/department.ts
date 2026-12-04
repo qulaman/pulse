@@ -1,3 +1,4 @@
+import { isWorking } from "./lifecycle";
 import type { Me, TaskRow } from "./query-core";
 
 /**
@@ -165,8 +166,6 @@ export function isNearestHead(task: Pick<TaskRow, "department_id" | "assignee_id
 /** A task with what its thread asks (the board row's `question`, `time_request`). */
 export type AskingTask = LaneTask & Pick<TaskRow, "status"> & { question?: string | null; time_request?: unknown };
 
-const IN_WORK: ReadonlySet<TaskRow["status"]> = new Set(["sent", "accepted", "in_progress", "rework"]);
-
 /**
  * The task waits for this head's move — the one rule of every number that says «ждут меня» on a
  * head's screens (the «Дела» switch and tab, the app icon, Лента; D-224): handed in, refused, or in
@@ -178,7 +177,7 @@ export function waitsForHead(task: AskingTask, me: Who, reach: Reach, tree?: Hea
   if (me.role !== "manager" || task.assignee_id === me.userId || !runsTask(task, me, reach)) return false;
   if (tree && !isNearestHead(task, me, tree)) return false;
   if (task.status === "pending_review" || task.status === "declined") return true;
-  return IN_WORK.has(task.status) && (Boolean(task.question) || Boolean(task.time_request));
+  return isWorking(task.status) && (Boolean(task.question) || Boolean(task.time_request));
 }
 
 type Delegate = Pick<TaskRow, "id" | "delegated_from" | "status" | "assignee_id" | "created_at">;
@@ -199,8 +198,6 @@ export function delegatesByParent<T extends Delegate>(tasks: readonly T[]): Map<
   return live;
 }
 
-const HELD_IN_WORK: ReadonlySet<TaskRow["status"]> = new Set(["accepted", "in_progress", "rework"]);
-
 /**
  * The stage of a task by the one who does it (D-194, D-223): a task its head took and passed down is
  * «не принята» until the person it went to takes it, and in work once he has — whatever the head's own
@@ -209,7 +206,7 @@ const HELD_IN_WORK: ReadonlySet<TaskRow["status"]> = new Set(["accepted", "in_pr
  * and a head's screens reads a task through it.
  */
 export function doerStatus(task: Pick<TaskRow, "status">, delegate: Pick<TaskRow, "status"> | null | undefined): TaskRow["status"] {
-  if (!delegate || !(task.status === "sent" || HELD_IN_WORK.has(task.status))) return task.status;
+  if (!delegate || !isWorking(task.status)) return task.status;
   if (delegate.status === "sent" || delegate.status === "scheduled") return "sent";
   return task.status === "sent" ? "accepted" : task.status;
 }

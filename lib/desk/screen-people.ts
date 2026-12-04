@@ -1,7 +1,8 @@
 import { crewLanes } from "@/lib/desk/crew-lanes";
 import { departmentPath, type Department } from "@/lib/people/org";
+import { foldRu } from "@/lib/people/search";
 import { absenceOf, teamOf, type PresencePerson } from "@/lib/people/team";
-import { tvTime } from "@/lib/tv/clock";
+import { hmAt } from "@/lib/datetime/calendar";
 
 /**
  * «Кого показать» of the desk's remote for a team of fifty (D-194, D-239): the team only (`teamOf`),
@@ -19,14 +20,12 @@ export type PickRow<P> = { id: string; name: string; person: P; away: string | n
 /** A group of the list; `title` null — the company has no departments, one flat list. */
 export type PickGroup<P> = { key: string; title: string | null; rows: PickRow<P>[] };
 
-const lower = (text: string) => text.toLowerCase().replace(/ё/g, "е");
-
 /** Why the person is not here, in the row's words; null — here. */
 export function awayWords(person: PresencePerson, now: number): string | null {
   const absence = absenceOf(person, now);
   if (absence === "vacation") return "в отпуске";
   if (absence === "sick") return "на больничном";
-  if (absence === "out") return person.away_until ? `не на месте до ${tvTime(new Date(person.away_until))}` : "не на месте";
+  if (absence === "out") return person.away_until ? `не на месте до ${hmAt(new Date(person.away_until))}` : "не на месте";
   return null;
 }
 
@@ -37,9 +36,9 @@ const byName = <P>(a: PickRow<P>, b: PickRow<P>) => a.name.localeCompare(b.name,
 export function pickGroups<P extends PickPerson>(people: readonly P[], departments: readonly Department[] | null | undefined, query: string, now: number): PickGroup<P>[] {
   const known = departments ?? [];
   const placeName = new Map(known.map((department) => [department.id, departmentPath(department, known)]));
-  const needle = lower(query.trim());
+  const needle = foldRu(query.trim());
   const rows: PickRow<P>[] = teamOf(people)
-    .filter((person) => !needle || lower(`${person.full_name} ${person.position ?? ""} ${(person.department_id && placeName.get(person.department_id)) || ""}`).includes(needle))
+    .filter((person) => !needle || foldRu(`${person.full_name} ${person.position ?? ""} ${(person.department_id && placeName.get(person.department_id)) || ""}`).includes(needle))
     .map((person) => ({ id: person.id, name: person.full_name, person, away: awayWords(person, now) }));
   const order = (a: PickRow<P>, b: PickRow<P>) => hereFirst(a, b) || byName(a, b);
   const lanes = crewLanes(rows, people, departments, { order });

@@ -39,7 +39,8 @@ export type PostOptions = {
   fallback?: string;
 };
 
-async function readJson(res: Response): Promise<unknown> {
+/** The JSON body of an answer; null when it has none or it is not JSON. */
+export async function readJson(res: Response): Promise<unknown> {
   try {
     return await res.json();
   } catch {

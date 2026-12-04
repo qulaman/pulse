@@ -189,6 +189,12 @@ describe("departmentOptions", () => {
     expect(options[2]).toMatchObject({ head: { id: "marat" }, standsFor: "за Айгуль: в отпуске" });
   });
 
+  it("a department headed by the one who gives the task says so", () => {
+    const own = [{ id: "d9", name: "Руководство", head_id: "boss", parent_id: null }];
+    expect(departmentOptions("руков", own, people, 4, "boss")[0]).toMatchObject({ head: null, why: "руководитель — вы" });
+    expect(departmentOptions("руков", own, people)[0]).toMatchObject({ head: null, why: "нет руководителя" });
+  });
+
   it("«отдел» alone lists every department, a name stops at the limit", () => {
     const many = ["Бухгалтерия", "Закупки", "Кадры", "Логистика", "Продажи", "Продажи опт", "Склад"].map((name, index) => ({ id: `m${index}`, name, head_id: "marat", parent_id: null }));
     expect(departmentOptions("отдел", many, people)).toHaveLength(7);

@@ -20,16 +20,17 @@ import { pendingInvites } from "@/lib/calendar/invites";
 import { DESK_WORDS, useDeleteEvent, useEditEvent, useRespondEvent } from "@/lib/calendar/mutations";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import { meetingReceipts, useMeetingReceipts, type MeetingReceipt } from "@/lib/calendar/receipts";
-import { daysBetween, humanYmd, parseYmd, todayYmd, type Ymd } from "@/lib/datetime/calendar";
+import { daysBetween, humanYmd, todayYmd, ymdLineRu, type Ymd } from "@/lib/datetime/calendar";
+import { lengthWords } from "@/lib/desk/busy";
 import { isPlainKey, isTypingTarget } from "@/lib/desk/keys";
 import { wallOf } from "@/lib/desk/when";
 import { shortName } from "@/lib/people/names";
 import { useRecurrenceRules, useUpdateRule } from "@/lib/recurrence/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { capitalize } from "@/lib/text/normalize";
 
 import type { DeadlineMark } from "./deadlines";
 import { Face, Faces } from "./Faces";
-import { lengthRu } from "./slots";
 import { answersOf, meetingKey, meetingState, type MeetingState } from "./state";
 
 /** People in the open meeting before «Ещё N». */
@@ -41,9 +42,6 @@ const ANSWERS_DAYS = 7;
 const COUNTDOWN_MS = 12 * 60 * 60 * 1000;
 /** The exceptions first — who will not come, then who has not answered, then the rest. */
 const ORDER: Record<string, number> = { declined: 0, invited: 1, going: 2 };
-const WEEKDAY = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The meeting asked for by the address (`?e`): read, still being read, or gone. */
 export type OpenMeeting = { id: string; event: CalendarEvent | null; missing: boolean };
@@ -85,8 +83,7 @@ export function CalendarSide({ day, upcoming, status, onRetry, now, meId, deadli
 
 /** «Сегодня · вторник, 17 ноября», «Четверг, 19 ноября». */
 function dayHead(day: Ymd, now: Date): string {
-  const parts = parseYmd(day);
-  const full = parts ? WEEKDAY.format(new Date(Date.UTC(parts.year, parts.month - 1, parts.day))) : day;
+  const full = ymdLineRu(day) ?? day;
   const human = humanYmd(day, now);
   return ["сегодня", "завтра", "вчера"].includes(human) ? `${capitalize(human)} · ${full}` : capitalize(full);
 }
@@ -111,7 +108,7 @@ function busyMinutes(events: readonly CalendarEvent[]): number {
 function countdown(iso: string, now: Date): string | null {
   const left = new Date(iso).getTime() - now.getTime();
   if (left <= 0 || left > COUNTDOWN_MS) return null;
-  return `через ${lengthRu(Math.max(1, Math.round(left / 60_000)))}`;
+  return `через ${lengthWords(Math.max(1, Math.round(left / 60_000)))}`;
 }
 
 function DayPanel({
@@ -200,7 +197,7 @@ function DayPanel({
               </span>
               {busy > 0 ? (
                 <span className="text-[12px] leading-4 text-muted">
-                  занято {lengthRu(busy)}
+                  занято {lengthWords(busy)}
                   {lastEnd !== null && (!isToday || lastEnd > now.getTime()) ? ` · свободно с ${hhmm(new Date(lastEnd).toISOString())}` : ""}
                 </span>
               ) : null}
@@ -331,7 +328,7 @@ function Running({ event, now, onOpen }: { event: CalendarEvent; now: Date; onOp
     <section data-testid="cal-side-running">
       <button type="button" onClick={() => onOpen(event)} data-pop-origin={meetingKey(event.id)} className="cal-side-running flex w-full flex-col gap-1 text-left">
         <span className="cal-side-live text-[12px] font-semibold leading-4">
-          Идёт · до {hhmm(new Date(end).toISOString())} · ещё {lengthRu(left)}
+          Идёт · до {hhmm(new Date(end).toISOString())} · ещё {lengthWords(left)}
         </span>
         <span className="text-[16px] font-semibold leading-[22px] [overflow-wrap:anywhere]">{event.title}</span>
         <span className="flex min-w-0 items-center gap-2 text-[12px] leading-4 text-muted">
@@ -586,8 +583,8 @@ function Meeting({
 
   const left = countdown(event.starts_at, now);
   // the chip says the moment; the line under the title says the hours
-  const chip = running ? `Идёт · ещё ${lengthRu(Math.max(1, Math.round((end - now.getTime()) / 60_000)))}` : (STATE_CHIP[state] ?? (left ? capitalize(left) : null));
-  const length = event.ends_at ? ` · ${lengthRu(Math.round((end - new Date(event.starts_at).getTime()) / 60_000))}` : " · без конца";
+  const chip = running ? `Идёт · ещё ${lengthWords(Math.max(1, Math.round((end - now.getTime()) / 60_000)))}` : (STATE_CHIP[state] ?? (left ? capitalize(left) : null));
+  const length = event.ends_at ? ` · ${lengthWords(Math.round((end - new Date(event.starts_at).getTime()) / 60_000))}` : " · без конца";
 
   return (
     <article className="flex flex-col" data-testid="desk-event-card" data-event-id={event.id} data-state={state}>

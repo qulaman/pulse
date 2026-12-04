@@ -1,28 +1,22 @@
 "use client";
 
 import { humanAqtobe } from "@/lib/ai/time";
+import { clockOfSeconds } from "@/lib/datetime/duration";
 import { PhotoMessage } from "@/components/tasks/PhotoMessage";
 import type { TaskMessage } from "@/lib/tasks/queries";
 import { TIME_ANSWER_WORD } from "@/lib/tasks/lifecycle";
-import { messageFlags, messageState } from "@/lib/tasks/thread";
+import { durationOf, messageFlags, messageState } from "@/lib/tasks/thread";
 import { TEXT } from "@/lib/tasks/status-text";
 import { VoiceMessage } from "./VoiceMessage";
-
-/** How long the recording is, as the sender's phone measured it (D-66); older rows have none. */
-function durationOf(message: TaskMessage): number | null {
-  const value = (message.meta as { duration_ms?: unknown } | null)?.duration_ms;
-  return typeof value === "number" && value > 0 ? value : null;
-}
 
 /** A voice message or a photo kept on the phone for want of network (D-130): no file on the server yet. */
 function keptOnPhone(message: TaskMessage): boolean {
   return (message.meta as { kept?: unknown } | null)?.kept === true && !message.file_path;
 }
 
-/** «0:07» */
+/** «0:07», «1:15» */
 function seconds(ms: number | null): string {
-  const total = Math.max(1, Math.round((ms ?? 0) / 1000));
-  return `0:${String(total).padStart(2, "0")}`;
+  return clockOfSeconds(Math.max(1, Math.round((ms ?? 0) / 1000)));
 }
 
 /** A clock while the row is on its way, a tick once the thread holds it. */

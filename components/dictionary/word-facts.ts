@@ -1,7 +1,7 @@
 import { entryKey, type WordKind, type WordKindDef, type WordMeta } from "@/lib/dictionary";
 import type { WordStats } from "@/lib/dictionary-queries";
 import { daysSince, whenLine, type WordUsage } from "@/lib/dictionary-usage";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, TIMES_FORMS } from "@/lib/text/plural";
 
 /** A word nobody said for this long is dead weight in the STT prompt. */
 export const STALE_DAYS = 30;
@@ -21,7 +21,7 @@ export type WordFact = {
 };
 
 export function timesLine(count: number): string {
-  return `${count} ${pluralRu(count, ["раз", "раза", "раз"])}`;
+  return counted(count, TIMES_FORMS);
 }
 
 /** Each word of the vocabulary with what the screen says about it (D-111, words wave). */

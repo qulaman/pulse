@@ -3,6 +3,7 @@
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 
+import { keysTaken } from "@/components/desk/ui/layers";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { SegmentTabs } from "@/components/desk/ui/Toolbar";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
@@ -55,8 +56,7 @@ export function DeskPresenter({ boardId, points, now }: { boardId: string; point
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat) return;
-      if (document.body.hasAttribute("data-sheet-open") || document.body.hasAttribute("data-dialog-open")) return;
+      if (event.defaultPrevented || event.repeat || keysTaken()) return;
       if (keys.current(event)) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);

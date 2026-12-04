@@ -7,9 +7,9 @@ import { SectionHead } from "@/components/tasks/list/TaskList";
 import { Button } from "@/components/ui/Button";
 import { HapticSwitch } from "@/components/ui/HapticSwitch";
 import { useRemindDailyReport } from "@/lib/daily-report/actions";
-import { markGone, personDayLine, STATE_DOT, STATE_TITLE, STATE_TONE, teamTotalsLine, timeOf } from "@/lib/daily-report/format";
-import { reminderWho } from "@/lib/daily-report/hand";
-import type { DailyReportReminder, TeamDay, TeamDayRow, TeamDayState } from "@/lib/daily-report/types";
+import { markGone, personDayLine, reminderReceipt, STATE_DOT, STATE_TITLE, STATE_TONE, teamTotalsLine, timeOf } from "@/lib/daily-report/format";
+import type { reminderWho } from "@/lib/daily-report/hand";
+import type { TeamDay, TeamDayRow, TeamDayState } from "@/lib/daily-report/types";
 import { shortName } from "@/lib/people/names";
 import { useGoneIds } from "@/lib/people/queries";
 import { dotStyle, segmentStyle, TONE_VAR, type BarTone, type Tone } from "@/lib/tasks/tone";
@@ -121,16 +121,6 @@ function DaySummary({ day, branch }: { day: TeamDay; branch: boolean }) {
 /** The roll call reads «whom do we wait for» first: the people still owing today's report lead. */
 const ROLL_ORDER: TeamDayState[] = ["pending", "missed", "submitted", "away", "off"];
 
-/**
- * «напомнил 17:32 · увидел» / «· не открывал» / «авто 18:00 · в очереди» — principle 8, never «не
- * получил»; another's reminder by who pressed it, «Марат напомнил 17:32» (`reminderWho`).
- */
-function receiptText(reminder: DailyReportReminder, reader: ReminderReader): string {
-  const who = `${reminderWho(reminder, reader)} ${timeOf(reminder.at)}`;
-  const state = reminder.seen_at ? "увидел" : reminder.sent_at ? "не открывал" : "в очереди";
-  return `${who} · ${state}`;
-}
-
 function DayPeople({ day, reader }: { day: TeamDay; reader: ReminderReader }) {
   const goneIds = useGoneIds();
   const remind = useRemindDailyReport();
@@ -182,7 +172,7 @@ function DayPeople({ day, reader }: { day: TeamDay; reader: ReminderReader }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[16px] leading-[22px]">{shortName(row.full_name)}</span>
                   <span className="nums block truncate text-[13px] leading-[18px] text-muted">
-                    {[row.gone ? "больше не в команде" : "", row.reminded && row.state === "pending" ? receiptText(row.reminded, reader) : personDayLine(row)]
+                    {[row.gone ? "больше не в команде" : "", row.reminded && row.state === "pending" ? reminderReceipt(row.reminded, reader) : personDayLine(row)]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>

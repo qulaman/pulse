@@ -1,3 +1,7 @@
+import { hmAt } from "@/lib/datetime/calendar";
+import { clockOfSeconds } from "@/lib/datetime/duration";
+import { cryptoInt } from "@/lib/random";
+
 /**
  * The one-time sign-in code of D-135: eight digits, shown as «4829 1375». Digits, not letters —
  * a code is read out over the phone and typed on the numeric keypad. Eight, not six: the open
@@ -8,14 +12,9 @@ export const CODE_DIGITS = 8;
 /** How long an issued code lives (D-135 §3): enough to hand it over in person or by a message. */
 export const CODE_TTL_SECONDS = 15 * 60;
 
-/** An integer in [0, n) from the platform's CSPRNG (Node and the browser alike). */
-function cryptoInt(n: number): number {
-  const buf = new Uint32Array(1);
-  // rejection sampling keeps every digit equally likely
-  const limit = Math.floor(0x1_0000_0000 / n) * n;
-  do globalThis.crypto.getRandomValues(buf);
-  while (buf[0] >= limit);
-  return buf[0] % n;
+/** «12:41» left on a code: a second begun still counts, so «0:00» means it has gone. */
+export function codeLeft(ms: number): string {
+  return clockOfSeconds(Math.max(0, Math.ceil(ms / 1000)));
 }
 
 export function generateCode(random: (n: number) => number = cryptoInt): string {
@@ -51,11 +50,7 @@ export function codeMessage({
   url: string;
 }): string {
   const first = name.trim().split(/\s+/)[0] || name;
-  const until = new Date(expiresAt).toLocaleTimeString("ru-RU", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Asia/Aqtobe",
-  });
+  const until = hmAt(new Date(expiresAt));
   return [
     `${first}, вход в ${company}:`,
     url,

@@ -13,7 +13,7 @@ import { Calendar } from "@/components/ui/datetime/Calendar";
 import { useDismiss } from "@/components/ui/datetime/PickerShell";
 import { PERIOD_MAX_DAYS, rangeText } from "@/lib/daily-report/format";
 import { compactYmd, type Ymd } from "@/lib/datetime/calendar";
-import { clampCustom, monthTitle, periodRange, type TabelPeriod } from "@/lib/desk/reports-address";
+import { clampCustom, monthKeyTitle, periodRange, type TabelPeriod } from "@/lib/desk/reports-address";
 
 /** A step back or forth: a chevron on the sheet, no box. */
 const STEP =
@@ -148,7 +148,7 @@ export function PeriodControls({
             <Icon name="left" size={16} />
           </button>
           <span key={range.from} className="reports-stepper-title nums min-w-[150px] text-center text-[14px] font-semibold leading-5" data-testid="desk-period-dates">
-            {period.kind === "month" ? monthTitle(period.month) : rangeText(range.from, range.to)}
+            {period.kind === "month" ? monthKeyTitle(period.month) : rangeText(range.from, range.to)}
           </span>
           <button type="button" className={STEP} aria-label={`Следующий период: ${unit}`} title="Позже" disabled={atToday} onClick={() => onStep(1)}>
             <Icon name="right" size={16} />

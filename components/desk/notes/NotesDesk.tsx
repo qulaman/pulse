@@ -22,6 +22,7 @@ import { usePendingNotes, useReplayHearing } from "@/lib/notes/replay";
 import { usePendingOverlay } from "@/lib/notes/usePendingOverlay";
 import { useMe, useSentTasks, type Me } from "@/lib/tasks/queries";
 import { pluralRu, SHORT_STATUS } from "@/lib/tasks/status-text";
+import { firstNameOf } from "@/lib/text/normalize";
 import { useTvState } from "@/lib/tv/queries";
 import { boardLive } from "@/lib/tv/state";
 import { useNow } from "@/lib/useNow";
@@ -384,7 +385,7 @@ export function NotesDesk({ children }: { children: ReactNode }) {
       if (note.converted_announcement_id) return "стала объявлением";
       const task = note.converted_task_id ? taskById.get(note.converted_task_id) : undefined;
       if (!task) return "стала задачей";
-      const who = task.assignee?.full_name?.split(" ")[0];
+      const who = firstNameOf(task.assignee?.full_name);
       return ["стала задачей", who, SHORT_STATUS[task.status]].filter(Boolean).join(" · ");
     },
     [taskById],

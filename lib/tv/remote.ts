@@ -1,7 +1,9 @@
+import { aqtobeDay } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
 import { stepLabel } from "@/lib/mindboard/tree";
+import { clip } from "@/lib/text/normalize";
 
 import { mapFits } from "./board";
-import { tvTime } from "./clock";
 import type { TvState } from "./queries";
 import {
   awakeUntil,
@@ -98,26 +100,18 @@ export function wallReceipt(state: TvState | null, now: Date): WallReceipt {
   return { tone: "ok", text: "На стене" };
 }
 
-const AQTOBE_OFFSET_MS = 5 * 3_600_000;
-const DAY_MS = 86_400_000;
-const dayIndex = (date: Date) => Math.floor((date.getTime() + AQTOBE_OFFSET_MS) / DAY_MS);
 const dayMonthFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", day: "numeric", month: "long" });
 
 /** «09:14» today, «18:40 вчера», «22 ноября» — a bare time of another day reads as today's. */
 function sinceWords(at: Date, now: Date): string {
-  const days = dayIndex(now) - dayIndex(at);
-  if (days <= 0) return tvTime(at);
-  if (days === 1) return `${tvTime(at)} вчера`;
+  const days = aqtobeDay(now) - aqtobeDay(at);
+  if (days <= 0) return hmAt(at);
+  if (days === 1) return `${hmAt(at)} вчера`;
   return dayMonthFmt.format(at);
 }
 
 /** Название доски на дисплее: длинное режется, чтобы «пункт 3 из 7 · до 21:00» не ушло за край. */
 const TITLE_MAX = 24;
-
-function clip(title: string): string {
-  const flat = title.replace(/\s+/g, " ").trim();
-  return flat.length > TITLE_MAX ? `${flat.slice(0, TITLE_MAX - 1).trimEnd()}…` : flat;
-}
 
 /**
  * What is on the wall right now: «Часы», «Марат Ахметов · ещё 7 мин», «Задача «Замер окон» · ещё 7 мин» (D-123),
@@ -171,18 +165,18 @@ export function wallNow(
   // the week board's turn in the round, or the wall after the meeting's board ran out (D-144)
   if (scene === "board" && !boardLive(state, now) && state?.week_board_id) {
     const title = boards.find((board) => board.id === state.week_board_id)?.title;
-    return `${title ? `Доска недели «${clip(title)}»` : "Доска недели"}${round}`;
+    return `${title ? `Доска недели «${clip(title, TITLE_MAX, { flat: true })}»` : "Доска недели"}${round}`;
   }
   if (scene === "board" && state?.board_until) {
     const title = boards.find((board) => board.id === state.board_id)?.title;
     const boardPoints = extra.boardPoints ?? [];
-    const name = title ? `Доска «${clip(title)}»` : "Доска";
+    const name = title ? `Доска «${clip(title, TITLE_MAX, { flat: true })}»` : "Доска";
     if (guestOf(state, false, now) && !state.board_guest) return `${name} · скрыта от гостя`;
     const parts = [name];
     if (boardViewOf(state) === "map" && mapFits(boardPoints.length)) parts.push("карта");
     const step = stepLabel(boardPoints, boardPointOf(state, now));
     if (step) parts.push(`пункт ${step}`);
-    parts.push(`до ${tvTime(new Date(state.board_until))}`);
+    parts.push(`до ${hmAt(new Date(state.board_until))}`);
     return parts.join(" · ");
   }
   return `${SCENE_NOW[scene]}${round}${masked}`;
@@ -211,21 +205,21 @@ export function wallNext(state: TvState | null, now: Date, extra: { points?: boo
   if (effectiveMode(state, now) !== "ether" && state?.expires_at) {
     const ends = new Date(state.expires_at);
     // at night nothing comes back but the dim clock: a person on the wall only keeps it awake (D-96, D-105)
-    if (isNight(ends) && !awakeUntil(state, ends)) return `В ${tvTime(ends)} стена снова уснёт — тусклые часы до 08:00`;
+    if (isNight(ends) && !awakeUntil(state, ends)) return `В ${hmAt(ends)} стена снова уснёт — тусклые часы до 08:00`;
     const scene = sceneOf(state, now, extra.points ?? true, guest);
     const back = round && !guest ? "к заставкам по кругу" : `к заставке «${SCENE_LABEL[scene]}»`;
-    return `В ${tvTime(ends)} стена сама вернётся ${back}`;
+    return `В ${hmAt(ends)} стена сама вернётся ${back}`;
   }
   if (wallAsleep(state, now)) return "До 08:00 — тусклые часы";
   if (guest) {
     const ends = guestEndsAt(state, now);
-    return ends ? `Имена скрыты до ${tvTime(ends)}` : "Имена скрыты, пока гость не выключен";
+    return ends ? `Имена скрыты до ${hmAt(ends)}` : "Имена скрыты, пока гость не выключен";
   }
   if (boardLive(state, now)) return "";
   if (round) {
     const between = carouselScenes(points, extra.week ?? false).filter((scene) => scene !== "face");
     const next = carouselNext(now, points, extra.week ?? false);
-    const then = `Дальше — ${SCENE_LABEL[next.scene].toLowerCase()} в ${tvTime(next.at)}`;
+    const then = `Дальше — ${SCENE_LABEL[next.scene].toLowerCase()} в ${hmAt(next.at)}`;
     return extra.brief ? then : `${then} · между «Сегодня»: ${listWords(between.map((scene) => SCENE_LABEL[scene].toLowerCase()))}`;
   }
   return "Заставка стоит · «По кругу» вернёт смену";

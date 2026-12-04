@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { useDeskScope } from "@/components/desk/DeskScope";
+import { keysTaken } from "@/components/desk/ui/layers";
 import { isPlainKey, isTypingTarget } from "@/lib/desk/keys";
 import { chordHref } from "@/lib/desk/routes";
 
@@ -69,8 +70,9 @@ export function useLeaveGuard(dirty: boolean, passed: RefObject<boolean>, ask: (
         latest.current(() => router.push(href));
         return;
       }
-      const modal = document.body.hasAttribute("data-dialog-open") || document.body.hasAttribute("data-sheet-open");
-      if (event.code !== "KeyG" || !isPlainKey(event) || event.shiftKey || event.repeat || modal || isTypingTarget(event.target)) return;
+      // the same rule as the shell's «G» (`keysTaken`): whenever the shell would start its chord, this
+      // takes the key first, so no «G + буква» ever leaves the form without the question
+      if (event.code !== "KeyG" || !isPlainKey(event) || event.shiftKey || event.repeat || keysTaken() || isTypingTarget(event.target)) return;
       // the shell skips a key already taken, so its own chord does not start
       event.preventDefault();
       chord = setTimeout(endChord, CHORD_MS);

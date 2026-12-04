@@ -27,12 +27,11 @@ import { useComposeStore } from "@/lib/store/compose";
 import { useTvControl } from "@/lib/tv/mutations";
 import { useTvState } from "@/lib/tv/queries";
 import { effectiveMode } from "@/lib/tv/state";
+import { TO_DO } from "@/lib/tasks/lifecycle";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { useMe, useMyTasks, useOwnBoard, type TaskWithPeople } from "@/lib/tasks/queries";
 import { STATUS_LABEL, isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
 import { initialsOf } from "@/lib/people/names";
-
-const OPEN: TaskStatus[] = ["scheduled", "sent", "accepted", "in_progress", "rework"];
 
 const STAT_COLOR = { danger: "var(--danger)", ok: "var(--ok)", gold: "var(--gold)", muted: "var(--text-muted)" } as const;
 
@@ -89,7 +88,7 @@ export function PersonCard() {
   const groups = useMemo(() => {
     const all = tasks.data ?? [];
     return {
-      open: all.filter((t) => OPEN.includes(t.status)),
+      open: all.filter((t) => TO_DO.includes(t.status)),
       review: all.filter((t) => t.status === "pending_review"),
       // every finished task, all time — «История», never a second «закрыто» (lib/people/counts.ts)
       closed: finishedOf(all),

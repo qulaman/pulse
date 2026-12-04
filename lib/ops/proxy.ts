@@ -4,14 +4,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getPublicEnv } from "@/lib/env.public";
 import type { Database } from "@/lib/supabase/types";
 
-import { hostAllowed, OPS_HEADERS, requestHost } from "./guard";
+import { hostAllowed, requestHost, stamp } from "./guard";
 import { OPS_LOGIN_PATH } from "./paths";
 import { opsCookieOptions } from "./session";
-
-function stamp(response: NextResponse): NextResponse {
-  for (const [name, value] of Object.entries(OPS_HEADERS)) response.headers.set(name, value);
-  return response;
-}
 
 /**
  * The proxy's branch for `/ops` (D-157): the console's own session, refreshed under its own

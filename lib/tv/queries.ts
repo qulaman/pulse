@@ -5,10 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { AQTOBE_OFFSET_MS } from "@/lib/ai/time";
 import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
-import type { Database, Json } from "@/lib/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 
 import { boardFrom, type TvBoard } from "./board";
-import { isTvKind, type TvEvent, type TvPayload } from "./feed";
+import { isTvKind, payloadOf, type TvEvent } from "./feed";
 
 /**
  * Данные киоска. Роль `tv` не видит ни задач, ни людей, ни компании — только таблицу
@@ -36,15 +36,6 @@ export const tvKeys = {
 const FEED_LIMIT = 20;
 /** Сводка живёт медленнее ленты: вердикт и карусель пересчитываются раз в минуту. */
 const SUMMARY_REFRESH_MS = 60_000;
-
-function payloadOf(value: Json): TvPayload {
-  const record = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
-  return {
-    name: typeof record.name === "string" ? record.name : null,
-    title: typeof record.title === "string" ? record.title : null,
-    amount: typeof record.amount === "number" ? record.amount : null,
-  };
-}
 
 async function fetchFeed(): Promise<TvEvent[]> {
   const supabase = createBrowserSupabase();

@@ -1,3 +1,4 @@
+import { aqtobeHour } from "@/lib/ai/time";
 import { addDays, todayYmd, weekdayOf } from "@/lib/datetime/calendar";
 import { shortName } from "@/lib/people/names";
 import type { BoardTask } from "@/lib/pulse/board";
@@ -127,7 +128,7 @@ export function giveWhen(quiet: boolean, opensAt: string): string | null {
  */
 export function nextOpening(now: Date, opensAt: string): string {
   const today = todayYmd(now);
-  const hour = new Date(now.getTime() + 5 * 3_600_000).getUTCHours();
+  const hour = aqtobeHour(now);
   return new Date(wallIso(hour < 12 ? today : addDays(today, 1), opensAt.padStart(5, "0"))).toISOString();
 }
 

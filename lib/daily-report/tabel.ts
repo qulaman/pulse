@@ -12,11 +12,11 @@
  */
 import { isWorkday, reportDayState, type ReportDayState, type ReportPerson, type ReportRules } from "@/lib/people/stats";
 import { isTeamMember } from "@/lib/people/team";
-import { addDays, MONTHS_RU, parseYmd, ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
+import { addDays, isoWeekday, MONTHS_RU, parseYmd, ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
 
 import { kzHolidayName } from "./holidays";
 
-import { isoWeekday, rangeText } from "./format";
+import { rangeText } from "./format";
 import type { DailyReportStatus, TeamPeriodRow } from "./types";
 
 /** What the табель needs of a day's report — the raw read of `daily_reports` (marks.ts). */
@@ -282,8 +282,16 @@ export function buildTabel({ from, to, today, rows, marks, rules, people }: Tabe
 
 /* ---- words and marks ------------------------------------------------------------------------- */
 
-/** The cell on the screen: a mark of one or three characters, or nothing. */
-export function cellSymbol(cell: TabelCell): string {
+/**
+ * The mark inside a square — the табель, «Дневник», one's own month on the phone: ✓ handed in, ✕
+ * missed, «у» excused, «о» / «б» away («о/б» when which is not known); nothing for a day that owed
+ * nothing. `waiting` — a reader who waits for the report (the diary): a pending day says «ждём».
+ * `unknownAway` — what a day away says when which kind is not known; the diary leaves it blank.
+ */
+export function cellSymbol(
+  cell: Pick<TabelCell, "state" | "away">,
+  { waiting = false, unknownAway = "о/б" }: { waiting?: boolean; unknownAway?: string } = {},
+): string {
   switch (cell.state) {
     case "submitted":
       return "✓";
@@ -291,8 +299,10 @@ export function cellSymbol(cell: TabelCell): string {
       return "✕";
     case "excused":
       return "у";
+    case "pending":
+      return waiting ? "ждём" : "";
     case "away":
-      return cell.away === "vacation" ? "о" : cell.away === "sick" ? "б" : "о/б";
+      return cell.away === "vacation" ? "о" : cell.away === "sick" ? "б" : unknownAway;
     default:
       return "";
   }

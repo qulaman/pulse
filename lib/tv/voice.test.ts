@@ -48,6 +48,13 @@ describe("speechOf", () => {
     expect(speechOf([line("task_sent", "2026-09-17T02:00:00Z")], TODAY, NOON).mood).toBe("calm");
   });
 
+  it("спит с 22:00 до 06:00 — уже, чем ночь стены 21:00–08:00", () => {
+    const quiet = [line("task_sent", "2026-09-17T10:00:00Z")];
+    expect(speechOf(quiet, TODAY, new Date("2026-09-17T16:30:00Z")).mood).not.toBe("sleeping"); // 21:30
+    expect(speechOf(quiet, TODAY, new Date("2026-09-18T00:30:00Z")).mood).toBe("sleeping"); // 05:30
+    expect(speechOf(quiet, TODAY, new Date("2026-09-18T01:30:00Z")).mood).not.toBe("sleeping"); // 06:30
+  });
+
   it("у гостя в речи нет ни фамилии, ни цифр", () => {
     const guest = lineOf(
       {

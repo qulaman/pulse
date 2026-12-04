@@ -7,8 +7,9 @@ import { useDeskScope } from "@/components/desk/DeskScope";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { toast } from "@/components/ui/Toast";
 import { playChime, unlockAudio, useDeskSound, writeDeskSound } from "@/lib/desk/chime";
-import { enablePush, pushPlatform, pushState, type PushState } from "@/lib/push/client";
-import { pushBlocker, pushEnabledToast } from "@/lib/push/words";
+import { pushPlatform, pushState, type PushState } from "@/lib/push/client";
+import { enablePushAndSay } from "@/lib/push/enable";
+import { pushBlocker } from "@/lib/push/words";
 
 /** What is missing for this computer to ring, in a tooltip's words. */
 function missing(push: PushState, sound: boolean): string {
@@ -57,14 +58,8 @@ export function RingState() {
     }
     setBusy(true);
     try {
-      const next = await enablePush();
-      setPush(next);
-      if (next === "granted") {
-        const done = pushEnabledToast(pushPlatform());
-        toast(done.text, { lifetimeMs: done.lifetimeMs });
-      } else if (next === "denied") toast("Уведомления запрещены в настройках браузера");
-    } catch {
-      toast("Не получилось включить уведомления");
+      const next = await enablePushAndSay();
+      if (next) setPush(next);
     } finally {
       setBusy(false);
     }

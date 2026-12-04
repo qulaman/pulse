@@ -30,12 +30,12 @@ import { DepartmentRefusal, useDeleteDepartment, useJoinDepartment, useSaveDepar
 import { textHas } from "@/lib/people/search";
 import type { Person } from "@/lib/people/queries";
 import { useMe } from "@/lib/tasks/queries";
+import { PEOPLE_FORMS, pluralRu } from "@/lib/text/plural";
 
 import type { HeadScope } from "./head";
 import { counted, leftBehindWords } from "./shared";
 
 const NAME_MAX = 60;
-const PEOPLE: [string, string, string] = ["человек", "человека", "человек"];
 
 /**
  * What the structure's screen does to the company (D-221): the live screen hands it the mutations
@@ -415,10 +415,10 @@ export function DeleteDepartmentDialog({
   const peopleWords = parent
     ? outcome.people.length === 0
       ? `${group ? "В группе" : "В отделе"} никого нет. Закрытые задачи перейдут в ${parent}.`
-      : `${counted(outcome.people.length, PEOPLE)} ${outcome.people.length % 10 === 1 && outcome.people.length % 100 !== 11 ? "перейдёт" : "перейдут"} в ${parent}, закрытые задачи — тоже: ${namesLine(outcome.people)}.`
+      : `${counted(outcome.people.length, PEOPLE_FORMS)} ${pluralRu(outcome.people.length, ["перейдёт", "перейдут", "перейдут"])} в ${parent}, закрытые задачи — тоже: ${namesLine(outcome.people)}.`
     : outcome.people.length === 0
       ? `${group ? "В группе" : "В отделе"} никого нет.`
-      : `${counted(outcome.people.length, PEOPLE)} останутся без отдела и будут подчиняться директору: ${namesLine(outcome.people)}.`;
+      : `${counted(outcome.people.length, PEOPLE_FORMS)} останутся без отдела и будут подчиняться директору: ${namesLine(outcome.people)}.`;
 
   const confirm = async () => {
     setBusy(true);
@@ -543,7 +543,7 @@ export function JoinDialog({
     setError(null);
     try {
       await actions.join({ ids: [...picked], departmentId: department.id });
-      toast(`В ${scope ? "группу" : "отдел"} «${department.name}»: ${counted(picked.size, PEOPLE)}`);
+      toast(`В ${scope ? "группу" : "отдел"} «${department.name}»: ${counted(picked.size, PEOPLE_FORMS)}`);
       onClose();
     } catch (refusal) {
       if (refusedOutright(refusal)) {

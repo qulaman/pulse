@@ -5,18 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/ui/Toast";
 import { Row } from "@/components/ui/Row";
 import type { CompanySettings } from "@/lib/settings";
-import { fetchSettings, settingsKey } from "@/lib/settings-query";
-
-async function saveLabForAll(on: boolean): Promise<CompanySettings> {
-  const res = await fetch("/api/settings", {
-    method: "PATCH",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ lab_for_all: on }),
-  });
-  if (!res.ok) throw new Error("save failed");
-  return ((await res.json()) as { settings: CompanySettings }).settings;
-}
+import { fetchSettings, patchSettings, settingsKey } from "@/lib/settings-query";
 
 function FlaskIcon() {
   return (
@@ -37,7 +26,7 @@ export function LabForAllRow() {
   const queryClient = useQueryClient();
   const settings = useQuery({ queryKey: settingsKey, queryFn: fetchSettings });
   const save = useMutation({
-    mutationFn: saveLabForAll,
+    mutationFn: (on: boolean) => patchSettings({ lab_for_all: on }),
     onMutate: async (on) => {
       await queryClient.cancelQueries({ queryKey: settingsKey });
       const before = queryClient.getQueryData<CompanySettings>(settingsKey);

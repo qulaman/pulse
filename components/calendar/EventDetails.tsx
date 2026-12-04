@@ -15,6 +15,7 @@ import type { CalendarEvent } from "@/lib/calendar/queries";
 import { humanYmd } from "@/lib/datetime/calendar";
 import { useRecurrenceRules, useUpdateRule } from "@/lib/recurrence/queries";
 import { TONE_VAR } from "@/lib/tasks/tone";
+import { capitalize } from "@/lib/text/normalize";
 
 /** More than this and the list folds behind «Все участники» — «всем» is fifty rows. */
 const SHOWN_PEOPLE = 6;
@@ -226,8 +227,6 @@ export function EventDetails({ event, meId, isDirector, now, onSaved, onDeleted,
     </div>
   );
 }
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function Line({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (

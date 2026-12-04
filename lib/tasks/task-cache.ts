@@ -95,7 +95,9 @@ export function restoreTasks(queryClient: QueryClient, snapshot: TaskSnapshot) {
  * over all of them at once. Returns the snapshot taken before the patch.
  */
 export async function optimistic(queryClient: QueryClient, patch?: (old: unknown) => unknown): Promise<TaskSnapshot> {
-  await queryClient.cancelQueries({ queryKey: taskKeys.root });
+  // …but not the read cursor frozen at a task's opening (`useOwnReadSeq`): it is asked once and
+  // never again — cancelled, the «новое» marks of that opening would not come at all
+  await queryClient.cancelQueries({ queryKey: taskKeys.root, predicate: (query) => query.queryKey[1] !== "seen-at-open" });
   const snapshot = snapshotTasks(queryClient);
   if (patch) setChangedQueries(queryClient, { queryKey: taskKeys.root }, patch);
   return snapshot;

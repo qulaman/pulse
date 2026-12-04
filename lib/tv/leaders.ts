@@ -1,4 +1,5 @@
-import { pluralRu } from "@/lib/tasks/status-text";
+import { aqtobeWall, fromAqtobeWall } from "@/lib/ai/time";
+import { pluralRu, POINTS_FORMS } from "@/lib/text/plural";
 
 import type { TvLeader, TvRatingScene } from "./queries";
 
@@ -73,20 +74,18 @@ export function ratingSpan(period: "week" | "month", now: Date): string {
   return sameMonth ? `${dayOnly.format(from)}–${dayMonth.format(now)}` : `${dayMonth.format(from)} — ${dayMonth.format(now)}`;
 }
 
-const AQTOBE_OFFSET_MS = 5 * 3_600_000;
-
 /**
  * A month back as Postgres counts `interval '1 month'` on the Aqtobe calendar: the same day of the
  * previous month, or its last day when that month is shorter (31 March → 28 February).
  */
 function monthBack(now: Date): Date {
-  const local = new Date(now.getTime() + AQTOBE_OFFSET_MS);
+  const local = aqtobeWall(now);
   const year = local.getUTCFullYear();
   const month = local.getUTCMonth() - 1;
   const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const day = Math.min(local.getUTCDate(), lastDay);
   const back = Date.UTC(year, month, day, local.getUTCHours(), local.getUTCMinutes(), local.getUTCSeconds());
-  return new Date(back - AQTOBE_OFFSET_MS);
+  return fromAqtobeWall(new Date(back));
 }
 
 /**
@@ -105,7 +104,7 @@ function rowOf(row: TvLeader): LeaderRow {
     avatar: row.avatar_url || null,
     rank: row.rank,
     points: formatPoints(row.points),
-    pointsWord: pluralRu(row.points, ["очко", "очка", "очков"]),
+    pointsWord: pluralRu(row.points, POINTS_FORMS),
     growth: row.delta > 0 ? `+${formatPoints(row.delta)}` : null,
   };
 }
@@ -113,7 +112,7 @@ function rowOf(row: TvLeader): LeaderRow {
 /** One sentence of the team's good news: what was done and what was earned, never «в срок» (D-185). */
 function teamLine(data: TvRatingScene): string | null {
   const done = data.team.done > 0 ? `закрыла ${formatPoints(data.team.done)} ${pluralRu(data.team.done, ["задачу", "задачи", "задач"])}` : null;
-  const earned = data.team.earned > 0 ? `заработала ${formatPoints(data.team.earned)} ${pluralRu(data.team.earned, ["очко", "очка", "очков"])}` : null;
+  const earned = data.team.earned > 0 ? `заработала ${formatPoints(data.team.earned)} ${pluralRu(data.team.earned, POINTS_FORMS)}` : null;
   const parts = [done, earned].filter(Boolean);
   return parts.length > 0 ? `${TEAM[data.period]} ${parts.join(" и ")}` : null;
 }

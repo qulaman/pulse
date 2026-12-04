@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Kbd } from "@/components/desk/ui/Kbd";
-import { dropLayer, isTopLayer, pushLayer } from "@/components/desk/ui/layers";
+import { dropLayer, isTopLayer, keysTaken, modalOpen, pushLayer } from "@/components/desk/ui/layers";
 import { MenuButton, type MenuItem } from "@/components/desk/ui/Menu";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { CAPTURE_ID, MIC_LABEL } from "@/components/desk/notes/Capture";
@@ -133,8 +133,10 @@ export function QuickNote({ me }: { me: { userId: string; companyId: string } })
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (isQuickKey(event)) {
-        // a dialog holds the desk (a confirm, the sketch): the thought waits for it to close
-        if (document.body.hasAttribute("data-dialog-open") || document.body.hasAttribute("data-sheet-open")) return;
+        // a dialog holds the desk (a confirm, the sketch), or a popover, a menu or a task's form holds
+        // the keys: the thought waits for it to close. The window's own card is a popover too — Alt+N
+        // while it is open still brings the caret back to its field
+        if (latest.current.open ? modalOpen() : keysTaken()) return;
         event.preventDefault();
         event.stopPropagation();
         const capture = document.getElementById(CAPTURE_ID);

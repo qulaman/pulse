@@ -4,7 +4,6 @@ import type { ReportPerson, ReportRules } from "@/lib/people/stats";
 
 import {
   awayWord,
-  cellMark,
   cellTitle,
   diaryCalendar,
   disputeLine,
@@ -13,9 +12,9 @@ import {
   missedLine,
   missedMove,
   monthIn,
+  monthNameOf,
   monthRange,
   monthTally,
-  monthTitle,
   shiftMonth,
   stampOf,
   tallyParts,
@@ -23,6 +22,7 @@ import {
   wordsOf,
   type DiaryCell,
 } from "./diary";
+import { cellSymbol } from "./tabel";
 import type { DailyReportTask, PersonDailyReport } from "./types";
 
 // a Wednesday
@@ -66,8 +66,8 @@ describe("the month", () => {
   });
 
   it("names the month, the year only when it is another", () => {
-    expect(monthTitle({ year: 2026, month: 11 }, TODAY)).toBe("Ноябрь");
-    expect(monthTitle({ year: 2025, month: 12 }, TODAY)).toBe("Декабрь 2025");
+    expect(monthNameOf({ year: 2026, month: 11 }, TODAY)).toBe("Ноябрь");
+    expect(monthNameOf({ year: 2025, month: 12 }, TODAY)).toBe("Декабрь 2025");
     expect(monthIn({ year: 2026, month: 5 })).toBe("в мае");
   });
 });
@@ -121,14 +121,20 @@ describe("a day of the calendar", () => {
     expect(cells.get("2026-11-16")).toMatchObject({ state: "away", away: null });
   });
 
-  it("marks a square with one sign", () => {
-    expect(cellMark({ state: "submitted", away: null })).toBe("✓");
-    expect(cellMark({ state: "missed", away: null })).toBe("✕");
-    expect(cellMark({ state: "excused", away: null })).toBe("у");
-    expect(cellMark({ state: "away", away: "vacation" })).toBe("о");
-    expect(cellMark({ state: "away", away: "sick" })).toBe("б");
-    expect(cellMark({ state: "away", away: null })).toBe("");
-    expect(cellMark({ state: "off", away: null })).toBe("");
+  it("marks a square with one sign — the табель's own (`cellSymbol`), the waiting «ждём» the diary's alone", () => {
+    const mark = (cell: Pick<DiaryCell, "state" | "away">) => cellSymbol(cell, { waiting: true, unknownAway: "" });
+    expect(mark({ state: "submitted", away: null })).toBe("✓");
+    expect(mark({ state: "missed", away: null })).toBe("✕");
+    expect(mark({ state: "excused", away: null })).toBe("у");
+    expect(mark({ state: "away", away: "vacation" })).toBe("о");
+    expect(mark({ state: "away", away: "sick" })).toBe("б");
+    // a closed past day away, which kind not known: blank in the diary, «о/б» in the табель and on the phone
+    expect(mark({ state: "away", away: null })).toBe("");
+    expect(cellSymbol({ state: "away", away: null })).toBe("о/б");
+    expect(mark({ state: "pending", away: null })).toBe("ждём");
+    expect(mark({ state: "off", away: null })).toBe("");
+    // a reader who does not wait — the табель, the phone — leaves a pending day blank
+    expect(cellSymbol({ state: "pending", away: null })).toBe("");
   });
 
   it("says the square in words under the mouse", () => {

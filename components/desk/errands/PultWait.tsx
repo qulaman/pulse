@@ -17,7 +17,7 @@ import { waitedSince } from "@/lib/visits/text";
 
 import { Track } from "./Live";
 import { ErrandTile, SceneTile } from "./look";
-import { clockOf } from "./pult";
+import { errandTime } from "./pult";
 import { PultField } from "./Quick";
 import { canCancel, cancelWord } from "./words";
 
@@ -99,7 +99,7 @@ function AlarmCard({ errand, now, meId, chosen, fresh, onOpen, onCancel }: { err
           <p className="pult-alarm-title">{taken ? `Охрана · ${who || "секретарь"} вызывает` : "Охрана · ещё никто не взял"}</p>
           <p className="pult-wait-over">
             {since === "только что" ? "подняли только что" : `подняли ${since} назад`}
-            {taken && errand.accepted_at ? ` · взято в ${clockOf(errand.accepted_at, now)}` : " · пуш ушёл секретарям"}
+            {taken && errand.accepted_at ? ` · взято в ${errandTime(errand.accepted_at, now)}` : " · пуш ушёл секретарям"}
           </p>
         </div>
         {canCancel(errand, meId) ? (

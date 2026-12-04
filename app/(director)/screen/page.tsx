@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { BoardPresenter, usePresenterBusy } from "@/components/mindboard/BoardPresenter";
 import { BoardSeam } from "@/components/screen/BoardSeam";
@@ -23,7 +23,7 @@ import { teamOf } from "@/lib/people/team";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { useMe } from "@/lib/tasks/queries";
-import { tvTime } from "@/lib/tv/clock";
+import { hmAt } from "@/lib/datetime/calendar";
 import { useTvControl } from "@/lib/tv/mutations";
 import { useTvState, type TvState } from "@/lib/tv/queries";
 import { CALENDAR_LABEL, CLOCK_LABEL, keyLabels, RATING_LABEL, SCENE_LABEL, uncover, wallNext, wallNow, wallReceipt } from "@/lib/tv/remote";
@@ -54,6 +54,7 @@ import {
   type RatingView,
   type TvScene,
 } from "@/lib/tv/state";
+import { useNow } from "@/lib/useNow";
 import { useAnswerVisit } from "@/lib/visits/mutations";
 import { useVisits } from "@/lib/visits/queries";
 import { awaitingDirector, unreadMessages, waitedSince } from "@/lib/visits/text";
@@ -116,18 +117,9 @@ const COMES_AND_GOES = {
   transition: { layout: SLIDE },
 } as const;
 
-/** «ещё N мин» должно таять само: раз в 10 секунд достаточно, минута не опоздает. */
-function useTick(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 10_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
 export default function ScreenPage() {
-  const now = useTick();
+  // «ещё N мин» melts by itself: every ten seconds is enough, the minute is never late
+  const now = useNow(10_000);
   const state = useTvState();
   const people = usePeople();
   // «Подключить экран» (D-135): a code for the wall's kiosk user, typed with the TV's remote
@@ -359,11 +351,11 @@ export default function ScreenPage() {
                   on={awake !== null}
                   icon={<SunIcon />}
                   title={awake ? "Экран не спит" : "Разбудить экран"}
-                  value={awake ? `до ${tvTime(awake)}, потом снова ночь` : "ночь: тусклые часы до 08:00"}
+                  value={awake ? `до ${hmAt(awake)}, потом снова ночь` : "ночь: тусклые часы до 08:00"}
                   onToggle={(next) =>
                     show(
                       { wake: next },
-                      next ? `Экран проснулся до ${tvTime(new Date(Date.now() + WAKE_MS))}` : "Экран снова спит",
+                      next ? `Экран проснулся до ${hmAt(new Date(Date.now() + WAKE_MS))}` : "Экран снова спит",
                     )
                   }
                 />
@@ -462,7 +454,7 @@ export default function ScreenPage() {
                 value={
                   guest
                     ? guestEnds
-                      ? `имена скрыты до ${tvTime(guestEnds)}`
+                      ? `имена скрыты до ${hmAt(guestEnds)}`
                       : "без фамилий, очков и названий"
                     : "выключен"
                 }

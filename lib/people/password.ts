@@ -1,13 +1,8 @@
+import { cryptoInt } from "@/lib/random";
+
 const CONSONANTS = "bdfgkmnprstvz";
 const VOWELS = "aeiu";
 const DIGITS = "23456789";
-
-/** An integer in [0, n) from the platform's CSPRNG. */
-function cryptoInt(n: number): number {
-  const buf = new Uint32Array(1);
-  globalThis.crypto.getRandomValues(buf);
-  return buf[0] % n;
-}
 
 /**
  * A first or reset password that can be read aloud and typed on a phone keyboard without

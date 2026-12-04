@@ -20,18 +20,16 @@ import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { When } from "@/components/desk/ui/When";
 import { hhmm, ymdOfEvent } from "@/lib/calendar/agenda";
 import type { CalendarEvent } from "@/lib/calendar/queries";
-import { humanYmd, parseYmd, weekdayOf, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
-import { isoWeekday } from "@/lib/desk/busy";
+import { humanYmd, isoWeekday, parseYmd, weekdayOf, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
 import { shortName } from "@/lib/people/names";
 import { pluralRu } from "@/lib/tasks/status-text";
 
 import { loudest, markBand, markWords, type DeadlineMark } from "./deadlines";
 import { Faces } from "./Faces";
-import { ahead, earliest, hmAt, minutesAt, movedTo, SNAP_MIN, slotOf, type Slot } from "./slots";
+import { ahead, earliest, hmWithinDay, minutesAt, movedTo, SNAP_MIN, slotOf, type Slot } from "./slots";
 import { answersOf, meetingKey, meetingState, type MeetingState } from "./state";
 import {
   bandsOf,
-  clockOf,
   columnsOf,
   DAY_FROM,
   DAY_TO,
@@ -40,6 +38,7 @@ import {
   HOUR_PX,
   hourPxFor,
   layoutDay,
+  spanClock,
   spanOf,
   dayMinuteOf,
   yOf,
@@ -621,7 +620,7 @@ function DayColumn({
           style={{ top: yOf(hover, DAY_FROM, hourPx) + 1, height: hourPx / 2 - 2, right: rail + 3 }}
           data-testid="desk-slot-hint"
         >
-          + {hmAt(hover)}
+          + {hmWithinDay(hover)}
         </span>
       ) : null}
       <div className="absolute inset-y-0 left-0" style={{ right: rail }}>
@@ -742,7 +741,7 @@ function HourEvent({
   const state = meetingState(event, meId, now);
   const words = STATE_WORDS[state];
   const refusals = refusalsOf(event, meId);
-  const clock = clockOf(event);
+  const clock = spanClock(event);
   const top = yOf(item.start, DAY_FROM, hourPx) + 1;
   // drawn to `drawEnd`: a line's room when there is space, never into the next meeting
   const height = Math.max(6, ((item.drawEnd - item.start) * hourPx) / 60 - 2);
@@ -838,7 +837,7 @@ function Ghost({ ref, slot, title, column, right, hourPx }: { ref: RefObject<HTM
     >
       <span className="truncate text-[12px] font-semibold leading-4">{title.trim() || "Новая встреча"}</span>
       <span className="cal-ghost-time nums truncate text-[11px] leading-4">
-        {hmAt(slot.start)}–{hmAt(slot.end)}
+        {hmWithinDay(slot.start)}–{hmWithinDay(slot.end)}
       </span>
     </div>
   );
@@ -863,7 +862,7 @@ function MovePreview({ move, column, right, hourPx, now }: { move: MoveState; co
     >
       <span className="truncate text-[12px] font-semibold leading-4">{move.event.title}</span>
       <span className="cal-ghost-time nums truncate text-[11px] leading-4">
-        {past ? "В прошлое нельзя" : `${weekday} ${hmAt(move.minutes)}–${hmAt(move.minutes + length)}`}
+        {past ? "В прошлое нельзя" : `${weekday} ${hmWithinDay(move.minutes)}–${hmWithinDay(move.minutes + length)}`}
       </span>
     </div>
   );
@@ -910,7 +909,7 @@ function OffRow({ band, columns, parts, work, today, now, meId, onOpen, openId }
 /** A meeting outside the working hours: its hours and its title, in the colour of its state. */
 function OffChip({ event, now, meId, onOpen, open, narrow }: { event: CalendarEvent; now: Date; meId: string; onOpen: (event: CalendarEvent) => void; open: boolean; narrow: boolean }) {
   const state = meetingState(event, meId, now);
-  const clock = clockOf(event);
+  const clock = spanClock(event);
   const overnight = spanOf(event).overnight;
   // the hour leads (the row does not say it); a narrow day keeps only the start, «23:00→» for a night
   const said = [clock, event.title, event.location, STATE_WORDS[state], refusalsOf(event, meId)].filter(Boolean).join(" · ");
@@ -976,7 +975,7 @@ function OffMore({ events, band, ymd, now, onOpen }: { events: CalendarEvent[]; 
                 }}
                 className="flex h-8 w-full min-w-0 items-center gap-2 px-3 text-left text-[13px] leading-4 transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
               >
-                <When className="shrink-0">{clockOf(event)}</When>
+                <When className="shrink-0">{spanClock(event)}</When>
                 <span className="min-w-0 truncate font-medium">{event.title}</span>
               </button>
             ))}

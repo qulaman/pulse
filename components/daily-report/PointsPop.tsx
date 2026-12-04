@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { haptic } from "@/lib/haptics";
 import { sound } from "@/lib/sound";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { pluralRu, POINTS_FORMS } from "@/lib/text/plural";
 
 export type Pop = { key: number; amount: number };
 
@@ -54,7 +54,7 @@ export function PointsPop({ pop }: { pop: Pop | null }) {
               className="inline-block h-3.5 w-3.5 rounded-full"
               style={{ background: "var(--gold)", boxShadow: "inset 0 0 0 2px color-mix(in srgb, var(--bg) 25%, transparent)" }}
             />
-            +{shown.amount} {pluralRu(shown.amount, ["очко", "очка", "очков"])}
+            +{shown.amount} {pluralRu(shown.amount, POINTS_FORMS)}
           </motion.span>
         ) : null}
       </AnimatePresence>

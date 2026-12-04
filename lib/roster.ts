@@ -127,6 +127,8 @@ export async function loadAssigneeCounts(companyId: string, days = 90): Promise<
     .select("assignee_id")
     .eq("company_id", companyId)
     .gte("created_at", since)
+    // the API hands back a thousand rows at most: the newest thousand, not whichever came first
+    .order("created_at", { ascending: false })
     .limit(5000);
   if (error) throw new Error(`assignee counts read failed: ${error.message}`);
   return countByAssignee(data ?? []);

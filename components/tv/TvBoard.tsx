@@ -22,7 +22,7 @@ import {
 } from "@/lib/tv/board";
 import { listLayout, pageOfPoint, titleFit } from "@/lib/tv/boardList";
 import { mapLayout } from "@/lib/tv/boardMap";
-import { tvTime } from "@/lib/tv/clock";
+import { hmAt } from "@/lib/datetime/calendar";
 
 import "./tv-type.css";
 
@@ -214,7 +214,7 @@ function Hidden({ now }: { now: Date }) {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center" data-testid="tv-board-hidden">
       <p className="tv-hero tv-num" style={{ color: "var(--tv-text)" }}>
-        {tvTime(now)}
+        {hmAt(now)}
       </p>
     </div>
   );

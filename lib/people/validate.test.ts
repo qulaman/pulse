@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { personProblems } from "./validate";
+import { isEmail, PASSWORD_MIN, personProblems } from "./validate";
 
 const person = { full_name: "Иван Петров", role: "employee", phone: "", email: "", password: "" };
 
@@ -20,5 +20,15 @@ describe("personProblems", () => {
     expect(personProblems(person, true)).toEqual({ email: "Впишите почту — или вход по коду", password: "Не короче 6 символов" });
     expect(personProblems({ ...person, email: "ivan@", password: "abcdef" }, true)).toEqual({ email: "Похоже, в почте опечатка" });
     expect(personProblems({ ...person, email: "ivan@firm.kz", password: "abcdef" }, true)).toEqual({});
+  });
+});
+
+describe("isEmail, PASSWORD_MIN — the client's checks, one rule for every form", () => {
+  it("wants something, «@», a domain with a dot; the caller trims", () => {
+    expect(isEmail("ivan@firm.kz")).toBe(true);
+    expect(isEmail("ivan@firm")).toBe(false);
+    expect(isEmail("ivan firm@firm.kz")).toBe(false);
+    expect(isEmail(" ivan@firm.kz")).toBe(false);
+    expect(PASSWORD_MIN).toBe(6);
   });
 });

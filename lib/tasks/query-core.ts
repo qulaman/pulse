@@ -49,7 +49,6 @@ export const taskKeys = {
 
 /** Closed tasks come a page at a time (D-130); the open ones always all of them. */
 export const CLOSED_PAGE = 100;
-export const CLOSED_STATUSES = ["done", "declined", "revoked"] as const;
 
 /**
  * `setQueriesData` for the lists a change really touches. TanStack stamps every query it sets as read

@@ -2,13 +2,12 @@
 
 import { useState } from "react";
 
-import { dayName, isoWeekday } from "@/lib/daily-report/format";
+import { dayName } from "@/lib/daily-report/format";
 import type { TeamPeriod } from "@/lib/daily-report/types";
-import { parseYmd } from "@/lib/datetime/calendar";
+import { ISO_WEEKDAYS_SHORT_RU, isoWeekday, parseYmd } from "@/lib/datetime/calendar";
 
 type Day = TeamPeriod["days"][number];
 
-const LETTERS = ["", "пн", "вт", "ср", "чт", "пт", "сб", "вс"] as const;
 const HEIGHT = 88;
 
 /**
@@ -108,6 +107,6 @@ function Legend({ color, label }: { color: string; label: string }) {
 
 /** Under a week — every weekday; under a month — the Mondays' dates, so the labels never collide. */
 function tick(date: string, count: number): string {
-  if (count <= 14) return LETTERS[isoWeekday(date)];
+  if (count <= 14) return ISO_WEEKDAYS_SHORT_RU[isoWeekday(date)];
   return isoWeekday(date) === 1 ? String(parseYmd(date)?.day ?? "") : "";
 }

@@ -24,10 +24,11 @@ import {
 } from "@/lib/tv/state";
 import { tickerItems } from "@/lib/tv/ticker";
 import { speechOf } from "@/lib/tv/voice";
+import { useNow } from "@/lib/useNow";
 
 import { TvFrame } from "./TvFrame";
 import { primeTvPhotos } from "./TvPhotos";
-import { useClock, useHeartbeat, useNightReload, useOffline, useRemoteReload } from "./useKiosk";
+import { useHeartbeat, useNightReload, useOffline, useRemoteReload } from "./useKiosk";
 
 /**
  * Киоск: данные стены и её appliance-часть. Раскладку рисует `TvFrame` — чистый вид на
@@ -53,7 +54,8 @@ export function TvScreen({
   logoUrl: string | null;
   role: string;
 }) {
-  const now = useClock();
+  // the wall's clock ticks every ten seconds: the minute on the wall is never late
+  const now = useNow(10_000);
   const state = useTvState();
   const row = state.data ?? null;
 

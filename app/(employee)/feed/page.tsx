@@ -87,6 +87,7 @@ import { useTaskActions } from "@/lib/tasks/mutations";
 import { sortByUrgency, useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { firstNameOf } from "@/lib/text/normalize";
+import { POINTS_FORMS } from "@/lib/text/plural";
 import { useComeback } from "@/lib/useComeback";
 import { useDeepRest, wakeDeepRest } from "@/lib/useDeepRest";
 import { useHydrated } from "@/lib/useHydrated";
@@ -569,7 +570,7 @@ export default function FeedPage() {
   if (pillFor.happened !== happened.key || pillFor.arrival !== arrival.key) {
     setPillFor({ happened: happened.key, arrival: arrival.key });
     if (pillFor.arrival !== arrival.key && arrival.amount > 0) {
-      setPill({ key: `points-${arrival.key}`, text: `+${arrival.amount} ${pluralRu(arrival.amount, ["очко", "очка", "очков"])}` });
+      setPill({ key: `points-${arrival.key}`, text: `+${arrival.amount} ${pluralRu(arrival.amount, POINTS_FORMS)}` });
     } else if (happened.event === "approved" && pointsEnabled && onTime >= 2) {
       setPill({ key: `streak-${happened.key}`, text: `🔥 ${onTime} подряд в срок` });
     }

@@ -9,7 +9,8 @@ import { useRealtimeInvalidate, useRealtimeListener } from "@/lib/realtime/useRe
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { useDebounced } from "@/lib/useDebounced";
 
-import { CLOSED_PAGE, CLOSED_STATUSES, TASK_SELECT, taskKeys, type TaskRow, type TaskWithPeople } from "./query-core";
+import { CLOSED_STATUSES } from "./lifecycle";
+import { CLOSED_PAGE, TASK_SELECT, taskKeys, type TaskRow, type TaskWithPeople } from "./query-core";
 
 /* -------------------------------------------------------------------------- */
 /* The desk's archive and search: all of history, read from the server         */

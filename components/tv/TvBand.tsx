@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
-import { tvTime } from "@/lib/tv/clock";
+import { hmAt } from "@/lib/datetime/calendar";
 import type { ClockStyle } from "@/lib/tv/state";
 import type { TickerItem } from "@/lib/tv/ticker";
 
@@ -128,7 +128,7 @@ export function TvBand({ layer, now, clock, guest, offline, items, off, showCloc
  * the planes layer, there for its width alone: it carries no test id, so the band's time is found once.
  */
 function BandTime({ now, still, sizer }: { now: Date; still: boolean; sizer: boolean }) {
-  const [hours, minutes] = tvTime(now).split(":");
+  const [hours, minutes] = hmAt(now).split(":");
   return (
     <span className="tv-num flex items-center text-[6.4vh] font-bold leading-none" style={{ color: "var(--tv-text)" }} data-testid={sizer ? undefined : "tv-band-time"}>
       {hours}

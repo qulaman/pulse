@@ -43,7 +43,7 @@ import { useSentTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { firstNameOf } from "@/lib/text/normalize";
 import { stageOf } from "@/lib/tv/board";
-import { tvTime } from "@/lib/tv/clock";
+import { hmAt } from "@/lib/datetime/calendar";
 import { presenterPoints } from "@/lib/tv/presenter";
 import { tvKeys, type TvState } from "@/lib/tv/queries";
 import { BOARD_VIEWS, boardExtendTo, boardPointOf, boardViewOf, weekBoardLive, type BoardView } from "@/lib/tv/state";
@@ -266,12 +266,12 @@ export function DeskBoard() {
     create.mutate({ id: row.id, text: row.text, client_request_id: crypto.randomUUID(), board_id: board.id, position: row.position, parent_id: row.parent_id, ...(row.sketch ? { sketch: row.sketch } : {}) });
   };
 
-  const putUp = () => control.mutate({ board: board.id }, { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${tvTime(new Date(row.board_until))}` : "Доска на стене") });
+  const putUp = () => control.mutate({ board: board.id }, { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${hmAt(new Date(row.board_until))}` : "Доска на стене") });
   const extend = () =>
     boardControl.mutate(
       // from the row as the cache holds it this instant: clicks in a row add up, a repeat does not
       { until: boardExtendTo(queryClient.getQueryData<TvState | null>(tvKeys.state) ?? null, EXTEND_MINUTES, new Date()).toISOString() },
-      { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${tvTime(new Date(row.board_until))}` : "Продлил") },
+      { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${hmAt(new Date(row.board_until))}` : "Продлил") },
     );
 
   const openSketch = (row: Note | null) => {
@@ -454,7 +454,7 @@ export function DeskBoard() {
               <b>На стене</b>
               <span className="nums text-muted">
                 {left !== null && left <= 90 ? `ещё ${left} мин · ` : ""}
-                {until ? `до ${tvTime(until)}` : ""}
+                {until ? `до ${hmAt(until)}` : ""}
               </span>
               <Button size="sm" variant="secondary" onClick={extend} disabled={boardControl.isPending}>
                 +{EXTEND_MINUTES} мин
@@ -516,7 +516,7 @@ export function DeskBoard() {
                 </div>
                 {wallNote(preview) ? <p className="mt-2 text-[12px] leading-4 text-muted">{wallNote(preview)}</p> : null}
                 <p className="mt-2 text-[12px] leading-4 text-muted">
-                  {onWall && until ? `На стене до ${tvTime(until)}` : "Пока не на стене"} ·{" "}
+                  {onWall && until ? `На стене до ${hmAt(until)}` : "Пока не на стене"} ·{" "}
                   <button type="button" className="underline underline-offset-2 hover:text-text" onClick={() => setWallOpen(true)}>
                     время и вид
                   </button>
@@ -549,7 +549,7 @@ export function DeskBoard() {
         }}
         onWeek={(on) => weekBoard.mutate(on ? board.id : null, { onSuccess: () => toast(on ? "Доска недели — в круге заставок до воскресенья, 21:00" : "Доска ушла из круга заставок") })}
         onView={(view) => boardControl.mutate({ view })}
-        onShow={(minutes) => control.mutate({ board: board.id, ...(minutes ? { boardMinutes: minutes } : {}) }, { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${tvTime(new Date(row.board_until))}` : "Доска на стене") })}
+        onShow={(minutes) => control.mutate({ board: board.id, ...(minutes ? { boardMinutes: minutes } : {}) }, { onSuccess: (row) => toast(row.board_until ? `Доска на стене до ${hmAt(new Date(row.board_until))}` : "Доска на стене") })}
         onExtend={extend}
         onEject={() => {
           setWallOpen(false);

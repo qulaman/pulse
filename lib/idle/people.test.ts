@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { initialsOf } from "@/lib/people/names";
 
 import { lookOf } from "./look";
-import { addressOf, SKIRT, sizeFor, tasksOf, teamField } from "./people";
+import { addressOf, crewRowOf, groupByAssignee, SKIRT, sizeFor, tasksOf, teamField, type CrewSource } from "./people";
 
 const NOW = new Date("2026-09-17T12:00:00Z").getTime();
 const AREA = { hx: 160, hy: 320 };
@@ -138,5 +138,61 @@ describe("tasksOf — held for the morning (D-139)", () => {
       NOW,
     );
     expect(byPerson.a).toEqual([expect.objectContaining({ id: "n", status: "scheduled", sendAt: "2026-09-18T03:00:00Z" })]);
+  });
+});
+
+describe("crewRowOf — a task of the board as the circles read it", () => {
+  const task: CrewSource = {
+    id: "t",
+    assignee_id: "a",
+    status: "accepted",
+    deadline: "2026-09-18T12:00:00Z",
+    title: "КП",
+    question: "Какой срок?",
+    time_request: { id: "r", proposed: "2026-09-19T12:00:00Z", words: null, at: "2026-09-17T10:00:00Z", senderId: "a" },
+    decline_reason: null,
+    scheduled_send_at: null,
+    last_message: { id: "m", content: "готово?", type: "text", sender_id: "a", seq: 5, created_at: "2026-09-17T10:00:00Z" },
+    seen_seq: 3,
+  };
+  const head = { id: "t", assignee_id: "a", status: "accepted", deadline: "2026-09-18T12:00:00Z", title: "КП" };
+
+  it("the phone's own task: the question, the deadline asked and the unread word, no department", () => {
+    expect(crewRowOf(task, "me")).toEqual({ ...head, question: "Какой срок?", request: "2026-09-19T12:00:00Z", decline_reason: null, unread: true, scheduled_send_at: null });
+  });
+
+  it("the desk: every row says whether it is a department's and who gave it", () => {
+    expect(crewRowOf(task, "me", { department: true, from: "Марат Б." })).toEqual({
+      ...head,
+      question: "Какой срок?",
+      request: "2026-09-19T12:00:00Z",
+      decline_reason: null,
+      unread: true,
+      scheduled_send_at: null,
+      department: true,
+      from: "Марат Б.",
+    });
+    expect(crewRowOf(task, "me", { department: false, from: null })).toMatchObject({ department: false, from: null, unread: true });
+  });
+
+  it("the phone's department task: its stage and refusal only — its talk is its head's", () => {
+    expect(crewRowOf(task, "me", { department: true, from: "Марат", bare: true })).toEqual({ ...head, decline_reason: null, scheduled_send_at: null, department: true, from: "Марат" });
+  });
+
+  it("a deadline asked by me and a word I wrote are not news to me", () => {
+    const mine = { ...task, time_request: { ...task.time_request!, senderId: "me" }, last_message: { ...task.last_message!, sender_id: "me" } };
+    expect(crewRowOf(mine, "me")).toMatchObject({ request: null, unread: false });
+  });
+});
+
+describe("groupByAssignee", () => {
+  it("keeps each person's tasks in the order they came", () => {
+    const map = groupByAssignee([
+      { id: "1", assignee_id: "a" },
+      { id: "2", assignee_id: "b" },
+      { id: "3", assignee_id: "a" },
+    ]);
+    expect([...map.keys()]).toEqual(["a", "b"]);
+    expect(map.get("a")?.map((task) => task.id)).toEqual(["1", "3"]);
   });
 });

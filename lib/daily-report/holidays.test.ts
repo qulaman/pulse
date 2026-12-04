@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { kzFixedHolidays } from "./holidays";
+import { holidayLabel, kzFixedHolidays } from "./holidays";
 
 describe("Kazakhstan's fixed-date holidays", () => {
   it("lists the fourteen days of a year in order", () => {
@@ -27,5 +27,11 @@ describe("Kazakhstan's fixed-date holidays", () => {
     expect(days.every((day) => day.startsWith("2026-"))).toBe(true);
     expect(new Set(days).size).toBe(days.length);
     expect([...days].sort()).toEqual(days);
+  });
+
+  it("names a holiday as its chip says it, the year only when it is another one", () => {
+    expect(holidayLabel("2026-03-21", 2026)).toBe("21 мар, сб");
+    expect(holidayLabel("2027-01-01", 2026)).toBe("1 янв 2027, пт");
+    expect(holidayLabel("не день", 2026)).toBe("не день");
   });
 });

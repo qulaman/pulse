@@ -7,8 +7,8 @@ import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { When } from "@/components/desk/ui/When";
 import { hhmm, timeRange } from "@/lib/calendar/agenda";
 import type { CalendarEvent } from "@/lib/calendar/queries";
-import { parseYmd, WEEKDAYS_SHORT_RU, type Month, type Ymd } from "@/lib/datetime/calendar";
-import { isoWeekday, lengthWords, minuteHm, type BusyBlock } from "@/lib/desk/busy";
+import { isoWeekday, parseYmd, WEEKDAYS_SHORT_RU, type Month, type Ymd } from "@/lib/datetime/calendar";
+import { lengthWords, minuteHm, type BusyBlock } from "@/lib/desk/busy";
 import { shortName } from "@/lib/people/names";
 import { pluralRu } from "@/lib/tasks/status-text";
 

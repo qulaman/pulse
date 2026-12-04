@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useFlightTarget } from "@/components/feed/FlightTarget";
 import { PeoplePicker } from "@/components/people/PeoplePicker";
@@ -26,6 +26,7 @@ import { showHandedIn, type TaskActions } from "@/lib/tasks/mutations";
 import { taskKeys, type Me, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
 import { TEXT } from "@/lib/tasks/status-text";
 import { flyAway, flyInto } from "@/lib/ui/flyAway";
+import { useHoldRoom } from "@/lib/ui/holdRoom";
 
 import type { EmployeeAction } from "./EmployeeKeys";
 
@@ -337,26 +338,7 @@ function DueField({ orderIso, owner, value, onChange }: { orderIso: string | nul
   // the panel folds on any tap outside it (`useDismiss`) — a tap on a name above too: its room stays
   // until that tap is over, so the name under the finger stays under it and the one tap delegates.
   // On the window, in capture: before the panel's own listener on the document folds it
-  const room = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const hold = (event: PointerEvent) => {
-      const box = room.current;
-      if (!box || box.contains(event.target as Node)) return;
-      box.style.minHeight = `${box.offsetHeight}px`;
-      const free = () => {
-        window.removeEventListener("click", free, true);
-        window.removeEventListener("pointercancel", free, true);
-        requestAnimationFrame(() => {
-          box.style.minHeight = "";
-        });
-      };
-      window.addEventListener("click", free, true);
-      window.addEventListener("pointercancel", free, true);
-    };
-    window.addEventListener("pointerdown", hold, true);
-    return () => window.removeEventListener("pointerdown", hold, true);
-  }, [open]);
+  const room = useHoldRoom(open);
   const whose = owner === "head" ? "руководителя" : "директора";
   const shown = value ?? orderIso;
   return (

@@ -1,5 +1,9 @@
 import { create } from "zustand";
 
+import { initialsOf } from "@/lib/text/normalize";
+
+import { foldRu } from "./search";
+
 /**
  * A person's name on a screen (D-146): the first name — «Марат» — until the company has two
  * people of that name; then the surname's initial tells them apart — «Ерлан Б.», «Ерлан Д.» —
@@ -15,7 +19,6 @@ import { create } from "zustand";
 
 type Index = ReadonlyMap<string, readonly string[]>;
 
-const fold = (text: string) => text.toLowerCase().replace(/ё/g, "е");
 const wordsOf = (fullName: string) => fullName.trim().split(/\s+/).filter(Boolean);
 
 /** First name (folded) → the full names that carry it. */
@@ -25,9 +28,9 @@ export function indexNames(fullNames: readonly string[]): Index {
     const words = wordsOf(raw);
     if (!words[0]) continue;
     const full = words.join(" ");
-    const key = fold(words[0]);
+    const key = foldRu(words[0]);
     const same = index.get(key) ?? [];
-    if (!same.some((name) => fold(name) === fold(full))) same.push(full);
+    if (!same.some((name) => foldRu(name) === foldRu(full))) same.push(full);
     index.set(key, same);
   }
   return index;
@@ -38,10 +41,10 @@ export function shortNameIn(fullName: string | null | undefined, index: Index): 
   const first = words[0];
   if (!first) return "";
   const surname = words[1];
-  const others = (index.get(fold(first)) ?? []).filter((name) => fold(name) !== fold(words.join(" ")));
+  const others = (index.get(foldRu(first)) ?? []).filter((name) => foldRu(name) !== foldRu(words.join(" ")));
   if (!surname || others.length === 0) return first;
-  const initial = fold(surname[0]!);
-  const meets = others.some((name) => fold(wordsOf(name)[1]?.[0] ?? "") === initial);
+  const initial = foldRu(surname[0]!);
+  const meets = others.some((name) => foldRu(wordsOf(name)[1]?.[0] ?? "") === initial);
   return meets ? `${first} ${surname}` : `${first} ${surname[0]!.toUpperCase()}.`;
 }
 
@@ -61,11 +64,8 @@ export function shortName(fullName: string | null | undefined): string {
   return shortNameIn(fullName, useNamesStore.getState().index);
 }
 
-/** Two letters of a name for the round face: «Марат Оспанов» → «МО», nothing — «•». */
-export function initialsOf(fullName: string): string {
-  const parts = wordsOf(fullName);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "•";
-}
+/** The round face's two letters live with the pure text helpers, so a server component takes them too. */
+export { initialsOf };
 
 /**
  * Changes when the company's names do: a screen that builds names into memoised lines keeps

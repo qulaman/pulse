@@ -7,33 +7,27 @@
  * Said in the person's own voice: «ещё не сдан», not «ждём отчёт»; a miss is red only when it cost
  * points, as in «Прошлые отчёты» (lib/daily-report/history.ts).
  */
-import { addMonths, monthMatrix, parseYmd, ymdAt, type Month, type Ymd } from "@/lib/datetime/calendar";
+import { addMonths, isoWeekday, monthMatrix, parseYmd, ymdAt, type Month, type Ymd } from "@/lib/datetime/calendar";
 import type { ReportPerson, ReportRules } from "@/lib/people/stats";
 
-import { historyLine, isoWeekday, pointsText } from "./format";
+import { diaryCalendar, type DiaryCell } from "./diary";
+import { historyLine, pointsText } from "./format";
 import { finedMiss } from "./history";
-import { awayKindOf, holidayWords, isDueDay, tabelDayState, type AwayKind, type TabelState } from "./tabel";
+import { holidayWords } from "./tabel";
 import type { DailyReport } from "./types";
 
-export type MyTabelCell = {
-  day: Ymd;
-  state: TabelState;
-  today: boolean;
-  /** For an away day the morning tick has not closed yet: which one, by today's availability. */
-  away: AwayKind;
-  /** The report was due that day (the табель's `isDueDay`). */
-  due: boolean;
+/** A day of one's own month: the diary's day (`DiaryCell`; `report` — the day's row, handed in or missed) and what kind of day it is. */
+export type MyTabelCell = DiaryCell<DailyReport> & {
   /** Not one of the company's weekdays. */
   weekend: boolean;
   /** A company holiday (`settings.daily_report.holidays`). */
   holiday: boolean;
-  /** The day's row, handed in or missed; null — none. */
-  report: DailyReport | null;
 };
 
 /**
  * The month as weeks of Monday to Sunday — only the weeks the month touches; a day of a
- * neighbouring month is null. `reports` — the person's rows of the month, any order.
+ * neighbouring month is null. `reports` — the person's rows of the month, any order. The days
+ * are the diary's (`diaryCalendar`), so the person and the director cannot disagree about one.
  */
 export function myTabelMonth(
   month: Month,
@@ -42,26 +36,9 @@ export function myTabelMonth(
   rules: ReportRules,
   person: ReportPerson,
 ): (MyTabelCell | null)[][] {
-  const byDay = new Map(reports.map((report) => [report.report_date, report]));
-  return monthMatrix(month)
-    .filter((week) => week.some(Boolean))
-    .map((week) =>
-      week.map((day) => {
-        if (!day) return null;
-        const report = byDay.get(day) ?? null;
-        const state = tabelDayState(day, today, report ?? undefined, rules, person);
-        return {
-          day,
-          state,
-          today: day === today,
-          away: state === "away" ? awayKindOf(day, rules, person.availability) : null,
-          due: isDueDay(day, today, rules, person, report !== null),
-          weekend: !rules.workdays.includes(isoWeekday(day)),
-          holiday: rules.holidays.includes(day),
-          report,
-        };
-      }),
-    );
+  return diaryCalendar(month, reports, today, rules, person).map((week) =>
+    week.map((cell) => cell && { ...cell, weekend: !rules.workdays.includes(isoWeekday(cell.day)), holiday: rules.holidays.includes(cell.day) }),
+  );
 }
 
 /** The same weeks without states — the grid while the month's reports are on their way. */
@@ -95,22 +72,6 @@ export function cellTone(cell: Pick<MyTabelCell, "state" | "report">): CellTone 
       return "pending";
     default:
       return "quiet";
-  }
-}
-
-/** The mark inside a square: ✓ handed in, ✕ missed, «у» excused, «о» / «б» away; nothing for a day off. */
-export function cellMark(cell: Pick<MyTabelCell, "state" | "away">): string {
-  switch (cell.state) {
-    case "submitted":
-      return "✓";
-    case "missed":
-      return "✕";
-    case "excused":
-      return "у";
-    case "away":
-      return cell.away === "vacation" ? "о" : cell.away === "sick" ? "б" : "о/б";
-    default:
-      return "";
   }
 }
 

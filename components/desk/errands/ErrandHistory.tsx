@@ -22,6 +22,7 @@ import { doneSpanMinutes, spanWords } from "@/lib/errands/stats";
 import { shortName } from "@/lib/people/names";
 import { pluralRu } from "@/lib/tasks/status-text";
 import type { SecretaryAction } from "@/lib/settings";
+import { lowerFirst } from "@/lib/text/normalize";
 
 import { DateRangeField } from "../tasks/DateRange";
 import { writeParams } from "../tasks/flow";
@@ -29,7 +30,7 @@ import { LoadFailure, LoadNote } from "../tasks/LoadState";
 import { arrowOf, stepKey, useScreenKeys } from "../team/keys";
 import { ThankButton } from "./ErrandCard";
 import { ErrandTile, PersonFace } from "./look";
-import { canThank, lower, STATUS_TONE, STATUS_WORD } from "./words";
+import { canThank, STATUS_TONE, STATUS_WORD } from "./words";
 
 /** A request in a table cell: its scene's icon, the label, the note after it, the time it is needed by. */
 export function ErrandWhat({ errand, now, catalogue }: { errand: Errand; now: Date; catalogue: readonly SecretaryAction[] }) {
@@ -71,14 +72,12 @@ export function ErrandWord({ errand, taker = true, compact = false }: { errand: 
           {errand.decline_reason || compact ? null : <span className="truncate">{who}</span>}
         </span>
       ) : null}
-      {errand.decline_reason && !compact ? <span className="min-w-0 truncate text-muted">· {lower(errand.decline_reason)}</span> : null}
+      {errand.decline_reason && !compact ? <span className="min-w-0 truncate text-muted">· {lowerFirst(errand.decline_reason)}</span> : null}
     </span>
   );
 }
 
 type Show = "all" | ClosedErrandStatus;
-
-const lowerFirst = (text: string) => (text ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 
 const SHOW_WORD: Record<ClosedErrandStatus, string> = { done: "Готово", declined: "Отказ", cancelled: "Отменено" };
 

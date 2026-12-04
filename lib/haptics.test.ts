@@ -59,6 +59,22 @@ describe("haptics — one tick per tap, a pattern of its own wins (D-147)", () =
     expect(calls).toEqual([]);
   });
 
+  it("storage that refuses to keep the switch: «выключить» still holds until the tab closes", () => {
+    const calls = stubPhone({ vibrate: true });
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("SecurityError");
+      },
+    });
+    setHapticsOn(false);
+    expect(hapticsOn()).toBe(false);
+    expect(tapHaptic(Date.now())).toBe(false);
+    setHapticsOn(true);
+    expect(hapticsOn()).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
   it("an iPhone has no Vibration API: no crash, the switch way stays off until chosen", () => {
     const calls = stubPhone({ vibrate: false, ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X)" });
     expect(tapHaptic(Date.now())).toBe(false);

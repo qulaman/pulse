@@ -11,8 +11,6 @@ type TaskStatus = Database["public"]["Enums"]["task_status"];
 export const MOVABLE: readonly TaskStatus[] = WORKING;
 /** Open work the person's card counts: on top of the movable, what waits for «Принято» and what is not sent yet. */
 export const OPEN: readonly TaskStatus[] = [...MOVABLE, "pending_review", "scheduled"];
-/** A subtask still being done (R3, D-223): its parent is not its holder's to pass while it lives. */
-export const LIVE_SUBTASK: readonly TaskStatus[] = ["sent", "accepted", "in_progress", "rework", "pending_review", "scheduled"];
 /** A task passed down still in work: what goes over to a new head (D-236, the base's own rule); handed in stays. */
 const GOING_ON: readonly TaskStatus[] = ["sent", "accepted", "in_progress"];
 

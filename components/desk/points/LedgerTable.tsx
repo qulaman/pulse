@@ -10,6 +10,7 @@ import { Num } from "@/components/desk/ui/Num";
 import { When } from "@/components/desk/ui/When";
 import { Button } from "@/components/ui/Button";
 import { aqtobeDay, toAqtobeIso } from "@/lib/ai/time";
+import { hmAt, MONTHS_RU_OF } from "@/lib/datetime/calendar";
 import { pointsTone } from "@/lib/desk/format";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { useCompanyLedger, type LedgerRow } from "@/lib/shop/queries";
@@ -29,8 +30,6 @@ const SOURCE: Record<string, { label: string; icon: LucideIcon }> = {
 /** The ledger is read by pages of this many rows, the newest first; «Показать ещё» asks for the next. */
 export const LEDGER_LIMIT = 200;
 
-const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"] as const;
-
 const time = (row: LedgerRow) => new Date(row.created_at).getTime();
 
 /** «Сегодня», «Вчера», «10 ноября» on the Aqtobe wall clock; another year is written out. */
@@ -39,7 +38,7 @@ function dayTitle(day: number, today: number, sample: Date): string {
   if (day === today - 1) return "Вчера";
   const iso = toAqtobeIso(sample);
   const year = iso.slice(0, 4) === toAqtobeIso(new Date()).slice(0, 4) ? "" : ` ${iso.slice(0, 4)}`;
-  return `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}${year}`;
+  return `${Number(iso.slice(8, 10))} ${MONTHS_RU_OF[Number(iso.slice(5, 7)) - 1]}${year}`;
 }
 
 /** The amount as a small plate: a plus in the reward's gold, a minus quiet with a real «−» — never an alarm (D-154). */
@@ -105,7 +104,7 @@ export function LedgerTable({ who, search }: { who: string; search: string }) {
       sort: (a, b) => time(a) - time(b),
       render: (row) => (
         <span className="whitespace-nowrap text-muted">
-          <When>{toAqtobeIso(new Date(row.created_at)).slice(11, 16)}</When>
+          <When>{hmAt(new Date(row.created_at))}</When>
         </span>
       ),
     },

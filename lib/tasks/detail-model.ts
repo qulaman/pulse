@@ -2,19 +2,13 @@ import { isStaleUnaccepted } from "./attention";
 import { canDelegate, NO_REACH, runsTask, type Reach } from "./department";
 import { delegatedAtOf, handoffSteps, passedByHolderOf, passedFromOf, type HandoffStep, type SubtaskTimes } from "./handoffs";
 import { holderByline, STAGE_WORD } from "./issued";
-import { handedInPartly, isWorking, lastNudgeAt, latestSuggestion, latestTimeRequest, metaOf, WORKING, type Suggestion, type TimeRequest } from "./lifecycle";
+import { handedInPartly, IN_HAND, isWorking, lastNudgeAt, latestSuggestion, latestTimeRequest, metaOf, TO_DO, type Suggestion, type TimeRequest } from "./lifecycle";
 import { REASON_TONE, REASON_WORD, reasonFor, statusWord } from "./overview";
 import type { TaskMessage, TaskWithPeople } from "./query-core";
 import type { DeskReason } from "./reasons";
 import { isOverdue, reworkCommentOf, spokenOf, unreadWordOf, type TaskStatus } from "./status-text";
 import { latestDeclineReason, latestOpenQuestion, messageFlags } from "./thread";
 import { deadlineToneOf, toneOf, type Tone } from "./tone";
-
-/** Work the assignee still holds: a word from the director on it waits for them (D-173). */
-const IN_HAND: readonly TaskStatus[] = [...WORKING, "pending_review"];
-
-/** A task whose deadline the director may still move: not handed in, not closed (D-187). */
-const MOVABLE: readonly TaskStatus[] = ["scheduled", ...WORKING];
 
 /** The newest deadline change the reader has not seen yet: the capsule rolls from `from` (D-187). */
 function deadlineNewsOf(messages: readonly TaskMessage[] | undefined, readerId: string, seenSeq: number | null): { from: string | null } | null {
@@ -222,6 +216,7 @@ export function taskDetailModel(
     // reason in the director's words, and the other side's word they have not seen yet
     reworkComment: !runs && task.status === "rework" ? reworkCommentOf(messages) : null,
     // `undefined` — the cursor is still being asked for (a cold open): the word waits for it
+    // work the assignee still holds: a word from the director on it waits for them (D-173)
     waiting: mine && IN_HAND.includes(task.status) && seenAtOpen !== undefined ? unreadWordOf(messages, reader.userId, seenAtOpen) : null,
     // a new task: the holder's move (amber); to the one who runs it amber once nobody has taken it for
     // half an hour, or at once when the holder's pushes do not reach them
@@ -232,8 +227,9 @@ export function taskDetailModel(
     closed,
     urgentNow: !task.deadline && task.priority === "high" && !closed,
     deadlineTone: deadlineToneOf(task, now),
+    // the director may still move a deadline not handed in, not closed (D-187)
     deadlineMove: runs
-      ? MOVABLE.includes(task.status)
+      ? TO_DO.includes(task.status)
         ? request
           ? "retime"
           : "extend"

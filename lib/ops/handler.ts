@@ -8,7 +8,7 @@ import type { Json } from "@/lib/supabase/types";
 
 import type { OpsAction, Write } from "./contract";
 import { opsRpc, type JournalResult, type OpsClient } from "./db";
-import { hostAllowed, isGuid, OPS_HEADERS, opsFailure, OpsRpcError, originAllowed, requestHost } from "./guard";
+import { hostAllowed, isGuid, opsFailure, OpsRpcError, originAllowed, requestHost, stamp } from "./guard";
 import { createOpsSupabase } from "./server";
 
 type RouteContext = { params: Promise<Record<string, string>> };
@@ -54,12 +54,6 @@ export type OpsContext<TBody, TTicket> = Scope<TBody> & {
   service: OpsClient;
   ticket: TTicket;
 };
-
-/** Stamped on every answer: a console answer is never kept or indexed. */
-function stamp(response: Response): Response {
-  for (const [name, value] of Object.entries(OPS_HEADERS)) response.headers.set(name, value);
-  return response;
-}
 
 function refuse(status: number, code: string, message: string): Response {
   return stamp(apiError(status, code, message));

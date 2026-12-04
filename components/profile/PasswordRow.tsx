@@ -7,6 +7,7 @@ import { LockIcon } from "@/components/profile/icons";
 import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
 import { toast } from "@/components/ui/Toast";
+import { PASSWORD_MIN } from "@/lib/people/validate";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 const FIELD =
@@ -29,7 +30,7 @@ export function PasswordRow() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (password.length < 6) return setError("Не короче 6 символов");
+    if (password.length < PASSWORD_MIN) return setError("Не короче 6 символов");
     if (password !== repeat) return setError("Пароли не совпадают");
     setPending(true);
     setError(null);

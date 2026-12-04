@@ -16,7 +16,7 @@ import type { MindBoard } from "@/lib/mindboard/queries";
 import { useNotes } from "@/lib/notes/queries";
 import { useMe } from "@/lib/tasks/queries";
 import { boardCountLine } from "@/lib/tv/board";
-import { tvTime } from "@/lib/tv/clock";
+import { hmAt } from "@/lib/datetime/calendar";
 import { useTvBoardControl, type TvControlInput } from "@/lib/tv/mutations";
 import { boardShelf, cartridgeLine, countLine, type BoardCount } from "@/lib/tv/presenter";
 import { tvKeys, type TvState } from "@/lib/tv/queries";
@@ -38,8 +38,6 @@ type Props = {
    */
   show: (input: TvControlInput, then: string | ((row: TvState) => void)) => void;
 };
-
-const TIME = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Aqtobe" });
 
 /**
  * «Доска на стене» (D-102 §9, D-121, D-140). The board on the wall sits in a slot like a
@@ -106,7 +104,7 @@ export function BoardSeam({ wall, row, now, guest, show }: Props) {
                 extend.mutate(
                   // from the row as the cache holds it this instant: taps in a row add up, a repeat does not
                   { until: boardExtendTo(queryClient.getQueryData<TvState | null>(tvKeys.state) ?? row, EXTEND_MINUTES, new Date()).toISOString() },
-                  { onSuccess: (next) => toast(next.board_until ? `Доска на стене до ${TIME.format(new Date(next.board_until))}` : "Продлил") },
+                  { onSuccess: (next) => toast(next.board_until ? `Доска на стене до ${hmAt(new Date(next.board_until))}` : "Продлил") },
                 )
               }
             >
@@ -166,7 +164,7 @@ export function BoardSeam({ wall, row, now, guest, show }: Props) {
           </div>
           {wall.boardId ? null : (
             <p className="mt-1.5 px-1 text-center text-[13px] leading-[18px] text-muted">
-              Тап — доска на стене до {tvTime(boardUntilFrom(now))}
+              Тап — доска на стене до {hmAt(boardUntilFrom(now))}
             </p>
           )}
         </>

@@ -1,3 +1,5 @@
+import { aqtobeHour, aqtobeWall, atAqtobe } from "@/lib/ai/time";
+
 import type { TvState } from "./queries";
 
 /**
@@ -39,7 +41,6 @@ export const RATING_VIEWS: readonly RatingView[] = ["week", "month"];
 /** Фокус на сотруднике живёт 10 минут — то же число, что в `tv_control` (D-76 §5). */
 export const FOCUS_MS = 10 * 60_000;
 
-const AQTOBE_OFFSET_MS = 5 * 3_600_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
@@ -166,11 +167,9 @@ export function roundOn(state: TvState | null, now: Date): boolean {
  * on Sunday after 21:00 — the next one. For the remote's optimistic row and its words.
  */
 export function weekEndFrom(now: Date): Date {
-  const local = new Date(now.getTime() + AQTOBE_OFFSET_MS);
-  const day = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
   // Monday 0 … Sunday 6
-  const weekday = (local.getUTCDay() + 6) % 7;
-  const sunday = day + (6 - weekday) * DAY_MS + NIGHT_FROM_HOUR * HOUR_MS - AQTOBE_OFFSET_MS;
+  const weekday = (aqtobeWall(now).getUTCDay() + 6) % 7;
+  const sunday = atAqtobe(now, 6 - weekday, NIGHT_FROM_HOUR, 0).getTime();
   return new Date(sunday > now.getTime() ? sunday : sunday + 7 * DAY_MS);
 }
 
@@ -190,11 +189,7 @@ export function boardLive(state: TvState | null, now: Date): boolean {
  * 21:00 по Актобе; поставленная после 21:00 — на два часа (D-102 §6).
  */
 export function boardUntilFrom(now: Date): Date {
-  if (aqtobeHour(now) < NIGHT_FROM_HOUR) {
-    const local = new Date(now.getTime() + AQTOBE_OFFSET_MS);
-    const day = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
-    return new Date(day + NIGHT_FROM_HOUR * HOUR_MS - AQTOBE_OFFSET_MS);
-  }
+  if (aqtobeHour(now) < NIGHT_FROM_HOUR) return atAqtobe(now, 0, NIGHT_FROM_HOUR, 0);
   return new Date(now.getTime() + 2 * HOUR_MS);
 }
 
@@ -205,8 +200,7 @@ export function boardUntilFrom(now: Date): Date {
  * The same cap as `tv_control` / `tv_board_control`.
  */
 export function boardCapFrom(now: Date): Date {
-  const local = new Date(now.getTime() + AQTOBE_OFFSET_MS);
-  const dayEnd = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + NIGHT_FROM_HOUR * HOUR_MS - AQTOBE_OFFSET_MS;
+  const dayEnd = atAqtobe(now, 0, NIGHT_FROM_HOUR, 0).getTime();
   return new Date(Math.max(dayEnd, now.getTime() + 2 * HOUR_MS));
 }
 
@@ -265,11 +259,6 @@ export function focusRemainingMs(state: TvState | null, now: Date): number {
 /** Ночь стены — те же тихие часы, что у доставки (CLAUDE.md принцип 8): 21:00–08:00. */
 export const NIGHT_FROM_HOUR = 21;
 export const NIGHT_TO_HOUR = 8;
-
-/** Час по Актобе (фиксированный +05:00, без летнего времени). */
-export function aqtobeHour(now: Date): number {
-  return Math.floor(((now.getTime() + AQTOBE_OFFSET_MS) % DAY_MS) / HOUR_MS);
-}
 
 /**
  * Ночью в пустом кабинете стена гаснет до тусклых часов: статичная картинка часами

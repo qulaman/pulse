@@ -1,4 +1,5 @@
-import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
+import { aqtobeDay, aqtobeWall, atAqtobe, humanAqtobe, WEEKDAYS_SHORT_RU_SUNDAY_FIRST } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
 import { pluralRu } from "@/lib/tasks/status-text";
 
 import type { PendingCreate } from "./pending";
@@ -165,11 +166,9 @@ const MONTHS_RU = [
   "Декабрь",
 ] as const;
 
-const OFFSET_MS = 5 * 60 * 60 * 1000;
-
 /** Year and month of an instant on the Aqtobe wall clock (a fixed +05:00, no DST). */
 function aqtobeMonth(date: Date): { year: number; month: number } {
-  const wall = new Date(date.getTime() + OFFSET_MS);
+  const wall = aqtobeWall(date);
   return { year: wall.getUTCFullYear(), month: wall.getUTCMonth() };
 }
 
@@ -211,10 +210,6 @@ export function groupNotes(notes: readonly Note[], now: Date): NoteGroup[] {
   return [reminders, ...groups.filter((group) => group !== reminders)];
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-const WEEKDAYS_SHORT_RU = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"] as const;
-
 /**
  * A past moment as a person says it: «сегодня 09:14», «вчера 09:14», «пт 09:14» within
  * the week, the date further back. (`humanAqtobe` looks forward — it names weekdays of
@@ -222,12 +217,11 @@ const WEEKDAYS_SHORT_RU = ["вс", "пн", "вт", "ср", "чт", "пт", "сб
  */
 export function whenRu(iso: string, now: Date): string {
   const date = new Date(iso);
-  const wall = new Date(date.getTime() + OFFSET_MS);
-  const hour = `${pad(wall.getUTCHours())}:${pad(wall.getUTCMinutes())}`;
+  const hour = hmAt(date);
   const days = aqtobeDay(now) - aqtobeDay(date);
   if (days === 0) return `сегодня ${hour}`;
   if (days === 1) return `вчера ${hour}`;
-  if (days > 1 && days < 7) return `${WEEKDAYS_SHORT_RU[wall.getUTCDay()]} ${hour}`;
+  if (days > 1 && days < 7) return `${WEEKDAYS_SHORT_RU_SUNDAY_FIRST[aqtobeWall(date).getUTCDay()]} ${hour}`;
   return humanAqtobe(date, now);
 }
 
@@ -336,12 +330,6 @@ export function nextReminder(notes: readonly Note[]): Note | null {
   return soonest;
 }
 
-/** An instant at hh:mm on the Aqtobe wall clock, `dayShift` days from today there. */
-function aqtobeAt(now: Date, dayShift: number, hours: number, minutes: number): Date {
-  const wall = new Date(now.getTime() + OFFSET_MS);
-  return new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + dayShift, hours, minutes) - OFFSET_MS);
-}
-
 export type RemindPreset = { label: string; at: Date };
 
 /**
@@ -351,11 +339,11 @@ export type RemindPreset = { label: string; at: Date };
 export function remindPresets(now: Date): RemindPreset[] {
   const step = 5 * 60_000;
   const presets: RemindPreset[] = [{ label: "Через час", at: new Date(Math.ceil((now.getTime() + 3_600_000) / step) * step) }];
-  const evening = aqtobeAt(now, 0, 18, 0);
+  const evening = atAqtobe(now, 0, 18, 0);
   if (evening.getTime() - now.getTime() >= 3_600_000) presets.push({ label: "Сегодня 18:00", at: evening });
-  presets.push({ label: "Завтра 9:00", at: aqtobeAt(now, 1, 9, 0) });
-  const weekday = new Date(now.getTime() + OFFSET_MS).getUTCDay();
+  presets.push({ label: "Завтра 9:00", at: atAqtobe(now, 1, 9, 0) });
+  const weekday = aqtobeWall(now).getUTCDay();
   const toMonday = ((8 - weekday) % 7) || 7;
-  if (toMonday > 1) presets.push({ label: "Пн 9:00", at: aqtobeAt(now, toMonday, 9, 0) });
+  if (toMonday > 1) presets.push({ label: "Пн 9:00", at: atAqtobe(now, toMonday, 9, 0) });
   return presets;
 }

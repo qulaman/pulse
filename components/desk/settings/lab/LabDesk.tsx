@@ -18,7 +18,7 @@ import { ParserPanel } from "@/components/lab/ParserPanel";
 import { Button } from "@/components/ui/Button";
 import { Bone } from "@/components/ui/Skeleton";
 import { useApplyLabModels, useLabBench, useLabForAll, type LabSettings } from "@/lib/desk/settings-queries";
-import { usd, whenAqtobe } from "@/lib/lab/format";
+import { statsByModel, usd, whenAqtobe, type ModelStat } from "@/lib/lab/format";
 import type { LabCall, LabRow } from "@/lib/lab/rows";
 import { LAB_TABS, type LabTab } from "@/lib/lab/tabs";
 import { PARSER_MODEL_LABEL, PARSER_MODELS, STT_PROVIDER_LABEL, STT_PROVIDERS } from "@/lib/settings-plain";
@@ -44,30 +44,6 @@ const MODEL_SHORT: Record<string, string> = {
 const short = (model: string) => MODEL_SHORT[model] ?? model;
 const tokens = (value: number) => Math.round(value).toLocaleString("ru-RU");
 const seconds = (ms: number | null | undefined) => (ms === null || ms === undefined ? "—" : `${(ms / 1000).toFixed(1)} с`);
-
-type ModelStat = { model: string; calls: number; failed: number; input: number; cache: number; cacheWrite: number; output: number; reasoning: number; ms: number; cost: number };
-
-/** Per model across every priced call: the comparison the lab exists for. */
-function statsByModel(rows: LabRow[]): ModelStat[] {
-  const map = new Map<string, ModelStat>();
-  for (const row of rows) {
-    for (const call of row.parse.calls) {
-      const stat = map.get(call.model) ?? { model: call.model, calls: 0, failed: 0, input: 0, cache: 0, cacheWrite: 0, output: 0, reasoning: 0, ms: 0, cost: 0 };
-      if (call.ok) {
-        stat.calls += 1;
-        stat.input += call.input_tokens;
-        stat.cache += call.cache_read_tokens;
-        stat.cacheWrite += call.cache_write_tokens;
-        stat.output += call.output_tokens;
-        stat.reasoning += call.reasoning_tokens;
-        stat.ms += call.latency_ms;
-        stat.cost += call.cost ?? 0;
-      } else stat.failed += 1;
-      map.set(call.model, stat);
-    }
-  }
-  return [...map.values()].sort((a, b) => b.calls - a.calls);
-}
 
 /** The models the company runs, as settings rows; «Применить» writes them for the next recognition. */
 function ModelsForm({ settings }: { settings: LabSettings }) {

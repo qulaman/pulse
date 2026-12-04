@@ -356,6 +356,8 @@ export async function parseTranscript(input: ParseInput): Promise<ParseOutcome> 
   // and the director waits for the slower one only, not for the sum (backlog, D-43).
   const longTranscript = input.transcript.length > ESCALATION_TRANSCRIPT_CHARS;
   const eager = escalate && longTranscript ? tracked(calls, client, target, input) : null;
+  // its failure is read below, after the first call: until then a rejection must not stand unhandled
+  eager?.catch(() => undefined);
   // Haiku's failure is irrelevant once Sonnet is already running; its success feeds usage.
   const first = await tracked(calls, client, model, input).catch((error: unknown) => {
     if (eager) return null;

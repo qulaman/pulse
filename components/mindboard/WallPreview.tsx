@@ -5,12 +5,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { TvBoard } from "@/components/tv/TvBoard";
 import { TvBranchFull } from "@/components/tv/TvBranchFull";
 import { TvSketchFull } from "@/components/tv/TvSketchFull";
+import { dateLineRu } from "@/lib/ai/time";
 import type { TvBoardData } from "@/lib/tv/board";
 
 /** The wall is 16:9: 100 vh tall, this many vh wide. */
 const WALL_VW = (100 * 16) / 9;
-
-const DATE = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Aqtobe" });
 
 /**
  * The office wall in miniature (D-140): the board exactly as the wall will draw it — the very
@@ -56,7 +55,7 @@ export function WallPreview({ data, now, rounded = 14 }: { data: TvBoardData; no
         </div>
         {/* the wall's bottom band: its height and surface, the date without the ticker's words */}
         <div className="flex h-[var(--tv-band)] shrink-0 items-center justify-end px-[var(--tv-x)]" style={{ background: "var(--tv-band-bg)" }}>
-          <span className="tv-fine text-muted first-letter:uppercase">{DATE.format(now)}</span>
+          <span className="tv-fine text-muted first-letter:uppercase">{dateLineRu(now)}</span>
         </div>
         {/* a lit drawing — or a branch lit on the map — over the whole wall, as the kiosk shows it */}
         <TvSketchFull board={data} />

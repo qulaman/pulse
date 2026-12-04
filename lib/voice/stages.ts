@@ -1,4 +1,6 @@
-import type { MascotAct, MascotState } from "@/components/brand/Mascot";
+import type { MascotAct } from "@/components/brand/Mascot";
+import type { Scene } from "@/components/brand/MascotScene";
+import { clockOfSeconds } from "@/lib/datetime/duration";
 import type { IngestErrorCode, IngestStage } from "@/lib/store/ingest";
 
 /**
@@ -15,8 +17,8 @@ export const STAGE_LINE: Partial<Record<IngestStage, string>> = {
   sending: "Отправляю…",
 };
 
-/** The pose the assistant holds at each stage — one character doing one job. */
-export const STAGE_FACE: Partial<Record<IngestStage, MascotState>> = {
+/** The pose the assistant holds at each stage — one character doing one job; the overlay's scene is the same word. */
+export const STAGE_FACE: Partial<Record<IngestStage, Scene>> = {
   recording: "listening",
   uploading: "saving",
   transcribing: "transcribing",
@@ -55,6 +57,5 @@ export const ERROR_ACT: Record<IngestErrorCode, MascotAct> = {
 /** mm:ss since the hold started; the caption paints it without re-rendering the board. */
 export function elapsedSince(startedAt: number | null): string {
   if (!startedAt) return "0:00";
-  const total = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  return clockOfSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
 }

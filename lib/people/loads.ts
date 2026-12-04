@@ -9,6 +9,7 @@ import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 import { awaitsDirector, isDirectorTask, isNearestHead, runsTask, type HeadTree } from "@/lib/tasks/department";
 import { useHeadTree } from "@/lib/tasks/department-queries";
+import { IN_HAND } from "@/lib/tasks/lifecycle";
 import { useMe } from "@/lib/tasks/queries";
 import { isOverdue } from "@/lib/tasks/status-text";
 
@@ -57,8 +58,6 @@ export const LOAD_LABEL: Record<LoadColor, string> = {
   yellow: "дедлайн близко",
   red: "просрочка",
 };
-
-const OPEN: Database["public"]["Enums"]["task_status"][] = ["sent", "accepted", "in_progress", "rework", "pending_review"];
 
 /**
  * Load rules, computed on the client; a database view only if measurement asks for it (IDEAS И-98).
@@ -207,7 +206,7 @@ export function useTeamWork(enabled = true) {
       const { data, error } = await supabase
         .from("tasks")
         .select("id, title, assignee_id, author_id, department_id, delegated_from, deadline, status, created_at")
-        .in("status", OPEN);
+        .in("status", [...IN_HAND]);
       if (error) throw new Error(error.message);
       return { rows: data ?? [] };
     },

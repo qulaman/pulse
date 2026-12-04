@@ -12,6 +12,7 @@ import { PhotoMessage } from "@/components/tasks/PhotoMessage";
 import { VoiceMessage } from "@/components/tasks/thread/VoiceMessage";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
+import { clockOfSeconds } from "@/lib/datetime/duration";
 import { clearDraft, readDraft, writeDraft } from "@/lib/desk/drafts";
 import { DESK_STATUS_LABEL, opensRun, type LoadState } from "@/lib/desk/tasks";
 import { PHOTO_MIME, shrinkPhoto, uploadPhotoBlob } from "@/lib/files/photo";
@@ -20,10 +21,10 @@ import { showKeptMedia } from "@/lib/media/show";
 import { shortName } from "@/lib/people/names";
 import { TIME_ANSWER_WORD } from "@/lib/tasks/lifecycle";
 import type { TaskActions } from "@/lib/tasks/mutations";
-import { fetchEarlierMessages, isPendingMessage, prependMessages, THREAD_PAGE, type Me, type TaskMessage } from "@/lib/tasks/queries";
+import { isPendingMessage, THREAD_PAGE, useEarlierMessages, type Me, type TaskMessage } from "@/lib/tasks/queries";
 import { receiptLine, useThreadReceipt } from "@/lib/tasks/receipts";
 import { TEXT, type TaskStatus } from "@/lib/tasks/status-text";
-import { dayLabel, messageState, startsNewDay, systemWords, withoutPassedRevoke } from "@/lib/tasks/thread";
+import { dayLabel, durationOf, messageState, startsNewDay, systemWords, withoutPassedRevoke } from "@/lib/tasks/thread";
 import { fitHeight } from "@/lib/ui/fitHeight";
 import { useUpdateHold } from "@/lib/update/client";
 
@@ -58,12 +59,6 @@ const EVENT_ICON: Partial<Record<TaskStatus, LucideIcon>> = {
   declined: Ban,
   revoked: Undo2,
 };
-
-/** «0:07» of a voice kept on the computer for want of network. */
-function durationOf(message: TaskMessage): number | null {
-  const value = (message.meta as { duration_ms?: unknown } | null)?.duration_ms;
-  return typeof value === "number" && value > 0 ? value : null;
-}
 
 function keptHere(message: TaskMessage): boolean {
   return (message.meta as { kept?: unknown } | null)?.kept === true && !message.file_path;
@@ -114,27 +109,13 @@ export function DeskThread({
   onRetry: () => void;
   actions: TaskActions;
 }) {
-  const queryClient = useQueryClient();
   const avatars = useAvatars();
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const receipt = useThreadReceipt(taskId, true, me.userId);
   const line = receiptLine(receipt.data);
   const rows = withoutPassedRevoke(messages ?? []);
   const lastMine = [...rows].reverse().find((message) => message.sender_id === me.userId && !isPendingMessage(message));
+  const { hasMore, loadingMore, showEarlier } = useEarlierMessages(taskId, rows);
 
-  const showEarlier = async () => {
-    const oldest = rows.find((message) => !isPendingMessage(message));
-    if (!oldest) return;
-    setLoadingMore(true);
-    try {
-      const page = await fetchEarlierMessages(taskId, oldest.seq);
-      if (page.length < THREAD_PAGE) setHasMore(false);
-      if (page.length > 0) prependMessages(queryClient, taskId, page);
-    } finally {
-      setLoadingMore(false);
-    }
-  };
   const retry = (message: TaskMessage) =>
     actions.sendMessage({ taskId, companyId: me.companyId, text: message.content ?? "", filePath: message.file_path, type: message.type as "text" | "photo" | "voice", id: message.id });
 
@@ -206,7 +187,7 @@ export function DeskThread({
                   {message.content ? <p className="max-w-[76ch] whitespace-pre-line text-[14px] leading-5 [overflow-wrap:anywhere]">{message.content}</p> : null}
                   {keptHere(message) ? (
                     <p className="text-[13px] leading-5 text-muted" data-testid="message-kept">
-                      {message.type === "voice" ? `Голосовое 0:${String(Math.max(1, Math.round((durationOf(message) ?? 0) / 1000))).padStart(2, "0")}` : "Фото"} · ждёт связи
+                      {message.type === "voice" ? `Голосовое ${clockOfSeconds(Math.max(1, Math.round((durationOf(message) ?? 0) / 1000)))}` : "Фото"} · ждёт связи
                     </p>
                   ) : null}
                   {message.type === "photo" && message.file_path && state === "sent" ? (

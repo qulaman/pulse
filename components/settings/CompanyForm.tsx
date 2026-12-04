@@ -9,17 +9,10 @@ import { SettingsSectionsBone } from "@/components/ui/Skeleton";
 import { StillLogo } from "@/components/ui/StillLogo";
 import { toast } from "@/components/ui/Toast";
 import { accentClash, APP_BG, clashWords, contrastRatio, DEFAULT_ACCENT, MIN_ACCENT_CONTRAST, parseHex, SAFE_ACCENTS, savedClashWords } from "@/lib/brand-color";
+import { patchCompany, readCompany, uploadCompanyLogo, type CompanyCard } from "@/lib/company/api";
 
 const FIELD =
   "min-h-[44px] w-full field px-3 text-[16px] leading-[22px] outline-none transition-colors duration-[120ms] focus:border-accent";
-
-type Company = { name: string; brand: { logo_url: string | null; accent: string | null; tagline: string | null } };
-
-async function readCompany(): Promise<Company> {
-  const res = await fetch("/api/company", { credentials: "include" });
-  if (!res.ok) throw new Error("company read failed");
-  return (await res.json()) as Company;
-}
 
 /**
  * «Название и логотип»: the name, a logo, a tagline and an optional accent (D-44 — the
@@ -29,7 +22,7 @@ async function readCompany(): Promise<Company> {
  * around the form that it holds unsaved edits.
  */
 export function CompanyForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
-  const [company, setCompany] = useState<Company | null>(null);
+  const [company, setCompany] = useState<CompanyCard | null>(null);
   const [name, setName] = useState("");
   const [tagline, setTagline] = useState("");
   const [accent, setAccent] = useState("");
@@ -65,20 +58,12 @@ export function CompanyForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
   const save = async () => {
     setSaving(true);
     try {
-      const res = await fetch("/api/company", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          name: name.trim(),
-          brand: { tagline: tagline.trim() || null, accent: accent.trim() ? accentHex.toUpperCase() : null },
-        }),
+      const answer = await patchCompany({
+        name: name.trim(),
+        brand: { tagline: tagline.trim() || null, accent: accent.trim() ? accentHex.toUpperCase() : null },
       });
-      if (!res.ok) {
-        const refusal = (await res.json().catch(() => null)) as { error?: { message_ru?: string } } | null;
-        throw new Error(refusal?.error?.message_ru ?? "save failed");
-      }
-      setCompany((await res.json()) as Company);
+      if (!answer.ok) throw new Error(answer.said ?? "save failed");
+      setCompany(answer.value);
       toast("Сохранил компанию");
       // the header and the accent are painted on the server — a reload shows them
       window.location.reload();
@@ -94,14 +79,9 @@ export function CompanyForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
     if (!file) return;
     setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/company/logo", { method: "POST", body: form, credentials: "include" });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: { message_ru?: string } } | null;
-        throw new Error(body?.error?.message_ru ?? "upload failed");
-      }
-      const { logo_url } = (await res.json()) as { logo_url: string };
+      const answer = await uploadCompanyLogo(file);
+      if (!answer.ok) throw new Error(answer.said ?? "upload failed");
+      const logo_url = answer.value;
       setCompany((c) => (c ? { ...c, brand: { ...c.brand, logo_url } } : c));
       toast("Логотип обновлён");
     } catch (error) {
@@ -113,13 +93,8 @@ export function CompanyForm({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
   };
 
   const removeLogo = async () => {
-    const res = await fetch("/api/company", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ brand: { logo_url: null } }),
-    });
-    if (res.ok) {
+    const answer = await patchCompany({ brand: { logo_url: null } });
+    if (answer.ok) {
       setCompany((c) => (c ? { ...c, brand: { ...c.brand, logo_url: null } } : c));
       toast("Логотип убран");
     } else toast("Не получилось убрать логотип");

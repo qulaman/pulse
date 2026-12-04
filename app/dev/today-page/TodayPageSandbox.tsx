@@ -47,7 +47,7 @@ import { meetingNow } from "@/components/desk/today/day/NowBand";
 import { DeskPanelProvider, useDeskPanelState } from "@/components/desk/ui/DeskPanel";
 import type { MenuItem } from "@/components/desk/ui/Menu";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
-import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
+import { aqtobeDay, dateLineRu, humanAqtobe } from "@/lib/ai/time";
 import { nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import { todayYmd } from "@/lib/datetime/calendar";
@@ -83,7 +83,6 @@ const NAV = 253;
 const TOP = 56;
 /** The widths the switch offers: the monitors the page is drawn for. */
 const WIDTHS = [2560, 1920, 1440] as const;
-const DATE = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Aqtobe" });
 
 /** An ISO moment of a fixture made against another «now», moved by `by` ms; anything else stays. */
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -487,7 +486,7 @@ function Today({ setup, now, f }: { setup: Setup; now: Date; f: ReturnType<typeo
         <main id="desk-main" className="relative isolate min-h-0 flex-1 overflow-y-auto">
           <DeskPage width="full">
             <div className="flex w-full min-w-0 flex-col gap-5">
-              <PageTitle title="Сегодня" state={{ text: `${DATE.format(now)} · ${greeting(now, ME.fullName.split(" ")[0] ?? "")}` }} />
+              <PageTitle title="Сегодня" state={{ text: `${dateLineRu(now)} · ${greeting(now, ME.fullName.split(" ")[0] ?? "")}` }} />
               <div className="@container">
                 <DayColumn line={line} moment={moment} pult={<DayPult me={ME} index={0} />} next={next} work={work} feed={feedCard} people={crew} day={daySlots} />
               </div>

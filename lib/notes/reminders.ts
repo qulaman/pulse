@@ -4,11 +4,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { toast } from "@/components/ui/Toast";
-import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
+import { AQTOBE_OFFSET_MS, aqtobeDay, humanAqtobe } from "@/lib/ai/time";
 import { playChime, reminderSoundOn, unlockAudio } from "@/lib/desk/chime";
 import { useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
+import { useAudioWake } from "@/lib/sound/useAudioWake";
+import { seenSet } from "@/lib/store/seenSet";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { clip } from "@/lib/text/normalize";
 
 import { firstLine } from "./list";
 import { noteKeys, type Note } from "./queries";
@@ -47,11 +50,10 @@ const FLAG_SEEN_MS = 60_000;
 /** The browser remembers what it rang for two days: a write that failed does not ring again. */
 const MEMORY_MS = 2 * 24 * 60 * 60_000;
 const MEMORY_KEY = "pulse.desk.rang";
-const OFFSET_MS = 5 * 60 * 60_000;
 
 /** The end of the Aqtobe day `now` is in. */
 export function endOfAqtobeDay(now: Date): Date {
-  return new Date((aqtobeDay(now) + 1) * 86_400_000 - OFFSET_MS);
+  return new Date((aqtobeDay(now) + 1) * 86_400_000 - AQTOBE_OFFSET_MS);
 }
 
 /** The read's upper bound: the end of today, at least two hours ahead. */
@@ -82,11 +84,6 @@ export function reminderHead(row: Pick<DueReminder, "text">): string {
   return firstLine(row.text ?? "").trim() || "Голосовая заметка";
 }
 
-function clip(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
-}
-
 /** Where «Открыть» leads: the note itself, a board's point on its board. */
 export function reminderHref(row: Pick<DueReminder, "id" | "board_id">): string {
   return row.board_id ? `/desk/boards/${row.board_id}` : `/desk/notes?n=${row.id}`;
@@ -101,9 +98,9 @@ export function ringWords(rows: readonly DueReminder[], now: Date): { text: stri
   if (!first) return { text: "", href: "/desk/notes" };
   if (rows.length === 1) {
     const late = now.getTime() - at(first) > LATE_MS && first.remind_at ? ` · было на ${humanAqtobe(new Date(first.remind_at), now)}` : "";
-    return { text: `Напоминание: ${clip(reminderHead(first), 80)}${late}`, href: reminderHref(first) };
+    return { text: `Напоминание: ${clip(reminderHead(first), 80, { flat: true })}${late}`, href: reminderHref(first) };
   }
-  const heads = rows.slice(0, 2).map((row) => clip(reminderHead(row), 32));
+  const heads = rows.slice(0, 2).map((row) => clip(reminderHead(row), 32, { flat: true }));
   const more = rows.length > 2 ? ` и ещё ${rows.length - 2}` : "";
   return { text: `${pluralRu(rows.length, ["Напоминание", "Напоминания", "Напоминаний"])}: ${rows.length} — ${heads.join(", ")}${more}`, href: "/desk/notes" };
 }
@@ -112,7 +109,7 @@ export function ringWords(rows: readonly DueReminder[], now: Date): { text: stri
 export function flagWords(rows: readonly DueReminder[]): string {
   const first = rows[0];
   if (!first) return "";
-  return rows.length === 1 ? clip(reminderHead(first), 28) : `${rows.length} ${pluralRu(rows.length, ["напоминание", "напоминания", "напоминаний"])}`;
+  return rows.length === 1 ? clip(reminderHead(first), 28, { flat: true }) : `${rows.length} ${pluralRu(rows.length, ["напоминание", "напоминания", "напоминаний"])}`;
 }
 
 /* ------------------------------------------------------------------------------- the read */
@@ -147,40 +144,7 @@ export function useDueReminders(userId: string | undefined) {
 
 /* --------------------------------------------------------------------------- the memory */
 
-function readMemory(): Map<string, number> {
-  try {
-    const raw = window.localStorage.getItem(MEMORY_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
-    const cutoff = Date.now() - MEMORY_MS;
-    return new Map(Object.entries(parsed).filter(([, when]) => typeof when === "number" && when > cutoff));
-  } catch {
-    return new Map();
-  }
-}
-
-function writeMemory(memory: Map<string, number>): void {
-  try {
-    window.localStorage.setItem(MEMORY_KEY, JSON.stringify(Object.fromEntries(memory)));
-  } catch {
-    // a private window: this page's own memory (below) still keeps it from ringing twice
-  }
-}
-
-/** Rung in this page — also when the browser keeps no storage. */
-const rangHere = new Set<string>();
-
-function rangSet(): Set<string> {
-  return new Set([...readMemory().keys(), ...rangHere]);
-}
-
-function remember(rows: readonly DueReminder[]): void {
-  const memory = readMemory();
-  for (const row of rows) {
-    rangHere.add(rangKey(row));
-    memory.set(rangKey(row), Date.now());
-  }
-  writeMemory(memory);
-}
+const memory = seenSet(MEMORY_KEY, MEMORY_MS);
 
 /* ------------------------------------------------------------------------------ the write */
 
@@ -304,18 +268,7 @@ export function useReminderRinger(me: { userId: string } | undefined, open: (hre
     Boolean(userId),
   );
 
-  // the browser lets a page sound only after a click or a key: the first one wakes the audio
-  useEffect(() => {
-    const wake = () => {
-      if (reminderSoundOn()) unlockAudio(true);
-    };
-    window.addEventListener("pointerdown", wake, true);
-    window.addEventListener("keydown", wake, true);
-    return () => {
-      window.removeEventListener("pointerdown", wake, true);
-      window.removeEventListener("keydown", wake, true);
-    };
-  }, []);
+  useAudioWake(reminderSoundOn);
 
   useEffect(() => {
     if (!userId) return;
@@ -324,11 +277,11 @@ export function useReminderRinger(me: { userId: string } | undefined, open: (hre
       const rows = latest.current.rows;
       if (busy || !rows || rows.length === 0) return;
       const now = new Date();
-      const fresh = dueToRing(rows, now, rangSet());
+      const fresh = dueToRing(rows, now, memory.all());
       if (fresh.length === 0) return;
       busy = true;
       try {
-        remember(fresh);
+        memory.add(fresh.map((row) => rangKey(row)));
         const marks = await Promise.all(fresh.map((row) => markRung(row)));
         const ringing = fresh.filter((_, index) => marks[index] !== "lost");
         // the cache of «Заметки», if it is here, shows the trace at once; the realtime echo agrees

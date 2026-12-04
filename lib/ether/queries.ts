@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/Toast";
 import { peopleKeys, type Person } from "@/lib/people/queries";
 import { kickPush } from "@/lib/push/client";
 import { useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
+import { withRequestKey } from "@/lib/request-key";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 import { heldKeys } from "@/lib/tasks/held";
@@ -171,16 +172,18 @@ export function useHeldAnnouncements(enabled: boolean) {
 export function useSendAnnouncementNow() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (announcementId: string) => {
-      const supabase = createBrowserSupabase();
-      const { error } = await supabase.rpc("send_announcements_now", {
-        announcement_ids: [announcementId],
-        client_request_id: crypto.randomUUID(),
-      });
-      if (error) throw new Error(error.message);
-      // the rows are due now: the pushes go at once, not on the minute sweep
-      kickPush();
-    },
+    // the key is the announcement's: a retry after a lost answer must not push the team twice
+    mutationFn: (announcementId: string) =>
+      withRequestKey(`ether-now:${announcementId}`, async (client_request_id) => {
+        const supabase = createBrowserSupabase();
+        const { error } = await supabase.rpc("send_announcements_now", {
+          announcement_ids: [announcementId],
+          client_request_id,
+        });
+        if (error) throw new Error(error.message);
+        // the rows are due now: the pushes go at once, not on the minute sweep
+        kickPush();
+      }),
     onMutate: async (announcementId) => {
       await queryClient.cancelQueries({ queryKey: heldKeys.announcements });
       const previous = queryClient.getQueryData<HeldAnnouncements>(heldKeys.announcements);

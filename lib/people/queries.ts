@@ -19,14 +19,7 @@ export type Person = Database["public"]["Tables"]["profiles"]["Row"];
 export type Role = Database["public"]["Enums"]["user_role"];
 export type Availability = Database["public"]["Enums"]["availability_t"];
 
-export const ROLE_LABEL: Record<Role, string> = {
-  director: "Директор",
-  manager: "Руководитель",
-  employee: "Сотрудник",
-  shopkeeper: "Завхоз магазина",
-  secretary: "Секретарь",
-  tv: "ТВ-экран",
-};
+export { ROLE_LABEL } from "./labels";
 
 /** What a role means in one line — the role picker says it under the name (D-104). */
 export const ROLE_ABOUT: Record<Role, string> = {
@@ -232,7 +225,7 @@ export function useCreatePerson() {
 }
 
 /** Reads `{ error: { message_ru } }` of a failed API call (BACKEND §0), or the fallback. */
-async function failure(res: Response, fallback: string): Promise<Error> {
+export async function failure(res: Response, fallback: string): Promise<Error> {
   const body = (await res.json().catch(() => ({}))) as { error?: { message_ru?: string } };
   return new Error(body.error?.message_ru ?? fallback);
 }

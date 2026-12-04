@@ -2,6 +2,7 @@ import { aqtobeDay } from "@/lib/ai/time";
 import { entryKey, nearSpelling } from "@/lib/dictionary";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { stem, stems } from "@/lib/text/normalize";
+import { containsSequence } from "@/lib/text/sequence";
 
 /**
  * How the company's words live in its speech (D-111, words wave): how often each word of
@@ -12,14 +13,6 @@ import { stem, stems } from "@/lib/text/normalize";
 
 export type Transcript = { transcript: string | null; created_at: string };
 export type WordUsage = { count: number; lastAt: string | null };
-
-function containsSequence(haystack: readonly string[], needle: readonly string[]): boolean {
-  outer: for (let i = 0; i + needle.length <= haystack.length; i++) {
-    for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
-    return true;
-  }
-  return false;
-}
 
 /**
  * In how many phrases each word came up, and when last — by stems, so «с КазАзотом»

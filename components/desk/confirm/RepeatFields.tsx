@@ -2,7 +2,8 @@
 
 import { firstLine, type RepeatValue } from "@/components/recurrence/RepeatSheet";
 import { Select } from "@/components/desk/ui/Toolbar";
-import { describeRule, EVENT_REPEAT_LABEL, EVENT_REPEATS, normalizeRule, WEEKDAY_SHORT, type EventRepeat, type RepeatEvery } from "@/lib/recurrence/schedule";
+import { ISO_WEEKDAYS_SHORT_RU } from "@/lib/datetime/calendar";
+import { describeRule, EVENT_REPEAT_LABEL, EVENT_REPEATS, normalizeRule, type EventRepeat, type RepeatEvery } from "@/lib/recurrence/schedule";
 
 const EVERY_LABEL: Record<RepeatEvery, string> = {
   day: "Каждый день",
@@ -87,7 +88,7 @@ export function RecurrenceFields({ value, onChange }: { value: RepeatValue; onCh
                   on ? "border-accent text-accent" : "border-border text-muted hover:text-text"
                 }`}
               >
-                {WEEKDAY_SHORT[day]}
+                {ISO_WEEKDAYS_SHORT_RU[day]}
               </button>
             );
           })}

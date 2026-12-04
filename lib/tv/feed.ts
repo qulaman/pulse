@@ -104,3 +104,13 @@ export function lineOf(event: TvEvent, guest: boolean): TvLine {
 export function isTvKind(value: string): value is TvKind {
   return (TV_KINDS as readonly string[]).includes(value);
 }
+
+/** A row's `payload` (or `payload_guest`) as the wall reads it: what is not of its kind is null. */
+export function payloadOf(value: unknown): TvPayload {
+  const record = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  return {
+    name: typeof record.name === "string" ? record.name : null,
+    title: typeof record.title === "string" ? record.title : null,
+    amount: typeof record.amount === "number" ? record.amount : null,
+  };
+}

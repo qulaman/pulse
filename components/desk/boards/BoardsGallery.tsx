@@ -30,8 +30,8 @@ import { usePurgeNotes, useRestoreNote } from "@/lib/notes/mutations";
 import { useNotes, type Note } from "@/lib/notes/queries";
 import { usePendingNotes } from "@/lib/notes/replay";
 import { useMe } from "@/lib/tasks/queries";
-import { pluralRu } from "@/lib/tasks/status-text";
-import { tvTime } from "@/lib/tv/clock";
+import { counted, DAYS_FORMS, ITEMS_FORMS, pluralRu, SUBITEMS_FORMS } from "@/lib/text/plural";
+import { hmAt } from "@/lib/datetime/calendar";
 import { presenterPoints, presenterStage } from "@/lib/tv/presenter";
 import { useTvState } from "@/lib/tv/queries";
 import { boardLive, boardPointOf } from "@/lib/tv/state";
@@ -45,15 +45,13 @@ const EMPTY: Note[] = [];
 const DAY_MS = 86_400_000;
 
 const tabOf = (value: string | null): BoardsTab => (TABS.includes(value as BoardsTab) ? (value as BoardsTab) : "live");
-const pointsWord = (n: number) => `${n} ${pluralRu(n, ["пункт", "пункта", "пунктов"])}`;
-const daysWord = (n: number) => `${n} ${pluralRu(n, ["день", "дня", "дней"])}`;
 
 /** «4 пункта · 1 отмечен» — what a sheet says under itself; an empty board says so. */
 function countWords(summary: BoardSummary | undefined): string {
   const total = summary?.total ?? 0;
   if (total === 0) return "пусто";
   const done = summary?.done ?? 0;
-  return done > 0 ? `${pointsWord(total)} · ${done} ${pluralRu(done, ["отмечен", "отмечено", "отмечено"])}` : pointsWord(total);
+  return done > 0 ? `${counted(total, ITEMS_FORMS)} · ${done} ${pluralRu(done, ["отмечен", "отмечено", "отмечено"])}` : counted(total, ITEMS_FORMS);
 }
 
 /** The lines of every board, from the one notes cache — once per change of the cache, not per tile. */
@@ -174,7 +172,7 @@ export function BoardsGallery() {
   const binBoard = useCallback(
     (board: MindBoard) => {
       deleteBoard.mutate({ id: board.id });
-      toast(`Доска в корзине — ${daysWord(BOARD_TRASH_DAYS)} можно вернуть`, { action: { label: "Вернуть", onClick: () => restoreBoard.mutate({ id: board.id }) } });
+      toast(`Доска в корзине — ${counted(BOARD_TRASH_DAYS, DAYS_FORMS)} можно вернуть`, { action: { label: "Вернуть", onClick: () => restoreBoard.mutate({ id: board.id }) } });
     },
     [deleteBoard, restoreBoard],
   );
@@ -331,12 +329,12 @@ function WallHero({ board, rows, summary, now, onOpen, onLead }: { board: MindBo
   return (
     <section className="boards-hero" data-testid="boards-hero" aria-label="Доска на стене">
       <button type="button" className="boards-hero-sheet" onClick={onOpen} aria-label={`Открыть доску «${board.title}»`}>
-        <BoardSheet data={data} size="hero" foot="на стене · кабинет" clock={tvTime(now)} />
+        <BoardSheet data={data} size="hero" foot="на стене · кабинет" clock={hmAt(now)} />
       </button>
       <div className="flex min-w-0 flex-col">
         <p className="boards-live-chip">
           <span aria-hidden className="boards-live-dot" />
-          На стене{left !== null && until ? (left <= 90 ? ` · ещё ${left} мин` : ` · до ${tvTime(until)}`) : ""}
+          На стене{left !== null && until ? (left <= 90 ? ` · ещё ${left} мин` : ` · до ${hmAt(until)}`) : ""}
         </p>
         <h2 className="mt-3 truncate font-display text-[20px] font-semibold leading-[28px] tracking-[-0.02em]">{board.title}</h2>
         <p className="mt-2 truncate text-[16px] leading-[22px] text-muted" data-testid="boards-hero-step">
@@ -452,15 +450,15 @@ function BoardsBin({
 }) {
   const leftWords = (at: Date) => {
     const days = Math.max(1, Math.ceil((at.getTime() - now.getTime()) / DAY_MS));
-    return `исчезнет через ${daysWord(days)}`;
+    return `исчезнет через ${counted(days, DAYS_FORMS)}`;
   };
   if (boards.length + points.length === 0) {
-    return <EmptyState title="Корзина пуста" hint={`Удалённые доски и пункты ждут здесь ${daysWord(BOARD_TRASH_DAYS)}`} />;
+    return <EmptyState title="Корзина пуста" hint={`Удалённые доски и пункты ждут здесь ${counted(BOARD_TRASH_DAYS, DAYS_FORMS)}`} />;
   }
   return (
     <section className="boards-bin" data-testid="boards-bin">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] leading-5 text-muted">Хранится {daysWord(BOARD_TRASH_DAYS)}, потом исчезнет</p>
+        <p className="text-[13px] leading-5 text-muted">Хранится {counted(BOARD_TRASH_DAYS, DAYS_FORMS)}, потом исчезнет</p>
         <Button
           size="sm"
           variant="ghost"
@@ -496,7 +494,7 @@ function BoardsBin({
               <span className="block truncate text-[14px] leading-5">{firstLine(pointLabel(card.text, card.sketch)) || "Без слов"}</span>
               <span className="block truncate text-[13px] leading-5 text-muted">
                 с доски «{(card.board_id && titleOf.get(card.board_id)) || "Доска"}»
-                {riders.length > 0 ? ` · и ${riders.length} ${pluralRu(riders.length, ["подпункт", "подпункта", "подпунктов"])}` : ""} · {leftWords(trashExpiresAt(card))}
+                {riders.length > 0 ? ` · и ${counted(riders.length, SUBITEMS_FORMS)}` : ""} · {leftWords(trashExpiresAt(card))}
               </span>
             </span>
             <Button size="sm" variant="secondary" onClick={() => onRestorePoint(card)}>

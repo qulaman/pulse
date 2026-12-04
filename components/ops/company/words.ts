@@ -1,28 +1,20 @@
+import { AQTOBE_OFFSET, AQTOBE_OFFSET_MS } from "@/lib/ai/time";
 import type { Footprint } from "@/lib/ops/contract";
+import { ROLE_LABEL } from "@/lib/people/labels";
+import { isEmail } from "@/lib/people/validate";
 import { secretaryActionCode } from "@/lib/settings-plain";
 
 /**
  * The console's words for what the base calls by code: roles, tables, parser models. Pure, so the
- * screens stay free of a mapping each. The roles are spelled here, not imported from
- * lib/people/queries: that module brings the browser Supabase client the console must not have.
+ * screens stay free of a mapping each. The roles come from lib/people/labels, not lib/people/queries:
+ * that module brings the browser Supabase client the console must not have.
  */
 
-const ROLE_TEXT: Record<string, string> = {
-  director: "Директор",
-  manager: "Руководитель",
-  employee: "Сотрудник",
-  shopkeeper: "Завхоз магазина",
-  secretary: "Секретарь",
-  tv: "ТВ-экран",
-};
+const ROLE_TEXT: Record<string, string> = ROLE_LABEL;
 
 export const roleText = (role: string): string => ROLE_TEXT[role] ?? role;
 
-export const firstName = (fullName: string): string => fullName.trim().split(/\s+/)[0] || fullName;
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-export const emailReady = (email: string): boolean => EMAIL.test(email.trim());
+export const emailReady = (email: string): boolean => isEmail(email.trim());
 
 /* ---- the address ------------------------------------------------------------------------------ */
 
@@ -164,16 +156,14 @@ export function bytesText(bytes: number): string {
 
 /* ---- a deadline on the company's clock (Asia/Aqtobe, UTC+5) ------------------------------------ */
 
-const AQTOBE_MS = 5 * 60 * 60 * 1000;
-
 /** ISO → the value of `<input type="datetime-local">` on the Aqtobe clock; empty for no deadline. */
 export function deadlineToInput(iso: string | null): string {
-  return iso ? new Date(Date.parse(iso) + AQTOBE_MS).toISOString().slice(0, 16) : "";
+  return iso ? new Date(Date.parse(iso) + AQTOBE_OFFSET_MS).toISOString().slice(0, 16) : "";
 }
 
 /** The input's value back to ISO with the offset; null when the field was emptied. */
 export function deadlineFromInput(value: string): string | null {
-  return value ? `${value}:00+05:00` : null;
+  return value ? `${value}:00${AQTOBE_OFFSET}` : null;
 }
 
 /* ---- a task's id ------------------------------------------------------------------------------ */

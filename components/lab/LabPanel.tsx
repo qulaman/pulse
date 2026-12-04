@@ -7,34 +7,16 @@ import { KeepChip, useRecordings } from "@/components/lab/KeepChip";
 import { Button } from "@/components/ui/Button";
 import { SectionBone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { toast } from "@/components/ui/Toast";
-import { usd, whenAqtobe as when } from "@/lib/lab/format";
+import { fetchLab, patchLab, type LabSettings } from "@/lib/lab/api";
+import { statsByModel, usd, whenAqtobe as when } from "@/lib/lab/format";
 import type { LabCall, LabResponse, LabRow } from "@/lib/lab/rows";
 import type { CompanySettings } from "@/lib/settings";
 // labels only — lib/settings.ts itself would bring zod into this page (D-126)
 import { PARSER_MODEL_LABEL, PARSER_MODELS, STT_PROVIDER_LABEL, STT_PROVIDERS } from "@/lib/settings-plain";
 import { useMe } from "@/lib/tasks/queries";
 
-type LabSettings = LabResponse["settings"];
-
 const FIELD =
   "min-h-[44px] w-full field px-3 text-[16px] leading-[22px] text-text outline-none focus:border-accent";
-
-async function fetchLab(): Promise<LabResponse> {
-  const res = await fetch("/api/lab", { credentials: "include" });
-  if (!res.ok) throw new Error("lab failed");
-  return (await res.json()) as LabResponse;
-}
-
-async function patchLab(patch: Partial<LabSettings>): Promise<LabSettings> {
-  const res = await fetch("/api/lab", {
-    method: "PATCH",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(patch),
-  });
-  if (!res.ok) throw new Error("save failed");
-  return ((await res.json()) as { settings: LabSettings }).settings;
-}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -89,54 +71,6 @@ function tokens(value: number): string {
 
 function seconds(ms: number | null | undefined): string {
   return ms === null || ms === undefined ? "—" : `${(ms / 1000).toFixed(1)} с`;
-}
-
-interface ModelStat {
-  model: string;
-  calls: number;
-  input: number;
-  cache: number;
-  cacheWrite: number;
-  output: number;
-  reasoning: number;
-  ms: number;
-  cost: number;
-  failed: number;
-}
-
-/** Per model across every priced call: the comparison the lab exists for. */
-function statsByModel(rows: LabRow[]): ModelStat[] {
-  const map = new Map<string, ModelStat>();
-  for (const row of rows) {
-    for (const call of row.parse.calls) {
-      const stat = map.get(call.model) ?? {
-        model: call.model,
-        calls: 0,
-        input: 0,
-        cache: 0,
-        cacheWrite: 0,
-        output: 0,
-        reasoning: 0,
-        ms: 0,
-        cost: 0,
-        failed: 0,
-      };
-      if (call.ok) {
-        stat.calls += 1;
-        stat.input += call.input_tokens;
-        stat.cache += call.cache_read_tokens;
-        stat.cacheWrite += call.cache_write_tokens;
-        stat.output += call.output_tokens;
-        stat.reasoning += call.reasoning_tokens;
-        stat.ms += call.latency_ms;
-        stat.cost += call.cost ?? 0;
-      } else {
-        stat.failed += 1;
-      }
-      map.set(call.model, stat);
-    }
-  }
-  return [...map.values()].sort((a, b) => b.calls - a.calls);
 }
 
 function CallLine({ call }: { call: LabCall }) {

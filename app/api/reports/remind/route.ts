@@ -9,7 +9,7 @@ import { kickDeliveries } from "@/lib/push/send";
 import { rpcJson } from "@/lib/supabase/rpc";
 
 const BodySchema = z.strictObject({
-  user_ids: z.array(z.uuid()).min(1).max(100),
+  user_ids: z.array(z.guid()).min(1).max(100), // guid: seed ids are not RFC-4122
   client_request_id: z.uuid(),
   /** The Aqtobe day of the tap: a tap kept in the outbox overnight is not a reminder about the next day. */
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

@@ -43,6 +43,24 @@ function toastError(error: unknown) {
   toast(error instanceof Error ? error.message : GENERIC_ERROR);
 }
 
+/**
+ * No network after every retry: `postJson` has put the call into the outbox, and it goes once the
+ * network is back (D-130). The lists keep the move and the toast says «отправлю, как появится» —
+ * taken back here, the card asked for a second tap, and then both taps landed.
+ */
+function waitsInOutbox(error: unknown): boolean {
+  return error instanceof NetworkError;
+}
+
+/**
+ * The call is over: its task is read anew. Not while the call waits in the outbox — the server has
+ * not heard of it, and a read would take the move back off the screen; the outbox reads everything
+ * anew once it has sent (components/OutboxReplay.tsx).
+ */
+function readAnew(queryClient: QueryClient, error: unknown, taskId: string) {
+  if (!waitsInOutbox(error)) invalidateTasks(queryClient, taskId);
+}
+
 /* -------------------------------------------------------------------------- */
 /* «Отменить» windows (D-139)                                                  */
 /* -------------------------------------------------------------------------- */
@@ -151,6 +169,7 @@ export function useTransition() {
       unsayDone(input.taskId);
     },
     onError: (error, input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       takeBack(queryClient, input, context?.snapshot);
       if (input.alsoMove && context?.snapshot) rollbackTask(queryClient, context.snapshot, input.alsoMove.taskId);
       if (error instanceof Undone) return;
@@ -167,10 +186,10 @@ export function useTransition() {
       }
       toastError(error);
     },
-    onSettled: (_data, _error, input) => {
+    onSettled: (_data, error, input) => {
       settleWindow(input.requestId);
-      invalidateTasks(queryClient, input.taskId);
-      if (input.alsoMove) invalidateTasks(queryClient, input.alsoMove.taskId);
+      readAnew(queryClient, error, input.taskId);
+      if (input.alsoMove) readAnew(queryClient, error, input.alsoMove.taskId);
     },
   });
   useEffect(() => {
@@ -279,13 +298,14 @@ export function usePass() {
       return { snapshot };
     },
     onError: (error, input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       takeBack(queryClient, { taskId: input.taskId, requestId: input.requestId, undo: "window" }, context?.snapshot);
       if (error instanceof Undone) return;
       toastError(error);
     },
-    onSettled: (_data, _error, input) => {
+    onSettled: (_data, error, input) => {
       settleWindow(input.requestId);
-      invalidateTasks(queryClient, input.taskId);
+      readAnew(queryClient, error, input.taskId);
     },
   });
 }
@@ -341,14 +361,15 @@ export function useDelegate() {
       await queryClient.invalidateQueries({ queryKey: departmentTaskKeys.subtasks(input.taskId) });
     },
     onError: (error, input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       takeBack(queryClient, { taskId: input.taskId, requestId: input.requestId, undo: "window" }, context?.snapshot);
       if (error instanceof Undone) return;
       toastError(error);
     },
-    onSettled: (_data, _error, input) => {
+    onSettled: (_data, error, input) => {
       useDelegatingStore.getState().done(input.taskId);
       settleWindow(input.requestId);
-      invalidateTasks(queryClient, input.taskId);
+      readAnew(queryClient, error, input.taskId);
     },
   });
 }
@@ -370,13 +391,14 @@ export function useRevoke() {
       return { snapshot };
     },
     onError: (error, input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       takeBack(queryClient, input, context?.snapshot);
       if (error instanceof Undone) return;
       toastError(error);
     },
-    onSettled: (_data, _error, { taskId, requestId }) => {
+    onSettled: (_data, error, { taskId, requestId }) => {
       settleWindow(requestId);
-      invalidateTasks(queryClient, taskId);
+      readAnew(queryClient, error, taskId);
     },
   });
 }
@@ -414,11 +436,12 @@ export function useSendNow() {
       return { snapshot };
     },
     onError: (error, _input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       if (context) restoreTasks(queryClient, context.snapshot);
       toastError(error);
     },
-    onSettled: (_data, _error, { taskId }) => {
-      invalidateTasks(queryClient, taskId);
+    onSettled: (_data, error, { taskId }) => {
+      readAnew(queryClient, error, taskId);
       // the receipts that said «отправлю утром»
       void queryClient.invalidateQueries({ queryKey: heldKeys.task(taskId) });
       void queryClient.invalidateQueries({ queryKey: receiptKeys(taskId) });
@@ -459,15 +482,16 @@ export function useExtendDeadline() {
       return { snapshot };
     },
     onError: (error, input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       // one task goes back, not every list: another tap's window may be open on another task
       if (input.undo) takeBack(queryClient, input, context?.snapshot);
       else if (context) rollbackTask(queryClient, context.snapshot, input.taskId);
       if (error instanceof Undone) return;
       toastError(error);
     },
-    onSettled: (_data, _error, input) => {
+    onSettled: (_data, error, input) => {
       settleWindow(input.requestId);
-      invalidateTasks(queryClient, input.taskId);
+      readAnew(queryClient, error, input.taskId);
     },
   });
 }
@@ -637,10 +661,11 @@ export function useRequestDeadline(me: Me | undefined) {
       return { snapshot };
     },
     onError: (error, _input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       if (context) restoreTasks(queryClient, context.snapshot);
       toastError(error);
     },
-    onSettled: (_data, _error, input) => invalidateTasks(queryClient, input.taskId),
+    onSettled: (_data, error, input) => readAnew(queryClient, error, input.taskId),
   });
 }
 
@@ -666,10 +691,11 @@ export function useAnswerDeadline() {
       return { snapshot };
     },
     onError: (error, _input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       if (context) restoreTasks(queryClient, context.snapshot);
       toastError(error);
     },
-    onSettled: (_data, _error, input) => invalidateTasks(queryClient, input.taskId),
+    onSettled: (_data, error, input) => readAnew(queryClient, error, input.taskId),
   });
 }
 
@@ -781,6 +807,7 @@ export function useDeleteTask() {
       if (!undo) toast("Удалил");
     },
     onError: (error, input, context) => {
+      if (waitsInOutbox(error)) return toastError(error);
       takeBack(queryClient, input, context?.snapshot);
       if (error instanceof Undone) return;
       toastError(error);
@@ -788,7 +815,7 @@ export function useDeleteTask() {
     onSettled: (_data, error, { requestId }) => {
       settleWindow(requestId);
       // taken back: the task is as it was everywhere already — nothing to read anew
-      if (!(error instanceof Undone)) void queryClient.invalidateQueries({ queryKey: taskKeys.root });
+      if (!(error instanceof Undone) && !waitsInOutbox(error)) void queryClient.invalidateQueries({ queryKey: taskKeys.root });
     },
   });
 }

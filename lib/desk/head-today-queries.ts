@@ -8,7 +8,7 @@ import type { RatingRow } from "@/lib/points/queries";
 import { useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/types";
-import { isTvKind, type TvEvent, type TvPayload } from "@/lib/tv/feed";
+import { isTvKind, payloadOf, type TvEvent } from "@/lib/tv/feed";
 
 import { isMissingFunction } from "./head-today";
 
@@ -81,15 +81,6 @@ export function useBranchPushReach(enabled = true) {
       return new Set((rows ?? []).filter((row) => row.unreachable).map((row) => row.user_id));
     },
   });
-}
-
-function payloadOf(value: Json): TvPayload {
-  const record = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
-  return {
-    name: typeof record.name === "string" ? record.name : null,
-    title: typeof record.title === "string" ? record.title : null,
-    amount: typeof record.amount === "number" ? record.amount : null,
-  };
 }
 
 /** The wall's day limit: a day of a branch never holds more. */

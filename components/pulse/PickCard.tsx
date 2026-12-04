@@ -10,6 +10,7 @@ import { useComposeStore } from "@/lib/store/compose";
 import { useIngestStore } from "@/lib/store/ingest";
 import { elapsedSince } from "@/lib/voice/stages";
 import { initialsOf } from "@/lib/people/names";
+import { firstNameOf } from "@/lib/text/normalize";
 
 /** Somebody picked on the waiting screen: who, how to address them, and where their circle is. */
 export type Picked = {
@@ -57,7 +58,7 @@ export function PickCard({ picked, onClose }: { picked: Picked; onClose: () => v
   const compose = useComposeStore((s) => s.request);
   const recording = stage === "recording" && pinnedHere;
   const timer = useRef<HTMLSpanElement>(null);
-  const first = picked.name.trim().split(/\s+/)[0] ?? picked.name;
+  const first = firstNameOf(picked.name);
 
   // the counter is painted into the node: a board re-render twice a second is not worth it
   useEffect(() => {

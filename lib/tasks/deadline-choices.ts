@@ -1,5 +1,5 @@
-import { humanAqtobe } from "@/lib/ai/time";
-import { addDays, todayYmd, weekdayOf } from "@/lib/datetime/calendar";
+import { AQTOBE_OFFSET, humanAqtobe } from "@/lib/ai/time";
+import { addDays, hmAt, todayYmd, weekdayOf, ymdAt } from "@/lib/datetime/calendar";
 
 /*
  * The quick answers to «когда сдать?» — one set for the phone's sheet and the desk's picker, so a
@@ -13,7 +13,7 @@ const FLOOR_MS = 30 * 60_000;
 
 /** The instant a wall day and time name, with the offset written out — what the deadline routes take. */
 export function wallIso(ymd: string, hm: string): string {
-  return `${ymd}T${hm}:00+05:00`;
+  return `${ymd}T${hm}:00${AQTOBE_OFFSET}`;
 }
 
 export type DeadlinePreset = { label: string; iso: string | null };
@@ -80,13 +80,7 @@ export function isAhead(iso: string | null, now: Date = new Date()): boolean {
   return iso !== null && new Date(iso).getTime() > now.getTime();
 }
 
-function pad(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
 /** An instant as the Aqtobe wall clock writes it, «…T07:35:00+05:00». */
 function toWallIso(date: Date): string {
-  const wall = new Date(date.getTime() + 5 * HOUR);
-  const ymd = `${wall.getUTCFullYear()}-${pad(wall.getUTCMonth() + 1)}-${pad(wall.getUTCDate())}`;
-  return wallIso(ymd, `${pad(wall.getUTCHours())}:${pad(wall.getUTCMinutes())}`);
+  return wallIso(ymdAt(date), hmAt(date));
 }

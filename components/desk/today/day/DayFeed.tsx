@@ -9,7 +9,7 @@ import { RollingNumber } from "@/components/ui/RollingNumber";
 import { dayLines, dayMoves, dayTally, moveHas, STAGES, type DayLine, type DayMove, type StageKind, type TallyKind } from "@/lib/desk/day-feed";
 import { shortWhen } from "@/lib/desk/home";
 import { shortName } from "@/lib/people/names";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { pluralRu, POINTS_FORMS } from "@/lib/text/plural";
 import type { TvEvent, TvKind } from "@/lib/tv/feed";
 
 import { RowsBone } from "../home/parts";
@@ -105,7 +105,7 @@ function Tally({ lines, only, onOnly }: { lines: readonly DayLine[]; only: TvKin
                 <RollingNumber value={points ? entry.amount : entry.count} />
               </b>
             </span>
-            {points ? pluralRu(entry.amount, ["очко", "очка", "очков"]) : TALLY_WORD[entry.kind as Exclude<TallyKind, "points">]}
+            {points ? pluralRu(entry.amount, POINTS_FORMS) : TALLY_WORD[entry.kind as Exclude<TallyKind, "points">]}
           </button>
         );
       })}

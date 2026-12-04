@@ -6,6 +6,7 @@ import { spanWords } from "@/lib/errands/stats";
 import { shortName } from "@/lib/people/names";
 import type { SecretaryAction } from "@/lib/settings";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { lowerFirst } from "@/lib/text/normalize";
 
 /*
  * The words of the director's «Пульт» (D-175), apart from the drawing: what the secretary is doing in
@@ -16,10 +17,8 @@ import { pluralRu } from "@/lib/tasks/status-text";
 /** «Только что»: what closed within this long is news; earlier — the day's journal. */
 export const RECENT_MS = 30 * 60_000;
 
-const lower = (text: string) => (text ? text.charAt(0).toLowerCase() + text.slice(1) : text);
-
-/** «09:14» on the Aqtobe clock — today's rows, the track's nodes. */
-export function clockOf(iso: string, now: Date): string {
+/** «09:14» on the Aqtobe clock — today's rows, the track's nodes; an older moment keeps its date. */
+export function errandTime(iso: string, now: Date): string {
   return humanAqtobe(new Date(iso), now).replace(/^(сегодня|вчера|завтра) /, "");
 }
 
@@ -38,8 +37,8 @@ function jobOf(active: readonly Errand[], id: string, catalogue: readonly Secret
 /** What the person is doing, in the third person, present tense — no gender in it. */
 function doingOf(scene: DeskScene, errand: Errand): string {
   if (scene === "come") return "идёт к вам";
-  if (scene === "other") return `— ${lower(errand.label)}`;
-  return lower(SCENE_NAME[scene]);
+  if (scene === "other") return `— ${lowerFirst(errand.label)}`;
+  return lowerFirst(SCENE_NAME[scene]);
 }
 
 export type BandRing = "ok" | "work" | "door" | "away" | "wait" | "alarm" | null;
@@ -75,7 +74,7 @@ export function bandOf(people: readonly SecretaryPerson[], active: readonly Erra
   // the alarm outranks everything (D-99)
   const alarm = active.find((errand) => isAlarmErrand(errand, catalogue));
   if (alarm) {
-    const others = active.filter((errand) => errand.id !== alarm.id && !isDoor(errand, catalogue)).map((errand) => lower(errand.label));
+    const others = active.filter((errand) => errand.id !== alarm.id && !isDoor(errand, catalogue)).map((errand) => lowerFirst(errand.label));
     const rest = others.length > 0 ? `остальные просьбы ждут: ${others.slice(0, 3).join(" · ")}${others.length > 3 ? ` и ещё ${others.length - 3}` : ""}` : null;
     if (alarm.status === "accepted") {
       const who = byId(alarm.claimed_by);
@@ -168,7 +167,7 @@ export function tripFigure(errand: Errand, now: Date): TripFigure {
   const at = now.getTime();
   const who = shortName(errand.claimed?.full_name ?? "");
   if (errand.status === "sent") {
-    if (errand.due_at && isPlanned(errand, now)) return { big: clockOf(errand.due_at, now), caption: "к сроку", tone: "muted" };
+    if (errand.due_at && isPlanned(errand, now)) return { big: errandTime(errand.due_at, now), caption: "к сроку", tone: "muted" };
     const waited = (at - new Date(errand.created_at).getTime()) / 60_000;
     return { big: spanWords(waited), caption: "ждёт · никто не взял", tone: waited * 60_000 >= NUDGE_MS ? "warn" : "sky" };
   }
@@ -178,7 +177,7 @@ export function tripFigure(errand: Errand, now: Date): TripFigure {
     if (left <= 0) return { big: "истекло", caption: "дверь ещё не открыли", tone: "warn" };
     return { big: spanWords(left), caption: "до открытия двери", tone: "door" };
   }
-  if (errand.due_at && isPlanned(errand, now)) return { big: clockOf(errand.due_at, now), caption: "к сроку", tone: "muted" };
+  if (errand.due_at && isPlanned(errand, now)) return { big: errandTime(errand.due_at, now), caption: "к сроку", tone: "muted" };
   const left = etaLeftMin(errand, now);
   if (left !== null) {
     if (left > 0) return { big: spanWords(left), caption: who ? `обещано · ${who}` : "обещано", tone: "pen" };

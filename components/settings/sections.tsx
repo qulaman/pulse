@@ -13,23 +13,26 @@ import { DateField } from "@/components/ui/datetime/DateField";
 import { TimeField } from "@/components/ui/datetime/TimeField";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { PARSER_KIND_LABEL, PARSER_KINDS, REQUIRED_KIND, type ParserKind } from "@/lib/ai/kinds/names";
-import { kzFixedHolidays } from "@/lib/daily-report/holidays";
-import { parseYmd, todayYmd, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
+import { holidayLabel, kzFixedHolidays } from "@/lib/daily-report/holidays";
+import { todayYmd, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
 import { quietHoursText } from "@/lib/delivery-window";
 import { usePeople } from "@/lib/people/queries";
 import { REACTION_CODES, REACTION_GLYPH, REACTION_LABEL } from "@/lib/points/reactions";
 import type { CompanySettings } from "@/lib/settings";
 // labels and helpers only — lib/settings.ts itself would bring zod into this page (D-126)
 import {
+  CONFIDENCE_STEPS,
   PARSER_MODEL_LABEL,
   PARSER_MODEL_SHORT,
   PARSER_MODELS,
+  stepsWith,
   STT_PROVIDER_LABEL,
   STT_PROVIDER_SHORT,
   STT_PROVIDERS,
   withSecretaryCodes,
 } from "@/lib/settings-plain";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { firstNameOf } from "@/lib/text/normalize";
 
 const FIELD =
   "min-h-[44px] w-full field px-3 text-[16px] leading-[22px] text-text outline-none focus:border-accent";
@@ -303,9 +306,6 @@ const CONVENTION_LABEL: Record<string, string> = {
   weekday_default: "День недели без времени",
 };
 
-/** Below 0.8 the deadline is a yellow chip on the confirmation screen. */
-const CONFIDENCE_STEPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1];
-
 export function ConventionsSection() {
   const { draft, server, update, conventions, dirty, save, saving } = useDraft();
   const updateConvention = (index: number, patch: Partial<CompanySettings["conventions"][number]>) =>
@@ -322,7 +322,7 @@ export function ConventionsSection() {
         {draft.conventions.map((row, index) => {
           // a phone's offline copy (D-127) may hold rows from before the keys
           const label = CONVENTION_LABEL[row.key] ?? row.phrase;
-          const steps = [...new Set([...CONFIDENCE_STEPS, row.confidence])].sort((a, b) => a - b);
+          const steps = stepsWith(CONFIDENCE_STEPS, row.confidence);
           return (
             <div key={row.key ?? index} className="flex flex-col gap-2">
               <span className="text-[14px] font-medium leading-[18px] text-muted">{label}</span>
@@ -382,7 +382,7 @@ export function SecretarySection() {
       dirty={dirty.secretary}
       summary={
         secretaries.length
-          ? `${secretaries.map((p) => p.full_name.split(" ")[0]).join(", ")} · ${draft.secretary.actions.length} ${pluralRu(draft.secretary.actions.length, ["кнопка", "кнопки", "кнопок"])}`
+          ? `${secretaries.map((p) => firstNameOf(p.full_name)).join(", ")} · ${draft.secretary.actions.length} ${pluralRu(draft.secretary.actions.length, ["кнопка", "кнопки", "кнопок"])}`
           : "роль никому не назначена"
       }
       hint="Кнопки, которыми директор зовёт секретаря. Заявка — не задача: без срока, без приёмки, живёт минуты."
@@ -391,7 +391,7 @@ export function SecretarySection() {
         <p className="text-[13px] leading-4 text-muted">
           {secretaries.length ? (
             <>
-              Сейчас это {secretaries.map((p) => p.full_name.split(" ")[0]).join(", ")}. Роль меняется в{" "}
+              Сейчас это {secretaries.map((p) => firstNameOf(p.full_name)).join(", ")}. Роль меняется в{" "}
               <Link href="/people" className="underline">
                 карточке человека
               </Link>
@@ -714,15 +714,7 @@ export function WindowSection() {
   );
 }
 
-const WEEKDAYS: { day: number; label: string }[] = [
-  { day: 1, label: "пн" },
-  { day: 2, label: "вт" },
-  { day: 3, label: "ср" },
-  { day: 4, label: "чт" },
-  { day: 5, label: "пт" },
-  { day: 6, label: "сб" },
-  { day: 7, label: "вс" },
-];
+const WEEKDAYS: { day: number; label: string }[] = WEEKDAYS_SHORT_RU.map((label, index) => ({ day: index + 1, label }));
 
 /** «пн–пт», «пн–сб», «пн, ср, пт»: a run of days said as a range. */
 function workdaysText(days: readonly number[]): string {
@@ -731,17 +723,6 @@ function workdaysText(days: readonly number[]): string {
   const run = sorted.every((day, i) => i === 0 || day === sorted[i - 1] + 1);
   if (sorted.length >= 3 && run) return `${label(sorted[0])}–${label(sorted[sorted.length - 1])}`;
   return sorted.map(label).join(", ");
-}
-
-const HOLIDAY_MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"] as const;
-
-/** «21 мар, сб» — a holiday chip; another year than this one is written out. */
-function holidayLabel(ymd: Ymd, thisYear: number): string {
-  const parts = parseYmd(ymd);
-  if (!parts) return ymd;
-  const weekday = WEEKDAYS_SHORT_RU[(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay() + 6) % 7];
-  const date = `${parts.day} ${HOLIDAY_MONTHS[parts.month - 1]}${parts.year === thisYear ? "" : ` ${parts.year}`}`;
-  return `${date}, ${weekday}`;
 }
 
 /**

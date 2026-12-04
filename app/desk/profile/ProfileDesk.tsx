@@ -2,13 +2,14 @@
 
 import { ArrowRight, Bell, LogOut, MonitorSmartphone, MousePointerClick, PanelLeft, Smartphone, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 
 import { NotifyRules } from "@/app/desk/profile/NotifyRules";
 import { PulseMark } from "@/components/brand/PulseMark";
 import { CopyButton } from "@/components/desk/team/fields";
 import { Face, useAvatars } from "@/components/desk/ui/Face";
 import { usePushSwitch } from "@/components/profile/usePushSwitch";
+import { useSignOut } from "@/components/profile/useSignOut";
 import { useSignOutOthers } from "@/components/profile/useSignOutOthers";
 import { usePushTest } from "@/components/push/usePushTest";
 import { Dialog } from "@/components/desk/ui/Dialog";
@@ -23,15 +24,13 @@ import { goPhoneView } from "@/lib/desk/device";
 import { readNavFolded, subscribeFrame, writeNavFolded } from "@/lib/desk/frame";
 import { profileWords } from "@/lib/desk/profile-words";
 import { useChangePassword } from "@/lib/desk/shell-queries";
-import { dropMedia, listMedia } from "@/lib/media/pending";
 import { ROLE_LABEL } from "@/lib/people/queries";
-import { forgetThisDevice, pushPlatform, type PushState } from "@/lib/push/client";
+import { PASSWORD_MIN } from "@/lib/people/validate";
+import { pushPlatform, type PushState } from "@/lib/push/client";
 import { pushBlocker } from "@/lib/push/words";
 import { homeForRole, type Role } from "@/lib/routes";
 import { setSoundOn, sound as playSound, soundOn, subscribeSound } from "@/lib/sound";
-import { pluralRu } from "@/lib/tasks/status-text";
 import { BUILD, versionLabel } from "@/lib/version";
-import { dropPhrase, listPhrases } from "@/lib/voice/kept";
 
 import { ProfileCard, ProfileNav, ProfileRow, StateBadge, type ProfileSection } from "./parts";
 
@@ -60,7 +59,7 @@ function PasswordSetting() {
   };
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (password.length < 6) return setError("Не короче 6 символов");
+    if (password.length < PASSWORD_MIN) return setError("Не короче 6 символов");
     if (password !== repeat) return setError("Пароли не совпадают");
     setError(null);
     change.mutate(password, {
@@ -72,7 +71,7 @@ function PasswordSetting() {
     });
   };
   // said while typing, once there is something to say: short, or the two differ
-  const live = password && password.length < 6 ? "Ещё не короче 6 символов" : repeat && repeat !== password ? "Пока не совпадают" : null;
+  const live = password && password.length < PASSWORD_MIN ? "Ещё не короче 6 символов" : repeat && repeat !== password ? "Пока не совпадают" : null;
   return (
     <form
       onSubmit={submit}
@@ -310,59 +309,24 @@ function OthersSetting({ userId }: { userId: string }) {
   );
 }
 
-/** «2 записи и 1 файл из переписки» — what this browser still holds for the person (D-130). */
-function waitingWords(phrases: number, files: number): string {
-  return [
-    ...(phrases > 0 ? [`${phrases} ${pluralRu(phrases, ["запись", "записи", "записей"])}`] : []),
-    ...(files > 0 ? [`${files} ${pluralRu(files, ["файл", "файла", "файлов"])} из переписки`] : []),
-  ].join(" и ");
-}
-
 /**
  * «Выйти» asks first; this browser stops getting the person's pushes before the session goes
  * (at most 1.5 s — no network keeps nobody signed in), and what it still holds unsent waits for
  * the person or is wiped («Стереть и выйти», D-130 §9) — the phone's SignOutRow, as a dialog.
  */
 function SignOutSetting({ action, userId }: { action: () => Promise<void>; userId: string }) {
-  const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [waiting, setWaiting] = useState({ phrases: 0, files: 0 });
-  const forgotten = useRef(false);
-  const erase = useRef(false);
-  const form = useRef<HTMLFormElement>(null);
-
-  const show = () => {
-    setOpen(true);
-    void Promise.all([listPhrases(userId), listMedia(userId)]).then(([phrases, files]) => setWaiting({ phrases: phrases.length, files: files.length }));
-  };
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    setPending(true);
-    if (forgotten.current) return;
-    event.preventDefault();
-    const target = event.currentTarget;
-    const wipe = erase.current
-      ? Promise.all([listPhrases(userId), listMedia(userId)]).then(([phrases, files]) => Promise.all([...phrases.map((p) => dropPhrase(p.id)), ...files.map((f) => dropMedia(f.id))]))
-      : Promise.resolve();
-    void wipe
-      .then(() => Promise.race([forgetThisDevice(), new Promise((resolve) => setTimeout(resolve, 1500))]))
-      .then(() => {
-        forgotten.current = true;
-        // a task later, never from this chain: a requestSubmit() fired inside the submit is dropped
-        setTimeout(() => target.requestSubmit(), 0);
-      });
-  };
-  const held = waitingWords(waiting.phrases, waiting.files);
+  const { open, show, close, pending, held, form, submit, eraseAndLeave } = useSignOut(userId);
 
   return (
     <ProfileRow label="Выйти из аккаунта" hint="Задачи, сообщения и очки останутся на месте" testId="desk-profile-signout">
       <Button size="sm" variant="secondary" icon={<LogOut size={16} aria-hidden />} onClick={show}>
         Выйти
       </Button>
-      <Dialog open={open} onClose={() => !pending && setOpen(false)} title="Выйти из аккаунта?" width="sm">
+      <Dialog open={open} onClose={() => !pending && close()} title="Выйти из аккаунта?" width="sm">
         <p className="text-[14px] leading-5 text-muted">Чтобы вернуться, понадобится пароль или код входа.</p>
         {held ? <p className="mt-3 text-[14px] leading-5">Ещё не отправлено: {held}. Отправлю сам, когда вы снова войдёте; другой человек на этом компьютере этого не увидит.</p> : null}
         <form ref={form} action={action} onSubmit={submit} className="mt-5 flex justify-end gap-2">
-          <Button size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
+          <Button size="sm" variant="ghost" disabled={pending} onClick={close}>
             Отмена
           </Button>
           {held ? (
@@ -370,10 +334,7 @@ function SignOutSetting({ action, userId }: { action: () => Promise<void>; userI
               size="sm"
               variant="secondary"
               disabled={pending}
-              onClick={() => {
-                erase.current = true;
-                form.current?.requestSubmit();
-              }}
+              onClick={eraseAndLeave}
             >
               Стереть и выйти
             </Button>

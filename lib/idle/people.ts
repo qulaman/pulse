@@ -1,4 +1,5 @@
 import { HELD_CREW, urgencyOf, type CrewTask } from "@/lib/idle/look";
+import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { ON_BOARD } from "@/lib/tasks/lifecycle";
 import { firstNameOf } from "@/lib/text/normalize";
 import { isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
@@ -83,6 +84,44 @@ export function tasksOf(rows: BoardRow[], now: number): Record<string, CrewTask[
   }
   for (const tasks of Object.values(byPerson)) tasks.sort((a, b) => Number(Boolean(a.department)) - Number(Boolean(b.department)) || urgencyOf(a) - urgencyOf(b));
   return byPerson;
+}
+
+/** The standard `Pick`, which this module's own `Pick` (a person picked) hides. */
+type FieldsOf<T, K extends keyof T> = { [P in K]: T[P] };
+
+/** What `crewRowOf` reads off a task of the board. */
+export type CrewSource = FieldsOf<BoardTask, "id" | "assignee_id" | "status" | "deadline" | "title" | "question" | "time_request" | "decline_reason" | "scheduled_send_at" | "last_message" | "seen_seq">;
+
+/**
+ * A task of the board as `tasksOf` reads it, for the circles of «Люди»: its stage, deadline,
+ * question, a deadline asked of `meId` and an unread word for him. `mark` — the screen tells a
+ * department's task apart (D-224): `department` keeps the person busy and never his alarm, `from`
+ * says who gave it; `bare` — only its stage and its refusal come along, its question, a deadline
+ * asked and an unread word stay its head's conversation. No `mark` — the row says neither.
+ */
+export function crewRowOf(task: CrewSource, meId: string, mark?: { department: boolean; from: string | null; bare?: boolean }): BoardRow {
+  const head = { id: task.id, assignee_id: task.assignee_id, status: task.status, deadline: task.deadline, title: task.title };
+  if (mark?.bare) return { ...head, decline_reason: task.decline_reason, scheduled_send_at: task.scheduled_send_at, department: mark.department, from: mark.from };
+  const row: BoardRow = {
+    ...head,
+    question: task.question,
+    request: task.time_request && task.time_request.senderId !== meId ? task.time_request.proposed : null,
+    decline_reason: task.decline_reason,
+    unread: hasUnread(task, meId),
+    scheduled_send_at: task.scheduled_send_at,
+  };
+  return mark ? { ...row, department: mark.department, from: mark.from } : row;
+}
+
+/** Tasks by the person who carries them, in the order they came. */
+export function groupByAssignee<T extends { assignee_id: string }>(tasks: readonly T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const task of tasks) {
+    const list = map.get(task.assignee_id);
+    if (list) list.push(task);
+    else map.set(task.assignee_id, [task]);
+  }
+  return map;
 }
 
 /** @deprecated import `initialsOf` from lib/people/names.ts */

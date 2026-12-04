@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/Toast";
 import { handBody, type Who } from "@/lib/mindboard/assignPoint";
 import { isNetworkError, NetworkError } from "@/lib/net";
 import { shortName } from "@/lib/people/names";
+import { spendRequestKey } from "@/lib/request-key";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { voiceApi, VoiceApiError } from "@/lib/voice/api";
@@ -109,6 +110,8 @@ async function sendAssign(input: AssignInput): Promise<AssignResult> {
   const res = await voiceApi.confirm(
     handBody(note, { people: peopleOf(input), deadlineIso: input.deadlineIso ?? null, urgent: input.urgent ?? false, details: kids.map((kid) => kid.text) }, client_request_id, forceNow),
   );
+  // the answer is in: the same line handed out again (its task deleted, say) is a new order
+  spendRequestKey(client_request_id);
   const ids = (res.result.task_ids as string[] | null | undefined) ?? [];
   const taskId = ids[0] ?? null;
   // the task is made: its sub-points are marked with retries, and a mark that still fails waits in

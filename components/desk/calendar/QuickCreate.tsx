@@ -11,10 +11,12 @@ import { clashesWith, spanOf } from "@/lib/calendar/agenda";
 import { DESK_WORDS, useCreateEvent } from "@/lib/calendar/mutations";
 import { calendarKeys, type CalendarEvent } from "@/lib/calendar/queries";
 import { humanYmd } from "@/lib/datetime/calendar";
+import { lengthWords } from "@/lib/desk/busy";
+import { capitalize } from "@/lib/text/normalize";
 
 import type { EventSeed } from "./EventForm";
 import { PeopleField } from "./PeopleField";
-import { hmAt, lengthRu, slotIso, type Slot } from "./slots";
+import { hmWithinDay, slotIso, type Slot } from "./slots";
 
 const WIDTH = 360;
 /** Between the block and the card. */
@@ -35,8 +37,6 @@ function cachedMeetings(lists: readonly unknown[]): CalendarEvent[] {
   }
   return [...byId.values()];
 }
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * Where the card stands beside the block (Google Calendar's way, D-180): to its right when there is
@@ -208,7 +208,7 @@ function QuickBody({
   const { starts_at, ends_at } = slotIso(slot);
   const clashes = useMemo(() => clashesWith(known, starts_at, ends_at, meId), [known, starts_at, ends_at, meId]);
   const name = title.trim();
-  const seed = (): EventSeed => ({ title, day: slot.ymd, start: hmAt(slot.start), end: hmAt(slot.end), ids: people.ids, everyone: people.everyone });
+  const seed = (): EventSeed => ({ title, day: slot.ymd, start: hmWithinDay(slot.start), end: hmWithinDay(slot.end), ids: people.ids, everyone: people.everyone });
 
   const save = () => {
     setTried(true);
@@ -250,8 +250,8 @@ function QuickBody({
       <div>
         <p className="desk-label uppercase">Новая встреча</p>
         <p className="nums mt-0.5 text-[13px] leading-[18px]">
-          {capitalize(humanYmd(slot.ymd, now))} · {hmAt(slot.start)}–{hmAt(slot.end)}
-          <span className="text-muted"> · {lengthRu(slot.end - slot.start)}</span>
+          {capitalize(humanYmd(slot.ymd, now))} · {hmWithinDay(slot.start)}–{hmWithinDay(slot.end)}
+          <span className="text-muted"> · {lengthWords(slot.end - slot.start)}</span>
         </p>
         {clashes.length > 0 ? (
           <p className="cal-clash mt-1.5 flex items-start gap-1.5 text-[12px] leading-4" data-testid="desk-quick-clash">

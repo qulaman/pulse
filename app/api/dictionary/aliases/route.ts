@@ -5,7 +5,7 @@ import { apiError, apiOk, rpcFailure } from "@/lib/api/respond";
 import { ALIAS_MAX, ENTRY_MAX_LENGTH, mergeEntries } from "@/lib/dictionary";
 
 const BodySchema = z.strictObject({
-  person_id: z.uuid(),
+  person_id: z.guid(), // guid: seed ids are not RFC-4122
   add: z.array(z.string().trim().min(1).max(ENTRY_MAX_LENGTH)).max(ALIAS_MAX).optional(),
   remove: z.array(z.string().trim().min(1)).max(ALIAS_MAX).optional(),
 });

@@ -12,8 +12,8 @@ import { Select } from "@/components/desk/ui/Toolbar";
 import { useDraft } from "@/components/settings/draft";
 import { Button } from "@/components/ui/Button";
 import { Calendar } from "@/components/ui/datetime/Calendar";
-import { kzFixedHolidays } from "@/lib/daily-report/holidays";
-import { parseYmd, todayYmd, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
+import { holidayLabel, kzFixedHolidays } from "@/lib/daily-report/holidays";
+import { todayYmd, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
 import type { CompanySettings } from "@/lib/settings";
 import { pluralRu } from "@/lib/tasks/status-text";
 
@@ -21,18 +21,8 @@ type Report = CompanySettings["daily_report"];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"] as const;
-
 /** The departments' threshold (D-224): 0 — never said, up to two working weeks. */
 const OVERDUE_DAYS = Array.from({ length: 15 }, (_, days) => days);
-
-/** «21 мар, сб»; another year than this one is written out. */
-function holidayLabel(ymd: Ymd, thisYear: number): string {
-  const parts = parseYmd(ymd);
-  if (!parts) return ymd;
-  const weekday = WEEKDAYS_SHORT_RU[(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay() + 6) % 7];
-  return `${parts.day} ${MONTHS[parts.month - 1]}${parts.year === thisYear ? "" : ` ${parts.year}`}, ${weekday}`;
-}
 
 /** The working days as seven toggles — Monday first; the last one on cannot go off (a week without a working day asks nothing). */
 function Weekdays({ days, onChange }: { days: readonly number[]; onChange: (days: number[]) => void }) {

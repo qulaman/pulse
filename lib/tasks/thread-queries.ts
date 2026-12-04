@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { lastSeqOf, mergeBySeq, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
@@ -83,6 +84,30 @@ export function prependMessages(queryClient: QueryClient, taskId: string, older:
 }
 
 /**
+ * «Показать раньше» of a thread, the phone's and the desk's: a page before the oldest message the
+ * server already has (rows in flight have no seq), folded into the cache; the button goes once a
+ * page comes back short.
+ */
+export function useEarlierMessages(taskId: string, rows: readonly TaskMessage[]) {
+  const queryClient = useQueryClient();
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const showEarlier = async () => {
+    const oldest = rows.find((message) => !isPendingMessage(message));
+    if (!oldest) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchEarlierMessages(taskId, oldest.seq);
+      if (page.length < THREAD_PAGE) setHasMore(false);
+      if (page.length > 0) prependMessages(queryClient, taskId, page);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+  return { hasMore, loadingMore, showEarlier };
+}
+
+/**
  * Thread messages with the seq cursor: a refetch after a dead socket asks only
  * for `seq > lastSeq` and folds the answer into the cached page
  * (docs/FRONTEND.md "State management"). An empty cache reads the tail — the last
@@ -111,7 +136,12 @@ export function useTaskMessages(taskId: string, enabled = true) {
           .order("seq", { ascending: false })
           .limit(THREAD_PAGE);
         if (error) throw new Error(error.message);
-        return (data ?? []).reverse();
+        const page = (data ?? []).reverse();
+        // rows still on their way (written without network) are not on the server yet: they stay
+        // on the screen under what was read, each with its «повторить»
+        const latest = queryClient.getQueryData<TaskMessage[]>(queryKey) ?? cached;
+        const waiting = latest.filter((message) => isPendingMessage(message) && !page.some((row) => row.id === message.id));
+        return waiting.length > 0 ? [...page, ...waiting] : page;
       }
 
       const { data, error } = await supabase

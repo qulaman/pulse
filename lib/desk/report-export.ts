@@ -1,7 +1,7 @@
-import { dayTitle, isoWeekday, rangeText, taskMeta, timeOf } from "@/lib/daily-report/format";
+import { dayTitle, rangeText, taskMeta, timeOf } from "@/lib/daily-report/format";
 import { cellCode, TABEL_CODES_LEGEND, tabelPeriodWords, type Tabel, type TabelPerson } from "@/lib/daily-report/tabel";
 import type { DailyReport, FeedDay, FeedMissed, FeedReport } from "@/lib/daily-report/types";
-import { aqtobeIsoToYmdHm, parseYmd, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
+import { aqtobeIsoToYmdHm, isoWeekday, MONTHS_RU_OF, parseYmd, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
 
 /**
  * «Отчёты» as a sheet of cells (D-152, D-183): one model behind the file for Excel and the table on
@@ -48,8 +48,6 @@ const BOM = "﻿";
 
 /** What a spreadsheet would run as a formula, or read as the start of one (OWASP «CSV Injection»). */
 const FORMULA = /^[=+\-@\t\r]/;
-
-const MONTHS_OF = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"] as const;
 
 /** One cell of the file. A zero stays «0» (only null is empty); decimals take the Russian comma. */
 export function csvCell(cell: Cell): string {
@@ -151,7 +149,7 @@ export function tabelSheet(tabel: Tabel, people: readonly TabelPerson[]): Report
 /** «Отчёты 4 ноября 2026.csv». */
 export function dayFileName(date: Ymd): string {
   const parts = parseYmd(date);
-  return parts ? `Отчёты ${parts.day} ${MONTHS_OF[parts.month - 1]} ${parts.year}.csv` : `Отчёты ${date}.csv`;
+  return parts ? `Отчёты ${parts.day} ${MONTHS_RU_OF[parts.month - 1]} ${parts.year}.csv` : `Отчёты ${date}.csv`;
 }
 
 /** «Отчёты · Среда, 4 ноября 2026» — a sheet outlives the year it was printed in. */

@@ -1,5 +1,6 @@
-import { hmOf, parseHm, ymdHmToAqtobeIso, type Hm, type Ymd } from "@/lib/datetime/calendar";
+import { hmOf, minutesOfHm, ymdHmToAqtobeIso, type Hm, type Ymd } from "@/lib/datetime/calendar";
 import { endOf } from "@/lib/calendar/overview";
+import { lengthWords } from "@/lib/desk/busy";
 
 import { HOUR_PX, dayMinuteOf } from "./week";
 
@@ -66,7 +67,7 @@ export function lengthMs(event: { starts_at: string; ends_at?: string | null }):
  * it would start in the past (a meeting is never moved there) or did not move at all.
  */
 export function movedTo(event: { starts_at: string; ends_at?: string | null }, ymd: Ymd, minutes: number, now: Date): { start: Date; end: Date } | null {
-  const iso = ymdHmToAqtobeIso(ymd, hmAt(Math.max(0, Math.min(DAY_MIN - SNAP_MIN, minutes))));
+  const iso = ymdHmToAqtobeIso(ymd, hmWithinDay(Math.max(0, Math.min(DAY_MIN - SNAP_MIN, minutes))));
   if (!iso) return null;
   const start = new Date(iso);
   if (start.getTime() < now.getTime()) return null;
@@ -75,32 +76,19 @@ export function movedTo(event: { starts_at: string; ends_at?: string | null }, y
 }
 
 /** «14:30» of minutes past midnight; 24:00 is said as 23:59, the last minute of the day. */
-export function hmAt(minutes: number): Hm {
+export function hmWithinDay(minutes: number): Hm {
   const clamped = Math.max(0, Math.min(DAY_MIN - 1, minutes));
   return hmOf(Math.floor(clamped / 60), clamped % 60);
 }
 
-export function minutesOfHm(hm: Hm): number {
-  const parts = parseHm(hm);
-  return parts ? parts.hours * 60 + parts.minutes : 0;
-}
-
 /** The slot as the instants a meeting is written with. */
 export function slotIso(slot: Slot): { starts_at: string; ends_at: string } {
-  return { starts_at: ymdHmToAqtobeIso(slot.ymd, hmAt(slot.start))!, ends_at: ymdHmToAqtobeIso(slot.ymd, hmAt(slot.end))! };
-}
-
-/** «1 ч», «45 мин», «1 ч 30 мин» — how long a meeting lasts, beside its end in a list. */
-export function lengthRu(minutes: number): string {
-  if (minutes < 60) return `${minutes} мин`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
+  return { starts_at: ymdHmToAqtobeIso(slot.ymd, hmWithinDay(slot.start))!, ends_at: ymdHmToAqtobeIso(slot.ymd, hmWithinDay(slot.end))! };
 }
 
 /** Every quarter of an hour of the day — the list of a start. */
 export function startTimes(): Hm[] {
-  return Array.from({ length: DAY_MIN / SNAP_MIN }, (_, index) => hmAt(index * SNAP_MIN));
+  return Array.from({ length: DAY_MIN / SNAP_MIN }, (_, index) => hmWithinDay(index * SNAP_MIN));
 }
 
 /**
@@ -111,7 +99,7 @@ export function endTimes(start: Hm): { hm: Hm; label: string }[] {
   const from = minutesOfHm(start);
   const out: { hm: Hm; label: string }[] = [];
   for (let minutes = from + SNAP_MIN; minutes < DAY_MIN; minutes += SNAP_MIN) {
-    out.push({ hm: hmAt(minutes), label: `${hmAt(minutes)} · ${lengthRu(minutes - from)}` });
+    out.push({ hm: hmWithinDay(minutes), label: `${hmWithinDay(minutes)} · ${lengthWords(minutes - from)}` });
   }
   return out;
 }

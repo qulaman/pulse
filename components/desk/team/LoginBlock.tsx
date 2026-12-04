@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, KeyRound } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { Dialog } from "@/components/desk/ui/Dialog";
 import { Kbd } from "@/components/desk/ui/Kbd";
@@ -9,36 +9,22 @@ import { copyText } from "@/components/people/copy";
 import { QrCode } from "@/components/people/QrCode";
 import { When } from "@/components/desk/ui/When";
 import { useLoginCode } from "@/components/people/useLoginCode";
+import { useLoginEdit } from "@/components/people/useLoginEdit";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
-import { CODE_TTL_SECONDS, codeMessage, formatCode } from "@/lib/login-code/code";
+import { hmAt } from "@/lib/datetime/calendar";
+import { CODE_TTL_SECONDS, codeLeft, codeMessage, formatCode } from "@/lib/login-code/code";
 import { visibleEmail } from "@/lib/people/email";
-import { generatePassword, loginMessage } from "@/lib/people/password";
-import {
-  useChangeLoginEmail,
-  usePersonLogin,
-  useResetPassword,
-  useRevokeSessions,
-  type Person,
-} from "@/lib/people/queries";
+import { loginMessage } from "@/lib/people/password";
+import { usePersonLogin, useRevokeSessions, type Person } from "@/lib/people/queries";
+import { PASSWORD_MIN } from "@/lib/people/validate";
 
 import { CopyButton, INPUT, PasswordInput } from "./fields";
 import { CardSection } from "./Hero";
 
 /** The login a new person was created with (B.3): a code to issue at once, or the email and the first password. */
 export type Handed = { email: string | null; password: string | null };
-
-/** «14:35» on the clock of Aqtobe. */
-function hm(iso: string): string {
-  return new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Aqtobe" });
-}
-
-/** «12:41» left on a code. */
-function left(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
 
 function Line({ label, value, action }: { label: string; value: ReactNode; action?: ReactNode }) {
   return (
@@ -91,7 +77,7 @@ function CodePanel({ person, autoIssue, onDone, focus }: { person: Person; autoI
         ? last.state === "used" && last.used_at
           ? `Последний вход по коду — ${last.device ?? "устройство"}, ${humanAqtobe(new Date(last.used_at))}`
           : last.state === "open" && last.issued_at && last.expires_at
-            ? `Код выдан в ${hm(last.issued_at)}${last.issued_by ? ` (${last.issued_by})` : ""} и ждёт входа до ${hm(last.expires_at)} — новый отменит его`
+            ? `Код выдан в ${hmAt(new Date(last.issued_at))}${last.issued_by ? ` (${last.issued_by})` : ""} и ждёт входа до ${hmAt(new Date(last.expires_at))} — новый отменит его`
             : "Последний код так и не ввели"
         : null;
     return (
@@ -131,7 +117,7 @@ function CodePanel({ person, autoIssue, onDone, focus }: { person: Person; autoI
         <div className="min-w-0 flex-1">
           <p className="text-[14px] font-semibold leading-5">{tv ? "Экран подключён" : "Вход выполнен"}</p>
           <p className="text-[13px] leading-[18px] text-muted">
-            {status.data?.device ?? "Устройство"} · {status.data?.used_at ? hm(status.data.used_at) : ""}
+            {status.data?.device ?? "Устройство"} · {status.data?.used_at ? hmAt(new Date(status.data.used_at)) : ""}
           </p>
         </div>
         <Button size="sm" variant="secondary" onClick={onDone}>
@@ -174,7 +160,7 @@ function CodePanel({ person, autoIssue, onDone, focus }: { person: Person; autoI
             <span style={{ "--left": Math.max(0, Math.min(1, leftMs / (CODE_TTL_SECONDS * 1000))) } as CSSProperties} />
           </span>
           <p className="text-[13px] leading-[18px] text-muted" data-testid="code-left">
-            действует ещё <When>{left(leftMs)}</When>
+            действует ещё <When>{codeLeft(leftMs)}</When>
           </p>
           <p className="login-waiting text-[13px] leading-[18px]" data-testid="code-waiting">
             <span className="login-waiting-dot" aria-hidden />
@@ -247,16 +233,10 @@ function FreshCredentials({ person, email, password, onDone }: { person: Person;
  */
 export function LoginBlock({ person, handed, code, manage, focus = false }: { person: Person; handed: Handed | null; code: boolean; manage: boolean; focus?: boolean }) {
   const login = usePersonLogin(person.id, manage);
-  const reset = useResetPassword();
-  const changeEmail = useChangeLoginEmail();
   const revoke = useRevokeSessions();
   const box = useRef<HTMLElement>(null);
 
   const [dialog, setDialog] = useState<"password" | "email" | "signout" | null>(null);
-  const [password, setPassword] = useState("");
-  const [done, setDone] = useState(false);
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
   // the login just created: shown once, «Готово» puts it away
   const [fresh, setFresh] = useState<Handed | null>(handed);
   // a fresh panel after «Готово»: the code exists only on screen
@@ -271,40 +251,20 @@ export function LoginBlock({ person, handed, code, manage, focus = false }: { pe
   const last = login.data?.last_sign_in_at;
   const close = () => setDialog(null);
   const freshCredentials = fresh?.email && fresh.password ? { email: fresh.email, password: fresh.password } : null;
+  const { reset, changeEmail, password, setPassword, done, email, setEmail, error, setError, preparePassword, prepareEmail, submitPassword, submitEmail } = useLoginEdit(
+    person.id,
+    first,
+    shownEmail,
+    close,
+  );
 
   const openPassword = () => {
-    setPassword(generatePassword());
-    setDone(false);
-    setError(null);
+    preparePassword();
     setDialog("password");
   };
   const openEmail = () => {
-    setEmail(shownEmail ?? "");
-    setError(null);
+    prepareEmail();
     setDialog("email");
-  };
-  const submitPassword = (event: FormEvent) => {
-    event.preventDefault();
-    if (password.length < 6) return setError("Не короче 6 символов");
-    setError(null);
-    reset.mutate({ id: person.id, password }, { onSuccess: () => setDone(true), onError: (e) => setError(e.message) });
-  };
-  const submitEmail = (event: FormEvent) => {
-    event.preventDefault();
-    const next = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)) return setError("Похоже, в почте опечатка");
-    if (next === shownEmail) return close();
-    setError(null);
-    changeEmail.mutate(
-      { id: person.id, email: next },
-      {
-        onSuccess: () => {
-          toast(`Теперь ${first} может входить и с ${next}`);
-          close();
-        },
-        onError: (e) => setError(e.message),
-      },
-    );
   };
 
   if (!code && !manage && !fresh) return null;
@@ -410,7 +370,7 @@ export function LoginBlock({ person, handed, code, manage, focus = false }: { pe
               <Button size="sm" variant="ghost" onClick={close}>
                 Отмена
               </Button>
-              <Button size="sm" type="submit" loading={reset.isPending} disabled={password.length < 6}>
+              <Button size="sm" type="submit" loading={reset.isPending} disabled={password.length < PASSWORD_MIN}>
                 Задать пароль
               </Button>
             </div>

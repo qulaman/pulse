@@ -4,25 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { Mascot } from "@/components/brand/Mascot";
-import { MascotScene, type Scene } from "@/components/brand/MascotScene";
+import { MascotScene } from "@/components/brand/MascotScene";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { ERROR_VIEW as ERRORS } from "@/components/voice/phraseErrors";
 import { subscribeIngestLevel, useIngestStore } from "@/lib/store/ingest";
-import { ERROR_ACT, STAGE_LINE, elapsedSince } from "@/lib/voice/stages";
+import { ERROR_ACT, STAGE_FACE, STAGE_LINE, elapsedSince } from "@/lib/voice/stages";
 
 /**
  * Visible progress of the pipeline (D-43) and every failure state of docs/AI.md §11.
  * Nothing here blocks the recording itself — it only reports where the phrase is now.
  */
-
-const SCENE: Record<string, Scene> = {
-  recording: "listening",
-  uploading: "saving",
-  transcribing: "transcribing",
-  parsing: "parsing",
-  sending: "sending",
-};
 
 export function IngestOverlay({
   navigate = true,
@@ -108,7 +100,7 @@ export function IngestOverlay({
     >
       {showProgress ? (
         <>
-          <MascotScene scene={SCENE[stage] ?? "parsing"} level={level} />
+          <MascotScene scene={STAGE_FACE[stage] ?? "parsing"} level={level} />
           <p className="mt-5 text-[19px] font-semibold leading-6">
             {STAGE_LINE[stage]}
             {stage === "recording" ? (

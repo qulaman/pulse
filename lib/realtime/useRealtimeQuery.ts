@@ -83,6 +83,14 @@ type Entry = {
  */
 const registry = new Map<string, Entry>();
 
+/**
+ * Every join goes under a topic of its own. The client hands back the channel it already holds
+ * for a topic — and after `removeChannel` that is still the old one until the server confirms
+ * the leave: joined again under the same name, a resubscribe got the dying channel, whose
+ * `subscribe()` does nothing, and the screen stayed without live events until the next one.
+ */
+let joins = 0;
+
 function acquire<TRow extends Record<string, unknown>>(
   topic: string,
   { table, filter, event = "*" }: ChannelSpec,
@@ -120,7 +128,7 @@ function acquire<TRow extends Record<string, unknown>>(
         await supabase.realtime.setAuth(data.session?.access_token);
         if (torn || mine !== generation) return;
         active = supabase
-          .channel(topic)
+          .channel(`${topic}#${++joins}`)
           .on(
             "postgres_changes",
             // the overloads of `.on` want a literal event; the value is one of the four they take

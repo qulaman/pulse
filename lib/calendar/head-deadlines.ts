@@ -1,9 +1,6 @@
 import { delegatesByParent, runsTask, type Reach } from "@/lib/tasks/department";
+import { isClosed } from "@/lib/tasks/lifecycle";
 import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
-import type { TaskStatus } from "@/lib/tasks/status-text";
-
-/** A subtask that no longer carries the work's deadline on the calendar: refused (the head decides), done, recalled. */
-const NO_MARK: ReadonlySet<TaskStatus> = new Set<TaskStatus>(["declined", "done", "revoked"]);
 
 /**
  * «Сроки задач» of a head (D-245) — his calendar's layer and his «Сегодня»'s «Встречи и сроки»: the
@@ -19,7 +16,8 @@ export function headDeadlineTasks(own: readonly TaskWithPeople[], rows: readonly
   const passed = delegatesByParent(runs);
   const standsFor = (order: TaskWithPeople) => {
     const sub = passed.get(order.id);
-    return Boolean(sub && sub.deadline && !NO_MARK.has(sub.status));
+    // a closed subtask — refused (the head decides), done, recalled — no longer carries the work's deadline
+    return Boolean(sub && sub.deadline && !isClosed(sub.status));
   };
   const seen = new Set<string>();
   const out: TaskWithPeople[] = [];

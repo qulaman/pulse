@@ -7,6 +7,7 @@ import { PlaceLine } from "@/components/people/PlaceLine";
 import { RosterViewSwitch, StructureList, type DepartmentsRead, type RosterView } from "@/components/people/StructureList";
 import { Chip } from "@/components/ui/Chip";
 import { canEditPerson, type Who } from "@/lib/people/access";
+import { ROLE_ORDER } from "@/lib/people/labels";
 import { placesOf, type Place } from "@/lib/people/place";
 import type { Health } from "@/lib/push/health";
 import { AVAILABILITY_LABEL, ROLE_LABEL, type Person, type Role } from "@/lib/people/queries";
@@ -24,8 +25,6 @@ const ROLE_CHIPS: { role: Role; label: string }[] = [
   { role: "shopkeeper", label: "Магазин" },
   { role: "tv", label: "Экраны" },
 ];
-
-const ROLE_ORDER: Record<Role, number> = { director: 0, manager: 1, secretary: 2, shopkeeper: 3, employee: 4, tv: 9 };
 
 function matches(p: Person, q: string): boolean {
   return textHas([p.full_name, p.position, ...p.aliases, ROLE_LABEL[p.role]], q);

@@ -1,5 +1,6 @@
+import { aqtobeHour } from "@/lib/ai/time";
 import { startsSoon } from "@/lib/calendar/agenda";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { pluralRu, POINTS_FORMS } from "@/lib/text/plural";
 
 import type { TvLine } from "./feed";
 
@@ -52,16 +53,12 @@ const NEWS_MOOD: Partial<Record<TvLine["kind"], TvMood>> = {
   event: "alert",
 };
 
-const AQTOBE_OFFSET_MS = 5 * 3_600_000;
-
-/** Час по стенным часам Актобе. */
-function hourOf(date: Date): number {
-  return Math.floor(((date.getTime() + AQTOBE_OFFSET_MS) % 86_400_000) / 3_600_000);
-}
-
-/** Ночь — с 22:00 до 06:00: в кабинете никого, экран может спать. */
-function isNight(now: Date): boolean {
-  const hour = hourOf(now);
+/**
+ * 22:00–06:00: nobody is in the office, the mascot may fall asleep. Not the wall's night of dim
+ * clocks — that is `isNight` in ./state, 21:00–08:00.
+ */
+function isEmptyOfficeHour(now: Date): boolean {
+  const hour = aqtobeHour(now);
   return hour >= 22 || hour < 6;
 }
 
@@ -92,7 +89,7 @@ export function phraseOf(line: TvLine): string {
     case "task_done":
       return fits(title, PHRASE_MAX - name.length - 2) ? `${name}: ${title}` : `${name}: готово`;
     case "points":
-      return line.amount ? `${name}: +${line.amount} ${pluralRu(line.amount, ["очко", "очка", "очков"])}` : `${name}: похвала`;
+      return line.amount ? `${name}: +${line.amount} ${pluralRu(line.amount, POINTS_FORMS)}` : `${name}: похвала`;
     case "announcement":
       return fits(title, PHRASE_MAX - 12) ? `Объявление: ${title}` : "Новое объявление";
     case "merch":
@@ -109,7 +106,7 @@ export function phraseOf(line: TvLine): string {
  * while the day has no number at all.
  */
 export function greetingOf(now: Date, today: { done: number } = { done: 0 }): string {
-  const hour = hourOf(now);
+  const hour = aqtobeHour(now);
   if (hour >= 5 && hour < 12) return "Доброе утро";
   if (hour >= 12 && hour < 18) return "Добрый день";
   if (hour >= 18 && hour < 22) return today.done > 0 ? "Спасибо за день" : "Добрый вечер";
@@ -141,7 +138,7 @@ export function speechOf(
   const newest = lines[0];
   const since = newest ? now.getTime() - newest.at.getTime() : Infinity;
 
-  if (since > SLEEP_AFTER_MS && isNight(now)) return { text: null, mood: "sleeping", news: false };
+  if (since > SLEEP_AFTER_MS && isEmptyOfficeHour(now)) return { text: null, mood: "sleeping", news: false };
   if (!newest || since > FRESH_MS) return { text: greetingOf(now, today), mood: restMoodOf(watch, now), news: false };
 
   // the news is read, then said — with the face of what it is about

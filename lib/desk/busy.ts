@@ -1,4 +1,5 @@
-import { addDays, aqtobeIsoToYmdHm, daysBetween, humanYmd, todayYmd, weekdayOf, ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
+import { aqtobeMinutes } from "@/lib/ai/time";
+import { addDays, aqtobeIsoToYmdHm, daysBetween, humanYmd, isoWeekday, todayYmd, ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
 import { sceneOf } from "@/lib/errands/scene";
 import type { SecretaryAction } from "@/lib/settings";
 
@@ -178,9 +179,7 @@ const HOUR = 60;
 export function dayLineOf(spans: readonly BusySpan[], now: Date, from = 8 * HOUR, to = 19 * HOUR): DayLine {
   const today = todayYmd(now);
   const blocks = busyByDay(spans, [today]).get(today) ?? [];
-  const wall = aqtobeIsoToYmdHm(now.toISOString()) as { hm: string };
-  const [h, m] = wall.hm.split(":").map(Number);
-  const at = h * HOUR + m;
+  const at = aqtobeMinutes(now);
   const starts = [from, at, ...blocks.map((block) => block.start)];
   const ends = [to, at + 1, ...blocks.map((block) => block.end)];
   return {
@@ -262,13 +261,6 @@ export function freeWindows(blocks: readonly BusyBlock[], from: number, to: numb
   return out;
 }
 
-/** The minute of the day the wall clock stands at. */
-export function wallMinutes(now: Date): number {
-  const wall = aqtobeIsoToYmdHm(now.toISOString()) as { hm: string };
-  const [h, m] = wall.hm.split(":").map(Number);
-  return h * HOUR + m;
-}
-
 /** «08:15» of a minute of the day; the midnight that ends it is «24:00». */
 export function minuteHm(minute: number): string {
   return `${String(Math.floor(minute / HOUR)).padStart(2, "0")}:${String(minute % HOUR).padStart(2, "0")}`;
@@ -287,7 +279,7 @@ export function lengthWords(minutes: number): string {
  */
 export function holdBlock(hold: DoorHold | null, now: Date): BusyBlock | null {
   if (!holds(hold, now.getTime())) return null;
-  const start = wallMinutes(now);
+  const start = aqtobeMinutes(now);
   if (!hold.until) return { start, end: DAY_MIN };
   const until = aqtobeIsoToYmdHm(hold.until) as { ymd: Ymd; hm: string };
   if (until.ymd !== todayYmd(now)) return { start, end: DAY_MIN };
@@ -297,11 +289,6 @@ export function holdBlock(hold: DoorHold | null, now: Date): BusyBlock | null {
 
 /** What a day of the windows is: gone by, today, a working day ahead, a day off. */
 export type WindowDay = "past" | "today" | "work" | "off";
-
-/** 1 = Monday … 7 = Sunday, as `settings.workdays` counts. */
-export function isoWeekday(ymd: Ymd): number {
-  return weekdayOf(ymd) + 1;
-}
 
 export function windowDayOf(ymd: Ymd, today: Ymd, workdays: readonly number[]): WindowDay {
   const ahead = daysBetween(today, ymd);
@@ -393,7 +380,7 @@ export function nearestWindows({
   for (const ymd of days) {
     const kind = windowDayOf(ymd, today, workdays);
     if (kind !== "today" && kind !== "work") continue;
-    const day = dayWindows({ blocks: blocks.get(ymd) ?? [], kind, from, to, nowMinute: kind === "today" ? wallMinutes(now) : null, hold: kind === "today" ? hold : null });
+    const day = dayWindows({ blocks: blocks.get(ymd) ?? [], kind, from, to, nowMinute: kind === "today" ? aqtobeMinutes(now) : null, hold: kind === "today" ? hold : null });
     for (const window of day.windows) out.push({ ...window, ymd });
     if (out.length >= limit) break;
   }

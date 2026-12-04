@@ -49,16 +49,6 @@ export function useOffline(lastUpdatedAt: number): boolean {
   return offline;
 }
 
-/** Часы в шапке экрана: тикают раз в 10 секунд, минута на стене не должна опаздывать. */
-export function useClock(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 10_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
 /**
  * Размер в пикселях для того, что рисуется числом, а не CSS: маскот принимает `size`
  * в px, а стена бывает и 720p, и 4K. Ноль до первого измерения — компонент подождёт.

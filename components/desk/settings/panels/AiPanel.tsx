@@ -12,8 +12,20 @@ import { PARSER_KIND_LABEL, PARSER_KINDS, REQUIRED_KIND, type ParserKind } from 
 import { usePeople } from "@/lib/people/queries";
 import type { CompanySettings } from "@/lib/settings";
 // labels and helpers only — lib/settings.ts itself would bring zod into this page (D-126)
-import { PARSER_MODEL_LABEL, PARSER_MODELS, STT_PROVIDER_LABEL, STT_PROVIDERS, type SttProviderKey } from "@/lib/settings-plain";
+import {
+  CONFIDENCE_STEPS,
+  PARSER_MODEL_LABEL,
+  PARSER_MODELS,
+  RETENTION_CLOSED_STEPS,
+  RETENTION_DEFAULTS,
+  RETENTION_ORPHAN_STEPS,
+  STT_PROVIDER_LABEL,
+  STT_PROVIDERS,
+  stepsWith,
+  type SttProviderKey,
+} from "@/lib/settings-plain";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, DAYS_FORMS } from "@/lib/text/plural";
 
 type Convention = CompanySettings["conventions"][number];
 
@@ -34,17 +46,8 @@ const CONVENTION_LABEL: Record<string, string> = {
   weekday_default: "День недели без времени",
 };
 
-/** Below 0.8 the deadline is a yellow chip on the confirmation. */
-const CONFIDENCE_STEPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1];
-
-const CLOSED_STEPS = [30, 90, 180, 365];
-const ORPHAN_STEPS = [7, 30, 90];
-const RETENTION_DEFAULTS = { closed_days: 90, orphan_days: 30 };
-
-const days = (n: number) => `${n} ${pluralRu(n, ["день", "дня", "дней"])}`;
-
 /** Steps as a choice; a term set some other way (SQL, an older screen) is its own choice, never «none chosen». */
-const stepsOf = (steps: number[], value: number) => [...new Set([...steps, value])].sort((a, b) => a - b).map((n) => ({ value: n, label: days(n) }));
+const stepsOf = (steps: readonly number[], value: number) => stepsWith(steps, value).map((n) => ({ value: n, label: counted(n, DAYS_FORMS) }));
 
 /**
  * «Слова о сроках» as a table (D-15, task 026): when — how it is said (the model reads it) — the
@@ -64,7 +67,7 @@ function ConventionsTable({ rows, saved, onChange }: { rows: Convention[]; saved
         const label = CONVENTION_LABEL[row.key] ?? row.phrase;
         const before = saved.find((s) => s.key === row.key);
         const changed = !before || !same(before, row);
-        const steps = [...new Set([...CONFIDENCE_STEPS, row.confidence])].sort((a, b) => a - b);
+        const steps = stepsWith(CONFIDENCE_STEPS, row.confidence);
         return (
           <div key={row.key ?? index} className="set-conventions-row relative grid grid-cols-[180px_minmax(0,1fr)_76px_150px] items-center gap-4 border-b border-border/60 py-0.5 last:border-b-0">
             {changed ? <span aria-hidden className="set-row-mark" /> : null}
@@ -226,10 +229,10 @@ export function AiPanel() {
         about="Тексты и расшифровки остаются навсегда; удаляется только звук. Срок короче — записи старше него удалятся при ближайшей уборке, вернуть их нельзя. Запись «в корпус» из Лаборатории не удаляется."
       >
         <SettingRow id="retention-closed" label="После закрытия дела" hint="Сколько хранить голосовое, когда задача закрыта" changed={retention.closed_days !== savedRetention.closed_days}>
-          <Segmented label="Хранить после закрытия дела" value={retention.closed_days} onChange={(closed_days) => update({ voice_retention: { ...retention, closed_days } })} items={stepsOf(CLOSED_STEPS, retention.closed_days)} />
+          <Segmented label="Хранить после закрытия дела" value={retention.closed_days} onChange={(closed_days) => update({ voice_retention: { ...retention, closed_days } })} items={stepsOf(RETENTION_CLOSED_STEPS, retention.closed_days)} />
         </SettingRow>
         <SettingRow id="retention-orphan" label="Запись без дела" hint="Голосовое, из которого ничего не вышло" changed={retention.orphan_days !== savedRetention.orphan_days}>
-          <Segmented label="Хранить запись без дела" value={retention.orphan_days} onChange={(orphan_days) => update({ voice_retention: { ...retention, orphan_days } })} items={stepsOf(ORPHAN_STEPS, retention.orphan_days)} />
+          <Segmented label="Хранить запись без дела" value={retention.orphan_days} onChange={(orphan_days) => update({ voice_retention: { ...retention, orphan_days } })} items={stepsOf(RETENTION_ORPHAN_STEPS, retention.orphan_days)} />
         </SettingRow>
       </SettingsGroup>
     </div>

@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { StillLogo } from "@/components/ui/StillLogo";
 import type { TvBoard as TvBoardData } from "@/lib/tv/board";
 import { monthEmptyAhead, weekEmptyAhead } from "@/lib/tv/calendar";
-import { tvDate, tvTime } from "@/lib/tv/clock";
+import { dateLineRu } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
 import type { TvMoment as TvMomentData } from "@/lib/tv/moment";
 import type { OverlayView } from "@/lib/tv/overlay";
 import type { TvPhoto } from "@/lib/tv/photos";
@@ -311,9 +312,9 @@ function Night({ now, clock }: { now: Date; clock: ClockStyle }) {
       {clock === "analog" ? (
         <TvAnalogClock now={now} size="44vh" seconds={false} />
       ) : (
-        <p className="tv-num text-[18vh] font-bold leading-[20vh]">{tvTime(now)}</p>
+        <p className="tv-num text-[18vh] font-bold leading-[20vh]">{hmAt(now)}</p>
       )}
-      <p className="text-[3.4vh] leading-[4.4vh] text-muted first-letter:uppercase">{tvDate(now)}</p>
+      <p className="text-[3.4vh] leading-[4.4vh] text-muted first-letter:uppercase">{dateLineRu(now)}</p>
     </div>
   );
 }

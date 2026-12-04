@@ -1,12 +1,12 @@
+import { hmAt } from "@/lib/datetime/calendar";
 import { splitBoards } from "@/lib/mindboard/list";
 import type { MindBoard } from "@/lib/mindboard/queries";
 import { hasContent, pointLabel } from "@/lib/mindboard/sketch";
 import { branchesOf } from "@/lib/mindboard/tree";
 import type { Note } from "@/lib/notes/queries";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, ITEMS_FORMS, pluralRu } from "@/lib/text/plural";
 
 import { MAP_MAX_POINTS } from "./board";
-import { tvTime } from "./clock";
 
 /**
  * Ведущий с пульта (D-121) — чистыми функциями: по каким пунктам он идёт, что говорит его
@@ -64,8 +64,6 @@ export function nextOpen(points: readonly PresenterPoint[], current: string): st
   return points.slice(at + 1).find((point) => !point.done)?.id ?? null;
 }
 
-const pointsWord = (n: number) => `${n} ${pluralRu(n, ["пункт", "пункта", "пунктов"])}`;
-
 /** Дисплей ведущего на пульте: надстрочник, главная строка (до двух строк), строка под ней. */
 export type PresenterWords = { eyebrow: string; headline: string; line: string };
 
@@ -75,8 +73,8 @@ export function presenterWords(stage: PresenterStage): PresenterWords {
       return { eyebrow: "Ведущий", headline: "На доске нет пунктов", line: "Надиктуйте их на экране доски" };
     case "ready":
       return stage.lost
-        ? { eyebrow: `Ведущий · ${pointsWord(stage.total)}`, headline: "Подсветка снята", line: "Пункта уже нет на доске · ▶ — сначала" }
-        : { eyebrow: `Ведущий · ${pointsWord(stage.total)}`, headline: "На стене вся доска", line: "▶ — начать с первого пункта" };
+        ? { eyebrow: `Ведущий · ${counted(stage.total, ITEMS_FORMS)}`, headline: "Подсветка снята", line: "Пункта уже нет на доске · ▶ — сначала" }
+        : { eyebrow: `Ведущий · ${counted(stage.total, ITEMS_FORMS)}`, headline: "На стене вся доска", line: "▶ — начать с первого пункта" };
     case "point":
       return {
         eyebrow: `Пункт ${stage.at + 1} из ${stage.total}${stage.point.done ? " · отмечен" : ""}`,
@@ -95,7 +93,7 @@ export function presenterPill(stage: Exclude<PresenterStage, { kind: "empty" }>)
   if (stage.kind === "ready") {
     return stage.lost
       ? { kind: "start", title: "Начать заново", line: "подсветка снята — пункта нет" }
-      : { kind: "start", title: "Вести совещание", line: `${pointsWord(stage.total)} · с первого` };
+      : { kind: "start", title: "Вести совещание", line: `${counted(stage.total, ITEMS_FORMS)} · с первого` };
   }
   return { kind: "point", step: `${stage.at + 1} из ${stage.total}`, text: stage.point.text, done: stage.point.done };
 }
@@ -136,16 +134,16 @@ export function boardCounts(notes: readonly Note[]): Map<string, BoardCount> {
 /** «7 пунктов», «пусто» — подпись на клавише доски. */
 export function countLine(count: BoardCount | undefined): string {
   const total = count?.total ?? 0;
-  return total === 0 ? "пусто" : pointsWord(total);
+  return total === 0 ? "пусто" : counted(total, ITEMS_FORMS);
 }
 
 /** Картридж — доска на стене: «7 пунктов · 2 отмечено · до 21:00». */
 export function cartridgeLine(count: BoardCount | undefined, until: Date): string {
   const total = count?.total ?? 0;
   const done = count?.done ?? 0;
-  const head = total === 0 ? "Пока пусто" : pointsWord(total);
+  const head = total === 0 ? "Пока пусто" : counted(total, ITEMS_FORMS);
   const marked = done > 0 ? ` · ${done} ${pluralRu(done, ["отмечен", "отмечено", "отмечено"])}` : "";
-  return `${head}${marked} · до ${tvTime(until)}`;
+  return `${head}${marked} · до ${hmAt(until)}`;
 }
 
 /** Клавиш досок на пульте — три: мышечной памяти хватает, остальное — в шторке «Все доски». */

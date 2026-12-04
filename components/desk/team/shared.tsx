@@ -9,14 +9,15 @@ import { TONE_VAR, type Tone } from "@/components/desk/ui/tone";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { handedElsewhere, inHand, type Load } from "@/lib/people/loads";
 import { headedBy, type Department } from "@/lib/people/org";
-import type { Availability, Person, Role } from "@/lib/people/queries";
+import type { Availability, Person } from "@/lib/people/queries";
 import { ROLE_LABEL } from "@/lib/people/queries";
 import { textHas } from "@/lib/people/search";
 import { fromName } from "@/lib/tasks/issued";
 import { pluralRu } from "@/lib/tasks/status-text";
+import { counted } from "@/lib/text/plural";
 
-/** Roles in the order of the role picker (TeamRoster), the wall last. */
-export const ROLE_ORDER: Record<Role, number> = { director: 0, manager: 1, secretary: 2, shopkeeper: 3, employee: 4, tv: 9 };
+/** The role order and `roleLine` — the team screens take them from here. */
+export { ROLE_ORDER, roleLine } from "@/lib/people/labels";
 
 /** Absence is not an alarm and not the director's move: a quiet word (D-158). */
 export const AVAILABILITY_TONE: Record<Availability, Tone> = { active: "ok", vacation: "muted", sick: "muted" };
@@ -24,12 +25,6 @@ export const AVAILABILITY_TONE: Record<Availability, Tone> = { active: "ok", vac
 /** Search by name, position, spoken alias or role — the phone roster's rule. */
 export function matchesPerson(person: Person, query: string, phone?: string | null): boolean {
   return textHas([person.full_name, person.position, phone, ...person.aliases, ROLE_LABEL[person.role]], query);
-}
-
-/** «Сотрудник · Снабженец» — the role, and the position when it says more than the role. */
-export function roleLine(person: Pick<Person, "role" | "position">): string {
-  const position = person.position && person.position.toLowerCase() !== ROLE_LABEL[person.role].toLowerCase() ? person.position : null;
-  return [ROLE_LABEL[person.role], position].filter(Boolean).join(" · ");
 }
 
 /** How the director addresses the person in an order: the first spoken form, else the first name (the phone card's rule). */
@@ -43,10 +38,8 @@ export function tidy(items: MenuItem[]): MenuItem[] {
   return items.filter((item, i) => item !== "separator" || (i > 0 && i < items.length - 1 && items[i - 1] !== "separator"));
 }
 
-/** «5 задач» — a count with its word. */
-export function counted(n: number, forms: [string, string, string]): string {
-  return `${n} ${pluralRu(n, forms)}`;
-}
+/** «5 задач» — the team screens take the count with its word from here. */
+export { counted };
 
 /**
  * A person's photo, square as in a personnel file (D-158). No photo, or one that does not load:

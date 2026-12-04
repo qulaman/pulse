@@ -198,11 +198,6 @@ export function entryLine(facts: SetupFacts, steps: readonly Step[]): string | n
   return null;
 }
 
-/** The day in Aqtobe for «Не сейчас — до завтра» (rule 8 of CLAUDE.md: shown in Asia/Aqtobe). */
-export function aqtobeDay(now: Date): string {
-  return new Date(now.getTime() + 5 * 3_600_000).toISOString().slice(0, 10);
-}
-
 export type Advice = { title: string; steps: string[] };
 
 /**

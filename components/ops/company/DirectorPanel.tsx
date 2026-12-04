@@ -13,13 +13,14 @@ import { ActionDialog } from "@/components/ops/ActionDialog";
 import { CodeShow } from "@/components/ops/company/CodeShow";
 import { IssueCode } from "@/components/ops/company/IssueCode";
 import { Choice, Field, Outcome, OutcomeLine, useOnce } from "@/components/ops/company/shared";
-import { emailReady, firstName, roleText } from "@/components/ops/company/words";
+import { emailReady, roleText } from "@/components/ops/company/words";
 import { When } from "@/components/ops/shell/When";
 import { Button } from "@/components/ui/Button";
 import { newRequestId } from "@/lib/ops/client";
 import { useChangeDirector } from "@/lib/ops/company-queries";
 import { type CardPerson, type ChangeDirectorAnswer, type CompanyCard, type OLD_FATES } from "@/lib/ops/contract";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { firstNameOf } from "@/lib/text/normalize";
+import { counted } from "@/lib/text/plural";
 
 type Fate = (typeof OLD_FATES)[number];
 type Source = "people" | "new";
@@ -35,8 +36,6 @@ const FATE_SUMMARY: Record<Fate, string> = {
   demote: "остаётся сотрудником",
   keep: "пока остаётся директором, их будет двое",
 };
-
-const count = (value: number, forms: [string, string, string]) => `${value} ${pluralRu(value, forms)}`;
 
 /** The result of a change: the moved numbers, and a way in when a new person was created. */
 function DoneDialog({ name, answer, person, onClose, onCode }: { name: string; answer: ChangeDirectorAnswer; person: CardPerson | null; onClose: () => void; onCode: (person: CardPerson) => void }) {
@@ -55,7 +54,7 @@ function DoneDialog({ name, answer, person, onClose, onCode }: { name: string; a
           {/* somebody of the company may have no way in yet, and a director without one is the next call */}
           {!answer.login && person ? (
             <Button size="sm" variant="secondary" onClick={() => onCode(person)} data-testid="ops-director-done-code">
-              Выдать код: {firstName(name)}
+              Выдать код: {firstNameOf(name)}
             </Button>
           ) : null}
           <Button size="sm" onClick={onClose} data-autofocus={answer.login ? undefined : true}>
@@ -208,7 +207,7 @@ export function DirectorPanel({ card }: { card: CompanyCard }) {
               hint={
                 <>
                   {person.position ? `${person.position} · ` : ""}
-                  {person.is_active ? count(person.sessions, ["вход", "входа", "входов"]) : "не работает"}
+                  {person.is_active ? counted(person.sessions, ["вход", "входа", "входов"]) : "не работает"}
                   {person.email ? ` · ${person.email}` : ""}
                   {" · последний вход "}
                   <When iso={person.last_seen_at} />

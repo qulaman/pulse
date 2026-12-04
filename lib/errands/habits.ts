@@ -1,6 +1,6 @@
+import { aqtobeHour } from "@/lib/ai/time";
 import { ymdAt } from "@/lib/datetime/calendar";
 import type { SecretaryAction } from "@/lib/settings";
-import { aqtobeHour } from "@/lib/voice/quietHours";
 
 /**
  * The director's habits with the secretary's buttons (D-106 §4–6), kept in this browser:

@@ -22,13 +22,22 @@ export const MONTHS_RU = [
   "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
 ] as const;
 
-const MONTHS_RU_OF = [
+export const MONTHS_RU_OF = [
   "января", "февраля", "марта", "апреля", "мая", "июня",
   "июля", "августа", "сентября", "октября", "ноября", "декабря",
 ] as const;
 
+/** Three letters of a date read out short — «12 мая», «3 ноя»: a compact cell, no dots. */
+export const MONTHS_SHORT_RU = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"] as const;
+
+/** The dictionary abbreviations of a date, as `Intl` writes `month: "short"`: «22 окт.», «1 мая». */
+export const MONTHS_ABBR_RU = ["янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.", "дек."] as const;
+
 /** The week starts on Monday here — a Sunday-first grid reads as somebody else's calendar. */
 export const WEEKDAYS_SHORT_RU = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"] as const;
+
+/** The same names by ISO weekday, 1 — «пн» … 7 — «вс»; index 0 is "". */
+export const ISO_WEEKDAYS_SHORT_RU = ["", ...WEEKDAYS_SHORT_RU] as const;
 
 export type YmdParts = { year: number; month: number; day: number };
 export type Month = { year: number; month: number };
@@ -70,6 +79,12 @@ export function parseHm(value: string | null | undefined): { hours: number; minu
   const [hours, minutes] = value.split(":").map(Number);
   if (hours > 23 || minutes > 59) return null;
   return { hours, minutes };
+}
+
+/** Minutes since midnight of an «HH:MM»: "09:05" is 545; 0 when it is not one. */
+export function minutesOfHm(hm: Hm): number {
+  const parts = parseHm(hm);
+  return parts ? parts.hours * 60 + parts.minutes : 0;
 }
 
 /** «09:05» of 9 hours and 5 minutes. */
@@ -163,6 +178,11 @@ export function weekdayOf(ymd: Ymd): number {
   return (new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay() + 6) % 7;
 }
 
+/** ISO weekday of a day, as `settings.workdays` counts: 1 — Monday … 7 — Sunday; 0 — not a day. */
+export function isoWeekday(ymd: Ymd): number {
+  return parseYmd(ymd) ? weekdayOf(ymd) + 1 : 0;
+}
+
 /** The Monday of a day's week. */
 export function mondayOf(ymd: Ymd): Ymd {
   return addDays(ymd, -weekdayOf(ymd));
@@ -193,6 +213,14 @@ export function compactYmd(ymd: Ymd, now: Date = new Date()): string {
   const day = `${pad(parts.day)}.${pad(parts.month)}`;
   const thisYear = parseYmd(todayYmd(now))!.year;
   return parts.year === thisYear ? day : `${day}.${String(parts.year).slice(2)}`;
+}
+
+const YMD_LINE = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+
+/** «вторник, 28 октября» of a day, lower case, no year — null when it is not a day. The instant's is lib/ai/time's `dateLineRu`. */
+export function ymdLineRu(ymd: Ymd): string | null {
+  const parts = parseYmd(ymd);
+  return parts ? YMD_LINE.format(new Date(Date.UTC(parts.year, parts.month - 1, parts.day))) : null;
 }
 
 /** The pair the rest of the app speaks in: an instant with the offset written out. */

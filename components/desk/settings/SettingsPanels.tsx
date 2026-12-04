@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, ViewTransition, type Reac
 import { useDeskParams, writeDeskAddress } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
 import { useBrandDraft } from "@/components/desk/settings/brand";
+import { SettingsCardsBone, useSaveKey } from "@/components/desk/settings/DraftKeeper";
 import { landOn, SaveBar } from "@/components/desk/settings/form";
 import { DIRECTOR_TEAM_TAB, patchOf, resetOf, SECTION_NAME } from "@/components/desk/settings/sections";
 import { AiPanel } from "@/components/desk/settings/panels/AiPanel";
@@ -20,7 +21,6 @@ import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { useDraft, type SectionKey } from "@/components/settings/draft";
 import { SETTINGS_TAB_META } from "@/components/settings/tabs";
 import { toast } from "@/components/ui/Toast";
-import { Bone } from "@/components/ui/Skeleton";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { useCompanySettings } from "@/lib/dictionary-queries";
 import type { CompanySettings, SettingsPatch } from "@/lib/settings";
@@ -41,35 +41,6 @@ const TAB_SECTIONS: Record<SettingsTab, SectionKey[]> = {
 const DESK_ABOUT: Partial<Record<SettingsTab, string>> = {
   app: "маскот; кнопки и настройки секретаря — в разделе «Секретарь»",
 };
-
-/** The shape of a tab while the settings load: its cards and their rows, nothing that will jump. */
-function PanelBone() {
-  return (
-    <div className="flex flex-col gap-6" aria-hidden>
-      {[3, 2].map((rows, group) => (
-        <div key={group} className="set-card">
-          <div className="set-card-head">
-            <div className="flex flex-col gap-1.5">
-              <Bone h={16} w={140} />
-              <Bone h={12} w={320} />
-            </div>
-          </div>
-          <div className="set-card-rows desk-list">
-            {Array.from({ length: rows }, (_, index) => (
-              <div key={index} className="set-row flex items-center justify-between gap-6">
-                <div className="flex flex-col gap-1.5">
-                  <Bone h={14} w={180} />
-                  <Bone h={12} w={280} />
-                </div>
-                <Bone h={index % 2 ? 20 : 36} w={index % 2 ? 36 : 220} />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 /** The tab's panels and its save bar, once the settings have come. */
 function Panels({ tab, visited, director }: { tab: SettingsTab; visited: ReadonlySet<SettingsTab>; director: boolean }) {
@@ -100,22 +71,7 @@ function Panels({ tab, visited, director }: { tab: SettingsTab; visited: Readonl
   };
 
   // Ctrl/Cmd+S — inside a field too: that is where the edit was made. The browser's «save page» never.
-  const saveRef = useRef(saveTab);
-  useLayoutEffect(() => {
-    saveRef.current = saveTab;
-  });
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.code !== "KeyS") return;
-      if (document.body.hasAttribute("data-dialog-open") || document.body.hasAttribute("data-sheet-open")) return;
-      event.preventDefault();
-      // a time typed and not yet left settles on blur: let it, then save
-      (document.activeElement as HTMLElement | null)?.blur?.();
-      setTimeout(() => saveRef.current(), 0);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useSaveKey(saveTab);
 
   return (
     <>
@@ -135,7 +91,8 @@ function Panels({ tab, visited, director }: { tab: SettingsTab; visited: Readonl
 /** The draft is there exactly when the settings are: the same cache entry feeds both. */
 function Ready({ children }: { children: ReactNode }) {
   const settings = useCompanySettings();
-  return settings.data ? <>{children}</> : <PanelBone />;
+  // the shape of a tab while the settings load: its cards and their rows, nothing that will jump
+  return settings.data ? <>{children}</> : <SettingsCardsBone rows={[3, 2]} fields />;
 }
 
 /**

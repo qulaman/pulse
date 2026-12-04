@@ -1,19 +1,9 @@
-import { redirect } from "next/navigation";
-
 import { ProfileDesk } from "@/app/desk/profile/ProfileDesk";
 import { DeskPage } from "@/components/desk/ui/PageTitle";
 import { getSessionProfile } from "@/lib/auth";
+import { signOut } from "@/lib/auth-actions";
 import { loadBrand } from "@/lib/brand";
 import { createServerSupabase } from "@/lib/supabase/server";
-
-async function signOut() {
-  "use server";
-  const supabase = await createServerSupabase();
-  // this computer only: supabase-js defaults to "global", which would end every session of the
-  // account; «Выйти на других устройствах» and «Выйти со всех устройств» are `revoke_sessions`
-  await supabase.auth.signOut({ scope: "local" });
-  redirect("/login");
-}
 
 /**
  * The desk's profile (D-153, D-154 wave 3): who is signed in, the account, this computer's

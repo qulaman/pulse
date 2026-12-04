@@ -22,10 +22,10 @@ import { When } from "@/components/desk/ui/When";
 import { Button } from "@/components/ui/Button";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { humanAqtobe } from "@/lib/ai/time";
+import { ymdAt, ymdLineRu } from "@/lib/datetime/calendar";
 import { reachOf, splitEther, type Reach } from "@/lib/desk/ether";
 import { formatNum } from "@/lib/desk/format";
 import { loadStateOf } from "@/lib/desk/tasks";
-import { aqtobeDay } from "@/lib/errands/scene";
 import {
   useAcknowledge,
   useDeleteAnnouncement,
@@ -44,6 +44,7 @@ import { whenHeld } from "@/lib/tasks/held";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { useMe } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
+import { useNow } from "@/lib/useNow";
 
 import { EtherPanel } from "./EtherPanel";
 import { ReachLine } from "./Reach";
@@ -58,23 +59,13 @@ type View = "ether" | "news";
 
 const newAnnouncement = () => useComposeStore.getState().request(ORDER_START);
 
-function useNowMinute(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
-/** «Сегодня», «Вчера», «понедельник, 10 ноября» — the day an announcement went, on the Aqtobe clock. */
+/** «Сегодня», «Вчера», «Понедельник, 10 ноября» — the day an announcement went, on the Aqtobe clock. */
 function dayTitle(day: string, now: Date): string {
-  const today = aqtobeDay(now);
-  const yesterday = aqtobeDay(new Date(now.getTime() - 24 * 60 * 60_000));
+  const today = ymdAt(now);
+  const yesterday = ymdAt(new Date(now.getTime() - 24 * 60 * 60_000));
   if (day === today) return "Сегодня";
   if (day === yesterday) return "Вчера";
-  const [y, m, d] = day.split("-").map(Number);
-  const words = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const words = ymdLineRu(day) ?? day;
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -87,7 +78,7 @@ function sectionsOf(rows: readonly Row[], now: Date): Section[] {
   if (held.length > 0) out.push({ key: "held", title: "Ждут окна доставки", held: true, rows: held });
   for (const row of rows) {
     if (row.until) continue;
-    const day = aqtobeDay(new Date(row.item.created_at));
+    const day = ymdAt(new Date(row.item.created_at));
     const last = out.at(-1);
     if (last && !last.held && last.key === day) last.rows.push(row);
     else out.push({ key: day, title: dayTitle(day, now), held: false, rows: [row] });
@@ -264,7 +255,7 @@ export function EtherDesk() {
   const ack = useAcknowledge(me.data?.userId);
   const hydrated = useHydrated();
   const context = useContextMenu();
-  const now = useNowMinute();
+  const now = useNow();
 
   const openId = params.get("id");
   const [cursor, setCursor] = useState<string | null>(null);

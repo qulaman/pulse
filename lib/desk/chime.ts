@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 
 import { parseSound, SOUND_KEY } from "@/lib/desk/signals";
 import { audioUnlocked, keepAudioAwake, subscribeAudio, unlockAudio, withAudio } from "@/lib/sound";
+import { storedChoice } from "@/lib/store/storedChoice";
 
 /**
  * The desk's calls (D-175): a soft chime for a new request and the ring of «Охрана» until it is
@@ -69,40 +70,11 @@ export const RING_EVERY_MS = 3_000;
 
 // ---- «Без звука», per browser ----------------------------------------------------------------
 
-const soundListeners = new Set<() => void>();
-let memory: boolean | null = null;
-
-function readSoundValue(): string | null {
-  try {
-    return window.localStorage.getItem(SOUND_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function subscribeSound(listener: () => void): () => void {
-  soundListeners.add(listener);
-  // another tab of the same browser switched it: this one follows
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== SOUND_KEY) return;
-    memory = null;
-    listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    soundListeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
+/** «on» / «off» as this browser was told; null — nothing chosen (`parseSound` gives the role's default). */
+const deskSound = storedChoice<string | null>(SOUND_KEY, { parse: (value) => value, format: (value) => value });
 
 export function writeDeskSound(on: boolean): void {
-  memory = on;
-  try {
-    window.localStorage.setItem(SOUND_KEY, on ? "on" : "off");
-  } catch {
-    // a private window: the choice lives until the page goes
-  }
-  for (const listener of soundListeners) listener();
+  deskSound.write(on ? "on" : "off");
 }
 
 /**
@@ -111,8 +83,7 @@ export function writeDeskSound(on: boolean): void {
  */
 export function reminderSoundOn(): boolean {
   if (typeof window === "undefined") return false;
-  const value = memory === null ? readSoundValue() : memory ? "on" : "off";
-  return value !== "off";
+  return deskSound.read() !== "off";
 }
 
 /**
@@ -124,8 +95,8 @@ export function reminderSoundOn(): boolean {
 export function useDeskSound(role: "director" | "secretary" | "manager"): boolean {
   const kind = role === "director" ? "director" : "secretary";
   return useSyncExternalStore(
-    subscribeSound,
-    () => memory ?? parseSound(readSoundValue(), kind),
+    deskSound.subscribe,
+    () => parseSound(deskSound.read(), kind),
     () => false,
   );
 }

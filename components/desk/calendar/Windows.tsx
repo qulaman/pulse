@@ -2,14 +2,16 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Copy } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useRef } from "react";
 
 import { DoorLamp, doorWords } from "@/components/desk/errands/Door";
 import { useSettled } from "@/components/desk/ui/SideNav";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
+import { useBorderWidth } from "@/components/desk/ui/useBorderWidth";
 import { Button } from "@/components/ui/Button";
 import { Bone } from "@/components/ui/Skeleton";
 import { toast } from "@/components/ui/Toast";
+import { aqtobeMinutes } from "@/lib/ai/time";
 import { hhmm, isOver, timeRange, ymdOfEvent } from "@/lib/calendar/agenda";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import { addDays, daysBetween, humanYmd, parseYmd, todayYmd, weekdayOf, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
@@ -20,7 +22,6 @@ import {
   lengthWords,
   minuteHm,
   nearestWindows,
-  wallMinutes,
   windowCopy,
   windowDayOf,
   type BusyBlock,
@@ -52,22 +53,6 @@ const WORKDAYS_DEFAULT: readonly number[] = [1, 2, 3, 4, 5];
 /** A pill's room beyond its own minutes: the hour and the title in 12 px. */
 const PILL_CHAR_PX = 6.6;
 const PILL_PAD_PX = 26;
-
-/** The width of an element, kept up to date. */
-function useWidth(ref: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const measure = () => setWidth(node.getBoundingClientRect().width);
-    measure();
-    if (typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
 
 /** A window put on the clipboard for a call: «Свободен завтра, 12:30–14:00». */
 async function copyWindow(window: DatedWindow, now: Date): Promise<void> {
@@ -105,7 +90,7 @@ function dayWords(kind: WindowDay, day: ReturnType<typeof dayWindows>, closed: B
 function pillLines(events: readonly CalendarEvent[], at: (minute: number) => number, width: number): number[] {
   const ends: number[] = [];
   return events.map((event) => {
-    const start = minuteOfDay(event.starts_at);
+    const start = aqtobeMinutes(new Date(event.starts_at));
     const x0 = (at(start) / 100) * width;
     const words = (hhmm(event.starts_at).length + event.title.length) * PILL_CHAR_PX + PILL_PAD_PX;
     const x1 = Math.max((at(start + lengthOf(event)) / 100) * width, x0 + Math.min(words, 260));
@@ -114,11 +99,6 @@ function pillLines(events: readonly CalendarEvent[], at: (minute: number) => num
     ends[line] = x1;
     return line;
   });
-}
-
-function minuteOfDay(iso: string): number {
-  const [h, m] = hhmm(iso).split(":").map(Number);
-  return h * 60 + m;
 }
 
 /** A meeting's minutes; one without an end lasts an hour (D-180). */
@@ -149,12 +129,12 @@ export function DirectorWindows({
   const box = useRef<HTMLElement>(null);
   const height = useFitHeight(box, 420);
   const axis = useRef<HTMLDivElement>(null);
-  const laneWidth = useWidth(axis);
+  const laneWidth = useBorderWidth(axis);
   const hours = useWorkHours();
   const settled = useSettled();
   const { hold } = useDirectorDoor(settled, now);
   const closed = holdBlock(hold, now);
-  const nowMinute = wallMinutes(now);
+  const nowMinute = aqtobeMinutes(now);
   const span = hours.to - hours.from;
   const at = (minute: number) => ((Math.max(hours.from, Math.min(hours.to, minute)) - hours.from) / span) * 100;
   const ready = busy.status === "ready";
@@ -296,7 +276,7 @@ export function DirectorWindows({
                   )}
                   {own.map((event, index) => {
                     const state = meetingState(event, meId, now);
-                    const start = minuteOfDay(event.starts_at);
+                    const start = aqtobeMinutes(new Date(event.starts_at));
                     return (
                       <span
                         key={event.id}

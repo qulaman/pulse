@@ -8,10 +8,8 @@ import { Switch } from "@/components/desk/ui/Switch";
 import { ItemCard } from "@/components/shop/ItemCard";
 import { Button } from "@/components/ui/Button";
 import { formatNum } from "@/lib/desk/format";
+import { ITEM_ICONS, ITEM_PRICES } from "@/lib/shop/format";
 import { useDeleteShopItem, useSaveShopItem, type ItemDraft, type ShopItem } from "@/lib/shop/queries";
-
-const ICONS = ["🎁", "🧥", "🦺", "🏖️", "💰", "☕", "🎟️", "🍽️", "🎧", "⛽", "📱", "🎫"];
-const PRICES = [100, 200, 500, 1000, 2000];
 
 function Label({ children, htmlFor }: { children: string; htmlFor?: string }) {
   return (
@@ -99,7 +97,7 @@ function ItemForm({ item, companyId, onDone }: { item: ShopItem | null; companyI
         <div>
           <Label>Значок</Label>
           <div role="radiogroup" aria-label="Значок" className="flex flex-wrap items-center gap-1">
-            {ICONS.map((emoji) => (
+            {ITEM_ICONS.map((emoji) => (
               <button
                 key={emoji}
                 type="button"
@@ -111,7 +109,7 @@ function ItemForm({ item, companyId, onDone }: { item: ShopItem | null; companyI
                 {emoji}
               </button>
             ))}
-            <input aria-label="Свой значок" value={ICONS.includes(icon) ? "" : icon} maxLength={4} onChange={(event) => setIcon(event.target.value || "🎁")} placeholder="свой" className="field ml-1 h-8 w-14 text-[14px] outline-none" />
+            <input aria-label="Свой значок" value={ITEM_ICONS.includes(icon) ? "" : icon} maxLength={4} onChange={(event) => setIcon(event.target.value || "🎁")} placeholder="свой" className="field ml-1 h-8 w-14 text-[14px] outline-none" />
           </div>
         </div>
 
@@ -133,7 +131,7 @@ function ItemForm({ item, companyId, onDone }: { item: ShopItem | null; companyI
               className="nums field h-9 w-20 pr-1 text-right text-[14px] outline-none"
             />
             <span className="text-[13px] text-muted">очков</span>
-            {PRICES.map((p) => (
+            {ITEM_PRICES.map((p) => (
               <button key={p} type="button" aria-pressed={priceNumber === p} onClick={() => setPrice(String(p))} className="desk-choice award-chip nums px-1">
                 {formatNum(p)}
               </button>

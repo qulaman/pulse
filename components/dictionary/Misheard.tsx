@@ -3,18 +3,8 @@
 import { toast } from "@/components/ui/Toast";
 import type { Misheard as Lesson } from "@/lib/dictionary-learn";
 import { useDismissMisheard, useEditAliases } from "@/lib/dictionary-queries";
+import { whenLine } from "@/lib/dictionary-usage";
 import { pluralRu } from "@/lib/tasks/status-text";
-
-const DAY_MS = 86_400_000;
-
-/** «сегодня», «вчера», «5 дней назад» — by the calendar day in Aqtobe, not by 24-hour spans. */
-function whenLine(iso: string, now = Date.now()): string {
-  const day = (ms: number) => Math.floor((ms + 5 * 3_600_000) / DAY_MS);
-  const days = day(now) - day(new Date(iso).getTime());
-  if (days <= 0) return "сегодня";
-  if (days === 1) return "вчера";
-  return `${days} ${pluralRu(days, ["день", "дня", "дней"])} назад`;
-}
 
 /**
  * «Из ваших записей» (D-111, second wave): the names the AI could not place in the

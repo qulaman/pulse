@@ -1,5 +1,8 @@
+import { aqtobeDay } from "@/lib/ai/time";
+import { hmAt } from "@/lib/datetime/calendar";
+import { firstNameOf } from "@/lib/text/normalize";
 
-import { tvTime, tvWeekday } from "./clock";
+import { tvWeekday } from "./clock";
 import type { TvLine } from "./feed";
 import type { TvEventRow, TvSummary } from "./queries";
 import { formatPoints } from "./leaders";
@@ -50,7 +53,7 @@ export function tickerItems(
     }
   }
 
-  for (const line of lines.filter((line) => { const back = dayIndex(now) - dayIndex(line.at); return back === 0 || back === 1; }).slice(0, EVENTS)) {
+  for (const line of lines.filter((line) => { const back = aqtobeDay(now) - aqtobeDay(line.at); return back === 0 || back === 1; }).slice(0, EVENTS)) {
     items.push({
       id: `event:${line.id}`,
       lead: eventLead(line.at, now),
@@ -64,7 +67,7 @@ export function tickerItems(
   const top = (summary?.rating ?? []).filter((row) => row.points === null || row.points > 0).slice(0, 3);
   if (summary?.points_enabled && top.length > 0) {
     // first names only: three full names never fit the band's window whole
-    const text = top.map((row) => (row.points === null ? firstName(row.name) : `${firstName(row.name)} ${formatPoints(row.points)}`)).join(" · ");
+    const text = top.map((row) => (row.points === null ? firstNameOf(row.name) : `${firstNameOf(row.name)} ${formatPoints(row.points)}`)).join(" · ");
     items.push({ id: "rating", lead: "Топ недели", text, tone: "gold" });
   }
 
@@ -84,38 +87,25 @@ export function tickerItems(
 const EVENTS_AHEAD = 3;
 /** За полчаса до начала строка становится жёлтой. */
 const SOON_MS = 30 * 60_000;
-const DAY_MS = 86_400_000;
-const AQTOBE_OFFSET_MS = 5 * 3_600_000;
-
 function startsWithin(event: TvEventRow, now: Date, withinMs: number): boolean {
   const left = new Date(event.starts_at).getTime() - now.getTime();
   return left <= withinMs;
 }
 
-/** День по стенным часам Актобе — та же арифметика, что в lib/tv/clock.ts. */
-function dayIndex(iso: string | Date): number {
-  const ms = (typeof iso === "string" ? new Date(iso) : iso).getTime();
-  return Math.floor((ms + AQTOBE_OFFSET_MS) / DAY_MS);
-}
-
 /** An event of today by its time, of yesterday with the word: the band never shows a bare time of another day. */
 function eventLead(at: Date, now: Date): string {
   // only the day before is «Вчера»; a line a step ahead of the kiosk's clock is today's
-  return dayIndex(now) - dayIndex(at) === 1 ? `Вчера ${tvTime(at)}` : tvTime(at);
+  return aqtobeDay(now) - aqtobeDay(at) === 1 ? `Вчера ${hmAt(at)}` : hmAt(at);
 }
 
 /** «16:00 Планёрка, в переговорной» — the place only while the line stays short; no head count. */
 function meetingText(event: TvEventRow, now: Date): { lead: string; text: string } {
-  const diff = dayIndex(event.starts_at) - dayIndex(now);
-  const time = tvTime(new Date(event.starts_at));
+  const diff = aqtobeDay(new Date(event.starts_at)) - aqtobeDay(now);
+  const time = hmAt(new Date(event.starts_at));
   const lead = diff <= 0 ? time : `${diff === 1 ? "Завтра" : tvWeekday(new Date(event.starts_at))} ${time}`;
   const title = event.title?.trim() || "Встреча";
   const place = event.location?.trim() || null;
   const withPlace = place ? `${title}, ${place}` : title;
   return { lead, text: withPlace.length <= PHRASE_MAX ? withPlace : title };
-}
-
-function firstName(full: string): string {
-  return full.trim().split(/\s+/)[0] ?? full;
 }
 

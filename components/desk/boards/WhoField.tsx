@@ -37,6 +37,7 @@ export function WhoField({
   handout = false,
   autoFocus = false,
   testId,
+  selfId = null,
 }: {
   team: readonly WhoPerson[];
   departments: readonly DepartmentRef[];
@@ -54,6 +55,8 @@ export function WhoField({
   handout?: boolean;
   autoFocus?: boolean;
   testId?: string;
+  /** Who gives the task — left out of `team`; a department of his own is named as his. */
+  selfId?: string | null;
 }) {
   const [text, setText] = useState("");
   // −1 — no row yet: the list of the whole team waits for an arrow or a click
@@ -71,11 +74,11 @@ export function WhoField({
     const viaTaken = new Set(chosen.flatMap((person) => (person.via ? [person.via.id] : [])));
     return [
       ...suggestPeople(free, text, 5).map((person) => ({ kind: "person" as const, person })),
-      ...departmentOptions(text, departments, team)
+      ...departmentOptions(text, departments, team, undefined, selfId)
         .filter((department) => !viaTaken.has(department.id))
         .map((department) => ({ kind: "department" as const, department })),
     ];
-  }, [team, departments, chosen, text, browse]);
+  }, [team, departments, chosen, text, browse, selfId]);
 
   const pickable = (option: Option | undefined): option is Option => Boolean(option && (option.kind === "person" || option.department.head));
   const typing = text.trim() !== "";

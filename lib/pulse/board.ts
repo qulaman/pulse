@@ -21,6 +21,7 @@ import {
 import { attentionOf } from "@/lib/tasks/attention";
 import type { TaskMessageRow, TaskRow, TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue, pluralRu, verdict, type TaskStatus } from "@/lib/tasks/status-text";
+import { lowerFirst } from "@/lib/text/normalize";
 
 import { greeting, quietLine, quoteTitle, type BriefTask } from "./briefing";
 
@@ -405,11 +406,6 @@ const QUESTION_MAX = 80;
 function shortQuestion(words: string): string {
   const clean = words.trim();
   return clean.length > QUESTION_MAX ? `${clean.slice(0, QUESTION_MAX - 1).trimEnd()}…` : clean;
-}
-
-/** «занят срочным» reads better than «Занят срочным» mid-sentence. */
-function lowerFirst(text: string): string {
-  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 /**

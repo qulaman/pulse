@@ -10,6 +10,7 @@ import { QuickNote } from "@/components/desk/QuickNote";
 import { DeskLinks } from "@/components/desk/ui/DeskLinks";
 import { DeskPanelColumn, DeskPanelProvider, DeskPopup, DeskVeil, useDeskPanelState } from "@/components/desk/ui/DeskPanel";
 import { Kbd } from "@/components/desk/ui/Kbd";
+import { keysTaken, modalOpen } from "@/components/desk/ui/layers";
 import { ShortcutsHelp, useShortcuts, type Shortcut } from "@/components/desk/ui/Shortcuts";
 import { SideNav, useDeskBadges, useSettled, type DeskBrand } from "@/components/desk/ui/SideNav";
 import { TopBar } from "@/components/desk/ui/TopBar";
@@ -183,17 +184,20 @@ function useDeskKeys(role: DeskRole, panel: { isOpen: boolean; windowed: boolean
       // the director's order line; a head's search of his sections and tasks (D-229) — the same field id
       if (role !== "secretary" && isCommandKey(event)) {
         // the line is under the veil while a window is up: the window goes, the caret lands in the
-        // line — but not from under a dialog or a sheet of that window, which would go with it
+        // line — but not from under a dialog, a sheet, a popover or a task's form of that window,
+        // which would go with it
         if (latest.current.panel.windowed) {
-          if (document.body.hasAttribute("data-sheet-open") || document.body.hasAttribute("data-dialog-open")) return;
+          if (keysTaken()) return;
           latest.current.panel.close();
         }
         if (focusCommandLine()) event.preventDefault();
         return;
       }
       const typing = isTypingTarget(event.target);
-      const modal = document.body.hasAttribute("data-sheet-open") || document.body.hasAttribute("data-dialog-open");
-      if (!typing && !modal && isPlainKey(event) && !event.shiftKey && !event.repeat) {
+      // a letter of the frame waits while anything of the desk holds the keys; Esc only for a dialog
+      // or a sheet — a popover and a task's form take their own Esc before this listener
+      const modal = modalOpen();
+      if (!typing && !keysTaken() && isPlainKey(event) && !event.shiftKey && !event.repeat) {
         if (event.code === "KeyG") {
           startChord();
           return;

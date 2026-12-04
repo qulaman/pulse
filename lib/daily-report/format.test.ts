@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { addDays } from "@/lib/datetime/calendar";
+import { addDays, isoWeekday } from "@/lib/datetime/calendar";
 
 import {
   activityLine,
-  capitalized,
   dayState,
   dayTitle,
   entryState,
@@ -12,7 +11,6 @@ import {
   firstLine,
   formProblem,
   historyLine,
-  isoWeekday,
   periodOf,
   markGone,
   personDayLine,
@@ -150,8 +148,6 @@ describe("the employee's day", () => {
     expect(firstLine("\r\n \r\nОбъект «Север»  \r\n")).toBe("Объект «Север»");
     expect(firstLine("   ")).toBe("");
     expect(firstLine(null)).toBe("");
-    expect(capitalized("сдан 17:52")).toBe("Сдан 17:52");
-    expect(capitalized("")).toBe("");
   });
 
   it("says a task's state and its deadline", () => {

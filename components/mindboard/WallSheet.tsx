@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
 import { wallNote } from "@/lib/mindboard/wall";
 import type { TvBoardData } from "@/lib/tv/board";
-import { tvTime } from "@/lib/tv/clock";
+import { hmAt } from "@/lib/datetime/calendar";
 import { BOARD_VIEWS, boardUntilFrom, type BoardView } from "@/lib/tv/state";
 
 import { WallPreview } from "./WallPreview";
@@ -52,14 +52,14 @@ type Props = {
  */
 export function WallSheet({ open, onClose, data, now, onWall, until, busy, week, onWeek, onView, onShow, onExtend, onEject }: Props) {
   const note = wallNote(data);
-  const dayEnd = tvTime(boardUntilFrom(now));
+  const dayEnd = hmAt(boardUntilFrom(now));
 
   return (
     <Sheet open={open} onClose={onClose} title="Как на стене">
       <div data-testid="wall-sheet">
         <WallPreview data={data} now={now} />
         <p className={`mt-2 min-h-[18px] px-0.5 text-[13px] leading-[18px] ${note ? "text-warn" : "text-muted"}`} data-testid="wall-sheet-note">
-          {note ?? (onWall && until ? `На стене до ${tvTime(until)} · видят все в кабинете` : "Так её увидят в кабинете")}
+          {note ?? (onWall && until ? `На стене до ${hmAt(until)} · видят все в кабинете` : "Так её увидят в кабинете")}
         </p>
 
         <div className="mt-3 grid grid-cols-2 gap-1 rounded-[14px] bg-surface-2/70 p-1" role="radiogroup" aria-label="Вид доски на стене">

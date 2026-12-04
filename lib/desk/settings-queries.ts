@@ -4,9 +4,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import type { TableSpec } from "@/components/admin/DataTable";
 import { toast } from "@/components/ui/Toast";
+import { patchCompany, readCompany, uploadCompanyLogo, type CompanyCard } from "@/lib/company/api";
+import { fetchLab, patchLab, type LabSettings } from "@/lib/lab/api";
 import type { LabResponse } from "@/lib/lab/rows";
 import type { CompanySettings } from "@/lib/settings";
-import { fetchSettings, settingsKey } from "@/lib/settings-query";
+import { fetchSettings, patchSettings, settingsKey } from "@/lib/settings-query";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 /**
@@ -17,28 +19,15 @@ import { createBrowserSupabase } from "@/lib/supabase/client";
 
 /* ---- the company card: name and brand (D-44), the routes of the phone's CompanyForm ---------- */
 
-export type CompanyCard = { name: string; brand: { logo_url: string | null; accent: string | null; tagline: string | null } };
+export type { CompanyCard };
 
 export const companyCardKey = ["desk", "company-card"] as const;
 
-async function readCompany(): Promise<CompanyCard> {
-  const res = await fetch("/api/company", { credentials: "include" });
-  if (!res.ok) throw new Error("company read failed");
-  return (await res.json()) as CompanyCard;
-}
-
-async function patchCompany(body: { name?: string; brand?: Partial<CompanyCard["brand"]> }): Promise<CompanyCard> {
-  const res = await fetch("/api/company", {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const answer = (await res.json().catch(() => null)) as { error?: { message_ru?: string } } | null;
-    throw new Error(answer?.error?.message_ru ?? "Не получилось сохранить компанию");
-  }
-  return (await res.json()) as CompanyCard;
+/** The PATCH as the desk's mutations take it: a refusal in the server's words, or the desk's own. */
+async function saveCompany(body: Parameters<typeof patchCompany>[0]): Promise<CompanyCard> {
+  const answer = await patchCompany(body);
+  if (!answer.ok) throw new Error(answer.said ?? "Не получилось сохранить компанию");
+  return answer.value;
 }
 
 /** The company's name and brand as the server holds them. */
@@ -50,7 +39,7 @@ export function useCompanyCard() {
 export function useSaveCompanyCard() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: patchCompany,
+    mutationFn: saveCompany,
     onSuccess: (card) => queryClient.setQueryData(companyCardKey, card),
   });
 }
@@ -62,19 +51,14 @@ export function useCompanyLogo() {
     queryClient.setQueryData<CompanyCard>(companyCardKey, (card) => (card ? { ...card, brand: { ...card.brand, logo_url } } : card));
   const upload = useMutation({
     mutationFn: async (file: File) => {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/company/logo", { method: "POST", body: form, credentials: "include" });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: { message_ru?: string } } | null;
-        throw new Error(body?.error?.message_ru ?? "Не удалось загрузить логотип");
-      }
-      return ((await res.json()) as { logo_url: string }).logo_url;
+      const answer = await uploadCompanyLogo(file);
+      if (!answer.ok) throw new Error(answer.said ?? "Не удалось загрузить логотип");
+      return answer.value;
     },
     onSuccess: put,
   });
   const remove = useMutation({
-    mutationFn: async () => (await patchCompany({ brand: { logo_url: null } })).brand.logo_url,
+    mutationFn: async () => (await saveCompany({ brand: { logo_url: null } })).brand.logo_url,
     onSuccess: put,
   });
   return { upload, remove };
@@ -109,18 +93,14 @@ export function useCompanyTable(spec: TableSpec, page: number, size: number) {
 
 /* ---- «Лаборатория» (D-63): the model bench, the same route and cache entry as the phone's ---- */
 
-export type LabSettings = LabResponse["settings"];
+export type { LabSettings };
 
 /** The models the company runs and the last recognitions, each call priced — read every 15 s while open. */
 export function useLabBench() {
   return useQuery({
     queryKey: ["lab"],
     refetchInterval: 15_000,
-    queryFn: async (): Promise<LabResponse> => {
-      const res = await fetch("/api/lab", { credentials: "include" });
-      if (!res.ok) throw new Error("lab failed");
-      return (await res.json()) as LabResponse;
-    },
+    queryFn: fetchLab,
   });
 }
 
@@ -128,16 +108,7 @@ export function useLabBench() {
 export function useApplyLabModels() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (patch: Partial<LabSettings>): Promise<LabSettings> => {
-      const res = await fetch("/api/lab", {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) throw new Error("save failed");
-      return ((await res.json()) as { settings: LabSettings }).settings;
-    },
+    mutationFn: patchLab,
     onSuccess: (saved) => {
       queryClient.setQueryData<LabResponse>(["lab"], (prev) => (prev ? { ...prev, settings: saved } : prev));
       void queryClient.invalidateQueries({ queryKey: settingsKey });
@@ -157,16 +128,7 @@ export function useLabForAll() {
   const queryClient = useQueryClient();
   const settings = useQuery({ queryKey: settingsKey, queryFn: fetchSettings });
   const save = useMutation({
-    mutationFn: async (on: boolean): Promise<CompanySettings> => {
-      const res = await fetch("/api/settings", {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ lab_for_all: on }),
-      });
-      if (!res.ok) throw new Error("save failed");
-      return ((await res.json()) as { settings: CompanySettings }).settings;
-    },
+    mutationFn: (on: boolean) => patchSettings({ lab_for_all: on }),
     onMutate: async (on) => {
       await queryClient.cancelQueries({ queryKey: settingsKey });
       const before = queryClient.getQueryData<CompanySettings>(settingsKey);

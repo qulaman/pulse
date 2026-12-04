@@ -15,7 +15,7 @@ import { ActionDialog } from "@/components/ops/ActionDialog";
 import { CodeDialog } from "@/components/ops/company/CodeShow";
 import { IssueCode } from "@/components/ops/company/IssueCode";
 import { Field, useOnce } from "@/components/ops/company/shared";
-import { emailReady, firstName, roleText } from "@/components/ops/company/words";
+import { emailReady, roleText } from "@/components/ops/company/words";
 import { focusGrid, GridSearch, useUrlText } from "@/components/ops/shell/GridSearch";
 import { When } from "@/components/ops/shell/When";
 import { Button } from "@/components/ui/Button";
@@ -24,6 +24,7 @@ import { formatNum } from "@/lib/desk/format";
 import { newRequestId } from "@/lib/ops/client";
 import { useAddPerson, useAdjustPoints, useIssueCode, useRevokeSessions, useUpdatePerson } from "@/lib/ops/company-queries";
 import { OPS_PERSON_ROLES, type CardPerson, type CompanyCard, type IssuedCode, type UpdatePersonBody } from "@/lib/ops/contract";
+import { firstNameOf } from "@/lib/text/normalize";
 
 type OpsRole = (typeof OPS_PERSON_ROLES)[number];
 type PersonAction = "code" | "sessions" | "edit" | "points";
@@ -87,7 +88,7 @@ function EditDialog({ companyId, person, onClose, onDone }: { companyId: string;
       onClose={onClose}
       onSubmit={async (reason) => {
         await update.mutateAsync({ personId: person.id, body: { ...patch, reason, client_request_id: requestId, company_id: companyId } });
-        toast(`${firstName(name)}: сохранено`);
+        toast(`${firstNameOf(name)}: сохранено`);
         onDone(person.id);
       }}
     >
@@ -155,7 +156,7 @@ function PointsDialog({ companyId, person, onClose, onDone }: { companyId: strin
       onSubmit={async (reason) => {
         if (amount === null) return;
         const answer = await adjust.mutateAsync({ personId: person.id, body: { amount, reason, client_request_id: requestId, company_id: companyId } });
-        toast(`${firstName(person.full_name)}: теперь ${formatNum(answer.balance)}`);
+        toast(`${firstNameOf(person.full_name)}: теперь ${formatNum(answer.balance)}`);
         onDone(person.id);
       }}
     >
@@ -396,7 +397,7 @@ export function PeoplePanel({ card }: { card: CompanyCard }) {
           onClose={close}
           onAdded={(id, name) => {
             glow(id);
-            toast(`${firstName(name)} в компании`);
+            toast(`${firstNameOf(name)} в компании`);
           }}
         />
       ) : null}

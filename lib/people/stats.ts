@@ -2,10 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { isoWeekday } from "@/lib/daily-report/format";
 import { useTeamDailyReportPeriod } from "@/lib/daily-report/queries";
 import type { DailyReportStatus, TeamPeriodRow } from "@/lib/daily-report/types";
-import { addDays, aqtobeIsoToYmdHm, todayYmd, ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
+import { addDays, aqtobeIsoToYmdHm, isoWeekday, todayYmd, ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
 import { useCompanySettings } from "@/lib/dictionary-queries";
 import { SUBTASKS_SELECT, withoutEcho } from "@/lib/people/counts";
 import { useTeamLoads, type Load } from "@/lib/people/loads";

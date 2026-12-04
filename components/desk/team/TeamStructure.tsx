@@ -3,21 +3,22 @@
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, FolderInput, FolderPlus, Pencil, Plus, Trash2, UserPlus, UserRoundCog } from "lucide-react";
 import { useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 
+import { Face, type FaceState } from "@/components/desk/ui/Face";
 import { MoreMenu } from "@/components/desk/ui/IconButton";
 import type { MenuItem } from "@/components/desk/ui/Menu";
 import { Morph } from "@/components/desk/ui/Morph";
 import { Button } from "@/components/ui/Button";
 import { pyramidLayout } from "@/lib/desk/pyramid";
+import { positionBeyondRole } from "@/lib/people/labels";
 import { shortName } from "@/lib/people/names";
 import { branchSize, departmentPath, findNode, nodeSize, orgTree, type Department, type OrgNode } from "@/lib/people/org";
 import { ROLE_LABEL, type Person } from "@/lib/people/queries";
+import { PEOPLE_FORMS } from "@/lib/text/plural";
 
 import { DeleteDepartmentDialog, DepartmentDialog, JoinDialog, type DepartmentAsk, type StructureActions } from "./DepartmentDialogs";
 import type { HeadScope } from "./head";
 import { counted } from "./shared";
-import { TileFace, type TileState } from "./TeamGrid";
 
-const PEOPLE: [string, string, string] = ["человек", "человека", "человек"];
 const DEPARTMENTS: [string, string, string] = ["отдел", "отдела", "отделов"];
 const GROUPS: [string, string, string] = ["группа", "группы", "групп"];
 
@@ -41,7 +42,7 @@ export type TeamStructureProps = {
   /** The director and the secretary make and change departments (`save_department`'s `forbidden`). */
   canManage: boolean;
   /** The ring of a person's circle — the grid's state (`tileState`). */
-  stateOf: (person: Person) => TileState | undefined;
+  stateOf: (person: Person) => FaceState | undefined;
   /** Left out by the search, the role or a filter of the toolbar: drawn pale, the tree stays whole. */
   faded: (person: Person) => boolean;
   chosenId: string | null;
@@ -59,8 +60,8 @@ export type TeamStructureProps = {
   head?: HeadScope;
 };
 
-/** A box's own width, live: the pyramid decides its columns from it. */
-function useWidth(): [(node: HTMLDivElement | null) => void, number] {
+/** A box's own width inside its border (`clientWidth`), live: the pyramid decides its columns from it. */
+function useClientWidth(): [(node: HTMLDivElement | null) => void, number] {
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -95,7 +96,7 @@ function Pyramid(props: { items: Child[]; stem: number; testId?: string; width?:
 }
 
 function MeasuredPyramid(props: { items: Child[]; stem: number; testId?: string }) {
-  const [box, width] = useWidth();
+  const [box, width] = useClientWidth();
   return (
     <div ref={box} className="min-w-0" data-testid={props.testId}>
       <PyramidAt {...props} testId={undefined} width={width} />
@@ -144,8 +145,8 @@ function PyramidRow({ items, colWidth, bar, trunkX }: { items: Child[]; colWidth
 }
 
 /** A person of the tree: the circle with the ring of their state and the short name under it. */
-function PersonDot({ person, state, faded, chosen, open, onOpen, onCard }: { person: Person; state: TileState | undefined; faded: boolean; chosen: boolean; open: boolean; onOpen: () => void; onCard: () => void }) {
-  const position = person.position && person.position.toLowerCase() !== ROLE_LABEL[person.role].toLowerCase() ? person.position : ROLE_LABEL[person.role];
+function PersonDot({ person, state, faded, chosen, open, onOpen, onCard }: { person: Person; state: FaceState | undefined; faded: boolean; chosen: boolean; open: boolean; onOpen: () => void; onCard: () => void }) {
+  const position = positionBeyondRole(person) ?? ROLE_LABEL[person.role];
   return (
     <span role="listitem" className="contents">
       <button
@@ -165,7 +166,7 @@ function PersonDot({ person, state, faded, chosen, open, onOpen, onCard }: { per
       >
         <span className="org-person-face">
           <Morph part="face" id={person.id} off={open}>
-            <TileFace person={person} size={36} state={state} />
+            <Face person={person} size={36} state={state} />
           </Morph>
         </span>
         <span className="org-person-name">{shortName(person.full_name)}</span>
@@ -180,7 +181,7 @@ function PersonDot({ person, state, faded, chosen, open, onOpen, onCard }: { per
  * former head's chip and his new circle among the people are drawn in one update, and two circles
  * under one name break the screen's view transitions. Its card opens in the window as any other's.
  */
-function HeadChip({ person, state, faded, chosen, open, onOpen, onCard }: { person: Person; state: TileState | undefined; faded: boolean; chosen: boolean; open: boolean; onOpen: () => void; onCard: () => void }) {
+function HeadChip({ person, state, faded, chosen, open, onOpen, onCard }: { person: Person; state: FaceState | undefined; faded: boolean; chosen: boolean; open: boolean; onOpen: () => void; onCard: () => void }) {
   return (
     <button
       type="button"
@@ -195,7 +196,7 @@ function HeadChip({ person, state, faded, chosen, open, onOpen, onCard }: { pers
       onDoubleClick={onCard}
       data-testid="org-head"
     >
-      <TileFace person={person} size={28} state={state} />
+      <Face person={person} size={28} state={state} />
       <span className="org-head-name">{shortName(person.full_name)}</span>
       <span className="org-head-role">руководитель</span>
     </button>
@@ -274,8 +275,8 @@ function DepartmentNode({
             <h3 className="org-node-name" title={path}>
               {department.name}
             </h3>
-            <span className="org-node-count nums" title={children.length > 0 ? `В отделе ${counted(own, PEOPLE)}, вместе с вложенными — ${all}` : undefined}>
-              {counted(own, PEOPLE)}
+            <span className="org-node-count nums" title={children.length > 0 ? `В отделе ${counted(own, PEOPLE_FORMS)}, вместе с вложенными — ${all}` : undefined}>
+              {counted(own, PEOPLE_FORMS)}
               {children.length > 0 ? <span className="text-muted"> · всего {all}</span> : null}
               {shut && children.length > 0 ? <span className="text-muted"> · {counted(children.length, ["отдел внутри", "отдела внутри", "отделов внутри"])}</span> : null}
             </span>
@@ -422,7 +423,7 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
                   <div className="org-node-title">
                     <h3 className="org-node-name">{head ? "Без группы" : "Без отдела"}</h3>
                     <span className="org-node-count nums">
-                      {counted(loose.length, PEOPLE)} <span className="text-muted">· {head ? "подчиняются вам" : "подчиняются директору"}</span>
+                      {counted(loose.length, PEOPLE_FORMS)} <span className="text-muted">· {head ? "подчиняются вам" : "подчиняются директору"}</span>
                     </span>
                   </div>
                 </header>
@@ -458,7 +459,7 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
     >
       <div className="org-tools">
         <p className="org-top-facts nums" data-testid="org-facts">
-          {counted(team, PEOPLE)} ·{" "}
+          {counted(team, PEOPLE_FORMS)} ·{" "}
           {head ? (shaped.length === 0 ? "групп нет" : counted(shaped.length, GROUPS)) : departments.length === 0 ? "отделов нет" : counted(departments.length, DEPARTMENTS)}
           {vacant > 0 ? <span className="org-warn"> · {vacant} без руководителя</span> : null}
         </p>
@@ -525,7 +526,7 @@ export function TeamStructure({ people, departments, failed = false, canManage, 
                 data-testid="org-director"
               >
                 <Morph part="face" id={person.id} off={openId === person.id}>
-                  <TileFace person={person} size={40} state={stateOf(person)} />
+                  <Face person={person} size={40} state={stateOf(person)} />
                 </Morph>
                 <span className="flex min-w-0 flex-col items-start">
                   <span className="org-top-name">{person.full_name}</span>

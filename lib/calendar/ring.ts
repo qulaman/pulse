@@ -8,6 +8,8 @@ import { toast } from "@/components/ui/Toast";
 import { playChime, reminderSoundOn, unlockAudio } from "@/lib/desk/chime";
 import { deskAllows } from "@/lib/desk/routes";
 import type { Role } from "@/lib/routes";
+import { useAudioWake } from "@/lib/sound/useAudioWake";
+import { seenSet } from "@/lib/store/seenSet";
 
 import { useCalendar, type CalendarEvent } from "./queries";
 
@@ -83,36 +85,7 @@ export function ringHref(event: Pick<CalendarEvent, "id">, role: Role | undefine
 
 /* --------------------------------------------------------------------------- the memory */
 
-function readMemory(): Map<string, number> {
-  try {
-    const raw = window.localStorage.getItem(MEMORY_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
-    const cutoff = Date.now() - MEMORY_MS;
-    return new Map(Object.entries(parsed).filter(([, when]) => typeof when === "number" && when > cutoff));
-  } catch {
-    return new Map();
-  }
-}
-
-/** Rung in this page — also when the browser keeps no storage. */
-const rangHere = new Set<string>();
-
-function rangSet(): Set<string> {
-  return new Set([...readMemory().keys(), ...rangHere]);
-}
-
-function remember(events: readonly Ringable[]): void {
-  const memory = readMemory();
-  for (const event of events) {
-    rangHere.add(ringKey(event));
-    memory.set(ringKey(event), Date.now());
-  }
-  try {
-    window.localStorage.setItem(MEMORY_KEY, JSON.stringify(Object.fromEntries(memory)));
-  } catch {
-    // a private window: this page's own memory still keeps it from ringing twice
-  }
-}
+const memory = seenSet(MEMORY_KEY, MEMORY_MS);
 
 /* ------------------------------------------------------------------------------- the ring */
 
@@ -130,20 +103,17 @@ export function MeetingRing({ meId, role }: { meId: string; role: Role }): null 
     latest.current = { events: calendar.data, router, role };
   });
   const checkNow = useRef<(() => void) | null>(null);
+  useAudioWake(reminderSoundOn, Boolean(meId));
 
   useEffect(() => {
     if (!meId) return;
-    // the browser lets a page sound only after a click or a key: the first one wakes the audio
-    const wake = () => {
-      if (reminderSoundOn()) unlockAudio(true);
-    };
     const check = () => {
       const events = latest.current.events;
       if (!events || events.length === 0) return;
       const now = new Date();
-      const due = dueMeetings(events, meId, now, rangSet());
+      const due = dueMeetings(events, meId, now, memory.all());
       if (due.length === 0) return;
-      remember(due);
+      memory.add(due.map((event) => ringKey(event)));
       if (reminderSoundOn()) {
         unlockAudio();
         playChime();
@@ -162,14 +132,10 @@ export function MeetingRing({ meId, role }: { meId: string; role: Role }): null 
     const onShow = () => {
       if (document.visibilityState === "visible") check();
     };
-    window.addEventListener("pointerdown", wake, true);
-    window.addEventListener("keydown", wake, true);
     document.addEventListener("visibilitychange", onShow);
     return () => {
       checkNow.current = null;
       clearInterval(timer);
-      window.removeEventListener("pointerdown", wake, true);
-      window.removeEventListener("keydown", wake, true);
       document.removeEventListener("visibilitychange", onShow);
     };
   }, [meId]);

@@ -16,6 +16,7 @@ import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { assignableRoles } from "@/lib/people/access";
 import { useSavePhoto } from "@/lib/people/card-queries";
+import { positionBeyondRole } from "@/lib/people/labels";
 import { shortName } from "@/lib/people/names";
 import { bossOf, departmentOf, departmentPath, type Department } from "@/lib/people/org";
 import { useDepartments } from "@/lib/people/org-queries";
@@ -61,7 +62,7 @@ function CardPreview({ view, people, departments }: { view: EditorView; people: 
   const name = draft.full_name.trim();
   const tv = draft.role === "tv";
   const position = draft.position.trim();
-  const sub = position && position.toLowerCase() !== ROLE_LABEL[draft.role].toLowerCase() ? position : ROLE_LABEL[draft.role];
+  const sub = positionBeyondRole({ role: draft.role, position }) ?? ROLE_LABEL[draft.role];
   const avatar = photo.kind === "new" ? photo.preview : null;
   const aliases = splitAliases(draft.aliases);
   const phone = cleanPhone(draft.phone);

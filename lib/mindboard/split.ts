@@ -1,4 +1,4 @@
-import { pluralRu } from "@/lib/tasks/status-text";
+import { counted, ITEMS_FORMS, SUBITEMS_FORMS } from "@/lib/text/plural";
 
 /**
  * A typed or pasted list as the lines of a board (D-140): «Разбить на 5 пунктов». A
@@ -57,8 +57,8 @@ export function splitLabel(points: readonly SplitPoint[]): string {
 export function splitCounts(points: readonly SplitPoint[]): string {
   const total = points.length;
   const subs = points.reduce((sum, point) => sum + point.children.length, 0);
-  const pointsWord = `${total} ${pluralRu(total, ["пункт", "пункта", "пунктов"])}`;
-  return subs === 0 ? pointsWord : `${pointsWord} · ${subs} ${pluralRu(subs, ["подпункт", "подпункта", "подпунктов"])}`;
+  const items = counted(total, ITEMS_FORMS);
+  return subs === 0 ? items : `${items} · ${counted(subs, SUBITEMS_FORMS)}`;
 }
 
 /** Every line of a pasted list as one flat row — for the sub-points of one point. */

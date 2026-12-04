@@ -1,3 +1,4 @@
+import { atAqtobe } from "@/lib/ai/time";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 
 import { COMPANY, P, PEOPLE } from "../desk-tasks/fixtures";
@@ -11,15 +12,13 @@ import { COMPANY, P, PEOPLE } from "../desk-tasks/fixtures";
 type Who = keyof typeof P;
 type Answer = "going" | "invited" | "declined";
 
-const MIN = 60_000;
 const nameOf = (id: string) => PEOPLE.find((person) => person.id === id)?.full_name ?? "Сотрудник";
 const id = (n: number) => `00000000-0000-4000-9200-${String(n).padStart(12, "0")}`;
 
 /** An instant on the Aqtobe clock: `days` from today at hh:mm. */
 function atDay(now: Date, days: number, hm: string): string {
-  const wall = new Date(now.getTime() + 5 * 60 * MIN);
   const [h, m] = hm.split(":").map(Number);
-  return new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + days, h - 5, m)).toISOString();
+  return atAqtobe(now, days, h, m).toISOString();
 }
 
 function meeting(n: number, title: string, starts: string, ends: string | null, location: string | null, who: [Who, Answer, string?][], by: Who = "director"): CalendarEvent {

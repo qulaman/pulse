@@ -1,3 +1,5 @@
+import { AQTOBE_OFFSET } from "@/lib/ai/time";
+
 import type { TvWeekDay } from "./queries";
 
 /**
@@ -22,7 +24,7 @@ const weekdayFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", w
 
 /** «2026-11-24» at noon in Aqtobe: a safe instant to name the day by. */
 function noonOf(day: string): Date {
-  return new Date(`${day}T12:00:00+05:00`);
+  return new Date(`${day}T12:00:00${AQTOBE_OFFSET}`);
 }
 
 /**

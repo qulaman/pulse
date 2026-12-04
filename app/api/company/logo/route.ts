@@ -1,5 +1,5 @@
-import { withAuth } from "@/lib/api/handler";
-import { apiError, apiOk } from "@/lib/api/respond";
+import { userSupabase, withAuth } from "@/lib/api/handler";
+import { apiError, apiOk, INVALID_SETTINGS, NO_ACCESS, rpcFailure } from "@/lib/api/respond";
 import { svgLooksSafe } from "@/lib/files/svg";
 import { loadCompanySettings } from "@/lib/roster";
 import { parseCompanySettings } from "@/lib/settings";
@@ -49,13 +49,13 @@ export const POST = withAuth(["director", "secretary"], async ({ req, profile })
   }
   const { data: pub } = service.storage.from("brand").getPublicUrl(path);
 
-  // the service role carries no company, so the RPC merge is not for it: write the row
-  const raw = ((await loadCompanySettings(profile.companyId)) ?? {}) as Record<string, unknown>;
-  const current = parseCompanySettings(raw);
+  // the brand section through the settings merge, as the company card writes it: only this
+  // section is written, so a save made on another screen meanwhile is not carried away
+  const current = parseCompanySettings(await loadCompanySettings(profile.companyId));
   const previous = current.brand.logo_url;
-  const next = { ...raw, brand: { ...current.brand, logo_url: pub.publicUrl } } as Json;
-  const { error } = await service.from("companies").update({ settings: next }).eq("id", profile.companyId);
-  if (error) throw new Error(`brand update failed: ${error.message}`);
+  const supabase = await userSupabase(req);
+  const { error } = await supabase.rpc("update_company_settings", { patch: { brand: { ...current.brand, logo_url: pub.publicUrl } } as Json });
+  if (error) return rpcFailure(error, { forbidden: NO_ACCESS, invalid_settings: INVALID_SETTINGS }, "update_company_settings");
 
   // the old file is not needed any more — but the URL in settings is the company's own writing
   // (the settings RPC takes any string), so only a logo of this company's folder is removed

@@ -1,4 +1,6 @@
 import { aqtobeDay, fromAqtobeWall } from "../ai/time";
+import { ISO_WEEKDAYS_SHORT_RU, MONTHS_ABBR_RU } from "../datetime/calendar";
+import { DAYS_FORMS, pluralRu, type PluralForms } from "../text/plural";
 
 /**
  * A repeating order as data (D-148): how often, on which days, by what time. The parser names
@@ -113,6 +115,10 @@ export interface Clock {
   minutes: number;
 }
 
+/**
+ * A rule's `due_time`: "17:00", or Postgres's "17:00:00" — whatever follows the minutes is
+ * ignored; a bare hour "9" is not a time here (the model's named hour is lib/ai/timeref's).
+ */
 export function parseClock(value: string | null | undefined): Clock | null {
   const match = value ? /^\s*(\d{1,2}):(\d{2})/.exec(value) : null;
   if (!match) return null;
@@ -156,32 +162,21 @@ export function firstOn(rule: RepeatRule, now: Date, due: Clock, windowFrom: Clo
 
 const EVERY_DAY_OF_WEEK = ["", "каждый понедельник", "каждый вторник", "каждую среду", "каждый четверг", "каждую пятницу", "каждую субботу", "каждое воскресенье"];
 const ON_DAYS_OF_WEEK = ["", "понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям"];
-export const WEEKDAY_SHORT = ["", "пн", "вт", "ср", "чт", "пт", "сб", "вс"];
-const MONTHS_SHORT = ["янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.", "дек."];
 
 function joinAnd(parts: string[]): string {
   if (parts.length <= 1) return parts[0] ?? "";
   return `${parts.slice(0, -1).join(", ")} и ${parts[parts.length - 1]}`;
 }
 
-function times(n: number, forms: [string, string, string]): string {
-  const mod100 = n % 100;
-  const mod10 = n % 10;
-  if (mod100 >= 11 && mod100 <= 14) return forms[2];
-  if (mod10 === 1) return forms[0];
-  if (mod10 >= 2 && mod10 <= 4) return forms[1];
-  return forms[2];
-}
-
 /** «раз в две недели», «раз в 3 месяца». */
 function onceIn(n: number, unit: "day" | "week" | "month"): string {
-  const words: Record<typeof unit, [string, string, string]> = {
-    day: ["день", "дня", "дней"],
+  const words: Record<typeof unit, PluralForms> = {
+    day: DAYS_FORMS,
     week: ["неделю", "недели", "недель"],
     month: ["месяц", "месяца", "месяцев"],
   };
   const spelled = n === 2 ? (unit === "week" ? "две" : "два") : String(n);
-  return `раз в ${spelled} ${times(n, words[unit])}`;
+  return `раз в ${spelled} ${pluralRu(n, words[unit])}`;
 }
 
 /** The rule in plain Russian: «каждый понедельник», «по вторникам и четвергам», «каждое 5-е число». */
@@ -222,7 +217,7 @@ export function dayOfYmd(ymd: string | null | undefined): number | null {
 export function describeDay(day: number): string {
   const w = wall(day);
   // the date and its month never part at a line end
-  return `${WEEKDAY_SHORT[w.weekday]}, ${w.date}\u00a0${MONTHS_SHORT[w.month]}`;
+  return `${ISO_WEEKDAYS_SHORT_RU[w.weekday]}, ${w.date}\u00a0${MONTHS_ABBR_RU[w.month]}`;
 }
 
 /** A meeting's step in words: «каждую неделю», «раз в две недели». */

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { aqtobeClock, handAngles, msUntilNightReload, tvTime } from "./clock";
+import { hmAt } from "@/lib/datetime/calendar";
+
+import { aqtobeClock, handAngles, msUntilNightReload } from "./clock";
 
 describe("msUntilNightReload", () => {
   it("в 03:00 по Актобе ждёт час", () => {
@@ -13,9 +15,13 @@ describe("msUntilNightReload", () => {
   });
 });
 
-describe("tvTime", () => {
-  it("показывает стенные часы Актобе, а не UTC", () => {
-    expect(tvTime(new Date("2026-09-17T09:32:00Z"))).toBe("14:32");
+describe("hmAt on the wall", () => {
+  it("показывает стенные часы Актобе, а не UTC, как Intl с hour: 2-digit", () => {
+    expect(hmAt(new Date("2026-09-17T09:32:00Z"))).toBe("14:32");
+    const intl = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Aqtobe", hour: "2-digit", minute: "2-digit" });
+    for (const iso of ["2026-09-17T19:00:00Z", "2026-09-17T04:05:00Z", "2026-09-17T18:59:59Z"]) {
+      expect(hmAt(new Date(iso))).toBe(intl.format(new Date(iso)));
+    }
   });
 });
 

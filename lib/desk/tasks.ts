@@ -7,7 +7,7 @@ import { isWaiting, receiptText, type DeskAction, type DeskReason } from "@/lib/
 import { isStaleUnaccepted, sentAtOf, type AttentionReason } from "@/lib/tasks/attention";
 import { compareTasks, groupTasks } from "@/lib/tasks/grouping";
 import { canEdit } from "@/lib/tasks/edit";
-import { canNudgeAgain, isWorking, untilWords, WORKING } from "@/lib/tasks/lifecycle";
+import { canNudgeAgain, isClosed, isWorking, untilWords, WORKING } from "@/lib/tasks/lifecycle";
 import {
   closedAtOf,
   closedSections,
@@ -24,6 +24,8 @@ import {
 import { receiptLine, type DeliveryRow } from "@/lib/tasks/receipts";
 import { isOverdue, pluralRu, TEXT, wordText, type TaskStatus } from "@/lib/tasks/status-text";
 import { toneOf, type Tone } from "@/lib/tasks/tone";
+import { firstNameOf } from "@/lib/text/normalize";
+import { POINTS_FORMS } from "@/lib/text/plural";
 
 /**
  * What the desk's task table says about a row (D-153, tasks/022 A; moved to lib/desk so the suite runs its test): the filters of its tool
@@ -327,8 +329,6 @@ export function withSkipped<T>(items: readonly T[], idOf: (item: T) => string, s
 /* A row that changed under the director's eyes (Realtime)                       */
 /* -------------------------------------------------------------------------- */
 
-const CLOSED_FOR_GLOW: readonly TaskStatus[] = ["done", "revoked", "declined"];
-
 /** What the table shows of a row, as one string: a change of any of it is a change worth a glow. */
 export function rowSignature(
   task: { status: TaskStatus; updated_at: string },
@@ -351,7 +351,7 @@ export function firstChanged(
     const was = before.get(id);
     if (was === undefined) {
       const status = statusOf(id);
-      if (status && !CLOSED_FOR_GLOW.includes(status)) return id;
+      if (status && !isClosed(status)) return id;
       continue;
     }
     if (was !== signature) return id;
@@ -558,7 +558,7 @@ const EXTEND: Move = { action: "extend", label: "Срок", main: false, key: "K
  */
 function handoffMove(suggestion: { name: string; outside?: boolean }): Move {
   if (suggestion.outside) return { action: "handoff", label: "Передать…", main: true, title: `${suggestion.name} — не из вашего отдела: выбрать из своих людей` };
-  return { action: "handoff", label: `Передать · ${suggestion.name.trim().split(/\s+/)[0]}`, main: true, title: `Передать: ${suggestion.name}` };
+  return { action: "handoff", label: `Передать · ${firstNameOf(suggestion.name)}`, main: true, title: `Передать: ${suggestion.name}` };
 }
 
 /**
@@ -736,7 +736,7 @@ export function decisionParts(reason: DeskReason, task: Waiting, now: Date = new
     case "declined":
       return words([
         task.decline_reason ? `не может: «${task.decline_reason}»` : "отказ без причины",
-        task.suggestion && `предлагает: ${task.suggestion.name.trim().split(/\s+/)[0]}`,
+        task.suggestion && `предлагает: ${firstNameOf(task.suggestion.name)}`,
       ]);
     case "time":
       return words([
@@ -800,7 +800,7 @@ type OrderWords = { price: number; created_at: string; item: { title: string } |
 
 /** An order to hand out in a row: the reward, what it cost, how long it has waited. */
 export function orderLines(order: OrderWords, now: Date = new Date()): { title: string; line: string } {
-  const points = `${formatNum(order.price)} ${pluralRu(order.price, ["очко", "очка", "очков"])}`;
+  const points = `${formatNum(order.price)} ${pluralRu(order.price, POINTS_FORMS)}`;
   return { title: order.item?.title ?? "Награда", line: `заказ · ${points} · ${since(order.created_at, now)} назад` };
 }
 

@@ -6,6 +6,7 @@ import { memo } from "react";
 import { TeamReportsLine } from "@/components/daily-report/TeamReportsLine";
 import { SetupEntry } from "@/components/setup/SetupEntry";
 import { Button } from "@/components/ui/Button";
+import { counted, ENTITIES_FORMS } from "@/lib/text/plural";
 
 import type { Exchange } from "./useQuestionExchange";
 
@@ -33,7 +34,7 @@ export const ServiceLines = memo(function ServiceLines({
       {draftCount > 0 ? (
         <Link href="/confirm" className="card-in relative block py-1 pl-4 text-[15px] leading-5">
           <span aria-hidden className="absolute left-0 top-[8px] h-2 w-2 rounded-full bg-accent" />
-          Черновик: {draftCount} {draftCount === 1 ? "сущность" : draftCount < 5 ? "сущности" : "сущностей"}, не отправлен.{" "}
+          Черновик: {counted(draftCount, ENTITIES_FORMS)}, не отправлен.{" "}
           <span className="text-accent">Открыть ›</span>
         </Link>
       ) : null}
