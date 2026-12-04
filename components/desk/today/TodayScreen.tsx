@@ -15,7 +15,7 @@ import { useCallFirst } from "@/components/desk/tasks/RowMoves";
 import { useRowActs } from "@/components/desk/tasks/useRowActs";
 import { useScreenKeys } from "@/components/desk/team/keys";
 import { usePersonMoves } from "@/components/desk/team/PersonMoves";
-import { InPanel } from "@/components/desk/ui/DeskPanel";
+import { InPanel, useDeskPanel } from "@/components/desk/ui/DeskPanel";
 import { useContextMenu, type MenuItem } from "@/components/desk/ui/Menu";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
@@ -82,7 +82,7 @@ import { DayNext, nextUp } from "./day/DayNext";
 import { meetingNow } from "./day/NowBand";
 import { BlockLink, RowsBone } from "./home/parts";
 import { LaunchBone, LaunchChecklist, useLaunchGate } from "./LaunchChecklist";
-import { PeopleBone, PeopleNow, PersonHome, type PersonRow } from "./PeopleNow";
+import { PeopleBone, PeopleNow, PersonHome, PersonWindow, type PersonRow } from "./PeopleNow";
 import { Attention, Decisions, JustSent, Overdue, Working, reportWord, type ExtraDecision } from "./TodayParts";
 
 /** The verdict's reasons «Требует внимания» lists; the decisions and the late ones have blocks of their own. */
@@ -187,7 +187,7 @@ export function TodaySkeleton({ pult = true }: { pult?: boolean } = {}) {
  * late tasks with «Напомнить», the team now with the trouble first — and on the right the day
  * around it: the meetings, the reception, the company's last moves, the day's reports. J/K walk the
  * decisions and the late ones in the order they stand on the sheet. Every number is the
- * phone's own query; a task opens in the panel, a person leads to their tasks. A failed load is
+ * phone's own query; a task and a person open as windows over the page (D-252). A failed load is
  * said for what it is: no tasks — the screen's failure with «Повторить», never a green «всё
  * закрыто»; no queue — the same in the hero's and the decisions' place; any other block — a quiet
  * line in that block; a copy that could not be refreshed stays with the time it missed.
@@ -283,8 +283,9 @@ function TodayView({
   const launching = launch.state !== "off";
 
   const openId = params.get("id");
-  // the chosen person (`?p=`): the phone's circle of people opened on the home — their card under
-  // the tiles (D-164, D-168); a task opened from it goes to the panel and the card stays
+  // the person open (`?p=`): the phone's circle of people opened on the home — their card is a window
+  // over the page (D-164, D-252); a task opened from it (`?id=`, `?p=` kept) opens over it and,
+  // closed, gives the card back
   const personId = params.get("p");
   const [focus, setFocus] = useState<string | null>(null);
   // E or «Изменить…» on a row: the task's panel opens in its form (D-203)
@@ -542,7 +543,17 @@ function TodayView({
   }, [people.data, loads.data, loadsMissing, health.data, reports.data, byPerson, reasons, crew, now]);
   const personOf = (id: string | null): Person | null => (id ? ((people.data ?? []).find((p) => p.id === id) ?? null) : null);
   const opened = personOf(personId);
+  // whose window stands: while the people are on their way too — drawn in the same commit as a task's
+  // opened with it (`?p=…&id=…`), it lies under that task's, not over it
+  const personShown = personId !== null && (opened !== null || peopleLoad.kind === "loading") ? personId : null;
   const give = useCallback((person: Person) => useComposeStore.getState().request("", { id: person.id, name: shortName(person.full_name), address: addressOf(person) }), []);
+  // from the person's window: the order line stands under the veil, so the window goes back into its
+  // circle and the caret lands in the line with the person in it (the shell's Ctrl+K does the same)
+  const panel = useDeskPanel();
+  const giveFromWindow = (person: Person) => {
+    panel.close();
+    give(person);
+  };
   const givable = (person: Person | null): person is Person => Boolean(person && person.is_active && person.role !== "director" && person.role !== "tv" && person.id !== me.userId);
   // a person on the desk has one set of moves in one order, wherever they are opened (D-194)
   const personMoves = usePersonMoves("today");
@@ -604,12 +615,15 @@ function TodayView({
     if (event.shiftKey) return false;
     const target = event.target as HTMLElement | null;
     // the panel's own keys are its own; the screen answers from itself or from nowhere
-    if (target && target !== document.body && !target.closest("#desk-main")) return false;
-    // T with a person open in the panel: the order line knows whom (the phone's circle, then hold)
+    if (target && target !== document.body && !target.closest("#desk-main, .desk-popup")) return false;
+    // T with a person's window open: the order line knows whom (the phone's circle, then hold)
     if (event.code === "KeyT" && toGive && !openId) {
-      give(toGive);
+      giveFromWindow(toGive);
       return true;
     }
+    // the rows under a person's window are under the veil: no cursor walks them, no letter acts on
+    // them; Esc is the shell's, which closes the window
+    if (personShown !== null && !openId) return false;
     const step = event.code === "KeyJ" ? 1 : event.code === "KeyK" ? -1 : 0;
     if (step !== 0) {
       const next = cursorStep(ids, cursor, step);
@@ -634,11 +648,6 @@ function TodayView({
       setCursor(null);
       return true;
     }
-    // the chosen person's card under the tiles: Esc puts it away once nothing above it is open
-    if (event.code === "Escape" && personId && !openId) {
-      closePerson();
-      return true;
-    }
     const item = itemOf(cursor);
     if (!item) return false;
     return pressTaskKey(event.code, item.task, {
@@ -656,10 +665,10 @@ function TodayView({
     { keys: ["O"], label: "Ответить" },
     { keys: ["N"], label: "Напомнить" },
     { keys: ["D"], label: "Срок" },
-    { keys: ["T"], label: "Передать (у выбранного человека — дать ему задачу)" },
+    { keys: ["T"], label: "Передать (в окне человека — дать ему задачу)" },
     { keys: ["E"], label: "Изменить задачу — текст, срок, человек" },
     { keys: ["."], label: "Все действия строки (или правый клик)" },
-    { keys: ["Esc"], label: "Убрать курсор, закрыть панель, убрать карточку человека" },
+    { keys: ["Esc"], label: "Закрыть окно задачи или человека, убрать курсор" },
   ]);
 
   const calm = screen.value === null && screen.closedToday === 0;
@@ -839,34 +848,17 @@ function TodayView({
         <PeopleNow
           rows={teamRows}
           loading={peopleLoad.kind === "loading"}
-          chosenId={personId}
-          // the phone's tap: the same circle again puts the card away
-          onOpen={(id) => (id === personId ? closePerson() : openPerson(id))}
+          chosenId={personShown}
+          // the open one's circle is under the veil: a key on it opens nothing anew
+          onOpen={(id) => {
+            if (id !== personShown) openPerson(id);
+          }}
           onMenu={onPersonMenu}
           note={noteOf(teamLoad, "Команда не загрузилась", () => {
             void people.refetch();
             void loads.refetch();
           })}
           failed={peopleLoad.kind === "failed"}
-          card={
-            opened ? (
-              <PersonHome
-                person={opened}
-                row={teamRows.find((row) => row.id === opened.id) ?? null}
-                tasks={byPerson.get(opened.id) ?? []}
-                theirs={theirsByPerson.get(opened.id) ?? []}
-                now={now}
-                onGive={givable(opened) ? () => give(opened) : null}
-                onOpenTask={openTask}
-                menuOf={taskMenu}
-                onMenu={(task, event) => {
-                  event.preventDefault();
-                  context.open(event, taskMenu(task));
-                }}
-                onClose={closePerson}
-              />
-            ) : null
-          }
         />
       ),
     },
@@ -1017,10 +1009,32 @@ function TodayView({
       {context.node}
       {personMoves.node}
 
+      {/* the person's window first, a task's after it: a task opened from the card stands over it */}
+      {personShown !== null ? (
+        <PersonWindow id={personShown} onClose={closePerson}>
+          {opened ? (
+            <PersonHome
+              person={opened}
+              row={teamRows.find((row) => row.id === opened.id) ?? null}
+              tasks={byPerson.get(opened.id) ?? []}
+              theirs={theirsByPerson.get(opened.id) ?? []}
+              now={now}
+              onGive={givable(opened) ? () => giveFromWindow(opened) : null}
+              onOpenTask={openTask}
+              menuOf={taskMenu}
+              onMenu={(task, event) => {
+                event.preventDefault();
+                context.open(event, taskMenu(task));
+              }}
+            />
+          ) : null}
+        </PersonWindow>
+      ) : null}
       {openId ? (
-        <InPanel panelKey={`task:${openId}`} onClose={closeTask}>
+        <InPanel panelKey={`task:${openId}`} onClose={closeTask} size="wide">
           <TaskPanel
             key={openId}
+            wide
             taskId={openId}
             me={me}
             row={boardById.get(openId)}

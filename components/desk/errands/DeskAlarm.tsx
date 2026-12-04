@@ -3,6 +3,7 @@
 import { Check, ChevronDown, Copy, Phone, Siren } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { useDeskPanel } from "@/components/desk/ui/DeskPanel";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { keysTaken } from "@/components/desk/ui/layers";
 import { afterAlarm, agoLine, alarmOf, clock, guardPhone } from "@/lib/desk/signals";
@@ -83,6 +84,13 @@ function AlarmField({ alarm, meId, main, busy, onAct, onFold }: { alarm: Errand;
     screen.setAttribute("inert", "");
     return () => screen.removeAttribute("inert");
   }, [main]);
+
+  // a window in the middle of the page stands over everything, the alarm too (D-252): it goes when
+  // the alarm rises, and none stays up while the alarm is
+  const { windowed, openKey, close: closeWindow } = useDeskPanel();
+  useEffect(() => {
+    if (windowed) closeWindow();
+  }, [windowed, openKey, closeWindow]);
 
   // the alarm takes the caret (Tab starts in it), unless the person is typing somewhere above (the
   // top bar's dialogs); the field itself, not the white button — Enter answers anyway, and a ring

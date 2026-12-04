@@ -6,9 +6,9 @@ const STATES: readonly SandboxState[] = ["ready", "loading", "failed"];
 /**
  * /dev/today?case=flat|three|eight|fifty|long[&theme=light][&p=<id>][&state=loading|failed]
  * — «Люди» of the desk's «Сегодня» by department (D-239) on a made-up company (dev only): the very
- * block of the screen (`PeopleNowView`) in the screen's own column, a chosen person's card under
- * their lane (`p`), the frame while the departments land (`state=loading`), the flat block with its
- * note when they fail (`state=failed`).
+ * block of the screen (`PeopleNowView`) in the screen's own column, a person's circle marked as open
+ * (`p`), the frame while the departments land (`state=loading`), the flat block with its note when
+ * they fail (`state=failed`).
  */
 export default async function TodaySandboxPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const params = await searchParams;

@@ -7,6 +7,7 @@ import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/team.css";
 import "@/app/desk/tasks.css";
+import "@/app/desk/popup.css";
 import "@/app/desk/transitions.css";
 
 import { useDeskParams } from "@/components/desk/DeskAddress";

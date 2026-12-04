@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, ViewTransition, type ReactNode } 
 import { useDeskParams, writeDeskAddress } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
 import { useScreenKeys } from "@/components/desk/team/keys";
+import { InPanel, useDeskPanel } from "@/components/desk/ui/DeskPanel";
 import { EmptyState } from "@/components/desk/ui/EmptyState";
 import { IconButton } from "@/components/desk/ui/IconButton";
 import { Kbd } from "@/components/desk/ui/Kbd";
@@ -37,12 +38,13 @@ import { useNow } from "@/lib/useNow";
 import { useOnline } from "@/lib/useOnline";
 
 import { MonthGrid } from "./CalendarGrids";
-import { CalendarSide } from "./CalendarSide";
+import { CalendarSide, MeetingPanel } from "./CalendarSide";
 import { deadlineMarks, loudest, markCount } from "./deadlines";
 import { EventForm, type EventSeed } from "./EventForm";
 import { QuickCreate } from "./QuickCreate";
 import { daysOf, monthTitle, weekTitle, type CalendarView } from "./range";
 import type { Slot } from "./slots";
+import { isMeetingKey, meetingKey } from "./state";
 import { useDirectorBusy } from "./useDirectorBusy";
 import { useHeadDeadlines } from "./useHeadDeadlines";
 import { eventsByDay } from "./week";
@@ -87,8 +89,10 @@ function stateLine(screen: CalendarScreen, running: boolean): { text: string; to
  * «Календарь» of the desk (D-153, D-154, D-180). The director's week is the main form: the day he
  * looks at (`?day`, a click on its date or Shift+←/→; today by default) is wider inside the week,
  * meetings that overlap cascade, deadlines stand on a rail of their own (`?deadlines=1`, D). Beside
- * the grid, in one fixed column, is the day — what is on now, invitations, answers, what is next —
- * and an open meeting takes that place (`?e=<id>`, kept in the address: reload and links keep it).
+ * the grid, in one fixed column, is the day — what is on now, invitations, answers, what is next.
+ * A meeting opens as a window in the middle of the page (D-252), out of the place clicked — its
+ * block, its chip, its line of the side — with the calendar behind it, the day still beside the
+ * week (`?e=<id>`, kept in the address: reload and links keep it).
  * A click or a drag over an empty stretch makes a meeting with the quick card beside its ghost;
  * a drag of his own meeting moves it after 5 s that «Отменить» can stop (everyone gets «Перенос»).
  * The secretary's week is «Окна директора»: when he is busy and free, never what with (D-158 §5).
@@ -130,8 +134,9 @@ export function DeskCalendar() {
   /**
    * The address holds what is on screen: steps replace it, a change of view is a step back can undo.
    * Through the desk's address (D-184): the week and the month swap as two pictures, the side
-   * changes in place for a meeting or a day, a step of weeks or months slides the way it goes (a held
-   * arrow — at once).
+   * changes in place for a day, the meeting's window for another meeting, a step of weeks or months
+   * slides the way it goes (a held arrow — at once). A meeting's closing carries no type: the window
+   * flies back by itself (D-252).
    */
   const go = (next: { d?: Ymd; view?: CalendarView; deadlines?: boolean; day?: Ymd | null; e?: string | null }, push = false, fromKeys = false) => {
     // from the address as it is now, not as drawn: a step may still wait for its transition
@@ -148,7 +153,10 @@ export function DeskCalendar() {
     // a step only when the week or the month on screen changes: a date inside it does not slide
     const target = !switched && next.d !== undefined ? daysOf(view, next.d, monthOf(next.d))[0] : undefined;
     const stepped = target !== undefined && target !== first ? stepType(first, target) : undefined;
-    const picked = !switched && next.d === undefined && (next.e !== undefined || next.day !== undefined);
+    // a meeting opened while another one's window is up changes in place; the first one opens with no
+    // type — its window is the move, and a transition of the page under it would only hold it back
+    const swapped = Boolean(next.e) && Boolean(new URLSearchParams(window.location.search).get("e"));
+    const picked = !switched && next.d === undefined && (swapped || next.day !== undefined);
     writeDeskAddress(url, { push, type: switched ? "desk-switch" : (stepped ?? (picked ? "desk-pick" : undefined)), burst: fromKeys });
   };
 
@@ -221,7 +229,16 @@ export function DeskCalendar() {
     setQuick(null);
     go({ e: event.id });
   };
+  // the window's own ×, Esc and a click beside it close it (the shell's keys) — here `?e` goes
   const close = () => go({ e: null });
+  const panel = useDeskPanel();
+  /**
+   * The meeting whose window stands over the page. The window comes a commit after `?e` (the shell
+   * takes it up then): the block in the week is marked open in that same commit, not before — the
+   * window flies out of a block that still looks as it was pressed (D-252). Nothing of the block
+   * flies on its own: the window is one picture (`Morph` carries no name inside it).
+   */
+  const shownId = openId && isMeetingKey(panel.openKey) ? openId : null;
   const follow = (startsAt: string) => go({ d: ymdOfEvent({ starts_at: startsAt }), day: null });
   // a new meeting is made for a day ahead: from a past day the form starts at today
   const newDay = compareYmd(sideDay, today) < 0 ? today : sideDay;
@@ -322,7 +339,9 @@ export function DeskCalendar() {
   };
 
   // the keys of the screen, by the physical key so a Russian layout works. The secretary's M stays
-  // «Сообщение» of the top bar (D-175): her W turns «Окна директора» and the month in turn.
+  // «Сообщение» of the top bar (D-175): her W turns «Окна директора» and the month in turn. Esc is
+  // the shell's: it closes the meeting's window as any window (MeetingPanel takes it first while
+  // «Удалить?» is asked).
   useScreenKeys((event) => {
     const code = event.code;
     const arrow = code === "ArrowLeft" || code === "ArrowRight";
@@ -339,8 +358,7 @@ export function DeskCalendar() {
     else if (code === "KeyM" && reads) setView("month");
     else if (code === "KeyD" && reads) toggleDeadlines();
     else if (code === "KeyN" && isDirector) newMeeting();
-    else if (code === "KeyE" && isDirector && openId && opened.data) editOpen();
-    else if (code === "Escape" && openId) close();
+    else if (code === "KeyE" && isDirector && shownId && opened.data) editOpen();
     else return false;
     return true;
   });
@@ -371,9 +389,7 @@ export function DeskCalendar() {
   };
   const title = view === "week" ? weekTitle(first, last) : monthTitle(month);
 
-
   const sideStatus = upcoming.isError && !upcoming.data ? "error" : upcoming.isLoading && !upcoming.data ? "loading" : "ready";
-  const sideOpen = openId ? { id: openId, event: opened.data ?? null, missing } : null;
   // the side reads every meeting loaded — the months on screen and the month ahead — so a focused
   // day outside the month ahead is not «Встреч нет»
   const sideEvents = useMemo(() => {
@@ -408,7 +424,7 @@ export function DeskCalendar() {
         now={now}
         meId={meId}
         onOpen={open}
-        openId={openId}
+        openId={shownId}
         month={month}
         onDay={(ymd) => go({ d: ymd, view: "week", day: ymd }, true)}
         onNew={isDirector ? (ymd) => newMeeting({ day: ymd }) : null}
@@ -441,7 +457,7 @@ export function DeskCalendar() {
         }
         ghost={quick ? { slot: quick.slot, title: quick.title } : null}
         onMove={isDirector ? onMove : null}
-        openId={openId}
+        openId={shownId}
       />
     );
   }
@@ -496,7 +512,7 @@ export function DeskCalendar() {
         }
       />
 
-      {/* the grid and, beside it, the day or the open meeting; the shell's own panel takes the side's place */}
+      {/* the grid and, beside it, the day; the shell's own right panel takes the side's place */}
       <div className="cal-layout grid items-start gap-6">
         <div className="min-w-0">
           {/* the week and the month swap as two pictures, a step slides the way it goes (D-184) */}
@@ -504,10 +520,10 @@ export function DeskCalendar() {
             {grid}
           </ViewTransition>
         </div>
-        {/* the day or the open meeting: the side stays, what is on it changes in place */}
+        {/* the day — the secretary's: the director's door and windows; the side stays, another day changes in place */}
         <ViewTransition update={PICK_SWAP} default="none">
           <div className="cal-side-slot min-w-0">
-            {isSecretary && !openId ? (
+            {isSecretary ? (
               <WindowsSide now={now} busy={busyState} mine={ahead} meId={meId} onOpen={open} />
             ) : (
               <CalendarSide
@@ -517,17 +533,20 @@ export function DeskCalendar() {
                 onRetry={() => void upcoming.refetch()}
                 now={now}
                 meId={meId}
-                isDirector={isDirector}
                 deadlines={showDeadlines ? (marks.get(sideDay) ?? []) : null}
-                open={sideOpen}
                 onOpen={open}
-                onClose={close}
-                onEdit={editOpen}
               />
             )}
           </div>
         </ViewTransition>
       </div>
+
+      {/* the open meeting: a window in the middle of the page, out of the place clicked and back (D-252) */}
+      {openId ? (
+        <InPanel panelKey={meetingKey(openId)} onClose={close} size="card">
+          <MeetingPanel open={{ id: openId, event: opened.data ?? null, missing }} now={now} meId={meId} isDirector={isDirector} onClose={panel.close} onEdit={editOpen} />
+        </InPanel>
+      ) : null}
 
       {isDirector ? (
         <>

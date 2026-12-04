@@ -192,10 +192,13 @@ function Sandbox({ moment: firstMoment, next: firstNext, view, panel: panelOpen,
     };
   }, [theme]);
 
-  // the panel stands open: the Moment's button steps back to a quiet one
+  // the column stands beside the screen: the Moment's button steps back to a quiet one
+  const { claim, release } = api;
   useLayoutEffect(() => {
-    if (panelOpen) api.open(<div />, { key: "sandbox" });
-  }, [panelOpen, api]);
+    if (!panelOpen) return;
+    claim("sandbox", "sandbox", () => undefined, "right", "card");
+    return () => release("sandbox");
+  }, [panelOpen, claim, release]);
 
   const answer = (visitItem: Visit, value: VisitAnswer) => {
     setOpened(`${visitItem.note} → ${value}`);

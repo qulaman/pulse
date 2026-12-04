@@ -35,7 +35,7 @@ import { useCompanySettings } from "@/lib/dictionary-queries";
 import { canChangeAccess, canEditPerson, canHeadEdit, type Who } from "@/lib/people/access";
 import { usePhones, useSetWorking } from "@/lib/people/card-queries";
 import { alarmLoad, byUrgency, useOwnRule, useTeamLoads, useTeamWork, type Load, type WorkRow } from "@/lib/people/loads";
-import { bossOf, departmentOf, departmentPath, hasDepartment, headedBy, looseManager, type Department } from "@/lib/people/org";
+import { departmentOf, departmentPath, hasDepartment, headedBy, type Department } from "@/lib/people/org";
 import { useDepartments, useMyBranch } from "@/lib/people/org-queries";
 import { ROLE_LABEL, isTeamMember, usePeople, type Person, type Role } from "@/lib/people/queries";
 import { absenceOf, countTeam, isGoneMember } from "@/lib/people/team";
@@ -51,7 +51,7 @@ import { isOverdue, pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
 import { HeroBone, DeskHero, type HeroFact } from "./Hero";
 import { arrowOf, onControl, stepKey, useScreenKeys } from "./keys";
 import { PersonMovesBar, usePersonMoves, type MoveHandlers } from "./PersonMoves";
-import { PersonPeek, type OpenList } from "./PersonPeek";
+import type { OpenList } from "./PersonPeek";
 import { PersonStats } from "./PersonStats";
 import { RemoveDialog, type RemoveMode } from "./RemoveDialog";
 import { useLiveStructure } from "./DepartmentDialogs";
@@ -78,8 +78,8 @@ const CIRCLES = '[data-testid="desk-team-structure"] [data-row-key]';
 const WAY_OF: Partial<Record<string, Way>> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 /**
- * The faces of «Команда»: a grid of people with a card under the row (D-172), the table with the
- * panel, the structure — departments as a tree, the same card under the node (D-221).
+ * The faces of «Команда»: a grid of people (D-172), the table, the structure — departments as a
+ * tree (D-221). Whichever face, a person opens as one card in the window in the middle of the page (D-252).
  */
 type View = "grid" | "list" | "structure";
 
@@ -255,13 +255,15 @@ type ViewProps = {
  * or the hero's «задач у ушедших» when someone left with work on them, D-160). The secretary sees
  * the roster only (D-104).
  *
- * Worked with a mouse and the keys (wave 3): a click peeks at the person in the right-hand panel
- * (`?p=`), the table stays; a double click or Enter opens the card; the right button — every move
- * of the row; ↑/↓ choose (the panel follows), Space peeks, E edits, T gives a task, Delete
- * removes (D-160: one «Удалить…» for everybody, the dialog says what it does), N — a new person,
- * F — the search. `?p=<id>&remove=1` opens the dialog — the order line's «удалить Ерлана».
- * `?view=structure` — the departments as a tree (D-221, `TeamStructure`): the grid's card under the
- * node, the grid's keys, the toolbar's search and filters fading the circles they leave out.
+ * Worked with a mouse and the keys (wave 3): a click on a person — a tile, a row, a circle — opens
+ * their card (`TeamCard`) in the window in the middle of the page (D-252, `?p=`), the screen stays
+ * behind it; a double click or Enter opens the person's page; the right button — every move of the
+ * row; the arrows choose (the window follows), Space opens and closes the card, E edits in it, T
+ * gives a task, Delete removes (D-160: one «Удалить…» for everybody, the dialog says what it does),
+ * N — a new person, F — the search; Esc — the shell's, closes the window. `?p=<id>&remove=1` opens
+ * the dialog — the order line's «удалить Ерлана». `?view=structure` — the departments as a tree
+ * (D-221, `TeamStructure`): the grid's keys, the toolbar's search and filters fading the circles
+ * they leave out.
  */
 function TeamTableView({ director, companyId, me, people, departments, departmentsFailed, loading, failed, retrying, onRetry, loads, balances, pointsOn, push, tasks, work, report, now, head = null }: ViewProps) {
   // who sees the work of the people: the director over the company, a head over his branch (D-229)
@@ -279,9 +281,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
   const params = useDeskParams();
   const openId = params.get("p");
   const view = viewOf(params.get("view"));
-  // the grid and the structure open the person's card in place; the list — in the panel
-  const inPlace = view !== "list";
-  // the card under the row: which tab, and whose data is being edited — another person opens unedited
+  // the card in the window: which tab, and whose data is being edited — another person opens unedited
   const [cardTab, setCardTab] = useState<CardTab>("stats");
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = editingId !== null && editingId === openId;
@@ -515,29 +515,60 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     // the screen's own path (`/desk/team`; the sandbox's on /dev/structure?as=head)
     return query ? `${pathname}?${query}` : pathname;
   };
-  // the card under the row and the panel: a quick hand on the keys sees the card at once, the move
+  // the card in the window: a quick hand on the keys sees the next person's card at once, the move
   // still playing ends there
   const peek = (id: string | null, fromKeys = false) => writeDeskAddress(addressOf_(id), { type: "desk-pick", burst: fromKeys });
   // the card open as the address says now — a pick may still wait for its transition
   const switchView = (face: View) => writeDeskAddress(addressOf_(new URLSearchParams(window.location.search).get("p"), face), { type: "desk-switch" });
   const choose = (id: string, fromKeys = false) => {
     setSelected(id);
-    // the panel follows the choice while it is open
+    // the window follows the choice while it is open
     if (openId && openId !== id) peek(id, fromKeys);
   };
   const openCard = (id: string) => router.push(`/desk/team/${id}`);
+  // a click on a person: the window comes with its veil, so the second click of a double click lands
+  // on the veil, not on the person — whom the click before it opened is kept for that click (below)
+  const pressed = useRef<string | null>(null);
+  // `toggle` — the tile and the circle: pressed again (Space on the focused one), the card closes
+  const press = (id: string, toggle: boolean) => {
+    pressed.current = id;
+    setSelected(id);
+    peek(toggle && openId === id ? null : id);
+  };
+  useEffect(() => {
+    // on the way down, before the page's own handlers: any single click forgets the press (the
+    // person's own click sets it again right after); the second click of a double click lands
+    // wherever the window's coming puts it — on the veil, on the window, on the page between two
+    // pictures of the transition — so it is taken by what was pressed, not by where it lands, before
+    // anything answers it: the double click opens the person's page
+    const onClick = (event: MouseEvent) => {
+      if (event.detail < 2) {
+        pressed.current = null;
+        return;
+      }
+      const id = pressed.current;
+      // still on the person's own tile, row or circle: its own double click opens the page
+      if (!id || (event.target instanceof Element && event.target.closest("#desk-main"))) return;
+      event.stopPropagation();
+      event.preventDefault();
+      pressed.current = null;
+      router.push(`/desk/team/${id}`);
+    };
+    window.addEventListener("click", onClick, true);
+    return () => window.removeEventListener("click", onClick, true);
+  }, [router]);
   const byId = (id: string | null) => (id ? (all.find((p) => p.id === id) ?? null) : null);
   // a director gets no orders here, and nobody gives one to themselves
   const givable = (p: Person) => director && works(p) && p.role !== "director" && p.id !== me?.id;
   // a head: the cards of his own working people (D-229); the others — as `lib/people/access.ts` says
   const editable = (p: Person) => (!me ? false : head ? canHeadEdit(me, p, head.branch) : canEditPerson(me, p));
-  const give = (p: Person) => useComposeStore.getState().request("", { id: p.id, name: p.full_name, address: addressOf(p) });
-  // the grid edits in the card under the row; the table — on the card's page
+  // the order line is under the veil while the person's window is up: the window goes first
+  const give = (p: Person) => {
+    if (openId) peek(null);
+    useComposeStore.getState().request("", { id: p.id, name: p.full_name, address: addressOf(p) });
+  };
+  // every face edits in the card in the window
   const edit = (p: Person) => {
-    if (view === "list") {
-      router.push(`/desk/team/${p.id}?edit=1`);
-      return;
-    }
     if (openId !== p.id) peek(p.id);
     setCardTab("data");
     setEditingId(p.id);
@@ -559,17 +590,14 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     const items = moves.menu(p, handlersOf(p), heldBy(p));
     const peekItem: MenuItem = {
       key: "peek",
-      label: inPlace ? (openId === p.id ? "Закрыть карточку" : "Раскрыть карточку") : openId === p.id ? "Закрыть панель" : "Посмотреть в панели",
+      label: openId === p.id ? "Закрыть карточку" : "Открыть карточку",
       hint: "Space",
       onSelect: () => peek(openId === p.id ? null : p.id),
     };
-    // the card under the row (Space) beside the card's page (Enter)
+    // the card in the window (Space) beside the person's page (Enter)
     const at = items.findIndex((item) => item !== "separator" && item.key === "card");
     return at < 0 ? [peekItem, ...items] : [...items.slice(0, at + 1), peekItem, ...items.slice(at + 1)];
   };
-  const barOf = (p: Person, testId: string, extra: { onClose?: () => void } = {}) => (
-    <PersonMovesBar person={p} moves={moves} handlers={handlersOf(p)} held={heldBy(p)} testId={testId} keys hide={editing && p.id === editingId ? ["edit"] : []} onClose={extra.onClose} />
-  );
   /** «Удалить…» of a person at work, «Удалить насовсем…» of one who left — the same key for both. */
   const removable = (p: Person) => Boolean(me && canChangeAccess(me, p));
   const remove = (p: Person) => setRemoving({ person: p, mode: p.is_active ? "remove" : "erase" });
@@ -606,7 +634,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
       }
       return Boolean(next);
     }
-    const arrow = arrowOf(event) ?? (inPlace ? (event.code === "ArrowRight" ? "down" : event.code === "ArrowLeft" ? "up" : null) : null);
+    // the grid reads as lines of tiles: ←/→ walk them as ↑/↓ do
+    const arrow = arrowOf(event) ?? (view === "grid" ? (event.code === "ArrowRight" ? "down" : event.code === "ArrowLeft" ? "up" : null) : null);
     if (arrow) {
       // the order on screen, after the table's own sort (the grid: the tiles in reading order; the structure: the circles top down)
       const keys = [...document.querySelectorAll<HTMLElement>(view === "grid" ? TILES : view === "structure" ? CIRCLES : ROWS)].map((row) => row.dataset.rowKey ?? "");
@@ -617,11 +646,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
       }
       return Boolean(next);
     }
-    // the card under the row goes with Esc (the panel of the table closes by the frame's own Esc)
-    if (event.code === "Escape" && inPlace && openId && !editing) {
-      peek(null, true);
-      return true;
-    }
+    // Esc is the shell's: it closes the window (the editor in the card takes it first, usePersonForm)
     // new people are the director's and the secretary's (D-229)
     if (event.code === "KeyN" && !head) {
       router.push("/desk/team/new");
@@ -669,11 +694,11 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
           { keys: ["←", "→"], label: "Соседний человек и соседняя колонка" },
           { keys: ["↑", "↓"], label: "Уровень выше и ниже" },
         ]
-      : [{ keys: inPlace ? ["←", "→"] : ["↑", "↓"], label: "Выбрать человека" }]),
-    { keys: ["Space"], label: view === "grid" ? "Раскрыть карточку под рядом" : view === "structure" ? "Раскрыть карточку под отделом" : "Посмотреть в панели" },
+      : [{ keys: view === "grid" ? ["←", "→"] : ["↑", "↓"], label: "Выбрать человека" }]),
+    { keys: ["Space"], label: "Открыть и закрыть карточку" },
     { keys: ["Enter"], label: "Открыть полную карточку" },
-    { keys: ["E"], label: inPlace ? "Изменить в карточке" : "Изменить карточку" },
-    ...(inPlace ? [{ keys: ["Esc"], label: "Закрыть карточку" }] : []),
+    { keys: ["E"], label: "Изменить в карточке" },
+    { keys: ["Esc"], label: "Закрыть карточку" },
     ...(director ? [{ keys: ["T"], label: "Дать задачу" }] : []),
     // a head neither removes nor adds people (D-229)
     ...(head
@@ -694,18 +719,6 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     balance: pointsOn && crew(p) ? (balances[p.id] ?? 0) : null,
     push: push?.get(p.id),
   });
-  // the card under the row comes into view when it opens below the fold
-  const opening = useRef(openId);
-  useEffect(() => {
-    if (!inPlace || opening.current === openId) return;
-    opening.current = openId;
-    if (!openId) return;
-    const frame = requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>('[data-testid="team-card"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [openId, inPlace]);
-
   const count = shown.filter((p) => p.is_active).length;
   const narrowed = Boolean(query || role || filter);
   const opened = failed ? null : byId(openId);
@@ -716,32 +729,6 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
     byUrgency([...work.filter((task) => task.assignee_id === id), ...tasks.filter((task) => task.assignee_id === id && task.status === "scheduled")], now);
   const listOf = (p: Person): OpenList => ({ tasks: openTasksOf(p.id), href: tasksHref(p, head, me?.id, false), noteOf, owns });
   const visibleColumns = columns.filter((column) => width === 0 || width >= (ROOM[column.key] ?? 0));
-  // the card under the row of the grid and under the node of the structure: one and the same (D-172, D-221)
-  const card =
-    opened && me && inPlace ? (
-      <TeamCard
-        person={opened}
-        director={director}
-        crew={crew(opened)}
-        me={me}
-        companyId={companyId}
-        roster={all}
-        phone={phones.data?.[opened.id] ?? null}
-        phonesReady={!phones.isPending}
-        load={load(opened) ?? (opened.is_active ? undefined : alarmLoad(loads[opened.id]))}
-        stale={staleIds.has(opened.id)}
-        tasks={lead ? listOf(opened) : null}
-        push={push?.get(opened.id)}
-        now={now}
-        tab={cardTab}
-        onTab={setCardTab}
-        editing={editing}
-        onEditing={setEditing}
-        moves={barOf(opened, "team-card", { onClose: () => peek(null) })}
-        stats={director && crew(opened) ? statsOf(opened) : null}
-        head={head ?? undefined}
-      />
-    ) : null;
 
   return (
     <DeskPage width="full">
@@ -874,11 +861,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
               faded={(p) => !shownIds.has(p.id)}
               chosenId={chosenId}
               openId={opened ? opened.id : null}
-              card={card}
-              onOpen={(id) => {
-                setSelected(id);
-                peek(openId === id ? null : id);
-              }}
+              onOpen={(id) => press(id, true)}
               onCard={openCard}
               onMenu={(id, event) => {
                 const person = byId(id);
@@ -904,10 +887,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
                 factsOf={factsOf}
                 chosenId={chosenId}
                 openId={opened ? opened.id : null}
-                onOpen={(id) => {
-                  setSelected(id);
-                  peek(openId === id ? null : id);
-                }}
+                onOpen={(id) => press(id, true)}
                 onCard={openCard}
                 onMenu={(id, event) => {
                   const person = byId(id);
@@ -915,7 +895,6 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
                   choose(id);
                   menu.open(event, menuOf(person));
                 }}
-                card={card}
               />
             )
           ) : (
@@ -926,7 +905,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
               onContextMenu={(event) => {
                 const person = byId((event.target as HTMLElement).closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ?? null);
                 if (!person) return;
-                // the row under the cursor is chosen, as in a file list — the panel follows when open
+                // the row under the cursor is chosen, as in a file list
                 choose(person.id);
                 menu.open(event, menuOf(person));
               }}
@@ -939,8 +918,8 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
                 selectedKey={chosenId}
                 onSelect={(p) => choose(p.id)}
                 onActivate={(p) => openCard(p.id)}
-                // a click peeks in the panel, the table stays; the load and the task in a row lead on their own
-                onRowClick={(p) => peek(p.id)}
+                // a click opens the card in the window, the table stays behind it; the load and the task in a row lead on their own
+                onRowClick={(p) => press(p.id, false)}
                 empty={
                   <EmptyState
                     tone={filter && !query && !role ? "ok" : undefined}
@@ -977,21 +956,42 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
 
       {!failed && !loading && screens.length > 0 && !query && !filter && !role ? <ScreensLine screens={screens} director={director} /> : null}
 
-      {opened && view === "list" ? (
-        <InPanel panelKey={`person:${opened.id}`} onClose={() => peek(null)}>
-          <PersonPeek
+      {/* the person's card in the window in the middle of the page (D-252), whichever face: it flies
+          out of their tile, row or circle (`data-row-key`) and back; the window's ×, Esc and a click
+          beside it close it. Outside the faces' boundary: switching the face keeps it open */}
+      {opened && me ? (
+        <InPanel panelKey={`person:${opened.id}`} onClose={() => peek(null)} size="large">
+          <TeamCard
             person={opened}
-            boss={bossOf(opened, all, departments)}
-            department={departmentLine(opened)}
-            loose={looseManager(opened, departments)}
             director={director}
-            load={load(opened)}
-            tasks={director ? listOf(opened) : null}
-            report={report?.get(opened.id)}
-            balance={pointsOn && crew(opened) ? (balances[opened.id] ?? 0) : null}
+            crew={crew(opened)}
+            me={me}
+            companyId={companyId}
+            roster={all}
+            phone={phones.data?.[opened.id] ?? null}
+            phonesReady={!phones.isPending}
+            load={load(opened) ?? (opened.is_active ? undefined : alarmLoad(loads[opened.id]))}
+            stale={staleIds.has(opened.id)}
+            tasks={lead ? listOf(opened) : null}
             push={push?.get(opened.id)}
             now={now}
-            moves={barOf(opened, "person-peek")}
+            tab={cardTab}
+            onTab={setCardTab}
+            editing={editing}
+            onEditing={setEditing}
+            moves={
+              <PersonMovesBar
+                person={opened}
+                moves={moves}
+                handlers={handlersOf(opened)}
+                held={heldBy(opened)}
+                testId="team-card"
+                keys
+                hide={editing ? ["edit"] : []}
+              />
+            }
+            stats={director && crew(opened) ? statsOf(opened) : null}
+            head={head ?? undefined}
           />
         </InPanel>
       ) : null}
@@ -1004,7 +1004,7 @@ function TeamTableView({ director, companyId, me, people, departments, departmen
           director={director}
           mode={dialog.mode}
           onClose={closeDialog}
-          // the row is gone from the team: the panel does not stay on it
+          // the person is gone from the team: the window does not stay on them
           onDone={() => (openId === dialog.person.id ? peek(null) : undefined)}
         />
       ) : null}

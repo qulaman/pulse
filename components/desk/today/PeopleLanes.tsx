@@ -10,23 +10,18 @@ import type { OrgPerson } from "@/lib/people/org";
  * on the left its name, its head (or «Без руководителя») and a short line, on the right the very
  * circles of the flat block, the head first; a group inside a department is a lane of its own on the
  * department's guide line, its name the way from under the department («Опт › Филиал Алматы»);
- * «Без отдела» last. A department with nobody says so in a quiet line instead of an empty grid.
- * The chosen person's card opens under the lane that holds them, the block's whole width
- * (app/desk/today-people.css; a narrow block puts the head line over the circles).
+ * «Без отдела» last. A department with nobody says so in a quiet line instead of an empty grid
+ * (app/desk/today-people.css; a narrow block puts the head line over the circles). A person's card
+ * is a window over the page (D-252, `PersonWindow`), never a part of the lanes.
  */
 export function PeopleLanes<P extends OrgPerson, R extends { id: string }>({
   lanes,
   tiles,
-  chosenId,
-  card,
   meId = null,
 }: {
   lanes: readonly CrewLane<P, R>[];
   /** the block's own grid of circles for a lane's people */
   tiles: (rows: readonly R[]) => ReactNode;
-  chosenId: string | null;
-  /** the chosen person's card, already in its frame; null — none open */
-  card: ReactNode;
   /** who looks: a head's own department says «вы» in its head's place (D-245) */
   meId?: string | null;
 }) {
@@ -37,7 +32,6 @@ export function PeopleLanes<P extends OrgPerson, R extends { id: string }>({
     if (last && last[0].top === lane.top) last.push(lane);
     else sections.push([lane]);
   }
-  const holder = chosenId ? (lanes.find((lane) => lane.rows.some((row) => row.id === chosenId))?.key ?? null) : null;
 
   return (
     <div className="day-crew" data-testid="today-departments">
@@ -46,16 +40,11 @@ export function PeopleLanes<P extends OrgPerson, R extends { id: string }>({
         return (
           <section key={top.top} className="day-crew-dept" aria-label={top.department ? `Отдел ${top.title}` : top.title} data-testid="today-dept" data-department={top.key}>
             {section.map((lane) => (
-              <Fragment key={lane.key}>
-                <Lane lane={lane} tiles={tiles} meId={meId} />
-                {card && holder === lane.key ? card : null}
-              </Fragment>
+              <Lane key={lane.key} lane={lane} tiles={tiles} meId={meId} />
             ))}
           </section>
         );
       })}
-      {/* the chosen one is in no lane (not of the team): the card under them all, as in the flat block */}
-      {card && holder === null ? card : null}
     </div>
   );
 }

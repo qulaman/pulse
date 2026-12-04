@@ -120,38 +120,41 @@ async function checkToday(ctx: Ctx) {
   const people = (await page.getByTestId("today-person").count()) + (await page.getByTestId("today-free-person").count());
   if (people > 0) {
     record("сегодня: «Люди» — все люди, занятые и свободные", true, `людей ${people}`);
-    // a person is a circle (D-168): a click rings it and opens their card right under the tiles — their
-    // tasks and «Дать задачу»; the same circle again or Esc puts it away; T puts them into the order line
+    // a person is a circle (D-168): a click opens their card as a window in the middle of the page
+    // (D-252) — their tasks and «Дать задачу» — and marks the circle under the veil; Esc or a click
+    // beside the window puts it away; T closes the window and puts them into the order line
     const first = page.getByTestId("today-free-person").first().or(page.getByTestId("today-person").first()).first();
     const card = page.getByTestId("today-person-card");
     await first.click();
     const panel = await page.getByTestId("today-person-panel").waitFor({ timeout: 5_000 }).then(() => true, () => false);
     const stayed = page.url().includes("/desk/today");
+    // the window's flight out of the circle ends before the picture
+    await page.waitForTimeout(400);
     await ctx.shot("today-person-panel");
-    const cardBox = await card.boundingBox().catch(() => null);
-    const lastTile = await page.locator("#desk-main [data-person]").last().boundingBox().catch(() => null);
-    const side = await page.getByTestId("desk-panel").count();
+    const inWindow = await page.locator('[data-testid="desk-panel"][data-side="center"] [data-testid="today-person-card"]').count();
     const chosen = await page.locator("#desk-main [data-person][data-chosen]").count();
     const round = await first.locator(".rounded-full").first().evaluate((el) => getComputedStyle(el).borderRadius).catch(() => "");
-    const under = Boolean(cardBox && lastTile && cardBox.y >= lastTile.y + lastTile.height - 1);
-    record("сегодня: люди — кружки, выбранный в кольце, карточка под кружками, не в панели", panel && under && side === 0 && chosen === 1 && round === "9999px", `радиус ${round}, выбран ${chosen}, панель ${side}`);
-    await first.click();
-    const toggled = await card.waitFor({ state: "detached", timeout: 2_000 }).then(() => true, () => false);
-    await first.click();
-    await card.waitFor({ timeout: 3_000 }).catch(() => undefined);
-    await page.locator("#desk-main h1").click();
+    record("сегодня: люди — кружки, открытый отмечен, карточка — окном посреди страницы", panel && inWindow === 1 && chosen === 1 && round === "9999px", `радиус ${round}, выбран ${chosen}, в окне ${inWindow}`);
+    // the caret stays on the circle (#desk-main): Esc is the shell's and closes the window
     await page.keyboard.press("Escape");
     const escaped = await card.waitFor({ state: "detached", timeout: 2_000 }).then(() => true, () => false);
-    record("сегодня: карточку убирает тот же кружок и Esc", toggled && escaped, `кружок ${toggled}, Esc ${escaped}`);
+    await first.click();
+    await card.waitFor({ timeout: 3_000 }).catch(() => undefined);
+    // the veil's corner: the window covers its middle
+    await page.getByTestId("desk-veil").click({ position: { x: 8, y: 8 }, timeout: 3_000 }).catch(() => undefined);
+    const beside = await card.waitFor({ state: "detached", timeout: 2_000 }).then(() => true, () => false);
+    record("сегодня: окно человека закрывают Esc и щелчок мимо окна", escaped && beside, `Esc ${escaped}, мимо ${beside}`);
     await first.click();
     await card.waitFor({ timeout: 3_000 }).catch(() => undefined);
     const give = page.getByTestId("today-person-give");
     if (panel && (await give.count())) {
-      await page.locator("#desk-main h1").click();
+      // the caret is on the circle under the veil: T is the screen's (a click on the page would close the window)
       await page.keyboard.press("KeyT");
       await page.waitForTimeout(300);
       const pinned = await page.getByTestId("command-pin").count();
-      record("сегодня: человек — карточка на главной, T — он в строке поручения", stayed && pinned === 1, `плашка ${pinned}`);
+      // the order line stands under the veil: the window goes first
+      const gone = await card.waitFor({ state: "detached", timeout: 2_000 }).then(() => true, () => false);
+      record("сегодня: человек — окно на главной, T — окно уходит, он в строке поручения", stayed && pinned === 1 && gone, `плашка ${pinned}, окно ушло ${gone}`);
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       // nothing typed: the pin is let go, no order goes anywhere
@@ -308,19 +311,20 @@ async function checkNarrow(ctx: Ctx) {
   const row = page.getByTestId("desk-row").first();
   if ((await row.count()) > 0 && (await row.locator('[aria-label="новое сообщение"]').count()) === 0) {
     await row.locator('[role="gridcell"]').nth(2).click();
-    await page.getByTestId("desk-panel").waitFor({ timeout: 10_000 }).catch(() => undefined);
+    // the task's window (D-252): whole inside a small screen, in its middle; the page under it keeps its shape
+    const frame = page.locator('[data-testid="desk-panel"][data-side="center"]');
+    await frame.waitFor({ timeout: 10_000 }).catch(() => undefined);
     await page.waitForTimeout(600);
+    const box = await frame.boundingBox();
+    const inside = Boolean(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 720);
+    const middle = Boolean(box && Math.abs(box.x + box.width / 2 - 640) <= 1 && Math.abs(box.y + box.height / 2 - 360) <= 1);
+    record("задачи: 1280×720 — окно задачи целиком в экране и посередине", inside && middle, box ? `${Math.round(box.width)}×${Math.round(box.height)} от ${Math.round(box.x)},${Math.round(box.y)}` : "окна нет");
     const title = await page.locator('[data-testid="desk-row"] [role="gridcell"]:has([data-testid="desk-glyph"])').first().boundingBox();
-    record("задачи: 1280 с панелью — «Что» не меньше 200 px", (title?.width ?? 0) >= 200, `${Math.round(title?.width ?? 0)} px`);
-    await ctx.shot("tasks-1280-panel");
-    // the archive has no moment: it folds on a working tab, the panel stays open over it
-    await page.getByTestId("seg-working").click();
-    await page.getByTestId("desk-moment").waitFor({ timeout: 5_000 }).catch(() => undefined);
-    const hero = await page.getByTestId("desk-moment").boundingBox();
-    record("задачи: 1280 с панелью — герой сложен в строку", (hero?.height ?? 999) < 130, `${Math.round(hero?.height ?? 0)} px`);
+    record("задачи: 1280 с окном — таблица под ним не сжата, «Что» не меньше 200 px", (title?.width ?? 0) >= 200, `${Math.round(title?.width ?? 0)} px`);
+    await ctx.shot("tasks-1280-window");
     await page.keyboard.press("Escape");
   } else {
-    skip("задачи: 1280 с панелью", "нет строки без непрочитанного");
+    skip("задачи: 1280 с окном", "нет строки без непрочитанного");
   }
   if (size) await page.setViewportSize(size);
 }
@@ -582,44 +586,56 @@ export async function checkTasks(ctx: Ctx) {
 }
 
 /**
- * The right-hand panel moves (D-184), on the closed tab — its rows are there on any account: it
- * comes in from the right with the task, another row changes the task in place, Esc takes it back
- * to the right with what it showed. Read only: rows are opened, nothing is pressed in them.
+ * The task's window moves (D-252), on the closed tab — its rows are there on any account: it comes
+ * out of the row into the middle of the page, J changes the task in the same window, Esc takes it
+ * back. Read only: rows are opened, nothing is pressed in them.
  */
 async function checkPanelMoves(ctx: Ctx) {
   const { page } = ctx;
+  const title = "задачи (D-252): окно выходит на середину страницы, J меняет задачу в том же окне, Esc — окно уходит; ни один переход не оборван";
   const rows = page.getByTestId("desk-row");
   if ((await rows.count()) < 2) {
-    skip("задачи (D-184): панель въезжает, задача меняется на месте, Esc — уезжает", "в «Закрытых» меньше двух строк");
+    skip(title, "в «Закрытых» меньше двух строк");
     return;
   }
-  // the name, not the first cell: that one is the mark's box
-  const nameOf = (index: number) => rows.nth(index).locator('[role="gridcell"]').nth(1);
+  const frame = page.locator('[data-testid="desk-panel"][data-side="center"]');
+  const taskInAddress = () => new URL(page.url()).searchParams.get("id");
   const from = await vtCount(page);
-  await nameOf(0).click();
+  // the name, not the first cell: that one is the mark's box
+  await rows.nth(0).locator('[role="gridcell"]').nth(1).click();
   await page.getByTestId("desk-task-panel").waitFor({ timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(500);
-  const came = await vtSince(page, from);
-  const swapFrom = await vtCount(page);
-  await nameOf(1).click();
   await page.waitForTimeout(600);
+  const came = await vtSince(page, from);
+  const box = await frame.boundingBox();
+  const [width, height] = (await page.evaluate("[window.innerWidth, window.innerHeight]")) as [number, number];
+  const centred = Boolean(box && Math.abs(box.x + box.width / 2 - width / 2) <= 1 && Math.abs(box.y + box.height / 2 - height / 2) <= 1);
+  const veiled = (await page.getByTestId("desk-veil").getAttribute("data-on")) !== null;
+  const first = taskInAddress();
+  // the other rows are under the veil: the keys walk them, the window follows
+  const swapFrom = await vtCount(page);
+  await page.keyboard.press("KeyJ");
+  await page.waitForTimeout(700);
   const swapped = await vtSince(page, swapFrom);
+  const second = taskInAddress();
+  const stayed = (await frame.count()) === 1;
   const goFrom = await vtCount(page);
   await page.keyboard.press("Escape");
-  const gone = await page.getByTestId("desk-panel").waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false);
+  const gone = await frame.waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false);
   await page.waitForTimeout(400);
   const left = await vtSince(page, goFrom);
   const all = [...came, ...swapped, ...left];
   record(
-    "задачи (D-184): панель въезжает, задача меняется на месте, Esc — уезжает; ни один переход не оборван",
-    came.some((run) => run.names.includes("vt-panel-in")) &&
-      swapped.some((run) => run.names.includes("vt-fade-in")) &&
+    title,
+    came.some((run) => run.names.includes("vt-pop-in")) &&
+      centred &&
+      veiled &&
+      stayed &&
+      Boolean(second) &&
+      second !== first &&
+      swapped.length > 0 &&
       gone &&
-      left.some((run) => run.names.includes("vt-panel-out")) &&
+      left.some((run) => run.names.includes("vt-pop-out")) &&
       !all.some(cutShort),
-    `въезд ${vtNames(came) || "—"} · смена ${vtNames(swapped) || "—"} · Esc ${vtNames(left) || "—"}`,
+    `выход ${vtNames(came) || "—"} · посередине ${centred} · фон ${veiled} · смена ${swapped.length} (${first === second ? "задача та же" : "другая задача"}) · Esc ${vtNames(left) || "—"}`,
   );
-  // the task's title flies from its row into the panel's head and back
-  const flies = (runs: typeof came) => runs.some((run) => run.groups.some((group) => group.startsWith("desk-task-")));
-  record("задачи (D-184): название летит из строки в панель, при смене и по Esc — обратно", flies(came) && flies(swapped) && flies(left), `въезд ${flies(came)} · смена ${flies(swapped)} · Esc ${flies(left)}`);
 }

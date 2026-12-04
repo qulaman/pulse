@@ -85,6 +85,8 @@ export function MomentBar({
   act?: MomentAct | null;
 }) {
   const panel = useDeskPanel();
+  // a column beside the screen has the primary button of its own; a window over the page leaves the page as it is (D-252)
+  const beside = panel.beside;
   const tone = TONE_VAR[screen.tone];
   const open = screen.segments.some((segment) => segment.count > 0);
   // nothing open: the line tells what got done instead of standing empty
@@ -123,7 +125,7 @@ export function MomentBar({
             href="/desk/inbox"
             prefetch
             data-testid="desk-inbox-entry"
-            className={`${panel.isOpen ? "desk-move border" : "btn-primary"} inline-flex h-9 shrink-0 items-center gap-2 px-4 text-[14px] leading-4 @max-[900px]:order-2 @max-[900px]:h-8 @max-[900px]:px-3 @max-[900px]:text-[13px] @max-[480px]:order-4`}
+            className={`${beside ? "desk-move border" : "btn-primary"} inline-flex h-9 shrink-0 items-center gap-2 px-4 text-[14px] leading-4 @max-[900px]:order-2 @max-[900px]:h-8 @max-[900px]:px-3 @max-[900px]:text-[13px] @max-[480px]:order-4`}
           >
             <span>
               Разобрать<span className="@max-[900px]:hidden"> по одной</span>
@@ -137,7 +139,7 @@ export function MomentBar({
             disabled={act.held}
             title={act.title}
             data-testid="desk-moment-act"
-            className={`${panel.isOpen || act.held ? "desk-move border" : "btn-primary"} inline-flex h-9 shrink-0 items-center gap-2 px-4 text-[14px] leading-4 disabled:opacity-60 @max-[900px]:order-2 @max-[900px]:h-8 @max-[900px]:px-3 @max-[900px]:text-[13px] @max-[480px]:order-4`}
+            className={`${beside || act.held ? "desk-move border" : "btn-primary"} inline-flex h-9 shrink-0 items-center gap-2 px-4 text-[14px] leading-4 disabled:opacity-60 @max-[900px]:order-2 @max-[900px]:h-8 @max-[900px]:px-3 @max-[900px]:text-[13px] @max-[480px]:order-4`}
           >
             {act.label}
           </button>

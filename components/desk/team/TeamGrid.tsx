@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardCheck, ClipboardX, Sparkles, ListChecks, BellOff } from "lucide-react";
-import { useLayoutEffect, useRef, useState, ViewTransition, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useState, type CSSProperties, type MouseEvent } from "react";
 
 import { Morph } from "@/components/desk/ui/Morph";
 import type { Group } from "@/components/desk/ui/DataGrid";
@@ -89,7 +89,9 @@ export function TileFace({ person, size, state }: { person: Pick<Person, "id" | 
 /**
  * One person as a tile of the grid (D-172): the circle with its ring in the colour of their state,
  * the name and the position, and — for the director — three small facts under them: the open work,
- * today's report, the points. A click opens the card under the row, a double click the full card.
+ * today's report, the points. A click opens the person's card in the window in the middle of the
+ * page (D-252), a double click the full card. The circle gives its flight name to the card while
+ * the person is open there (`Morph … off`).
  */
 function PersonTile({
   person,
@@ -128,7 +130,8 @@ function PersonTile({
       aria-pressed={open}
       aria-label={[person.full_name, position, word].filter(Boolean).join(" · ")}
       title={director && crew ? loadWords(facts.load) : undefined}
-      onClick={onClick}
+      // the second click of a double click belongs to the double click: the page opens, the window does not close first
+      onClick={(event) => (event.detail < 2 ? onClick() : undefined)}
       onDoubleClick={onDouble}
       className="team-tile"
     >
@@ -136,7 +139,6 @@ function PersonTile({
         <Morph part="face" id={person.id} off={open}>
           <TileFace person={person} size={60} state={state} />
         </Morph>
-        {open ? <span aria-hidden className="team-tile-pulse" /> : null}
         {director && crew && overdue > 0 ? (
           <span className="team-tile-badge" data-tone="danger" aria-hidden>
             {overdue}
@@ -204,33 +206,7 @@ export function TilesBone({ count = 10 }: { count?: number }) {
   );
 }
 
-/**
- * The count last measured. A grid drawn again — back from a person's page with their card open —
- * starts from it, so the card stands under the right row in the first frame. Measured only after
- * the frame, it would hop rows a moment later, in the middle of the flight of the person's circle,
- * and the browser drops a transition whose flying part is taken out of the page (D-184).
- */
-let knownColumns = 0;
-
-/** How many tiles stand in a row of this grid now: the card goes after the last of the chosen one's row. */
-function useColumns(): [(node: HTMLDivElement | null) => void, number, HTMLDivElement | null] {
-  const [node, setNode] = useState<HTMLDivElement | null>(null);
-  const [columns, setColumns] = useState(knownColumns);
-  useLayoutEffect(() => {
-    if (!node) return;
-    const measure = () => {
-      knownColumns = getComputedStyle(node).gridTemplateColumns.split(" ").filter(Boolean).length;
-      setColumns(knownColumns);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [node]);
-  return [setNode, columns, node];
-}
-
-/** A group of the grid: its title, its tiles, and the open person's card right under their row. */
+/** A group of the grid: its title and its tiles. */
 function Section({
   group,
   director,
@@ -238,7 +214,6 @@ function Section({
   factsOf,
   chosenId,
   openId,
-  card,
   onOpen,
   onCard,
 }: {
@@ -248,33 +223,9 @@ function Section({
   factsOf: (person: Person) => TileFacts;
   chosenId: string | null;
   openId: string | null;
-  card: ReactNode;
   onOpen: (id: string) => void;
   onCard: (id: string) => void;
 }) {
-  const [ref, columns, node] = useColumns();
-  const sheet = useRef<HTMLDivElement | null>(null);
-  const at = openId ? group.rows.findIndex((person) => person.id === openId) : -1;
-  // the last tile of the open one's row: the card stands after it, across the whole grid
-  const rowEnd = at < 0 ? -1 : Math.min(group.rows.length - 1, columns > 0 ? Math.floor(at / columns) * columns + columns - 1 : at);
-
-  // the card's notch over the open tile, wherever the row has wrapped it
-  useLayoutEffect(() => {
-    const frame = sheet.current;
-    if (!frame || !node || !openId) return;
-    const place = () => {
-      const tile = node.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(openId)}"]`);
-      if (!tile) return;
-      const a = tile.getBoundingClientRect();
-      const b = frame.getBoundingClientRect();
-      frame.style.setProperty("--caret-x", `${Math.round(a.left + a.width / 2 - b.left)}px`);
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [node, openId, rowEnd, columns]);
-
   if (group.rows.length === 0) return null;
   return (
     <section className="flex flex-col gap-2" data-testid={`desk-team-group-${group.key}`}>
@@ -284,58 +235,31 @@ function Section({
           <span className="nums">{group.rows.length}</span>
         </p>
       ) : null}
-      <div ref={ref} className="team-grid" role="list" aria-label={typeof group.title === "string" ? group.title : "Команда"}>
-        {group.rows.map((person, index) => (
-          <FragmentWithCard
-            key={person.id}
-            after={
-              index === rowEnd ? (
-                // the card comes and goes as one (D-184); another person's — in place or under another
-                // row: theirs comes as this one goes. The boundary stands right on the slot: inside a
-                // freshly placed element React does not look for an entering one.
-                <ViewTransition key={openId ?? "card"} enter="desk-card-in" exit="desk-card-out" default="none">
-                  <div ref={sheet} className="team-card-slot" data-testid="team-card-slot">
-                    {card}
-                  </div>
-                </ViewTransition>
-              ) : null
-            }
-          >
-            <div role="listitem" className="contents">
-              {/* a tile the card under its row pushes down glides there (D-184), it does not jump */}
-              <ViewTransition update="desk-move" default="none">
-                <PersonTile
-                  person={person}
-                  director={director}
-                  crew={crew(person)}
-                  facts={factsOf(person)}
-                  chosen={chosenId === person.id}
-                  open={openId === person.id}
-                  onClick={() => onOpen(person.id)}
-                  onDouble={() => onCard(person.id)}
-                />
-              </ViewTransition>
-            </div>
-          </FragmentWithCard>
+      <div className="team-grid" role="list" aria-label={typeof group.title === "string" ? group.title : "Команда"}>
+        {group.rows.map((person) => (
+          <div key={person.id} role="listitem" className="contents">
+            <PersonTile
+              person={person}
+              director={director}
+              crew={crew(person)}
+              facts={factsOf(person)}
+              chosen={chosenId === person.id}
+              open={openId === person.id}
+              onClick={() => onOpen(person.id)}
+              onDouble={() => onCard(person.id)}
+            />
+          </div>
         ))}
       </div>
     </section>
   );
 }
 
-function FragmentWithCard({ children, after }: { children: ReactNode; after: ReactNode }) {
-  return (
-    <>
-      {children}
-      {after}
-    </>
-  );
-}
-
 /**
  * «Команда» as a grid (D-172): the groups of the table — the team, the directors and the wall, who
- * left — each a grid of tiles; the open person's card (`card`) under the row of their tile. The
- * right button on a tile is the row's menu, as in the table.
+ * left — each a grid of tiles. A click on a tile opens the person's card in the window in the middle
+ * of the page (D-252, the screen's `InPanel`); it flies out of the tile (`data-row-key`) and back.
+ * The right button on a tile is the row's menu, as in the table.
  */
 export function TeamGrid({
   groups,
@@ -344,7 +268,6 @@ export function TeamGrid({
   factsOf,
   chosenId,
   openId,
-  card,
   onOpen,
   onCard,
   onMenu,
@@ -355,7 +278,6 @@ export function TeamGrid({
   factsOf: (person: Person) => TileFacts;
   chosenId: string | null;
   openId: string | null;
-  card: ReactNode;
   onOpen: (id: string) => void;
   onCard: (id: string) => void;
   onMenu: (id: string, event: MouseEvent) => void;
@@ -378,7 +300,6 @@ export function TeamGrid({
           factsOf={factsOf}
           chosenId={chosenId}
           openId={openId}
-          card={openId && group.rows.some((person) => person.id === openId) ? card : null}
           onOpen={onOpen}
           onCard={onCard}
         />

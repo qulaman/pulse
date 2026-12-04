@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { AlignLeft, CalendarClock, Diamond, MapPin, Pencil, Repeat, Trash2, X } from "lucide-react";
+import { AlignLeft, CalendarClock, Diamond, MapPin, Pencil, Repeat, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
+import { PanelHeader } from "@/components/desk/ui/DeskPanel";
 import { Morph } from "@/components/desk/ui/Morph";
 import { IconButton } from "@/components/desk/ui/IconButton";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
@@ -29,7 +30,7 @@ import { pluralRu } from "@/lib/tasks/status-text";
 import type { DeadlineMark } from "./deadlines";
 import { Face, Faces } from "./Faces";
 import { lengthRu } from "./slots";
-import { answersOf, meetingState, type MeetingState } from "./state";
+import { answersOf, meetingKey, meetingState, type MeetingState } from "./state";
 
 /** People in the open meeting before «Ещё N». */
 const SHOWN = 8;
@@ -44,7 +45,8 @@ const WEEKDAY = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeri
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-type Open = { id: string; event: CalendarEvent | null; missing: boolean };
+/** The meeting asked for by the address (`?e`): read, still being read, or gone. */
+export type OpenMeeting = { id: string; event: CalendarEvent | null; missing: boolean };
 
 type Props = {
   /** The focused day, else today. */
@@ -55,34 +57,24 @@ type Props = {
   onRetry: () => void;
   now: Date;
   meId: string;
-  isDirector: boolean;
   /** The deadlines of `day` while the layer is on; null — the layer is off. */
   deadlines: DeadlineMark[] | null;
-  /** The meeting open in the column; null — the day. */
-  open: Open | null;
   onOpen: (event: CalendarEvent) => void;
-  onClose: () => void;
-  onEdit: () => void;
 };
 
 /**
- * The column beside the week (D-180): the day, or the meeting opened on it — in the same place, so
- * the week stays whole in sight. The day: «Идёт» (the one place on the screen that says «сейчас»),
- * the invitations waiting for this person's answer, «Ответы» to the director's own invitations,
- * what is left of the day, the deadlines of the day while their layer is on. The meeting: what,
- * when, where and why, who comes with their answers and — here only — whether the notice reached
- * them; «+15 / +30 мин» for one that runs over, «Изменить» (E), «Удалить» (Del, asked here), the
- * series, the voice it was set with. Esc goes back to the day. Hidden while the desk's right panel
- * is open (`html[data-desk-panel]`, cal-side.css).
+ * The column beside the week (D-180): the day, whatever is open — a meeting opens as a window in
+ * the middle of the page over the calendar (`MeetingPanel`, D-252), and the day stays here beside
+ * the week. The day: «Идёт» (the one place on the screen that says «сейчас»), the invitations
+ * waiting for this person's answer, «Ответы» to the director's own invitations, what is left of
+ * the day, the deadlines of the day while their layer is on. Every line of a meeting names it
+ * (`data-pop-origin`): its window grows out of the line pressed and goes back into it. Hidden while
+ * the desk's right panel is open (`html[data-desk-panel]`, cal-side.css).
  */
-export function CalendarSide({ day, upcoming, status, onRetry, now, meId, isDirector, deadlines, open, onOpen, onClose, onEdit }: Props) {
+export function CalendarSide({ day, upcoming, status, onRetry, now, meId, deadlines, onOpen }: Props) {
   return (
-    <aside className="cal-side no-bar flex min-w-0 flex-col" aria-label={open ? "Встреча" : "День"} data-testid="cal-side" data-mode={open ? "meeting" : "day"}>
-      {open ? (
-        <MeetingPanel key={open.id} open={open} now={now} meId={meId} isDirector={isDirector} onClose={onClose} onEdit={onEdit} />
-      ) : (
-        <DayPanel day={day} upcoming={upcoming} status={status} onRetry={onRetry} now={now} meId={meId} deadlines={deadlines} onOpen={onOpen} />
-      )}
+    <aside className="cal-side no-bar flex min-w-0 flex-col" aria-label="День" data-testid="cal-side">
+      <DayPanel day={day} upcoming={upcoming} status={status} onRetry={onRetry} now={now} meId={meId} deadlines={deadlines} onOpen={onOpen} />
     </aside>
   );
 }
@@ -337,7 +329,7 @@ function Running({ event, now, onOpen }: { event: CalendarEvent; now: Date; onOp
   const many = event.participants.length > 1;
   return (
     <section data-testid="cal-side-running">
-      <button type="button" onClick={() => onOpen(event)} className="cal-side-running flex w-full flex-col gap-1 text-left">
+      <button type="button" onClick={() => onOpen(event)} data-pop-origin={meetingKey(event.id)} className="cal-side-running flex w-full flex-col gap-1 text-left">
         <span className="cal-side-live text-[12px] font-semibold leading-4">
           Идёт · до {hhmm(new Date(end).toISOString())} · ещё {lengthRu(left)}
         </span>
@@ -360,7 +352,14 @@ function Row({ event, now, meId, onOpen }: { event: CalendarEvent; now: Date; me
   const soon = countdown(event.starts_at, now);
   const count = event.participants.filter((p) => p.status !== "declined").length;
   return (
-    <button type="button" onClick={() => onOpen(event)} data-state={meetingState(event, meId, now)} className="cal-side-row flex h-8 w-full items-center gap-2 px-1.5 text-left" data-testid="cal-side-row">
+    <button
+      type="button"
+      onClick={() => onOpen(event)}
+      data-state={meetingState(event, meId, now)}
+      data-pop-origin={meetingKey(event.id)}
+      className="cal-side-row flex h-8 w-full items-center gap-2 px-1.5 text-left"
+      data-testid="cal-side-row"
+    >
       <When className="nums w-10 shrink-0 text-[13px] leading-[18px] text-muted">{hhmm(event.starts_at)}</When>
       <span aria-hidden className="cal-side-dot" />
       <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-[18px]">{event.title}</span>
@@ -376,7 +375,7 @@ function Replies({ event, now, meId, onOpen }: { event: CalendarEvent; now: Date
   const silent = others.filter((p) => p.status === "invited");
   const names = (list: typeof others) => list.map((p) => shortName(p.person?.full_name ?? "Сотрудник"));
   return (
-    <button type="button" onClick={() => onOpen(event)} className="cal-side-reply flex w-full flex-col gap-0.5 px-1.5 py-2 text-left" data-testid="cal-side-reply">
+    <button type="button" onClick={() => onOpen(event)} data-pop-origin={meetingKey(event.id)} className="cal-side-reply flex w-full flex-col gap-0.5 px-1.5 py-2 text-left" data-testid="cal-side-reply">
       <span className="flex min-w-0 items-baseline gap-2">
         <span className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-[18px]">{event.title}</span>
         <When className="nums shrink-0 text-[12px] leading-4 text-muted">{capitalize(humanYmd(ymdOfEvent(event), now))} {hhmm(event.starts_at)}</When>
@@ -412,7 +411,7 @@ function Invitation({ event, now, meId, onOpen, index }: { event: CalendarEvent;
   };
 
   return (
-    <div className="cal-side-ask" data-testid="desk-invitation" style={{ "--i": index } as CSSProperties}>
+    <div className="cal-side-ask" data-testid="desk-invitation" data-pop-origin={meetingKey(event.id)} style={{ "--i": index } as CSSProperties}>
       <button type="button" onClick={() => onOpen(event)} className="flex w-full flex-col text-left">
         <When className="text-[12px] leading-4 text-muted">
           {capitalize(humanYmd(ymdOfEvent(event), now))} {timeRange(event)}
@@ -460,19 +459,27 @@ const STATE_CHIP: Partial<Record<MeetingState, string>> = {
   declined: "Вы не сможете",
 };
 
-function MeetingPanel({ open, now, meId, isDirector, onClose, onEdit }: { open: Open; now: Date; meId: string; isDirector: boolean; onClose: () => void; onEdit: () => void }) {
+/**
+ * The open meeting (`?e=<id>`), drawn in the window in the middle of the page (D-252) — the calendar
+ * stays behind it, the day beside the week: what, when, where and why, who comes with their answers
+ * and — here only — whether the notice reached them; «+15 / +30 мин» for one that runs over,
+ * «Изменить» (E), «Удалить» (Del, asked here), the series, the voice it was set with. The window's
+ * own ×, Esc and a click beside it close it; `onClose` — the window's close, for a meeting deleted
+ * from here.
+ */
+export function MeetingPanel({ open, now, meId, isDirector, onClose, onEdit }: { open: OpenMeeting; now: Date; meId: string; isDirector: boolean; onClose: () => void; onEdit: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const event = open.event && !open.event.cancelled_at ? open.event : null;
   const gone = open.missing || Boolean(open.event?.cancelled_at);
 
-  // Esc — back to the day (or out of the question «Удалить?»); Delete — the question. In the capture
-  // phase, so the screen's own keys see it handled; never under a layer, in a field or behind the panel.
+  // Esc steps out of the question «Удалить?» (else it is the shell's: the window closes); Delete —
+  // the question. In the capture phase, so the shell's and the screen's keys see it handled; never
+  // under a layer or in a field.
   const keys = useRef<(event: KeyboardEvent) => boolean>(() => false);
   useEffect(() => {
     keys.current = (key) => {
-      if (key.key === "Escape") {
-        if (confirming) setConfirming(false);
-        else onClose();
+      if (key.key === "Escape" && confirming) {
+        setConfirming(false);
         return true;
       }
       if ((key.code === "Delete" || key.code === "Backspace") && isDirector && event && !confirming) {
@@ -485,7 +492,6 @@ function MeetingPanel({ open, now, meId, isDirector, onClose, onEdit }: { open: 
   useEffect(() => {
     const onKey = (key: KeyboardEvent) => {
       if (key.defaultPrevented || !isPlainKey(key) || key.shiftKey || isTypingTarget(key.target) || keysTaken()) return;
-      if (document.documentElement.hasAttribute("data-desk-panel")) return;
       if (keys.current(key)) key.preventDefault();
     };
     window.addEventListener("keydown", onKey, true);
@@ -494,24 +500,18 @@ function MeetingPanel({ open, now, meId, isDirector, onClose, onEdit }: { open: 
 
   if (gone) {
     return (
-      <div className="cal-side-meeting flex flex-col gap-3" data-testid="desk-event-card" data-event-id={open.id} data-state="gone">
-        <div className="flex items-start gap-2">
-          <p className="min-w-0 flex-1 text-[16px] font-semibold leading-[22px]">Этой встречи уже нет</p>
-          <IconButton label="К дню" keys={["Esc"]} icon={<X aria-hidden size={16} />} onClick={onClose} testId="desk-event-close" />
-        </div>
-        <p className="text-[13px] leading-[18px] text-muted">Её удалили — из календаря она исчезла у всех.</p>
-        <div>
-          <Button size="sm" variant="secondary" onClick={onClose}>
-            К дню
-          </Button>
-        </div>
+      <div data-testid="desk-event-card" data-event-id={open.id} data-state="gone">
+        <PanelHeader>
+          <p className="text-[16px] font-semibold leading-[22px]">Этой встречи уже нет</p>
+        </PanelHeader>
+        <p className="mt-3 text-[13px] leading-[18px] text-muted">Её удалили — из календаря она исчезла у всех.</p>
       </div>
     );
   }
 
   if (!event) {
     return (
-      <div className="cal-side-meeting flex flex-col gap-3" data-testid="desk-event-card" data-event-id={open.id} aria-busy="true">
+      <div className="flex flex-col gap-3" data-testid="desk-event-card" data-event-id={open.id} aria-busy="true">
         <Bone h={22} w="40%" />
         <Bone h={26} w="80%" />
         <Bone h={16} w="60%" />
@@ -590,37 +590,40 @@ function Meeting({
   const length = event.ends_at ? ` · ${lengthRu(Math.round((end - new Date(event.starts_at).getTime()) / 60_000))}` : " · без конца";
 
   return (
-    <article className="cal-side-meeting flex min-h-0 flex-1 flex-col" data-testid="desk-event-card" data-event-id={event.id} data-state={state}>
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1 pt-1">
-          {chip ? (
-            <span className="cal-side-chip max-w-full" data-state={state} data-testid="cal-side-chip">
-              <span className="min-w-0 truncate">{chip}</span>
-            </span>
-          ) : null}
-        </div>
-        <div className="-mr-1.5 -mt-0.5 flex shrink-0 items-center">
-          {isDirector ? (
-            <>
-              <IconButton label="Изменить" keys={["E"]} icon={<Pencil aria-hidden size={16} />} onClick={onEdit} testId="desk-event-edit" />
-              <IconButton label="Удалить" keys={["Del"]} icon={<Trash2 aria-hidden size={16} />} onClick={() => onConfirming(true)} testId="desk-event-delete" tone="danger" />
-            </>
-          ) : null}
-          <IconButton label="К дню" keys={["Esc"]} icon={<X aria-hidden size={16} />} onClick={onClose} testId="desk-event-close" />
-        </div>
-      </div>
+    <article className="flex flex-col" data-testid="desk-event-card" data-event-id={event.id} data-state={state}>
+      {/* the head stays at the top while the people scroll; the window's × stands beside the tools */}
+      <PanelHeader>
+        {chip || isDirector ? (
+          <div className="mb-2 flex min-h-8 items-center gap-2">
+            <div className="min-w-0 flex-1">
+              {chip ? (
+                <span className="cal-side-chip max-w-full" data-state={state} data-testid="cal-side-chip">
+                  <span className="min-w-0 truncate">{chip}</span>
+                </span>
+              ) : null}
+            </div>
+            {isDirector ? (
+              // up to the window's ×: one row of three keys — «Изменить», «Удалить», «Закрыть»
+              <div className="-mr-3 flex shrink-0 items-center">
+                <IconButton label="Изменить" keys={["E"]} icon={<Pencil aria-hidden size={16} />} onClick={onEdit} testId="desk-event-edit" />
+                <IconButton label="Удалить" keys={["Del"]} icon={<Trash2 aria-hidden size={16} />} onClick={() => onConfirming(true)} testId="desk-event-delete" tone="danger" />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
-      {/* the title came from the meeting's block in the week (D-184) */}
-      <Morph part="event" id={event.id}>
-        <h2 className="mt-2 text-[20px] font-semibold leading-[26px] [overflow-wrap:anywhere]">{event.title}</h2>
-      </Morph>
-      <p className="cal-side-when mt-1 flex items-center gap-1.5 text-[13px] leading-[18px] text-muted">
-        <CalendarClock aria-hidden size={14} className="cal-side-icon shrink-0" />
-        <When>
-          {capitalize(humanYmd(ymdOfEvent(event), now))} · {timeRange(event)}
-          {length}
-        </When>
-      </p>
+        {/* the title came from the meeting's block in the week (D-184) */}
+        <Morph part="event" id={event.id}>
+          <h2 className="text-[20px] font-semibold leading-[26px] [overflow-wrap:anywhere]">{event.title}</h2>
+        </Morph>
+        <p className="cal-side-when mt-1 flex items-center gap-1.5 text-[13px] leading-[18px] text-muted">
+          <CalendarClock aria-hidden size={14} className="cal-side-icon shrink-0" />
+          <When>
+            {capitalize(humanYmd(ymdOfEvent(event), now))} · {timeRange(event)}
+            {length}
+          </When>
+        </p>
+      </PanelHeader>
 
       {isDirector && running ? (
         <div className="mt-3 flex items-center gap-2" data-testid="desk-event-extend">
@@ -693,62 +696,60 @@ function Meeting({
         ) : null}
       </section>
 
-      <div className="mt-auto pt-4">
-        {confirming ? (
-          <div ref={confirmBox} className="cal-side-confirm" data-testid="desk-event-confirm">
-            <p className="text-[14px] font-semibold leading-5">Удалить встречу?</p>
-            <p className="mt-0.5 text-[12px] leading-4 text-muted">
-              {/* who already knew gets «Отмена»; a past meeting just leaves the calendar */}
-              {!over && othersKnow ? "Исчезнет у всех. Кто уже знает о ней, получит «Отмена»." : "Исчезнет из календаря у всех."}
-            </p>
-            <div className="mt-2.5 flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => onConfirming(false)}>
-                Оставить
+      {confirming ? (
+        <div ref={confirmBox} className="cal-side-confirm mt-4" data-testid="desk-event-confirm">
+          <p className="text-[14px] font-semibold leading-5">Удалить встречу?</p>
+          <p className="mt-0.5 text-[12px] leading-4 text-muted">
+            {/* who already knew gets «Отмена»; a past meeting just leaves the calendar */}
+            {!over && othersKnow ? "Исчезнет у всех. Кто уже знает о ней, получит «Отмена»." : "Исчезнет из календаря у всех."}
+          </p>
+          <div className="mt-2.5 flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => onConfirming(false)}>
+              Оставить
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              data-testid="desk-event-delete-confirm"
+              onClick={() => {
+                remove.mutate({ eventId: event.id });
+                onClose();
+              }}
+            >
+              Удалить
+            </Button>
+          </div>
+        </div>
+      ) : canAnswer ? (
+        <div className="cal-side-foot mt-4">
+          {declining ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="cal-side-reasons">
+              <span className="text-[12px] leading-4 text-muted">Почему?</span>
+              {DECLINE_REASONS.map((reason) => (
+                <button key={reason} type="button" className="desk-choice" onClick={() => answer("declined", reason)}>
+                  {reason}
+                </button>
+              ))}
+              <button type="button" className="desk-choice" onClick={() => answer("declined")}>
+                Без причины
+              </button>
+              <button type="button" className="desk-choice" onClick={() => setDeclining(false)}>
+                Назад
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="mr-auto min-w-0 truncate text-[13px] leading-[18px] text-muted">{mine === "invited" ? "Придёте?" : "Ваш ответ"}</span>
+              <Button size="sm" variant="secondary" className={mine === "going" ? "cal-side-picked" : "cal-side-going"} onClick={() => answer("going")} disabled={respond.isPending} data-testid="desk-event-going">
+                {mine === "going" ? "Буду ✓" : "Буду"}
               </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                data-testid="desk-event-delete-confirm"
-                onClick={() => {
-                  remove.mutate({ eventId: event.id });
-                  onClose();
-                }}
-              >
-                Удалить
+              <Button size="sm" variant={mine === "declined" ? "danger" : "ghost"} onClick={() => setDeclining(true)} disabled={respond.isPending} data-testid="desk-event-declined">
+                {mine === "declined" ? "Не смогу ✓" : "Не смогу"}
               </Button>
             </div>
-          </div>
-        ) : canAnswer ? (
-          <div className="cal-side-foot">
-            {declining ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="cal-side-reasons">
-                <span className="text-[12px] leading-4 text-muted">Почему?</span>
-                {DECLINE_REASONS.map((reason) => (
-                  <button key={reason} type="button" className="desk-choice" onClick={() => answer("declined", reason)}>
-                    {reason}
-                  </button>
-                ))}
-                <button type="button" className="desk-choice" onClick={() => answer("declined")}>
-                  Без причины
-                </button>
-                <button type="button" className="desk-choice" onClick={() => setDeclining(false)}>
-                  Назад
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <span className="mr-auto min-w-0 truncate text-[13px] leading-[18px] text-muted">{mine === "invited" ? "Придёте?" : "Ваш ответ"}</span>
-                <Button size="sm" variant="secondary" className={mine === "going" ? "cal-side-picked" : "cal-side-going"} onClick={() => answer("going")} disabled={respond.isPending} data-testid="desk-event-going">
-                  {mine === "going" ? "Буду ✓" : "Буду"}
-                </Button>
-                <Button size="sm" variant={mine === "declined" ? "danger" : "ghost"} onClick={() => setDeclining(true)} disabled={respond.isPending} data-testid="desk-event-declined">
-                  {mine === "declined" ? "Не смогу ✓" : "Не смогу"}
-                </Button>
-              </div>
-            )}
-          </div>
-        ) : null}
-      </div>
+          )}
+        </div>
+      ) : null}
     </article>
   );
 }

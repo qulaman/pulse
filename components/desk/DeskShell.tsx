@@ -8,7 +8,7 @@ import { DeskScope } from "@/components/desk/DeskScope";
 import { DeskTapSound } from "@/components/desk/DeskTapSound";
 import { QuickNote } from "@/components/desk/QuickNote";
 import { DeskLinks } from "@/components/desk/ui/DeskLinks";
-import { DeskPanelColumn, DeskPanelProvider, useDeskPanelState } from "@/components/desk/ui/DeskPanel";
+import { DeskPanelColumn, DeskPanelProvider, DeskPopup, DeskVeil, useDeskPanelState } from "@/components/desk/ui/DeskPanel";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { ShortcutsHelp, useShortcuts, type Shortcut } from "@/components/desk/ui/Shortcuts";
 import { SideNav, useDeskBadges, useSettled, type DeskBrand } from "@/components/desk/ui/SideNav";
@@ -24,24 +24,10 @@ import { useReminderFlag, useReminderRinger } from "@/lib/notes/reminders";
 import { useNow } from "@/lib/pulse/queries";
 import { useVisits } from "@/lib/visits/queries";
 import { useDeskLook, useDeskTheme } from "@/lib/desk/theme";
-import {
-  clearDockHeight,
-  LIST_MIN,
-  NAV_ICONS,
-  NAV_WIDE,
-  PANEL_DEFAULT,
-  PANEL_MIN,
-  readDockHeight,
-  readNavFolded,
-  readPanelWidth,
-  subscribeFrame,
-  writeDockHeight,
-  writeNavCookie,
-  writeNavFolded,
-  writePanelWidth,
-} from "@/lib/desk/frame";
+import { LIST_MIN, NAV_ICONS, NAV_WIDE, PANEL_DEFAULT, PANEL_MIN, readNavFolded, readPanelWidth, subscribeFrame, writeNavCookie, writeNavFolded, writePanelWidth } from "@/lib/desk/frame";
 import { isCommandKey, focusCommandLine, isPlainKey, isTypingTarget } from "@/lib/desk/keys";
 import { screenMove, type ScreenMove } from "@/lib/desk/motion";
+import { notePress } from "@/lib/desk/pop";
 import { chordHref, DESK_NAV, DESK_PROFILE_KEY, deskAllows, deskHomeFor, type DeskRole } from "@/lib/desk/routes";
 import { homeForRole } from "@/lib/routes";
 import type { Me } from "@/lib/tasks/queries";
@@ -125,16 +111,13 @@ function useScreenEdge(main: RefObject<HTMLElement | null>) {
       style.setProperty("--desk-main-left", `${box.left}px`);
       style.setProperty("--desk-main-top", `${box.top}px`);
       style.setProperty("--desk-main-right", `${box.right}px`);
-      // the room the screen keeps for its scrollbar: the panel under the screen ends its words where
-      // the screen's content ends (D-233)
-      style.setProperty("--desk-main-bar", `${Math.max(0, node.offsetWidth - node.clientWidth)}px`);
     };
     mark();
     const watch = new ResizeObserver(mark);
     watch.observe(node);
     return () => {
       watch.disconnect();
-      for (const name of ["--desk-main-left", "--desk-main-top", "--desk-main-right", "--desk-main-bar"]) style.removeProperty(name);
+      for (const name of ["--desk-main-left", "--desk-main-top", "--desk-main-right"]) style.removeProperty(name);
     };
   }, [main]);
 }
@@ -149,10 +132,10 @@ const CHORD_HINT_MS = 350;
  * The desk's keys (D-153 §3, D-154 wave 3), by the physical key so a Russian layout works:
  * Ctrl/Cmd+K or «/» — the order line; «G» and a letter — a section; «[» — the navigation folds
  * to icons and back; Esc — a sheet, a dialog or a popover closes itself, otherwise a field lets go
- * of the caret, otherwise the panel closes. The letter after «G» is taken in the capture phase:
+ * of the caret, otherwise the open window or the panel closes. The letter after «G» is taken in the capture phase:
  * it is the desk's, never a screen's own key (the calendar's «T», the inbox's «S»).
  */
-function useDeskKeys(role: DeskRole, panel: { isOpen: boolean; close: () => void }, toggleNav: () => void, onChord: (waiting: boolean) => void) {
+function useDeskKeys(role: DeskRole, panel: { isOpen: boolean; windowed: boolean; close: () => void }, toggleNav: () => void, onChord: (waiting: boolean) => void) {
   const router = useRouter();
   const latest = useRef({ panel, toggleNav, onChord });
   useLayoutEffect(() => {
@@ -199,6 +182,12 @@ function useDeskKeys(role: DeskRole, panel: { isOpen: boolean; close: () => void
       if (event.defaultPrevented) return;
       // the director's order line; a head's search of his sections and tasks (D-229) — the same field id
       if (role !== "secretary" && isCommandKey(event)) {
+        // the line is under the veil while a window is up: the window goes, the caret lands in the
+        // line — but not from under a dialog or a sheet of that window, which would go with it
+        if (latest.current.panel.windowed) {
+          if (document.body.hasAttribute("data-sheet-open") || document.body.hasAttribute("data-dialog-open")) return;
+          latest.current.panel.close();
+        }
         if (focusCommandLine()) event.preventDefault();
         return;
       }
@@ -498,9 +487,31 @@ function frameShortcuts(role: DeskRole): Shortcut[] {
 }
 
 /**
+ * The press a window opens from (D-252, lib/desk/pop.ts): the window grows out of the tile, the row
+ * or the circle that was pressed and flies back into it. Noted for the whole desk, ahead of any
+ * screen — no screen says where its card comes from.
+ */
+function usePressNote() {
+  useEffect(() => {
+    const onPointer = (event: PointerEvent) => notePress(event.target);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Enter" || event.key === " ") notePress(document.activeElement);
+    };
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
+}
+
+/**
  * The desk of the director, the secretary and a head of a department (D-153, D-229): side navigation,
- * the top bar with the order line (a head's — his search, no order line), the screen in `<main>` — the only part that scrolls — and the right-hand panel as a third
- * column of the grid while something is open in it. The navigation folds to icons and the panel
+ * the top bar with the order line (a head's — his search, no order line), the screen in `<main>` — the
+ * only part that scrolls. A card a click opens — a task, a person, a meeting, a request — is a window
+ * in the middle of the page, over the screen it was opened from (D-252); the order being confirmed
+ * stands beside the screen, a third column of the grid. The navigation folds to icons and the panel
  * is as wide as it was left (D-154 wave 3): both remembered by the browser, the fold also by a
  * cookie the layout reads (`navFolded`), so the first frame is drawn right. A screen the role may
  * not have (the secretary's direct address to the director's tasks) leads to the role's desk home.
@@ -528,8 +539,6 @@ export function DeskShell({
   const narrow = useMediaQuery("(max-width: 959px)");
   const folded = useSyncExternalStore(subscribeFrame, () => readNavFolded() ?? navFolded, () => navFolded);
   const panelWidth = useSyncExternalStore(subscribeFrame, () => readPanelWidth() ?? PANEL_DEFAULT, () => PANEL_DEFAULT);
-  // null — nobody has dragged the edge: the panel under the screen is as tall as its task (D-240)
-  const dockHeight = useSyncExternalStore(subscribeFrame, readDockHeight, () => null);
   const [chord, setChord] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
@@ -538,6 +547,7 @@ export function DeskShell({
   const navWidth = folded ? NAV_ICONS : NAV_WIDE;
   const toggleNav = () => writeNavFolded(!folded);
   useDeskSurface();
+  usePressNote();
   useDeskKeys(role, panel.api, toggleNav, setChord);
   useShortcuts("Переходы", frameShortcuts(role));
 
@@ -555,9 +565,9 @@ export function DeskShell({
   useEffect(() => {
     if (folded !== navFolded) writeNavCookie(folded);
   }, [folded, navFolded]);
-  // the panel stands beside the screen, or under it (D-233: «Задачи», whose cards keep the width)
-  const panelBeside = panel.api.isOpen && panel.api.side === "right";
-  const panelUnder = panel.api.isOpen && panel.api.side === "bottom";
+  // what is open stands in the middle of the page as a window (D-252), or beside the screen as a column
+  const panelBeside = panel.api.beside;
+  const panelCentre = panel.api.windowed;
   // the toasts at the foot stand over the screen's column, clear of an open panel too
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -569,26 +579,18 @@ export function DeskShell({
       root.style.removeProperty("--desk-panel-w");
     };
   }, [panelBeside, panelWidth]);
-  // and above the panel under the screen, never over its answer field: the panel says its height
-  // itself (`--desk-dock-h`, DeskPanelColumn)
+  // a window is up: the stylesheets know (the transition's layer is not cut by the top bar then)
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (!panelUnder) return;
-    root.setAttribute("data-desk-dock", "");
-    return () => root.removeAttribute("data-desk-dock");
-  }, [panelUnder]);
+    if (!panelCentre) return;
+    root.setAttribute("data-desk-popup", "");
+    return () => root.removeAttribute("data-desk-popup");
+  }, [panelCentre]);
 
   // the list keeps its room: in a small window a panel dragged wide gives way, down to its minimum
   const columns = (width: number) =>
     panelBeside ? `${navWidth}px minmax(0,1fr) min(${width}px, max(${PANEL_MIN}px, calc(100vw - ${navWidth + LIST_MIN}px)))` : `${navWidth}px minmax(0,1fr)`;
-  // the strip moves itself while the mouse drags; here its height is kept — or let go (null)
-  const resizeDock = (height: number | null, phase: "move" | "end") => {
-    if (phase !== "end") return;
-    if (height === null) clearDockHeight();
-    else writeDockHeight(height);
-  };
-  const resizePanel = (width: number | null, phase: "move" | "end") => {
-    if (width === null) return;
+  const resizePanel = (width: number, phase: "move" | "end") => {
     // while the mouse drags, the column moves without a render; the width is kept once it lets go
     if (phase === "move") {
       if (grid.current) grid.current.style.gridTemplateColumns = columns(width);
@@ -622,27 +624,22 @@ export function DeskShell({
                   </main>
                 </ViewTransition>
               </div>
-              {/* the panel under the screen (D-233): it rises from the foot of the window and goes back
-                  there; the screen above keeps its width and its own scroll. The wrapper stays, as the
-                  right-hand panel's does, so React sees the strip come */}
-              <div className="contents">
-                <DeskLinks className="contents">
-                  {panelUnder ? (
-                    <ViewTransition enter="desk-dock-in" exit="desk-dock-out" default="none">
-                      <DeskPanelColumn side="bottom" node={panel.node} onClose={panel.close} attachHost={panel.attachHost} size={dockHeight} onResize={resizeDock} />
-                    </ViewTransition>
-                  ) : null}
-                </DeskLinks>
-              </div>
             </div>
             {/* the right-hand panel comes in from the right edge and leaves there (D-184): the boundary
                 sits on the column itself, inside a wrapper that stays, so React sees the column come */}
             <DeskLinks className="contents">
               {panelBeside ? (
                 <ViewTransition enter="desk-panel-in" exit="desk-panel-out" default="none">
-                  <DeskPanelColumn node={panel.node} onClose={panel.close} attachHost={panel.attachHost} size={panelWidth} onResize={resizePanel} />
+                  <DeskPanelColumn onClose={panel.closeColumn} attachHost={panel.attach.right} size={panelWidth} onResize={resizePanel} />
                 </ViewTransition>
               ) : null}
+            </DeskLinks>
+            {/* the window in the middle of the page (D-252): the screen stays behind it under the veil.
+                The veil is one element for the shell's life and only fades; the window is its own part
+                of the transition, in a wrapper that stays, so React sees it come and go */}
+            <DeskVeil on={panelCentre} onClose={panel.close} />
+            <DeskLinks className="contents">
+              {panelCentre ? <DeskPopup onClose={panel.close} attachHost={panel.attach.center} size={panel.api.size} openKey={panel.windowKey} /> : null}
             </DeskLinks>
           </div>
           {chord ? <ChordHint role={role} left={navWidth + 12} /> : null}

@@ -19,6 +19,17 @@ export function meetingState(event: CalendarEvent, meId: string, now: Date): Mee
   return "ahead";
 }
 
+/**
+ * The key of a meeting's window in the middle of the page (D-252): the window's `panelKey`, and the
+ * `data-pop-origin` of every place on the page that stands for the meeting — a block of the week, a
+ * chip of the month, a line of the side — so the window grows out of the one pressed and goes back
+ * into it (lib/desk/pop.ts).
+ */
+export const meetingKey = (id: string): string => `event:${id}`;
+
+/** The window up is a meeting's — the desk panel's `openKey` names one. */
+export const isMeetingKey = (key: string | null): boolean => key?.startsWith("event:") ?? false;
+
 /** How the answers stand: who comes, who does not, who has not said — the author counts as coming. */
 export function answersOf(event: CalendarEvent): { going: number; declined: number; waiting: number; total: number } {
   let going = 0;

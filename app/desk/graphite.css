@@ -941,7 +941,7 @@
   }
 
   /* ---- what floats: the panel slides in, menus and dialogs come out of their glass ------------- */
-  [data-testid="desk-panel"] {
+  [data-testid="desk-panel"][data-side="right"] {
     margin: 8px 8px 8px 0;
     border: 0;
     border-radius: var(--r-frame);
@@ -949,29 +949,9 @@
     box-shadow: var(--shadow-pop);
     animation: graphite-panel-in 320ms var(--ease-snap) both;
 
-    /* another task opened in the same panel: its content arrives, not the panel */
+    /* another thing opened in the same panel: its content arrives, not the panel */
     .no-bar > .contents > * {
       animation: graphite-panel-content 260ms var(--ease-snap) both;
-    }
-
-    /* under the screen (D-233): the same sheet, as wide as the screen above it, risen from the foot;
-       what it shows fills it and scrolls by its own parts */
-    &[data-side="bottom"] {
-      margin: 0 8px 8px 0;
-      animation-name: graphite-dock-in;
-
-      /* its «×»: the cross ends where the screen's content above ends — the gutter and the room of
-         the screen's scrollbar (`--desk-main-bar`, DeskShell); the button is 8 px wider than its cross */
-      .desk-panel-close {
-        right: calc(var(--gutter) + var(--desk-main-bar, 0px) - 8px);
-      }
-
-      [data-panel-item] {
-        display: flex;
-        flex: 1;
-        flex-direction: column;
-        min-height: 0;
-      }
     }
   }
   /* the head of what the panel shows sticks over the sheet's own colour — no band of another grey */
@@ -1148,14 +1128,6 @@
   [data-testid="desk-moment-counters"] > * {
     border-color: var(--rule);
   }
-  /* the person's card under the circles (D-168): a floating sheet */
-  .desk-crew-card {
-    border-top: 0;
-    border-bottom: 0;
-    border-radius: 12px;
-    background: var(--sheet);
-    box-shadow: var(--shadow-pop);
-  }
   /* a segmented choice without a gliding plate (a toggle, a step choice): its chosen one still stands out */
   .seg button:is([aria-selected="true"], [aria-pressed="true"]):not(:has(.seg-glider)) {
     background: var(--raise);
@@ -1227,12 +1199,6 @@ html[data-surface="desk"] {
   from {
     opacity: 0;
     transform: translateX(28px) scale(0.985);
-  }
-}
-@keyframes graphite-dock-in {
-  from {
-    opacity: 0;
-    transform: translateY(28px) scale(0.985);
   }
 }
 @keyframes graphite-panel-content {

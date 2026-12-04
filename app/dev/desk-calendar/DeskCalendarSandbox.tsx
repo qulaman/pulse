@@ -9,6 +9,7 @@ import "@/app/desk/cal-grid.css";
 import "@/app/desk/cal-side.css";
 import "@/app/desk/cal-month.css";
 import "@/app/desk/planning.css";
+import "@/app/desk/popup.css";
 import "@/app/desk/transitions.css";
 
 import { DeskCalendar } from "@/components/desk/calendar/DeskCalendar";

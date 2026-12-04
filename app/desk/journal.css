@@ -761,18 +761,6 @@ html[data-surface="desk"][data-journal] {
       transform: scale(1.05);
     }
   }
-  .desk-crew-card {
-    position: relative;
-    padding: 14px 16px 8px;
-    animation: desk-crew-card-in 220ms var(--ease-out) both;
-    /* brought into view as it opens (PeopleNow): measured mid-rise, 6 px above where it lands — the
-       margin keeps its foot clear of the window's edge, never cut under it (D-194) */
-    scroll-margin-block: 24px;
-  }
-  .desk-crew-card-body {
-    animation: desk-crew-words 160ms var(--ease-out) both;
-  }
-
   /* ---- the right column of «Сегодня» (D-169): an icon and an ink per block, live dots, meters,
      rows that rise into place (components/desk/today/home/look.tsx). `--tone` is the ink. ---------- */
   .desk-tile {
@@ -916,26 +904,6 @@ html[data-surface="desk"][data-journal] {
   }
   to {
     background-color: transparent;
-  }
-}
-
-/* the chosen person's card opens down from the tiles; another person — only the words change over */
-@keyframes desk-crew-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes desk-crew-words {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 

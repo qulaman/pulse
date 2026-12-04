@@ -32,7 +32,7 @@ import { usePeople } from "@/lib/people/queries";
 
 import { useFitHeight } from "./CalendarGrids";
 import { useDirectorDoor } from "./DirectorBusyLine";
-import { meetingState } from "./state";
+import { meetingKey, meetingState } from "./state";
 import { useDirectorBusy, useWorkHours } from "./useDirectorBusy";
 
 /*
@@ -309,7 +309,15 @@ export function DirectorWindows({
                         }}
                       >
                         <Tooltip label={`${timeRange(event)} · ${event.title}${state === "owes" ? " · нужен ваш ответ" : ""}`} side="bottom" className="flex w-full">
-                          <button type="button" className="cal-win-pill desk-focus" data-state={state} data-testid="desk-event" data-event-id={event.id} onClick={() => onOpen(event)}>
+                          <button
+                            type="button"
+                            className="cal-win-pill desk-focus"
+                            data-state={state}
+                            data-testid="desk-event"
+                            data-event-id={event.id}
+                            data-pop-origin={meetingKey(event.id)}
+                            onClick={() => onOpen(event)}
+                          >
                             <span className="nums">{hhmm(event.starts_at)}</span>
                             <span className="min-w-0 truncate">{event.title}</span>
                           </button>
@@ -363,8 +371,9 @@ function whenOf(event: CalendarEvent, now: Date): string {
 /**
  * The side of «Окна директора» (D-180), in the slot «Ближайшее» has on the director's calendar:
  * the door now (the lamp and words of «Стойка»), «Ближайшие окна» from now on — each copied for a
- * call with a click — and «Ваши встречи». It reads its own week from today, so the windows are
- * the nearest whatever week is on screen. With two directors their busy time is one: said once.
+ * call with a click — and «Ваши встречи», each opening as a window out of its line (D-252) while
+ * the side stays. It reads its own week from today, so the windows are the nearest whatever week
+ * is on screen. With two directors their busy time is one: said once.
  */
 export function WindowsSide({
   now,
@@ -476,7 +485,7 @@ export function WindowsSide({
               const state = meetingState(event, meId, now);
               return (
                 <li key={event.id}>
-                  <button type="button" className="cal-wside-line desk-focus" data-state={state} data-testid="cal-mine" onClick={() => onOpen(event)}>
+                  <button type="button" className="cal-wside-line desk-focus" data-state={state} data-testid="cal-mine" data-pop-origin={meetingKey(event.id)} onClick={() => onOpen(event)}>
                     <span className="cal-wside-when nums">{whenOf(event, now)}</span>
                     <span aria-hidden className="cal-wside-dot" />
                     <span className="min-w-0 flex-1 truncate font-medium">{event.title}</span>

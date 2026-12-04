@@ -43,6 +43,10 @@ export function Tooltip({
     setAt(null);
   };
   const place = () => {
+    // a window stands over the page (D-252): what is under its veil says nothing; the window itself
+    // and the layers above it (a dialog, a menu — outside the shell's grid) keep their hints
+    const anchor = box.current;
+    if (document.documentElement.hasAttribute("data-desk-popup") && anchor?.closest("[data-desk]") && !anchor.closest(".desk-popup")) return;
     const rect = box.current?.getBoundingClientRect();
     if (!rect) return;
     if (side === "right") setAt({ x: rect.right, y: rect.top + rect.height / 2 });

@@ -28,7 +28,7 @@ import { pluralRu } from "@/lib/tasks/status-text";
 import { loudest, markBand, markWords, type DeadlineMark } from "./deadlines";
 import { Faces } from "./Faces";
 import { ahead, earliest, hmAt, minutesAt, movedTo, SNAP_MIN, slotOf, type Slot } from "./slots";
-import { answersOf, meetingState, type MeetingState } from "./state";
+import { answersOf, meetingKey, meetingState, type MeetingState } from "./state";
 import {
   bandsOf,
   clockOf,
@@ -101,7 +101,7 @@ type Props = {
   workdays: readonly number[];
   /** A click on a day's date: that day wide. */
   onFocusDay: (ymd: Ymd) => void;
-  /** A meeting's block (or chip) was clicked, or Enter on it: the meeting opens in the side. */
+  /** A meeting's block (or chip) was clicked, or Enter on it: the meeting opens as a window out of it. */
   onOpen: (event: CalendarEvent) => void;
   /** «Сроки задач» while the layer is on; null — off. */
   deadlines: Map<Ymd, DeadlineMark[]> | null;
@@ -115,7 +115,7 @@ type Props = {
   ghost: { slot: Slot; title: string } | null;
   /** The director drags his own meeting ahead to another time: its new start and end; null — no drag. */
   onMove: ((event: CalendarEvent, start: Date, end: Date) => void) | null;
-  /** The meeting open in the side: its block stands raised over the grid. */
+  /** The meeting whose window is up: its block stands raised over the grid and has given its title to the window. */
   openId: string | null;
 };
 
@@ -772,6 +772,7 @@ function HourEvent({
           onClick={() => onOpen(event)}
           data-testid="desk-event"
           data-event-id={event.id}
+          data-pop-origin={meetingKey(event.id)}
           data-state={state}
           data-tier={tier}
           data-open={open ? "" : undefined}
@@ -785,7 +786,7 @@ function HourEvent({
           {tier === "bar" ? null : tier === "line" ? (
             // one line: the title, its hour after it only when both fit — what does not fit wraps out of sight
             <span className="flex h-4 w-full flex-wrap items-baseline gap-x-1.5 overflow-hidden">
-              {/* the title flies into the side when the meeting opens there, and back (D-184) */}
+              {/* the title keeps its own name while the week changes under it (D-184); with the meeting's window up it has none — the window is one picture (D-252) */}
               <Morph part="event" id={event.id} off={open}>
                 <span className="cal-event-title max-w-full truncate text-[12px] font-semibold leading-4">{event.title}</span>
               </Morph>
@@ -920,6 +921,7 @@ function OffChip({ event, now, meId, onOpen, open, narrow }: { event: CalendarEv
         onClick={() => onOpen(event)}
         data-testid="desk-event"
         data-event-id={event.id}
+        data-pop-origin={meetingKey(event.id)}
         data-state={state}
         data-band="off"
         data-open={open ? "" : undefined}
@@ -934,7 +936,7 @@ function OffChip({ event, now, meId, onOpen, open, narrow }: { event: CalendarEv
   );
 }
 
-/** «+2» in a thin row: the rest of its meetings in a list, each opens in the side. */
+/** «+2» in a thin row: the rest of its meetings in a list, each opens as a window. */
 function OffMore({ events, band, ymd, now, onOpen }: { events: CalendarEvent[]; band: "early" | "late"; ymd: Ymd; now: Date; onOpen: (event: CalendarEvent) => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const label = `Ещё ${events.length} ${pluralRu(events.length, ["встреча", "встречи", "встреч"])} ${band === "early" ? "до 8:00" : "после 20:00"}`;

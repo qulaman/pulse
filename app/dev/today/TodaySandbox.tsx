@@ -30,7 +30,8 @@ const SENT = [
  * «Люди» of «Сегодня» on a made-up company (D-239), dev only: the very block (`PeopleNowView`) in
  * the screen's own grid (`.day-side` → the people's column) inside a frame as wide as
  * the desk's work area (the side menu and the gutters taken off). Nothing is read or written: the
- * rows are made the way the screen makes them, a click chooses a person and opens a stand-in card.
+ * rows are made the way the screen makes them, a click marks the person's circle as open — their card
+ * is a window of the desk's shell (D-252, `PersonWindow`), not drawn here.
  */
 export function TodaySandbox({ initialCase, theme, chosen, state }: { initialCase: TodayCase; theme: "dark" | "light"; chosen: string | null; state: SandboxState }) {
   const [which, setWhich] = useState<TodayCase>(initialCase);
@@ -65,7 +66,6 @@ export function TodaySandbox({ initialCase, theme, chosen, state }: { initialCas
     window.history.replaceState(null, "", url);
   };
 
-  const opened = rows.find((row) => row.id === chosenId) ?? null;
   const failed = state === "failed";
 
   return (
@@ -105,15 +105,6 @@ export function TodaySandbox({ initialCase, theme, chosen, state }: { initialCas
                     note={failed ? <LoadNote state={{ kind: "failed", offline: false }} failed="Отделы не загрузились — люди показаны без них" onRetry={() => undefined} /> : null}
                     people={company.people}
                     departments={failed ? null : company.departments}
-                    card={
-                      opened ? (
-                        <div className="flex flex-col gap-1" data-testid="today-person-panel">
-                          <p className="desk-figure truncate text-[20px] leading-7">{opened.name}</p>
-                          <p className="text-[13px] leading-[18px] text-muted">{opened.line}</p>
-                          <p className="text-[13px] leading-[18px] text-muted">Здесь на живом экране — карточка человека: его задачи и «Дать задачу».</p>
-                        </div>
-                      ) : null
-                    }
                   />
                 </div>
               </div>

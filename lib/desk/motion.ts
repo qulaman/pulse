@@ -58,6 +58,8 @@ export function screenMove(from: string, to: string, order: readonly string[]): 
 export const SWITCH_SWAP = { "desk-switch": "desk-switch-swap", default: "none" };
 export const SWITCH_OR_STEP = { "desk-switch": "desk-switch-swap", "desk-step-next": "desk-slide-next", "desk-step-prev": "desk-slide-prev", default: "none" };
 export const PANEL_PICK = { "desk-pick": "desk-pick-swap", default: "none" };
+/** The window's own frame while the thing in it changes (D-252): it takes the new thing's height, not jumps to it. */
+export const POPUP_SIZE = { "desk-pick": "desk-pop-size", default: "none" };
 /** A pane that holds the open thing and also changes with a tab: a note on its paper. */
 export const PICK_SWAP = { "desk-pick": "desk-pick-swap", "desk-switch": "desk-switch-swap", default: "none" };
 

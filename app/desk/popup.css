@@ -1,0 +1,87 @@
+/*
+ * The window in the middle of the page (D-252): every card a click opens on the desk — a task, a
+ * person, a meeting, a request. The page it was opened from stays behind it, dimmed and out of
+ * focus. The frame is `DeskPopup`, the veil `DeskVeil` (components/desk/ui/DeskPanel.tsx); how the
+ * window comes and goes — app/desk/transitions.css and lib/desk/pop.ts.
+ */
+
+html[data-surface="desk"] {
+  /* the veil: one element for the shell's life, it only fades — the blur is never animated itself */
+  .desk-veil {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    padding: 0;
+    border: 0;
+    /* lighter than a dialog's ground: the page it was opened from stays recognisable behind it */
+    background: color-mix(in srgb, var(--overlay) 72%, transparent);
+    -webkit-backdrop-filter: blur(8px) saturate(1.1);
+    backdrop-filter: blur(8px) saturate(1.1);
+    cursor: default;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 200ms ease-in,
+      visibility 0s linear 200ms;
+
+    &[data-on] {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition:
+        opacity 320ms var(--vt-ease),
+        visibility 0s;
+    }
+  }
+
+  /* the frame: exactly in the middle of the window, whatever its size — the four edges at zero and
+     the margins take what is left evenly */
+  .desk-popup {
+    position: fixed;
+    inset: 0;
+    z-index: 41;
+    display: flex;
+    flex-direction: column;
+    width: min(640px, calc(100vw - 48px));
+    height: fit-content;
+    max-height: min(86dvh, 920px);
+    margin: auto;
+    overflow: hidden;
+    border-radius: 16px;
+    background: var(--sheet);
+    box-shadow: var(--shadow-dialog, var(--shadow-raised));
+
+    /* a person with their figures */
+    &[data-size="large"] {
+      width: min(980px, calc(100vw - 48px));
+    }
+    /* two halves that scroll by themselves (a task and its thread): one height whatever the task,
+       so the window stands still while the hand walks from one to the next */
+    &[data-size="wide"] {
+      width: min(1240px, calc(100vw - 48px));
+      height: min(86dvh, 780px);
+      max-height: none;
+
+      > .desk-popup-body {
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+        overflow: hidden;
+      }
+      [data-panel-item] {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
+      }
+    }
+  }
+  /* what it shows: a column of words with the card's margins, scrolling under the frame */
+  .desk-popup-body {
+    flex: 1;
+    min-height: 0;
+    padding: 16px 20px 24px;
+    overflow-y: auto;
+  }
+}

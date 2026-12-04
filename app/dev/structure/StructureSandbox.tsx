@@ -15,10 +15,10 @@ import { TeamStructure } from "@/components/desk/team/TeamStructure";
 import { TeamTable } from "@/components/desk/team/TeamTable";
 import { StructureList } from "@/components/people/StructureList";
 import { teamWorkKey } from "@/lib/people/loads";
-import { applyDelete, applyJoin, applySave, headedBy, type Department } from "@/lib/people/org";
+import { applyDelete, applyJoin, applySave, headedBy } from "@/lib/people/org";
 import { DepartmentRefusal } from "@/lib/people/org-mutations";
 import { departmentKeys } from "@/lib/people/org-queries";
-import { peopleKeys, type Person } from "@/lib/people/queries";
+import { peopleKeys } from "@/lib/people/queries";
 import { taskKeys, type Me } from "@/lib/tasks/queries";
 
 import { CASES, companyOf, HEAD_ID, headCompanyOf, stateFor, workOf, type StructureCase } from "./fixtures";
@@ -82,7 +82,6 @@ export function StructureSandbox({ initialCase, phone, theme, as = null }: { ini
     },
   };
 
-  const opened = company.people.find((p) => p.id === openId) ?? null;
   const switcher = (
     <div className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
       {CASES.map((c) => (
@@ -131,7 +130,6 @@ export function StructureSandbox({ initialCase, phone, theme, as = null }: { ini
           faded={() => false}
           chosenId={openId}
           openId={openId}
-          card={opened ? <StubCard person={opened} departments={company.departments} /> : null}
           onOpen={(id) => setOpenId((was) => (was === id ? null : id))}
           onCard={() => undefined}
           onMenu={() => undefined}
@@ -171,17 +169,5 @@ function ViewerDesk({ which, as }: { which: StructureCase; as: SandboxViewer }) 
         <TeamTable />
       </DeskScope>
     </DeskAddress>
-  );
-}
-
-/** The card of the grid stands here on the live screen; the sandbox shows where it hangs. */
-function StubCard({ person, departments }: { person: Person; departments: Department[] }) {
-  const led = headedBy(person.id, departments);
-  return (
-    <article className="team-card" data-testid="team-card">
-      <h2 className="team-card-name">{person.full_name}</h2>
-      <p className="team-card-line">{[person.position, led ? `ведёт «${led.name}»` : null].filter(Boolean).join(" · ")}</p>
-      <p className="team-card-line">Здесь — карточка человека из сетки «Команды»: показатели, задачи, данные.</p>
-    </article>
   );
 }

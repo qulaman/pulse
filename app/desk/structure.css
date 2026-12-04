@@ -6,7 +6,7 @@
    and a column too narrow for two stacks them on a line at the left. The geometry is
    lib/desk/pyramid.ts: the screen gives the bars, the trunk and the column width in px. Lines are
    quiet — the ruler's hairline, no glow (D-214). The open person's card is the grid's own
-   (team.css), the whole width under the row.
+   (team.css), in the window in the middle of the page (D-252).
    ========================================================================================== */
 
 html[data-surface="desk"] {
@@ -55,10 +55,6 @@ html[data-surface="desk"] {
     display: flex;
     flex-direction: column;
     align-items: center;
-
-    .team-card-slot {
-      align-self: stretch;
-    }
   }
   .org-top {
     display: flex;
@@ -137,12 +133,6 @@ html[data-surface="desk"] {
       height: 20px;
       border-left: 1px solid var(--tree);
     }
-  }
-  /* the card under the row lies over the trunk that goes on behind it */
-  .org-row > .org-card-slot {
-    position: relative;
-    z-index: 2;
-    margin-top: 8px;
   }
 
   /* ---- the stacked line, in a column too narrow for two: a rail down, an elbow to each ---- */
@@ -415,9 +405,6 @@ html[data-surface="desk"] {
     color: var(--text-muted);
     font-size: 12px;
     line-height: 16px;
-  }
-  .org-card-slot {
-    margin-top: 8px;
   }
 
   /* ---- the dialogs of a department ---- */

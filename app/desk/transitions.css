@@ -1,7 +1,8 @@
 /*
  * The desk's transitions (D-184): React's <ViewTransition> over the browser's View Transitions.
  * Who gets a name and when — components/desk/DeskShell.tsx (the screen), lib/desk/motion.ts (which
- * way it moves), «Команда» (the person's circle and name, the card under the row, the tiles).
+ * way it moves), components/desk/ui/DeskPanel.tsx (the window in the middle of the page, D-252),
+ * components/desk/ui/Morph.tsx (a person's circle and name, a board's title).
  *
  * Short on purpose. While one transition plays, React holds the next navigation until it ends,
  * and a named part takes no click: a long one would make a quick hand wait (principle 1a). The
@@ -213,6 +214,32 @@ html:active-view-transition-type(desk-switch, desk-step-next, desk-step-prev, de
   animation: var(--vt-in) var(--vt-ease) both vt-arrive;
 }
 
+/* ---- the window in the middle of the page (D-252; DeskPopup of components/desk/ui/DeskPanel.tsx) - */
+
+/* it grows out of what was pressed and goes back there: that way is set on its picture by the
+   window itself (lib/desk/pop.ts), over these — the way out of the middle and back, for a window
+   with nothing on the page to fly from */
+::view-transition-new(.desk-pop-in) {
+  animation: 220ms var(--vt-ease) both vt-pop-in;
+}
+::view-transition-old(.desk-pop-out) {
+  animation: 150ms ease-in both vt-pop-out;
+}
+/* another thing in the same window: the frame takes its height, the two faces of the content
+   cross-fade inside it («desk-pick-swap» above) */
+::view-transition-group(.desk-pop-size) {
+  animation-duration: var(--vt-in);
+  animation-timing-function: var(--vt-ease);
+}
+::view-transition-old(.desk-pop-size),
+::view-transition-new(.desk-pop-size) {
+  animation-duration: var(--vt-in);
+}
+/* a window is up: what moves in it may stand over the top bar — the layer is not cut */
+html[data-desk-popup]:active-view-transition-type(desk-switch, desk-step-next, desk-step-prev, desk-pick)::view-transition {
+  clip-path: none;
+}
+
 /* ---- the right-hand panel (DeskShell, components/desk/ui/DeskPanel.tsx) ------------------------- */
 
 /* it comes in from the right edge and leaves there; the screen beside it takes its new width at once */
@@ -221,13 +248,6 @@ html:active-view-transition-type(desk-switch, desk-step-next, desk-step-prev, de
 }
 ::view-transition-old(.desk-panel-out) {
   animation: 160ms ease-in both vt-panel-out;
-}
-/* the panel under the screen (D-233) rises from the foot of the window and goes back there */
-::view-transition-new(.desk-dock-in) {
-  animation: 200ms var(--vt-ease) both vt-dock-in;
-}
-::view-transition-old(.desk-dock-out) {
-  animation: 160ms ease-in both vt-dock-out;
 }
 /* what it shows changes in place — another task, another request: one face into the other
    («desk-pick-swap» above) */
@@ -270,19 +290,6 @@ html:active-view-transition-type(desk-switch, desk-step-next, desk-step-prev, de
   inline-size: auto;
   block-size: auto;
   animation-duration: var(--vt-morph);
-}
-
-/* ---- «Команда»: the card under the row opens, the rows under it make room ---------------------- */
-
-::view-transition-new(.desk-card-in) {
-  animation: 200ms var(--vt-ease) 30ms both vt-card-in;
-}
-::view-transition-old(.desk-card-out) {
-  animation: 110ms ease-in both vt-fade-out;
-}
-::view-transition-group(.desk-move) {
-  animation-duration: 230ms;
-  animation-timing-function: var(--vt-ease);
 }
 
 @keyframes vt-fade-out {
@@ -335,25 +342,18 @@ html:active-view-transition-type(desk-switch, desk-step-next, desk-step-prev, de
     transform: translateX(32px);
   }
 }
-@keyframes vt-dock-in {
+@keyframes vt-pop-in {
   from {
     opacity: 0;
-    transform: translateY(32px);
+    transform: scale(0.94);
   }
 }
-@keyframes vt-dock-out {
+@keyframes vt-pop-out {
   to {
     opacity: 0;
-    transform: translateY(32px);
+    transform: scale(0.96);
   }
 }
-@keyframes vt-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.99);
-  }
-}
-
 /* ---- the other sheet (D-159): it spreads from the theme button over the page as a circle ------- */
 
 html.desk-theme-turn::view-transition-old(root),

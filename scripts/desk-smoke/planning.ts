@@ -1,7 +1,7 @@
 /**
  * Role D of tasks/022, the second wave of D-154 and the third (mouse and keyboard): /desk/calendar
- * (the week of hours, the line of now, the layer of deadlines, the month, the meeting's card beside
- * its block, the quick card of a slot, the desk form, the keys), /desk/notes (the list's keys, the
+ * (the week of hours, the line of now, the layer of deadlines, the month, the meeting's window in the
+ * middle of the page, the quick card of a slot, the desk form, the keys), /desk/notes (the list's keys, the
  * page editor, the board as an outline), /desk/screen. The run's one write lives here — a note made
  * and deleted (private, no push), skipped when `ctx.quiet`. No meeting is made or changed (the
  * cards are opened and closed with Esc, nothing typed), no line of a board is typed, the wall is
@@ -77,7 +77,7 @@ export async function checkCalendar(ctx: Ctx) {
     skip("календарь: линия «сейчас»", `часы стены ${wallHour.toFixed(1)} вне сетки ${hours}`);
   }
   const side = page.getByTestId("cal-side");
-  record("календарь: рядом с неделей — колонка дня", (await side.isVisible()) && (await side.getAttribute("data-mode")) === "day");
+  record("календарь: рядом с неделей — колонка дня", await side.isVisible());
   await ctx.shot("calendar-week");
 
   // «Сроки задач»: off by default, on by its switch and by D — the address keeps it; nothing is written
@@ -173,25 +173,27 @@ export async function checkCalendar(ctx: Ctx) {
     record("календарь: «Новая встреча» у директора", false, "кнопки нет");
   }
 
-  // a meeting opens in the side, in the day's place (D-180): the week stays whole, the address
-  // keeps it (`?e`); Esc gives the side back to the day — looked at, not answered
+  // a meeting opens as a window in the middle of the page (D-252): the week and the day beside it
+  // stay behind it, the address keeps it (`?e`); Esc closes the window — looked at, not answered
   const event = page.getByTestId("desk-calendar-week").getByTestId("desk-event").first();
   if (await event.count()) {
     const id = await event.getAttribute("data-event-id");
     await event.click();
-    const card = page.getByTestId("cal-side").getByTestId("desk-event-card");
+    const popup = page.locator('[data-testid="desk-panel"][data-side="center"]');
+    const card = popup.getByTestId("desk-event-card");
     const shown = await card.waitFor({ timeout: 6_000 }).then(() => true, () => false);
     await page.waitForTimeout(300);
     const linked = new URL(page.url()).searchParams.get("e");
-    record("календарь: встреча — в колонке рядом, неделя видна, ?e в адресе", shown && (await week.isVisible()) && Boolean(id) && linked === id, `?e=${linked} · блок ${id}`);
+    const dayStays = (await side.count()) === 1 && (await side.getByTestId("desk-event-card").count()) === 0;
+    record("календарь: встреча — окно посреди страницы, неделя и день за ним, ?e в адресе", shown && dayStays && Boolean(id) && linked === id, `?e=${linked} · блок ${id}`);
     await ctx.shot("calendar-event");
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
-    const back = (await page.getByTestId("cal-side").getAttribute("data-mode")) === "day" && new URL(page.url()).searchParams.get("e") === null;
-    record("календарь: Esc — колонка снова о дне, ?e уходит из адреса", back, search(page));
+    const gone = await popup.waitFor({ state: "detached", timeout: 4_000 }).then(() => true, () => false);
+    const back = gone && (await side.isVisible()) && new URL(page.url()).searchParams.get("e") === null;
+    record("календарь: Esc — окно встречи закрыто, ?e уходит из адреса, день на месте", back, search(page));
   } else {
-    skip("календарь: встреча в колонке", "на этой неделе встреч нет");
+    skip("календарь: встреча в окне", "на этой неделе встреч нет");
   }
 
   // a click on an empty stretch of a day ahead: the block of the new meeting and the quick card;

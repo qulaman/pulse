@@ -421,7 +421,7 @@ export function CommandLine() {
       {open ? <Palette rows={rows} chosen={current} onHover={setChosen} onAct={act} pins={pins} picked={picked} /> : null}
       {inPanel ? (
         // the result claims the panel anew: a task opened over the travelling phrase does not hide it
-        <InPanel panelKey={IN_FLIGHT.has(stage) ? "ingest-flight" : "ingest"} onClose={closePanel}>
+        <InPanel panelKey={IN_FLIGHT.has(stage) ? "ingest-flight" : "ingest"} onClose={closePanel} side="right">
           <DeskConfirm />
         </InPanel>
       ) : null}

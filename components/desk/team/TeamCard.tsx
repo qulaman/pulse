@@ -27,8 +27,10 @@ import { stateTone, TileFace, tileState } from "./TeamGrid";
 export type CardTab = "stats" | "data" | "tasks";
 
 /**
- * A person opened under their row of the grid (D-172): who — the circle, the name, the position,
- * the phone — with the person's moves (`PersonMovesBar`, one set on every desk card, D-194), then
+ * A person opened on «Команда» (D-172), from the grid, the list or the structure alike — the card
+ * stands in the window in the middle of the page (D-252), the window is its sheet: who — the
+ * circle, the name, the position, the phone — with the person's moves (`PersonMovesBar`, one set on
+ * every desk card, D-194), then
  * the tabs in the order of the person's page: «Показатели» — the director's dashboard of this person
  * (`stats`), «Задачи» — what is open on them, «Данные» — the card's facts, a double click or
  * «Изменить» turns them into the editor right here. The secretary sees the data only (D-104).
@@ -79,7 +81,7 @@ export function TeamCard({
   onTab: (tab: CardTab) => void;
   editing: boolean;
   onEditing: (on: boolean) => void;
-  /** the person's moves — the screen's `PersonMovesBar` (× included) */
+  /** the person's moves — the screen's `PersonMovesBar`; the window's own × closes the card */
   moves: ReactNode;
   /** the dashboard, rendered by the screen (components/desk/team/PersonStats.tsx) */
   stats: ReactNode;

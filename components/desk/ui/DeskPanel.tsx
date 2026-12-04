@@ -1,101 +1,127 @@
 "use client";
 
 import { X } from "lucide-react";
-import { createContext, startTransition, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type CSSProperties, type ReactNode } from "react";
+import { createContext, startTransition, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type MouseEvent as ReactMouseEvent, type ReactNode, type ViewTransitionInstance } from "react";
 import { createPortal } from "react-dom";
 
 import { Tooltip } from "@/components/desk/ui/Tooltip";
-import { clampDock, clampPanel, DOCK_AUTO_MIN, DOCK_MAX, DOCK_MIN, dockAutoMaxCss, dockHeightCss, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "@/lib/desk/frame";
-import { PANEL_PICK } from "@/lib/desk/motion";
+import { clampPanel, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "@/lib/desk/frame";
+import { PANEL_PICK, POPUP_SIZE } from "@/lib/desk/motion";
+import { boxInSight, POP_EASE, POP_EASE_OUT, POP_IN_MS, POP_OUT_MS, popFlight, popOrigin, popReturn } from "@/lib/desk/pop";
+
+/** A second click this soon after the window came is the tail of the double click that opened it. */
+const STRAY_CLICK_MS = 500;
 
 /**
- * Where the panel stands: beside the screen (a column on the right, the desk's own) or under it —
- * «Задачи», whose list is a grid of cards and keeps its width (D-233).
+ * Where the open thing stands (D-252): «center» — a window in the middle of the page, over the
+ * screen it was opened from; every card a click opens (a task, a person, a meeting, a request) is
+ * one. «right» — a column beside the screen, for what is worked on next to the page: the order
+ * being confirmed.
  */
-export type PanelSide = "right" | "bottom";
+export type PanelSide = "center" | "right";
 
-/** One thing asking for the panel: a node given to `open`, or an `InPanel` rendering into it (`id` — that `InPanel`'s own). */
-type Claim = { id: string; key: string; side: PanelSide; onClose?: () => void; node?: ReactNode };
+/**
+ * How large the window is: «card» — a column of words as tall as they are; «large» — the same,
+ * wider (a person with their figures); «wide» — two halves that scroll by themselves, of one height
+ * whatever the task (D-233's «задача слева, переписка справа»).
+ */
+export type PopSize = "card" | "large" | "wide";
+
+/** One `InPanel` asking for its place: `id` — that `InPanel`'s own, `key` — what it shows. */
+type Claim = { id: string; key: string; side: PanelSide; size: PopSize; onClose: () => void };
 
 export type DeskPanelApi = {
-  /** Shows `node` in the right-hand panel; `key` names what is open (a task's id, an errand's). */
-  open: (node: ReactNode, options?: { key?: string; onClose?: () => void; side?: PanelSide }) => void;
-  /** Closes what the panel shows; its `onClose` runs (a screen clears its `?id` there). */
+  /** Closes what is on top — the window when one is up, else the column; its `onClose` runs (a screen clears its `?id` there). */
   close: () => void;
+  /** Something is open: a window, or the column. */
   isOpen: boolean;
-  /** What is shown now — the row it belongs to stays selected. */
+  /** What is on top — the row it belongs to stays selected. */
   openKey: string | null;
-  /** Where the thing shown stands; «right» while nothing is open. */
-  side: PanelSide;
+  /** A window is up in the middle of the page. */
+  windowed: boolean;
+  /** The column stands beside the screen — with a window over it too. */
+  beside: boolean;
+  /** How large the window is. */
+  size: PopSize;
 };
 
 type PanelInternals = {
-  /** Where an `InPanel` draws: one element for the shell's life, put into the column while it stands. */
-  host: HTMLElement | null;
-  /** The `InPanel` on top of the stack — the one drawn. */
-  topId: string | null;
-  claim: (id: string, key: string, onClose: () => void, side: PanelSide) => void;
+  /** Where an `InPanel` draws: one element a place for the shell's life, put into the frame while it stands. */
+  hosts: Record<PanelSide, HTMLElement | null>;
+  /** The `InPanel` on top of each place — the one drawn there. */
+  tops: Record<PanelSide, string | null>;
+  claim: (id: string, key: string, onClose: () => void, side: PanelSide, size: PopSize) => void;
   rename: (id: string, key: string) => void;
   release: (id: string) => void;
 };
 
 const PanelContext = createContext<(DeskPanelApi & PanelInternals) | null>(null);
 
-const IMPERATIVE = "__open";
+/**
+ * True inside the window in the middle of the page (D-252). The window comes and goes as one
+ * picture, out of the pressed place and back: a part that would fly on its own between the page and
+ * the window (`Morph`) stays a part of that picture there.
+ */
+const WindowContext = createContext(false);
+
+export function useInWindow(): boolean {
+  return useContext(WindowContext);
+}
+
+function makeHost(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const element = document.createElement("div");
+  element.className = "contents";
+  return element;
+}
 
 /**
- * The panel's state for the shell. Claims stack: the newest is shown, and when it goes the one
- * under it comes back — a task opened over an unsent order leaves the order where it was.
+ * What is open on the desk, for the shell. Two places (D-252): the window in the middle of the page
+ * and the column beside the screen; the window is over everything, so the column under it stays
+ * where it was. In each place the claims stack: the newest is shown, and when it goes the one under
+ * it comes back — a task opened from a person's card leaves the card where it was.
  *
- * The panel moves (D-184): it comes in from the right edge and leaves there, the thing in it
- * changes in place. So it opens and closes inside transitions, and what an `InPanel` draws is in
- * the column the moment the column stands: `host` is one element made once and put into the column
- * by its ref — not a node the column makes after it is drawn, which would fill it a commit late,
- * outside the move. The stack itself is kept at once (`stack`), its picture for React a transition
- * later when something comes: Esc right after a task was opened closes that task, not the one under
- * it, and a claim that comes after its `InPanel` has gone (a quick close) is not there to come.
+ * Both move (D-184, D-252): the window grows out of what was pressed and goes back there, the column
+ * comes in from the right edge, the thing shown changes in place. So they open and close inside
+ * transitions, and what an `InPanel` draws is in its frame the moment the frame stands: a `host` is
+ * one element made once and put into the frame by its ref — not a node the frame makes after it is
+ * drawn, which would fill it a commit late, outside the move. The stack itself is kept at once
+ * (`stack`), its picture for React a transition later when something comes: Esc right after a task
+ * was opened closes that task, not the one under it, and a claim that comes after its `InPanel` has
+ * gone (a quick close) is not there to come.
  */
 export function useDeskPanelState() {
   const [claims, setClaims] = useState<Claim[]>([]);
-  const [host] = useState<HTMLElement | null>(() => {
-    if (typeof document === "undefined") return null;
-    const element = document.createElement("div");
-    element.className = "contents";
-    return element;
-  });
+  const [hosts] = useState<Record<PanelSide, HTMLElement | null>>(() => ({ center: makeHost(), right: makeHost() }));
   const stack = useRef<Claim[]>([]);
-  /** The stack as it is now, to React: inside a transition when the column may come or go with it. */
+  /** The stack as it is now, to React: inside a transition when a frame may come or go with it. */
   const publish = useCallback((moving: boolean) => {
     const next = stack.current.slice();
     if (moving) startTransition(() => setClaims(next));
     else setClaims(next);
   }, []);
 
-  const top = claims.at(-1) ?? null;
+  const window_ = claims.findLast((claim) => claim.side === "center") ?? null;
+  const column = claims.findLast((claim) => claim.side === "right") ?? null;
+  const top = window_ ?? column;
 
-  // × and Esc: the panel and what it shows go in one transition — the column leaves with its content
-  const close = useCallback(() => {
-    const shown = stack.current.at(-1);
+  // ×, Esc and a click beside the window: the frame and what it shows go in one transition
+  const closeTop = useCallback((side?: PanelSide) => {
+    const shown = stack.current.findLast((claim) => (side ? claim.side === side : claim.side === "center")) ?? (side ? undefined : stack.current.at(-1));
     if (!shown) return;
     stack.current = stack.current.filter((claim) => claim !== shown);
     const next = stack.current.slice();
     startTransition(() => {
       setClaims(next);
-      shown.onClose?.();
+      shown.onClose();
     });
   }, []);
-  const open = useCallback<DeskPanelApi["open"]>(
-    (node, options) => {
-      const key = options?.key ?? IMPERATIVE;
-      stack.current = [...stack.current.filter((claim) => claim.node === undefined || claim.key !== key), { id: `${IMPERATIVE}:${key}`, key, side: options?.side ?? "right", node, onClose: options?.onClose }];
-      publish(true);
-    },
-    [publish],
-  );
-  // an InPanel coming: on top, and the column comes in moving
+  const close = useCallback(() => closeTop(), [closeTop]);
+  const closeColumn = useCallback(() => closeTop("right"), [closeTop]);
+  // an InPanel coming: on top, and its frame comes in moving
   const claim = useCallback(
-    (id: string, key: string, onClose: () => void, side: PanelSide) => {
-      stack.current = [...stack.current.filter((c) => c.id !== id), { id, key, side, onClose }];
+    (id: string, key: string, onClose: () => void, side: PanelSide, size: PopSize) => {
+      stack.current = [...stack.current.filter((c) => c.id !== id), { id, key, side, size, onClose }];
       publish(true);
     },
     [publish],
@@ -111,7 +137,7 @@ export function useDeskPanelState() {
     },
     [publish],
   );
-  // an InPanel gone with its screen: at once — a column left standing over the next screen would be empty
+  // an InPanel gone with its screen: at once — a frame left standing over the next screen would be empty
   const release = useCallback(
     (id: string) => {
       if (!stack.current.some((c) => c.id === id)) return;
@@ -123,27 +149,29 @@ export function useDeskPanelState() {
 
   const api = useMemo(
     () => ({
-      open,
       close,
       isOpen: top !== null,
-      openKey: top && top.key !== IMPERATIVE ? top.key : null,
-      side: top?.side ?? "right",
-      host,
-      topId: top && top.node === undefined ? top.id : null,
+      openKey: top?.key ?? null,
+      windowed: window_ !== null,
+      beside: column !== null,
+      size: window_?.size ?? "card",
+      hosts,
+      tops: { center: window_?.id ?? null, right: column?.id ?? null },
       claim,
       rename,
       release,
     }),
-    [open, close, top, host, claim, rename, release],
+    [close, top, window_, column, hosts, claim, rename, release],
   );
-  /** The column's ref: the host goes into the column as it stands. */
-  const attachHost = useCallback(
-    (element: HTMLElement | null) => {
+  /** A frame's ref: its host goes into the frame as it stands. */
+  const attach = useMemo(() => {
+    const into = (side: PanelSide) => (element: HTMLElement | null) => {
+      const host = hosts[side];
       if (element && host && host.parentNode !== element) element.appendChild(host);
-    },
-    [host],
-  );
-  return { api, node: top?.node ?? null, attachHost, close };
+    };
+    return { center: into("center"), right: into("right") };
+  }, [hosts]);
+  return { api, attach, close, closeColumn, windowKey: window_?.key ?? null };
 }
 
 export function DeskPanelProvider({ value, children }: { value: DeskPanelApi & PanelInternals; children: ReactNode }) {
@@ -157,80 +185,74 @@ export function useDeskPanel(): DeskPanelApi {
 }
 
 /**
- * The declarative way into the panel: while this is mounted (and newest) its children render in
- * the panel — with the screen's own state and handlers, never a stale copy. `panelKey` names what
- * is open; × and Esc call `onClose`, which should unmount this (a screen drops its `?id` there).
- * Another `panelKey` is the same place in the stack showing another thing: drawn in the same
- * commit, the old thing changing into the new one in place when the screen's write says
+ * The declarative way into the window: while this is mounted (and newest) its children render in
+ * it — with the screen's own state and handlers, never a stale copy. `panelKey` names what is open
+ * (`task:<id>`, `person:<id>`: the place on the page that stands for it is found by it, lib/desk/pop.ts);
+ * ×, Esc and a click beside the window call `onClose`, which should unmount this (a screen drops
+ * its `?id` there). Another `panelKey` is the same place in the stack showing another thing: drawn
+ * in the same commit, the old thing changing into the new one in place when the screen's write says
  * `desk-pick` (`PANEL_PICK` of lib/desk/motion.ts); the content under the boundary is keyed by
- * `panelKey`, so another thing starts with its own state. `side` — where it stands: «bottom» puts
- * it under the screen, as wide as the screen (D-233); it is read once, when the thing comes.
+ * `panelKey`, so another thing starts with its own state. `side` and `size` — where it stands and
+ * how large (D-252); they do not change while it is mounted.
  */
-export function InPanel({ panelKey, onClose, side = "right", children }: { panelKey: string; onClose: () => void; side?: PanelSide; children: ReactNode }) {
+export function InPanel({
+  panelKey,
+  onClose,
+  side = "center",
+  size = "card",
+  children,
+}: {
+  panelKey: string;
+  onClose: () => void;
+  side?: PanelSide;
+  size?: PopSize;
+  children: ReactNode;
+}) {
   const api = useContext(PanelContext);
   const id = useId();
   const closeRef = useRef(onClose);
   const keyRef = useRef(panelKey);
   const sideRef = useRef(side);
+  const sizeRef = useRef(size);
   useLayoutEffect(() => {
     closeRef.current = onClose;
     keyRef.current = panelKey;
     sideRef.current = side;
+    sizeRef.current = size;
   });
   const claim = api?.claim;
   const rename = api?.rename;
   const release = api?.release;
   useLayoutEffect(() => {
     if (!claim || !release) return;
-    claim(id, keyRef.current, () => closeRef.current(), sideRef.current);
+    claim(id, keyRef.current, () => closeRef.current(), sideRef.current, sizeRef.current);
     return () => release(id);
   }, [claim, release, id]);
   useLayoutEffect(() => {
     rename?.(id, panelKey);
   }, [rename, id, panelKey]);
-  if (!api?.host || api.topId !== id) return null;
+  const host = api?.hosts[side];
+  if (!api || !host || api.tops[side] !== id) return null;
   return createPortal(
-    <ViewTransition update={PANEL_PICK} default="none">
-      <div key={panelKey} data-panel-item="">
-        {children}
-      </div>
-    </ViewTransition>,
-    api.host,
+    <WindowContext.Provider value={side === "center"}>
+      <ViewTransition update={PANEL_PICK} default="none">
+        <div key={panelKey} data-panel-item="">
+          {children}
+        </div>
+      </ViewTransition>
+    </WindowContext.Provider>,
+    host,
   );
 }
 
 /**
- * The panel's edge towards the screen: drag it (or the arrows when focused) to resize; a double
- * click — back to the default. The right-hand panel's is its left edge and changes the width; the
- * panel under the screen has it on top and changes the height (D-233).
+ * The column's edge towards the screen: drag it (or the arrows when focused) to resize; a double
+ * click — back to the default width.
  */
-function PanelEdge({
-  side,
-  size,
-  measure,
-  onResize,
-}: {
-  side: PanelSide;
-  /** the kept size; null — the panel under the screen is as tall as its task (D-240) */
-  size: number | null;
-  /** the size as it is drawn now */
-  measure?: () => number;
-  /** null — back to the size it has before anybody drags it; «cancel» — the drag was taken away */
-  onResize: (size: number | null, phase: "move" | "end" | "cancel") => void;
-}) {
+function PanelEdge({ size, onResize }: { size: number; onResize: (size: number, phase: "move" | "end") => void }) {
   const drag = useRef<{ at: number; size: number; last: number } | null>(null);
   const [active, setActive] = useState(false);
-  const under = side === "bottom";
-  const clamp = (value: number) => (under ? clampDock(value, window.innerHeight) : clampPanel(value));
-  const [least, most] = under ? [DOCK_MIN, DOCK_MAX] : [PANEL_MIN, PANEL_MAX];
-  // the size it has before anybody drags it: the right-hand panel's width, the task's own height under the screen
-  const usual = () => (under ? null : PANEL_DEFAULT);
-  // the size as it is drawn: a height kept on a tall monitor is held down by a smaller window
-  // (`dockHeightCss`), and a panel as tall as its task has no kept number at all — a move starts
-  // from what the eye sees
-  const drawn = () => clamp(measure ? measure() : (size ?? PANEL_DEFAULT));
-  const step = (delta: number) => onResize(clamp(drawn() + delta), "end");
-  const place = (event: { clientX: number; clientY: number }) => (under ? event.clientY : event.clientX);
+  const step = (delta: number) => onResize(clampPanel(size + delta), "end");
   const release = () => {
     drag.current = null;
     setActive(false);
@@ -239,31 +261,29 @@ function PanelEdge({
   return (
     <div
       role="separator"
-      aria-orientation={under ? "horizontal" : "vertical"}
-      aria-label={under ? "Высота панели" : "Ширина панели"}
-      aria-valuemin={least}
-      aria-valuemax={most}
-      aria-valuenow={size ?? least}
-      aria-valuetext={under && size === null ? "по высоте задачи" : undefined}
+      aria-orientation="vertical"
+      aria-label="Ширина панели"
+      aria-valuemin={PANEL_MIN}
+      aria-valuemax={PANEL_MAX}
+      aria-valuenow={size}
       tabIndex={0}
-      title={under ? "Потяните, чтобы изменить высоту" : "Потяните, чтобы изменить ширину"}
+      title="Потяните, чтобы изменить ширину"
       data-testid="desk-panel-edge"
       data-active={active ? "" : undefined}
-      className={`desk-panel-edge absolute z-20 outline-none ${under ? "inset-x-0 -top-[3px] h-[7px] cursor-row-resize" : "inset-y-0 -left-[3px] w-[7px] cursor-col-resize"}`}
+      className="desk-panel-edge absolute inset-y-0 -left-[3px] z-20 w-[7px] cursor-col-resize outline-none"
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        const from = drawn();
-        drag.current = { at: place(event), size: from, last: from };
+        drag.current = { at: event.clientX, size, last: size };
         setActive(true);
-        document.documentElement.setAttribute("data-desk-resizing", under ? "row" : "");
+        document.documentElement.setAttribute("data-desk-resizing", "");
       }}
       onPointerMove={(event) => {
         const start = drag.current;
         if (!start) return;
-        // the panel is on the far side: its edge moving towards the screen makes it bigger
-        const next = clamp(start.size + (start.at - place(event)));
+        // the column is on the right: its edge moving left makes it wider
+        const next = clampPanel(start.size + (start.at - event.clientX));
         if (next === start.last) return;
         start.last = next;
         onResize(next, "move");
@@ -279,29 +299,27 @@ function PanelEdge({
         // the drag was taken away: what the mouse had moved goes back to where it started
         const start = drag.current;
         release();
-        if (start && start.last !== start.size) onResize(start.size, "cancel");
+        if (start && start.last !== start.size) onResize(start.size, "move");
       }}
-      onDoubleClick={() => onResize(usual(), "end")}
+      onDoubleClick={() => onResize(PANEL_DEFAULT, "end")}
       onKeyDown={(event) => {
-        const more = under ? "ArrowUp" : "ArrowLeft";
-        const less = under ? "ArrowDown" : "ArrowRight";
-        if (event.key === more) step(event.shiftKey ? 64 : 16);
-        else if (event.key === less) step(event.shiftKey ? -64 : -16);
-        else if (event.key === "Home") onResize(clamp(most), "end");
-        else if (event.key === "End") onResize(least, "end");
-        else if (event.key === "Enter") onResize(usual(), "end");
+        if (event.key === "ArrowLeft") step(event.shiftKey ? 64 : 16);
+        else if (event.key === "ArrowRight") step(event.shiftKey ? -64 : -16);
+        else if (event.key === "Home") onResize(PANEL_MAX, "end");
+        else if (event.key === "End") onResize(PANEL_MIN, "end");
+        else if (event.key === "Enter") onResize(PANEL_DEFAULT, "end");
         else return;
         event.preventDefault();
       }}
     >
-      <span aria-hidden className={`desk-panel-edge-line pointer-events-none absolute ${under ? "inset-x-0 top-[3px] h-px" : "inset-y-0 left-[3px] w-px"}`} />
+      <span aria-hidden className="desk-panel-edge-line pointer-events-none absolute inset-y-0 left-[3px] w-px" />
     </div>
   );
 }
 
 /**
- * The head of what the panel shows (D-154 wave 3): the title and the words under it stay at the
- * top of the panel while its body scrolls; room is left for the panel's ×.
+ * The head of what the window shows (D-154 wave 3): the title and the words under it stay at the
+ * top while the body scrolls; room is left for the «×».
  */
 export function PanelHeader({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
@@ -311,119 +329,175 @@ export function PanelHeader({ children, className = "" }: { children: ReactNode;
   );
 }
 
+function CloseButton({ onClose, label }: { onClose: () => void; label: string }) {
+  return (
+    // on the middle of the content's first line: 16 px from the top, as the content starts
+    <div className="desk-panel-close absolute right-3 top-4 z-10">
+      <Tooltip label="Закрыть" keys={["Esc"]} side="left">
+        <button
+          type="button"
+          aria-label={label}
+          onClick={onClose}
+          className="flex h-8 w-8 items-center justify-center rounded-[8px] text-muted transition-colors duration-[140ms] hover:bg-surface-2 hover:text-text"
+        >
+          <X aria-hidden size={16} />
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
 /**
- * The panel (master–detail, D-153 §3): a part of the frame, not an overlay; its own scroll, × and
- * Esc close it. The content comes either from `open(node)` or through `InPanel`. On the right it is
- * a column of the grid; `side="bottom"` — a strip under the screen, as wide as the screen, whose
- * content lays itself out and scrolls by its own parts (D-233); until its edge is dragged it is as
- * tall as what it shows (D-240). `onResize` — the shell lets the
- * edge towards the screen be dragged (D-154 wave 3): «move» while the mouse drags (the shell moves
- * the frame without a render), «end» once it lets go.
+ * The column beside the screen (master–detail, D-153 §3): a part of the frame, not an overlay; its
+ * own scroll, × and Esc close it. It holds what is worked on next to the page — the order being
+ * confirmed (D-252); the content comes through `InPanel side="right"`. `onResize` — the shell lets its edge be dragged (D-154 wave 3): «move» while
+ * the mouse drags (the shell moves the frame without a render), «end» once it lets go.
  */
 export function DeskPanelColumn({
-  node,
   onClose,
   attachHost,
-  side = "right",
-  size = null,
+  size = PANEL_DEFAULT,
   onResize,
 }: {
-  node: ReactNode;
   onClose: () => void;
   attachHost: (el: HTMLElement | null) => void;
-  side?: PanelSide;
-  /** the width on the right; under the screen the kept height, or null — as tall as its task (D-240) */
-  size?: number | null;
-  /** «end» with null — the kept size is let go */
-  onResize?: (size: number | null, phase: "move" | "end") => void;
+  size?: number;
+  onResize?: (size: number, phase: "move" | "end") => void;
 }) {
-  const under = side === "bottom";
-  const frame = useRef<HTMLElement>(null);
-  // under the screen with no kept height the panel is as tall as the task in it, up to a little
-  // under half the window; and it only grows while it is open — walking from a long task to a short
-  // one never makes the cards above jump (D-240)
-  const [floor, setFloor] = useState(0);
-  // the edge is under the mouse: the strip's height is the hand's, the floor does not follow it
-  const dragging = useRef(false);
-  const auto = under && size === null;
-  useLayoutEffect(() => {
-    const node = frame.current;
-    if (!under || !node) return;
-    const root = document.documentElement.style;
-    const mark = () => {
-      // its box, not its picture: the panel comes in a little smaller than it stands
-      const height = node.offsetHeight;
-      // the toasts at the foot stand above the panel, whatever its height
-      root.setProperty("--desk-dock-h", `${height}px`);
-      if (!dragging.current) setFloor((was) => (height > was ? height : was));
-    };
-    mark();
-    const watch = new ResizeObserver(mark);
-    watch.observe(node);
-    return () => {
-      watch.disconnect();
-      root.removeProperty("--desk-dock-h");
-    };
-  }, [under]);
-  const style: CSSProperties | undefined = !under
-    ? undefined
-    : auto
-      ? { maxHeight: dockAutoMaxCss(), minHeight: `min(max(${DOCK_AUTO_MIN}px, ${floor}px), ${dockAutoMaxCss()})` }
-      : { height: dockHeightCss(size ?? DOCK_MIN) };
-  // the edge under the mouse moves the strip itself, without a render; the height is kept once it lets go
-  const resize = (next: number | null, phase: "move" | "end" | "cancel") => {
-    const node = frame.current;
-    if (!under || !node) {
-      if (phase !== "cancel") onResize?.(next, phase);
-      else if (next !== null) onResize?.(next, "move");
-      return;
-    }
-    dragging.current = phase === "move";
-    if (phase === "cancel") {
-      // back to what React drew
-      node.style.height = auto ? "" : dockHeightCss(size ?? DOCK_MIN);
-      node.style.maxHeight = auto ? (style?.maxHeight as string) : "";
-      node.style.minHeight = auto ? (style?.minHeight as string) : "";
-      return;
-    }
-    if (next !== null) {
-      node.style.height = dockHeightCss(next);
-      node.style.maxHeight = "none";
-      node.style.minHeight = "0px";
-    }
-    if (phase === "end") {
-      if (next === null) setFloor(0);
-      onResize?.(next, "end");
-    }
-  };
   return (
-    <aside
-      ref={frame}
-      aria-label="Панель"
-      data-testid="desk-panel"
-      data-side={side}
-      data-auto={auto ? "" : undefined}
-      className={`relative z-10 flex min-h-0 flex-col bg-surface ${under ? "shrink-0 border-t border-border" : "border-l border-border"}`}
-      style={style}
-    >
-      {onResize ? <PanelEdge side={side} size={under ? size : (size ?? PANEL_DEFAULT)} measure={under ? () => frame.current?.offsetHeight ?? DOCK_MIN : undefined} onResize={resize} /> : null}
-      {/* on the middle of the content's first line: 16 px from the top, as the content starts */}
-      <div className="desk-panel-close absolute right-3 top-4 z-10">
-        <Tooltip label="Закрыть" keys={["Esc"]} side="left">
-          <button
-            type="button"
-            aria-label="Закрыть панель"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-[8px] text-muted transition-colors duration-[140ms] hover:bg-surface-2 hover:text-text"
-          >
-            <X aria-hidden size={16} />
-          </button>
-        </Tooltip>
-      </div>
-      <div className={`no-bar min-h-0 flex-1 ${under ? "flex flex-col overflow-hidden" : "overflow-y-auto px-5 pb-6 pt-4"}`}>
-        {node}
+    <aside aria-label="Панель" data-testid="desk-panel" data-side="right" className="relative z-10 flex min-h-0 flex-col border-l border-border bg-surface">
+      {onResize ? <PanelEdge size={size} onResize={onResize} /> : null}
+      <CloseButton onClose={onClose} label="Закрыть панель" />
+      <div className="no-bar min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-4">
         <div ref={attachHost} className="contents" />
       </div>
     </aside>
+  );
+}
+
+/**
+ * What lies between the window and the page it was opened from (D-252): the page stays where it
+ * was, dimmed and out of focus. One element for the shell's life — it only fades, so it goes as
+ * softly as it comes while the window flies back; a click on it closes the window.
+ */
+export function DeskVeil({ on, onClose }: { on: boolean; onClose: () => void }) {
+  // the veil comes under the pointer that opened the window: the second click of a habitual double
+  // click is not a click beside the window
+  // (in the commit itself: effects wait for the transition the veil comes with)
+  const since = useRef(0);
+  useLayoutEffect(() => {
+    if (on) since.current = performance.now();
+  }, [on]);
+  const press = (event: ReactMouseEvent) => {
+    if (event.detail >= 2 && performance.now() - since.current < STRAY_CLICK_MS) return;
+    onClose();
+  };
+  return <button type="button" aria-label="Закрыть" tabIndex={-1} aria-hidden={!on} data-on={on ? "" : undefined} data-testid="desk-veil" className="desk-veil" onClick={press} />;
+}
+
+/**
+ * The window in the middle of the page (D-252): every card a click opens — a task, a person, a
+ * meeting, a request — over the screen it was opened from, which stays behind it under the veil.
+ * It stands exactly in the middle of the window; ×, Esc and a click beside it close it. The content
+ * comes through `InPanel`.
+ *
+ * It grows out of what was pressed and goes back there (lib/desk/pop.ts): the frame is one part of
+ * the transition, its picture set over the tile at the start of the way in and at the end of the
+ * way out. With nothing to fly from — a task opened by its address, a row scrolled away — it comes
+ * out of the middle (app/desk/transitions.css). The caret stays where it was: the list's own keys
+ * keep walking the things under the window.
+ */
+export function DeskPopup({
+  onClose,
+  attachHost,
+  size = "card",
+  openKey,
+}: {
+  onClose: () => void;
+  attachHost: (el: HTMLElement | null) => void;
+  size?: PopSize;
+  /** what is shown: the place on the page that stands for it is where the window comes from */
+  openKey: string | null;
+}) {
+  const card = useRef<HTMLElement>(null);
+  // where it came from, and what it showed then
+  const from = useRef<{ place: Element | null; key: string | null }>({ place: null, key: null });
+  // its box as it last stood: on the way out the frame is already out of the page
+  const stood = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
+  const keyNow = useRef(openKey);
+  useLayoutEffect(() => {
+    keyNow.current = openKey;
+  });
+  // the window comes under the pointer that opened it: the second click of a habitual double click
+  // would press whatever control of the card stands there
+  const born = useRef(0);
+  useLayoutEffect(() => {
+    born.current = performance.now();
+  }, []);
+  const strayClick = (event: ReactMouseEvent) => {
+    if (event.detail < 2 || performance.now() - born.current > STRAY_CLICK_MS) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  useLayoutEffect(() => {
+    const frame = card.current;
+    if (!frame) return;
+    const mark = () => {
+      const box = frame.getBoundingClientRect();
+      if (box.width > 0) stood.current = { left: box.left, top: box.top, width: box.width, height: box.height };
+    };
+    mark();
+    const watch = new ResizeObserver(mark);
+    watch.observe(frame);
+    window.addEventListener("resize", mark);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", mark);
+    };
+  }, []);
+
+  const flyIn = (instance: ViewTransitionInstance) => {
+    const frame = card.current;
+    const place = popOrigin(keyNow.current, frame);
+    from.current = { place, key: keyNow.current };
+    const at = boxInSight(place);
+    const box = frame?.getBoundingClientRect();
+    if (!at || !box) return;
+    // the way in from the middle (the stylesheet's) gives way to the way from the place
+    for (const animation of instance.new.getAnimations()) animation.cancel();
+    instance.new.animate(
+      [
+        { transform: popFlight(at, box), opacity: 0 },
+        { opacity: 1, offset: 0.4 },
+        { transform: "none", opacity: 1 },
+      ],
+      { duration: POP_IN_MS, easing: POP_EASE, fill: "both" },
+    );
+  };
+  const flyOut = (instance: ViewTransitionInstance) => {
+    const box = stood.current;
+    const key = keyNow.current;
+    const at = boxInSight(popReturn(key, from.current.place, from.current.key === key));
+    if (!at || !box) return;
+    for (const animation of instance.old.getAnimations()) animation.cancel();
+    instance.old.animate(
+      [
+        { transform: "none", opacity: 1 },
+        { opacity: 1, offset: 0.45 },
+        { transform: popFlight(at, box), opacity: 0 },
+      ],
+      { duration: POP_OUT_MS, easing: POP_EASE_OUT, fill: "both" },
+    );
+  };
+
+  return (
+    <ViewTransition enter="desk-pop-in" exit="desk-pop-out" update={POPUP_SIZE} default="none" onEnter={flyIn} onExit={flyOut}>
+      <aside ref={card} role="dialog" aria-label="Карточка" data-testid="desk-panel" data-side="center" data-size={size} className="desk-popup" onClickCapture={strayClick}>
+        <CloseButton onClose={onClose} label="Закрыть" />
+        <div className="desk-popup-body no-bar">
+          <div ref={attachHost} className="contents" />
+        </div>
+      </aside>
+    </ViewTransition>
   );
 }

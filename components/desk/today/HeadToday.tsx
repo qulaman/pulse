@@ -65,7 +65,7 @@ import { DayMoment } from "./day/DayMoment";
 import { DayNext, nextUp } from "./day/DayNext";
 import { meetingNow } from "./day/NowBand";
 import { RowsBone } from "./home/parts";
-import { PeopleNowView, PersonHome, type PersonRow } from "./PeopleNow";
+import { PeopleNowView, PersonHome, PersonWindow, type PersonRow } from "./PeopleNow";
 import { TodaySkeleton } from "./TodayScreen";
 import { Decisions, Overdue, reportWord, type ExtraDecision, type WorkLinks } from "./TodayParts";
 
@@ -369,25 +369,21 @@ export function HeadTodayView({
   const givable = (person: Person | null): person is Person => Boolean(department && person && person.is_active && branch.has(person.id));
   const branchPeople = useMemo(() => staff.filter((person) => person.is_active).map((person) => ({ id: person.id, full_name: person.full_name, position: person.position })), [staff]);
 
-  /* ---- the keys: T gives to the chosen person, Esc puts the card away ---- */
+  /* ---- the keys: T gives to the person whose window is open; Esc is the shell's, it closes the window ---- */
   const toGive = givable(opened) ? opened : null;
   useScreenKeys((event) => {
     if (event.shiftKey) return false;
     const target = event.target as HTMLElement | null;
-    if (target && target !== document.body && !target.closest("#desk-main")) return false;
+    if (target && target !== document.body && !target.closest("#desk-main, .desk-popup")) return false;
     if (event.code === "KeyT" && toGive && !openId) {
       setGiveTo(toGive.id);
-      return true;
-    }
-    if (event.code === "Escape" && personId && !openId) {
-      closePerson();
       return true;
     }
     return false;
   });
   useShortcuts("Сегодня", [
-    { keys: ["T"], label: "Дать задачу выбранному человеку" },
-    { keys: ["Esc"], label: "Закрыть панель, убрать карточку человека" },
+    { keys: ["T"], label: "В окне человека — дать ему задачу" },
+    { keys: ["Esc"], label: "Закрыть окно задачи или человека" },
   ]);
 
   /* ---- the day around him: «Сейчас», the quiet strip, meetings and deadlines, the figures, «Эфир» ---- */
@@ -569,8 +565,11 @@ export function HeadTodayView({
         <PeopleNowView
           rows={teamRows}
           loading={peopleLoad.kind === "loading" || departmentsLoad.kind === "loading"}
-          chosenId={personId}
-          onOpen={(id) => (id === personId ? closePerson() : openPerson(id))}
+          chosenId={opened ? opened.id : null}
+          // the open one's circle is under the veil: a key on it opens nothing anew
+          onOpen={(id) => {
+            if (id !== opened?.id) openPerson(id);
+          }}
           onMenu={(_id, event: MouseEvent) => event.preventDefault()}
           note={
             <>
@@ -591,26 +590,6 @@ export function HeadTodayView({
           departments={branchTree}
           meId={me.userId}
           empty={<EmptyState title="В отделе пока никого" hint="Людей в отдел добавляет директор или секретарь — в «Команде → Структура»" />}
-          card={
-            opened ? (
-              <PersonHome
-                person={opened}
-                branch={branch}
-                row={teamRows.find((row) => row.id === opened.id) ?? null}
-                tasks={runsByPerson.get(opened.id) ?? NO_TASKS}
-                theirs={quietByPerson.get(opened.id) ?? NO_TASKS}
-                now={now}
-                onGive={givable(opened) ? () => setGiveTo(opened.id) : null}
-                onOpenTask={openTask}
-                menuOf={(task) => acts.menu(task, { onOpenRow: () => openTask(task.id) })}
-                onMenu={(task, event) => {
-                  event.preventDefault();
-                  context.open(event, acts.menu(task, { onOpenRow: () => openTask(task.id) }));
-                }}
-                onClose={closePerson}
-              />
-            ) : null
-          }
         />
       ),
     });
@@ -694,10 +673,31 @@ export function HeadTodayView({
         />
       ) : null}
 
+      {/* the person's window first, a task's after it: a task opened from the card stands over it */}
+      {department && opened ? (
+        <PersonWindow id={opened.id} onClose={closePerson}>
+          <PersonHome
+            person={opened}
+            branch={branch}
+            row={teamRows.find((row) => row.id === opened.id) ?? null}
+            tasks={runsByPerson.get(opened.id) ?? NO_TASKS}
+            theirs={quietByPerson.get(opened.id) ?? NO_TASKS}
+            now={now}
+            onGive={givable(opened) ? () => setGiveTo(opened.id) : null}
+            onOpenTask={openTask}
+            menuOf={(task) => acts.menu(task, { onOpenRow: () => openTask(task.id) })}
+            onMenu={(task, event) => {
+              event.preventDefault();
+              context.open(event, acts.menu(task, { onOpenRow: () => openTask(task.id) }));
+            }}
+          />
+        </PersonWindow>
+      ) : null}
       {openId && byId.has(openId) ? (
-        <InPanel panelKey={`task:${openId}`} onClose={closeTask}>
+        <InPanel panelKey={`task:${openId}`} onClose={closeTask} size="wide">
           <TaskPanel
             key={openId}
+            wide
             taskId={openId}
             me={me}
             row={byId.get(openId)}

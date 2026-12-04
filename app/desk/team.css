@@ -1,8 +1,9 @@
 /* ==========================================================================================
    «Команда» as a grid (D-172, components/desk/team/TeamGrid.tsx, TeamCard.tsx): a tile a person —
    their circle with the ring of their state, the name, three small facts — and the open person's
-   card right under their row, its notch over the tile. Drawn for «Графит»; the tokens fall back to
-   the app's own so «Журнал» still lays it out.
+   card, which stands in the window in the middle of the page (D-252, app/desk/popup.css) whichever
+   face of «Команда» opened it. Drawn for «Графит»; the tokens fall back to the app's own so
+   «Журнал» still lays it out.
    ========================================================================================== */
 
 html[data-surface="desk"] {
@@ -60,7 +61,7 @@ html[data-surface="desk"] {
         0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent),
         var(--lift, 0 0 #0000);
     }
-    /* the open one: lit by the accent, the card hangs from it */
+    /* the open one: lit by the accent while its card stands in the window — the window goes back to it */
     &[data-open] {
       background: color-mix(in srgb, var(--accent) 7%, var(--raise, var(--surface)));
       box-shadow:
@@ -135,15 +136,6 @@ html[data-surface="desk"] {
   .team-face-initials {
     font-weight: 600;
     letter-spacing: -0.01em;
-  }
-  /* the open one's ring breathes out, as the chosen circle on «Сегодня» and the phone (D-84) */
-  .team-tile-pulse {
-    position: absolute;
-    inset: -7px;
-    border: 2px solid var(--accent);
-    border-radius: 9999px;
-    pointer-events: none;
-    animation: pick-pulse 1.6s ease-out infinite;
   }
   .team-tile-badge {
     position: absolute;
@@ -235,44 +227,15 @@ html[data-surface="desk"] {
     }
   }
 
-  /* ---- the card under the row ---- */
-  .team-card-slot {
-    position: relative;
-    grid-column: 1 / -1;
-  }
-  .team-card {
-    position: relative;
-    margin: 8px 0 6px;
-    padding: 22px 24px 20px;
-    border-radius: 16px;
-    background: var(--sheet, var(--surface));
-    box-shadow: var(--shadow-pop, 0 0 0 1px var(--border));
-    /* where View Transitions are, the card comes as one (transitions.css, D-184); here — itself */
-    @supports not (view-transition-class: none) {
-      animation: team-card-in 340ms var(--ease-snap) both;
-    }
-
-    /* the notch: a corner of the sheet pointing up at the open tile */
-    &::before {
-      content: "";
-      position: absolute;
-      top: -7px;
-      left: var(--caret-x, 50%);
-      width: 14px;
-      height: 14px;
-      margin-left: -7px;
-      border-radius: 2px 0 0 0;
-      background: inherit;
-      box-shadow: -1px -1px 0 0 var(--rule, var(--border));
-      transform: rotate(45deg);
-      transition: left 200ms var(--ease-snap, ease-out);
-    }
-  }
+  /* ---- the card in the window: the window is its sheet (its margins, its ground, its shadow), the
+     card draws no frame of its own ---- */
   .team-card-head {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 18px;
+    /* room for the window's × on the first line (DeskPanel's CloseButton) */
+    padding-right: 36px;
   }
   .team-card-name {
     overflow: hidden;
@@ -314,12 +277,6 @@ html[data-surface="desk"] {
   }
 }
 
-@keyframes team-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(-10px) scale(0.985);
-  }
-}
 @keyframes team-card-body-in {
   from {
     opacity: 0;

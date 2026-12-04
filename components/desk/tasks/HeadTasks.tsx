@@ -448,7 +448,7 @@ function HeadMine({
       {controls.sheets}
       {openId && own.some((task) => task.id === openId) ? (
         // under the cards, as the director's (D-233)
-        <InPanel panelKey={`own:${openId}`} onClose={closeTask} side="bottom">
+        <InPanel panelKey={`own:${openId}`} onClose={closeTask} size="wide">
           <HeadOwnPanel
             key={openId}
             wide
@@ -749,7 +749,7 @@ function HeadDepartment({
       {acts.node}
       {openId && byId.has(openId) ? (
         // under the cards, as the director's (D-233)
-        <InPanel panelKey={`task:${openId}`} onClose={closeTask} side="bottom">
+        <InPanel panelKey={`task:${openId}`} onClose={closeTask} size="wide">
           <TaskPanel
             key={openId}
             wide

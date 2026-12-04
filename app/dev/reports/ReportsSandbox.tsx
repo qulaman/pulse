@@ -10,6 +10,7 @@ import "@/app/desk/reports-day.css";
 import "@/app/desk/reports-tabel.css";
 import "@/app/desk/reports-diary.css";
 import "@/app/desk/reports-feed.css";
+import "@/app/desk/popup.css";
 import "@/app/desk/transitions.css";
 
 import ReportPage from "@/app/report/page";

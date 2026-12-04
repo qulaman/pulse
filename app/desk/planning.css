@@ -4,7 +4,7 @@
 /* ==========================================================================================
    «Календарь», «Экран» (D-174, D-180) — the planning screens.
    - The calendar's frame and head live here; its parts in files of their own (D-180): the week grid
-     and its blocks in cal-grid.css, the side (the day, the open meeting) in cal-side.css, the month
+     and its blocks in cal-grid.css, the side (the day) and the open meeting's window in cal-side.css, the month
      and «Окна директора» in cal-month.css. «Заметки» and «Доски» are in notes.css and boards.css.
    - «Экран» is the monitor of the room: the live wall in a bezel, growing with a wide monitor, the
      line of what is on it under the bezel, the scenes as cards with a picture of what each puts up,
@@ -154,7 +154,7 @@ html[data-surface="desk"][data-journal] {
 
   /* ---- the month and the secretary's «Окна директора» live in cal-month.css (D-180) -------- */
 
-  /* ---- the side beside the week (the day, the open meeting) and the quick card live in cal-side.css (D-180) */
+  /* ---- the side beside the week (the day), the open meeting's window and the quick card live in cal-side.css (D-180, D-252) */
 }
 
 /* ---- «Календарь»: the grid and the side beside it (D-180) ---------------------- */

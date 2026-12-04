@@ -10,6 +10,8 @@
    - A narrow block puts the head line over the circles, as one line.
    - The circles stand still but the one that waits for the director (D-251); the light face draws
      a free person as a pale plate. A circle's facts come in the desk's own hint (`.day-hint`).
+   - A person's card is a window over the page (D-252, `PersonWindow`): their circle under the veil
+     wears a still ring and nothing else changes on it.
    ========================================================================================== */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
@@ -111,19 +113,17 @@
   /* ---- still circles (D-251): on the desk only the circle that waits for the director moves ----
      The circles are the phone's (components/pulse/CrewCircle.tsx, shared): their loops are inline
      `animation`s, so the desk stills them by `!important`, here and nowhere else.
-     - A free person stands: neither the shiver (IdleCircle's root) nor the breath (its disc); the
-       chosen one keeps its one jump and its breathing ring.
+     - A free person stands: neither the shiver (IdleCircle's root) nor the breath (its disc).
      - A lit circle whose work merely goes stands too: the arcs of work in hand stop where they are
        (each at its own angle), the ring of an order not taken stands whole, a department's hand-in
        stands closed without its pings.
      - What moves: the circle that waits for the director (`data-waits` — his task handed in, a
-       question or a request for time), and the chosen one's breathing ring. One-shots stay: the
-       circle's arrival, the badge, the gold of «принято». `[data-asleep]` still pauses what moves. */
+       question or a request for time). One-shots stay: the circle's arrival, the badge, the gold of
+       «принято». `[data-asleep]` still pauses what moves. The one whose window is open moves no more
+       than the others: its ring is still (PeopleNow's `ChosenRing`). */
   .desk-crew {
-    [data-idle] > .crew-anim {
-      animation: none !important;
-    }
-    .desk-crew-tile:not([data-chosen]) [data-idle] > .crew-anim > .crew-anim {
+    [data-idle] > .crew-anim,
+    [data-idle] > .crew-anim > .crew-anim {
       animation: none !important;
     }
     .desk-crew-tile:not([data-waits]) {
@@ -141,7 +141,7 @@
   }
   /* the light face: a free person is a pale plate with quiet initials — never louder than the
      tinted circles of those at work (the disc paints with these two tokens) */
-  &[data-desk-theme="light"] .desk-crew .desk-crew-tile:not([data-chosen]) [data-idle] > .crew-anim {
+  &[data-desk-theme="light"] .desk-crew .desk-crew-tile [data-idle] > .crew-anim {
     --text-muted: color-mix(in srgb, var(--ink-3) 13%, var(--raise));
     --bg: var(--ink-2);
 

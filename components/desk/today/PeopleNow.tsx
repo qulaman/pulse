@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEve
 
 import { LoadNote } from "@/components/desk/tasks/LoadState";
 import { PersonMovesBar, usePersonMoves } from "@/components/desk/team/PersonMoves";
+import { InPanel, PanelHeader } from "@/components/desk/ui/DeskPanel";
 import { EmptyState } from "@/components/desk/ui/EmptyState";
 import type { MenuItem } from "@/components/desk/ui/Menu";
 import { MenuButton } from "@/components/desk/ui/Menu";
@@ -52,7 +53,7 @@ export type PersonRow = {
 
 /** The circle of a person (D-168): larger than the phone's — a photo is to go in it. */
 const CIRCLE = 52;
-/** The ring of the chosen one stands this far out of the circle: clear of the stage ring and of its lift. */
+/** The ring of the chosen one stands this far out of the circle: clear of a lit circle's stage ring. */
 const CHOSEN_OUT = RING_OUT + 8;
 /** The square the circle stands in: its rings and the chosen one's never reach the name under it. */
 const STAGE = CIRCLE + CHOSEN_OUT * 2 + 2;
@@ -90,15 +91,14 @@ export function PeopleBone({ count = 8 }: { count?: number }) {
 type PeopleNowProps = {
   rows: readonly PersonRow[];
   loading: boolean;
+  /** whose card is open in the window (`?p=`): their circle is marked */
   chosenId: string | null;
-  /** a click on a circle: the screen opens that person, or closes them when already open */
+  /** a click on a circle: the screen opens that person's card as a window (`PersonWindow`) */
   onOpen: (id: string) => void;
   onMenu: (id: string, event: MouseEvent) => void;
   /** the people or their load did not load, or are an old copy */
   note: ReactNode;
   failed: boolean;
-  /** the chosen person's card, drawn under the tiles */
-  card: ReactNode;
 };
 
 const NO_PEOPLE: Person[] = [];
@@ -151,9 +151,9 @@ const lateOf = (row: PersonRow) => (row.ring === "danger" ? Number.parseInt(row.
  * moving (the phone's `CrewCircle`), then the free ones, grey (`IdleCircle`); by name inside each,
  * so a place stands still while the tasks move. A company with departments sees them as lanes in the
  * order of «Структура», each head first and the people of no department last (D-239, `PeopleLanes`);
- * one without stays the two groups. A click chooses the person: the ring of the chosen one breathes
- * round the circle, as on the phone, and their card opens right under the tiles (under their lane) —
- * a click on the same circle, × or Esc puts it away. The right button — the same moves at the cursor.
+ * one without stays the two groups. A click opens the person's card as a window in the middle of the
+ * page (D-252, `PersonWindow`): it comes out of the circle and goes back into it, and while it stands
+ * the circle wears a still ring. The right button — the same moves at the cursor.
  */
 export function PeopleNowView({
   rows,
@@ -163,7 +163,6 @@ export function PeopleNowView({
   onMenu,
   note,
   failed,
-  card,
   people,
   departments,
   meId = null,
@@ -183,17 +182,6 @@ export function PeopleNowView({
   const free = rows.filter((row) => !isBusy(row)).sort((a, b) => a.name.localeCompare(b.name, "ru"));
   // a board left open stops its rings (lib/useDeepRest.ts), as the phone's does
   const asleep = useDeepRest();
-  const sheet = useRef<HTMLDivElement | null>(null);
-  const open = Boolean(card) && chosenId !== null;
-
-  // a person chosen by a click: the card is brought into view if it opened below the fold
-  const shown = useRef(chosenId);
-  useEffect(() => {
-    if (shown.current === chosenId) return;
-    shown.current = chosenId;
-    if (!chosenId) return;
-    sheet.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [chosenId]);
 
   const tiles = (list: readonly PersonRow[], testId?: string) => (
     <div className={TILES} data-testid={testId}>
@@ -202,14 +190,6 @@ export function PeopleNowView({
       ))}
     </div>
   );
-  const sheetNode = open ? (
-    <div ref={sheet} className="desk-crew-card mt-2" data-testid="today-person-card">
-      {/* keyed by person: another one chosen, the card's words change over in place */}
-      <div key={chosenId} className="desk-crew-card-body">
-        {card}
-      </div>
-    </div>
-  ) : null;
 
   return (
     <section className="desk-crew @container flex flex-col gap-1" style={toneOf("muted")} data-testid="today-team" data-asleep={asleep ? "" : undefined}>
@@ -222,7 +202,7 @@ export function PeopleNowView({
       ) : rows.length === 0 ? (
         (empty ?? <EmptyState title="В команде пока никого" hint="Сотрудники появятся здесь со своими делами — добавить можно в «Команде» (N)" />)
       ) : lanes ? (
-        <PeopleLanes lanes={lanes} tiles={tiles} chosenId={chosenId} card={sheetNode} meId={meId} />
+        <PeopleLanes lanes={lanes} tiles={tiles} meId={meId} />
       ) : (
         <>
           {busy.length > 0 ? (
@@ -237,7 +217,6 @@ export function PeopleNowView({
               {tiles(free)}
             </div>
           ) : null}
-          {sheetNode}
         </>
       )}
     </section>
@@ -259,12 +238,12 @@ const HINT_REST_MS = 140;
 
 /**
  * One person as a tile: the circle and the short name under it. The phone's own circles — lit with
- * the stage ring when there is work, grey when there is none — and the phone's way of saying «this
- * one»: a grey one turns the pen's colour, jumps once and a ring breathes out of it; a lit one stands
- * up a little and the same ring breathes round its stage ring. On the desk the circles stand still
- * but the one that waits for the director (`data-waits`, app/desk/today-people.css). The hand resting
- * on it, or the keyboard's focus, brings the person's hint (`PersonHint`); leaving, Esc or a click
- * takes it away.
+ * the stage ring when there is work, grey when there is none. On the desk the circles stand still
+ * but the one that waits for the director (`data-waits`, app/desk/today-people.css). The circle is
+ * the place the person's window comes out of and goes back into (`data-pop-origin`, lib/desk/pop.ts);
+ * while the window stands, the circle wears a still ring of the pen's colour and its name turns the
+ * same — nothing moves under the veil. The hand resting on it, or the keyboard's focus, brings the
+ * person's hint (`PersonHint`); leaving, Esc or a click takes it away.
  */
 function PersonTile({
   row,
@@ -312,7 +291,7 @@ function PersonTile({
     <button
       type="button"
       onClick={() => {
-        // Enter and Space choose the person too: the hint does not stay over the card that opens
+        // Enter and Space open the person too: the hint does not stay under the window that opens
         hide();
         onOpen(row.id);
       }}
@@ -333,14 +312,15 @@ function PersonTile({
       }}
       onBlur={hide}
       onKeyDown={(event) => {
-        // Esc takes the hint away first; the chosen person's card waits for the next one
+        // Esc takes the hint away first; an open window waits for the next one
         if (event.key === "Escape" && hintAt) {
           event.preventDefault();
           hide();
         }
       }}
-      aria-pressed={chosen}
-      aria-label={chosen ? `${words} — убрать карточку` : words}
+      aria-haspopup="dialog"
+      aria-expanded={chosen}
+      aria-label={words}
       data-testid={lit || row.active > 0 ? "today-person" : "today-free-person"}
       data-person={row.id}
       data-chosen={chosen ? "" : undefined}
@@ -349,16 +329,10 @@ function PersonTile({
       style={{ "--i": Math.min(place, 20) } as CSSProperties}
     >
       <span className="relative flex items-center justify-center" style={{ width: STAGE, height: STAGE }}>
-        <span className="crew-press block" style={{ opacity: row.away && !chosen ? 0.45 : 1 }} data-idle={lit ? undefined : ""}>
-          {lit ? (
-            <span className="block" style={{ animation: chosen ? "crew-lift 240ms var(--ease-out) forwards" : undefined }}>
-              <CrewCircle id={row.id} initials={initials} size={CIRCLE} look={row.look} />
-            </span>
-          ) : (
-            <IdleCircle id={row.id} initials={initials} size={CIRCLE} picked={chosen} />
-          )}
+        <span className="crew-press block" style={{ opacity: row.away && !chosen ? 0.45 : 1 }} data-idle={lit ? undefined : ""} data-pop-origin={`person:${row.id}`}>
+          {lit ? <CrewCircle id={row.id} initials={initials} size={CIRCLE} look={row.look} /> : <IdleCircle id={row.id} initials={initials} size={CIRCLE} />}
         </span>
-        {lit && chosen ? <ChosenRing /> : null}
+        {chosen ? <ChosenRing /> : null}
       </span>
       <span className={`block max-w-full truncate px-1 text-[13px] leading-4 ${chosen ? "font-semibold text-accent" : "text-text"}`}>{name}</span>
       {row.away ? <span className="block max-w-full truncate px-1 text-[11px] leading-[14px] text-muted">{row.line}</span> : null}
@@ -367,25 +341,68 @@ function PersonTile({
   );
 }
 
-/** The phone's ring of the picked one (`IdleCircle`, D-84), out past a lit circle's own stage ring. */
+/**
+ * The ring of the one whose window is open, out past a lit circle's own stage ring: still — it marks
+ * the place the window goes back into, under the veil, and has nothing to call for.
+ */
 function ChosenRing() {
   const size = CIRCLE + CHOSEN_OUT * 2;
-  const box = { width: size, height: size, left: "50%", top: "50%", marginLeft: -size / 2, marginTop: -size / 2 };
   return (
-    <>
-      <span aria-hidden className="pointer-events-none absolute rounded-full border-2 border-accent" style={box} />
-      <span aria-hidden className="crew-anim pointer-events-none absolute rounded-full border-2 border-accent" style={{ ...box, animation: "pick-pulse 1.6s ease-out infinite" }} />
-    </>
+    <span
+      aria-hidden
+      className="pointer-events-none absolute rounded-full border-2 border-accent"
+      style={{ width: size, height: size, left: "50%", top: "50%", marginLeft: -size / 2, marginTop: -size / 2 }}
+    />
   );
 }
 
 /**
- * The chosen person's card under the tiles (D-164, under the tiles since D-168) — the phone's
- * `CrewCard`: who, where they are, what they are at, their open tasks from the director with the
- * stage and the deadline; a task opens in the panel, its «⋯» and right button hold every move (срок,
- * напомнить, передать, отозвать). The person's moves are every desk card's (`PersonMovesBar`):
- * «Дать задачу» puts the person into the order line (T), «Изменить», «Карточка», «⋯»; × and Esc put
- * the card away.
+ * A person's card on «Сегодня» as a window in the middle of the page (D-164, D-252): the screen stays
+ * behind it under the veil. `panelKey` `person:<id>` — the window comes out of that person's circle
+ * and goes back into it; ×, Esc and a click beside it call `onClose`. A task opened from the card
+ * opens over it and, closed, gives the card back (the panel's stack, components/desk/ui/DeskPanel.tsx):
+ * the screen renders this before its task's `InPanel`. `children` — the card (`PersonHome`); null
+ * while the people are still on their way (an address with `?p=` opened cold), the card's frame
+ * stands in for it.
+ */
+export function PersonWindow({ id, onClose, children }: { id: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <InPanel panelKey={`person:${id}`} onClose={onClose} size="card">
+      <div data-testid="today-person-card">{children ?? <PersonHomeBone />}</div>
+    </InPanel>
+  );
+}
+
+/** The card's frame while the people land: the name, the line under it, the moves, a few rows. */
+function PersonHomeBone() {
+  return (
+    <SkeletonGroup className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2 pb-3 pr-10">
+        <Bone h={24} w="48%" />
+        <Bone h={14} w="32%" />
+        <div className="mt-2 flex gap-2">
+          <Bone h={32} w={112} />
+          <Bone h={32} w={96} />
+          <Bone h={32} w={96} />
+        </div>
+      </div>
+      {[72, 58, 64].map((wide) => (
+        <div key={wide} className="flex h-[46px] items-center gap-2.5">
+          <Bone round h={16} w={16} />
+          <Bone h={14} w={`${wide}%`} />
+        </div>
+      ))}
+    </SkeletonGroup>
+  );
+}
+
+/**
+ * The person's card (D-164) — the phone's `CrewCard`, drawn in its window (`PersonWindow`): who,
+ * where they are, what they are at, their open tasks from the viewer with the stage and the
+ * deadline; a task opens over the card, its «⋯» and right button hold every move (срок, напомнить,
+ * передать, отозвать). The head of the card stays at the top while the tasks scroll; the person's
+ * moves under the name are every desk card's (`PersonMovesBar`): «Дать задачу» puts the person into
+ * the order line (T), «Изменить», «Карточка», «⋯». The window's × closes it.
  */
 export function PersonHome({
   person,
@@ -397,7 +414,6 @@ export function PersonHome({
   onOpenTask,
   menuOf,
   onMenu,
-  onClose,
   branch,
 }: {
   person: Person;
@@ -419,7 +435,6 @@ export function PersonHome({
   onOpenTask: (id: string) => void;
   menuOf: (task: TaskWithPeople) => MenuItem[];
   onMenu: (task: TaskWithPeople, event: MouseEvent) => void;
-  onClose: () => void;
 }) {
   const moves = usePersonMoves("today", branch);
   const away = person.availability !== "active";
@@ -483,32 +498,31 @@ export function PersonHome({
   );
   return (
     <div className="flex flex-col gap-3" data-testid="today-person-panel">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <p className="desk-figure truncate text-[20px] leading-7" title={person.full_name}>
-            {person.full_name}
+      {/* the name over the moves: the window is a column of words, the moves never squeeze the name */}
+      <PanelHeader>
+        <p className="desk-figure truncate text-[20px] leading-7" title={person.full_name}>
+          {person.full_name}
+        </p>
+        <p className="truncate text-[13px] leading-[18px] text-muted">
+          {[person.position || ROLE_LABEL[person.role], away ? AVAILABILITY_LABEL[person.availability].toLowerCase() : null].filter(Boolean).join(" · ")}
+        </p>
+        {row && (!away || extra) ? (
+          <p className="text-[13px] leading-[18px] text-muted" data-testid="today-person-now">
+            {away ? null : <Line row={row} />}
+            {extra ? `${away ? "" : " · "}${extra}` : null}
           </p>
-          <p className="truncate text-[13px] leading-[18px] text-muted">
-            {[person.position || ROLE_LABEL[person.role], away ? AVAILABILITY_LABEL[person.availability].toLowerCase() : null].filter(Boolean).join(" · ")}
-          </p>
-          {row && (!away || extra) ? (
-            <p className="text-[13px] leading-[18px] text-muted" data-testid="today-person-now">
-              {away ? null : <Line row={row} />}
-              {extra ? `${away ? "" : " · "}${extra}` : null}
-            </p>
-          ) : null}
-        </div>
+        ) : null}
         {/* the same moves in the same order as every desk card (D-194); T gives from the screen's own keys */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           {/* a head gives with his «Новая задача» (D-229, D-245): the card's moves have no order line for him */}
           {branch && onGive ? (
             <Button size="sm" onClick={onGive} title="Новая задача этому человеку · T" data-testid="today-person-give">
               Дать задачу
             </Button>
           ) : null}
-          <PersonMovesBar person={person} moves={moves} handlers={onGive ? { give: onGive } : undefined} testId="today-person" onClose={onClose} />
+          <PersonMovesBar person={person} moves={moves} handlers={onGive ? { give: onGive } : undefined} testId="today-person" />
         </div>
-      </div>
+      </PanelHeader>
       <section className="flex flex-col gap-1">
         <SectionLabel count={tasks.length}>Задачи от вас</SectionLabel>
         {tasks.length === 0 ? (

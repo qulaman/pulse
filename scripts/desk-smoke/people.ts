@@ -1,6 +1,6 @@
 /**
- * Role B of tasks/022, waves 2–3 of D-154: /desk/team as the dispatcher's board (the peek in the
- * panel, the row's menu, the keys), the person's card with the editor in place, /desk/team/new,
+ * Role B of tasks/022, waves 2–3 of D-154: /desk/team as the dispatcher's board (the person's card
+ * in the window, D-252; the row's menu, the keys), the person's card with the editor in place, /desk/team/new,
  * /desk/reports — the «Табель» card over the feed folded by days, with the filters and the panel, /desk/errands of the director
  * (history filters) and the secretary's queue. Read only — nothing is saved, nobody is created, no
  * code is issued, no request is asked, taken, declined or thanked: the quick requests are counted,
@@ -172,9 +172,10 @@ async function personMoves(ctx: Ctx) {
 }
 
 /**
- * «Команда» as a grid (D-172): tiles of people; a click opens the card right under the tile's row,
- * with its tabs — the dashboard for a person at work, the data that turns into the editor in place,
- * the tasks; the same tile again or Esc closes it. Nothing is saved: the editor is cancelled.
+ * «Команда» as a grid (D-172): tiles of people; a click opens the card in the window in the middle
+ * of the page (D-252), with its tabs — the dashboard for a person at work, the data that turns into
+ * the editor in place, the tasks; Esc or a click beside the window closes it. Nothing is saved: the
+ * editor is cancelled.
  */
 async function teamGrid(ctx: Ctx) {
   const { page } = ctx;
@@ -184,38 +185,29 @@ async function teamGrid(ctx: Ctx) {
   await tiles.first().waitFor({ timeout: 15_000 }).catch(() => undefined);
   const count = await tiles.count();
   record("команда: по умолчанию — сетка плиток, вид «Сетка / Список»", count > 0 && (await page.getByTestId("desk-team-view-list").count()) === 1, `плиток ${count}`);
-  if (count === 0) return skip("команда: карточка под рядом", "в команде никого");
+  if (count === 0) return skip("команда: карточка в окне", "в команде никого");
   await ctx.shot("team-grid");
 
   // an employee, whose card has the dashboard — the tile says «Сотрудник» or a position of the crew
   const employee = tiles.filter({ hasText: /Сотрудник|Шустряк|Специалист/ }).first();
   const tile = (await employee.count()) ? employee : tiles.first();
-  const who = (await tile.getAttribute("data-row-key")) ?? "";
   const vtBefore = await vtCount(page);
   const stopWatch = watchServerTrips(page);
   await tile.click();
   const card = page.getByTestId("team-card");
   const opened = await card.waitFor({ timeout: 5_000 }).then(() => true, () => false);
-  // the card comes down 10 px into its place: measured once it has landed
+  // the window flies out of the tile: looked at once it has landed
   await page.waitForTimeout(450);
-  // both boxes in one frame: the screen scrolls the card into view about now, and two readings a
-  // frame apart put the card above its own tile
-  const under = opened
-    ? await page.evaluate((key) => {
-        const tileBox = document.querySelector(`[data-row-key="${key}"]`)?.getBoundingClientRect();
-        const cardBox = document.querySelector('[data-testid="team-card"]')?.getBoundingClientRect();
-        return Boolean(tileBox && cardBox && cardBox.top >= tileBox.bottom - 1);
-      }, who)
-    : false;
+  const centred = opened ? (await page.locator('[data-testid="desk-panel"][data-side="center"] [data-testid="team-card"]').count()) === 1 : false;
   const lit = (await tile.getAttribute("data-open")) !== null;
-  record("команда: щелчок по плитке — карточка под её рядом, плитка подсвечена, ?p= в адресе", opened && under && lit && page.url().includes("p="), page.url());
+  record("команда: щелчок по плитке — карточка в окне посередине, плитка подсвечена, ?p= в адресе", opened && centred && lit && page.url().includes("p="), page.url());
   await page.waitForTimeout(500);
-  // D-184: the card opens as a transition — the circle flies from the tile into it — without asking the server
+  // D-252: the card's window comes as a transition — one picture out of the tile — without asking the server
   const peekRuns = await vtSince(page, vtBefore);
-  const flew = peekRuns.some((run) => run.groups.includes(`desk-face-${who}`));
+  const flew = peekRuns.some((run) => run.names.includes("vt-pop-in"));
   const asked = stopWatch();
   record(
-    "команда (D-184): карточка под рядом открывается переходом — кружок летит из плитки, сервер не спрошен, переход не оборван",
+    "команда (D-252): карточка в окне открывается переходом — окно выходит из плитки, сервер не спрошен, переход не оборван",
     opened && flew && asked === 0 && !peekRuns.some(cutShort),
     `переходы ${vtWords(peekRuns) || "нет"}; запросов к серверу ${asked}`,
   );
@@ -249,15 +241,17 @@ async function teamGrid(ctx: Ctx) {
     record("карточка в сетке: «Данные» — факты", facts);
   }
 
-  // Esc closes the card; the same tile twice opens and closes it
-  await page.locator("#desk-main h1").click();
+  // Esc closes the window (the caret let go on the card's name first); a click beside it — on the
+  // veil, in a corner of the page — closes it too
+  await card.locator(".team-card-name").click();
   await page.keyboard.press("Escape");
   const closed = await card.waitFor({ state: "detached", timeout: 3_000 }).then(() => true, () => false);
   await tile.click();
   await card.waitFor({ timeout: 5_000 }).catch(() => undefined);
-  await tile.click();
+  await page.waitForTimeout(400);
+  await page.getByTestId("desk-veil").click({ position: { x: 8, y: 8 } });
   const toggled = await card.waitFor({ state: "detached", timeout: 3_000 }).then(() => true, () => false);
-  record("карточка в сетке: Esc и повторный щелчок по плитке закрывают её", closed && toggled, page.url());
+  record("карточка в сетке: Esc и щелчок мимо окна закрывают её", closed && toggled, page.url());
 
   // D-184: «Открыть» — the screen goes deeper as a transition; «Команда ›» brings it back, and the
   // circle and the name fly home into the card (the way in pairs once the page's code is loaded —
@@ -275,10 +269,11 @@ async function teamGrid(ctx: Ctx) {
   const trip = await vtSince(page, tripFrom);
   const deeper = trip.length >= 2 && trip[0].groups.includes("desk-screen");
   const last = trip.at(-1);
-  const flewHome = Boolean(last && ["desk-screen", `desk-face-${who}`, `desk-name-${who}`].every((group) => last.groups.includes(group)));
+  // back on «Команда» the screen comes as one picture; the card's window is one picture too — nothing of it flies on its own
+  const cameHome = Boolean(last && last.groups.includes("desk-screen"));
   record(
-    "команда (D-184): «Открыть» — экран уходит вглубь переходом; «Команда ›» — обратно, кружок и имя летят в карточку; ни один переход не оборван",
-    person && home && deeper && flewHome && !trip.some(cutShort),
+    "команда (D-184): «Открыть» — экран уходит вглубь переходом; «Команда ›» — обратно, карточка снова в окне; ни один переход не оборван",
+    person && home && deeper && cameHome && !trip.some(cutShort),
     `переходы ${vtWords(trip) || "нет"}`,
   );
   await ctx.shot("team-grid-back");
@@ -348,21 +343,27 @@ async function teamTable(ctx: Ctx) {
   await search.fill("");
   await page.keyboard.press("Escape");
   record("команда: F — в поиск, поиск сужает таблицу", focused && none);
-  if (count === 0) return skip("команда: панель и карточка", "в таблице нет строк");
+  if (count === 0) return skip("команда: окно карточки и страница человека", "в таблице нет строк");
 
-  // a click peeks in the panel (?p=), the table stays; ↓ moves the choice and the panel follows
+  // a click opens the person's card in the window (?p=), the table stays behind it; ↓ moves the
+  // choice and the window follows
   await nameCell(ctx, TEAM_ROWS, 0).click();
-  const peek = await visible(ctx, "person-peek", 8_000);
+  const peek = await visible(ctx, "team-card", 8_000);
   const first = new URL(page.url()).searchParams.get("p");
-  record("команда: щелчок — человек в панели справа (?p=), таблица на месте", peek && Boolean(first) && (await rows.count()) === count, page.url());
+  record("команда: щелчок — карточка человека в окне посередине (?p=), таблица на месте", peek && Boolean(first) && (await rows.count()) === count, page.url());
   await ctx.shot("team-peek");
   if (count > 1) {
     await page.keyboard.press("ArrowDown");
     const moved = await page.waitForURL((url) => Boolean(url.searchParams.get("p")) && url.searchParams.get("p") !== first, { timeout: 5_000 }).then(() => true, () => false);
-    record("команда: ↓ — соседний человек, панель следует", moved, page.url());
+    record("команда: ↓ — соседний человек, окно следует", moved, page.url());
     await page.keyboard.press("ArrowUp");
     await page.waitForTimeout(400);
   }
+
+  // Esc closes the window; the row stays chosen — Enter below opens its page
+  await page.keyboard.press("Escape");
+  const closed = await page.getByTestId("desk-panel").waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false);
+  record("команда: Esc закрывает окно карточки", closed);
 
   // the right button: the row's moves at the cursor, with their keys — looked at, Esc closes
   await nameCell(ctx, TEAM_ROWS, 0).click({ button: "right" });
@@ -376,7 +377,7 @@ async function teamTable(ctx: Ctx) {
   await ctx.shot("team-menu");
   await page.keyboard.press("Escape");
   const menuGone = await page.getByTestId("desk-menu").waitFor({ state: "detached", timeout: 3_000 }).then(() => true, () => false);
-  record("команда: Esc закрывает меню, панель остаётся", menuGone && (await page.getByTestId("person-peek").count()) === 1);
+  record("команда: Esc закрывает меню, окно карточки не открывается", menuGone && (await page.getByTestId("team-card").count()) === 0);
 
   // «?» — the screen's keys in the help
   await page.locator("#desk-main").click({ position: { x: 5, y: 5 } });
@@ -387,10 +388,7 @@ async function teamTable(ctx: Ctx) {
   await page.keyboard.press("Escape");
   await page.getByTestId("desk-shortcuts").waitFor({ state: "detached", timeout: 3_000 }).catch(() => undefined);
 
-  // Esc closes the panel; Enter on the chosen row opens the card
-  await page.keyboard.press("Escape");
-  const closed = await page.getByTestId("desk-panel").waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false);
-  record("команда: Esc закрывает панель", closed);
+  // Enter on the chosen row opens the person's page
   await page.keyboard.press("Enter");
   const card = await page.waitForURL(UUID, { timeout: 15_000 }).then(() => true, () => false);
   record("команда: Enter на выбранной строке — карточка", card && (await visible(ctx, "desk-person", 15_000)), page.url());
@@ -975,13 +973,16 @@ export async function checkSecretary(ctx: Ctx) {
     );
     await ctx.shot("team");
 
-    // a card she may edit: the first person who is not a director — peeked, then opened by a double click
+    // a card she may edit: the first person who is not a director — opened in the window, closed
+    // with Esc, then opened by a double click
     const editable = rows.filter({ hasNotText: /директор/i }).first();
     if ((await editable.count()) === 0) return skip("секретарь: карточка", "некого открыть");
     await editable.locator('[role="gridcell"]').first().click();
-    const peek = await visible(ctx, "person-peek", 8_000);
-    const peekTasks = await page.getByTestId("person-peek-tasks").count();
-    record("секретарь: панель человека без задач и «Дать задачу»", peek && peekTasks === 0 && (await page.getByTestId("person-peek-give").count()) === 0);
+    const peek = await visible(ctx, "team-card", 8_000);
+    const peekTasks = await page.getByTestId("seg-tasks").count();
+    record("секретарь: карточка человека в окне без задач и «Дать задачу»", peek && peekTasks === 0 && (await page.getByTestId("team-card-give").count()) === 0);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("desk-panel").waitFor({ state: "detached", timeout: 5_000 }).catch(() => undefined);
     await editable.locator('[role="gridcell"]').first().dblclick();
     const opened = await page.waitForURL(UUID, { timeout: 15_000 }).then(() => true, () => false);
     await visible(ctx, "desk-person", 10_000);

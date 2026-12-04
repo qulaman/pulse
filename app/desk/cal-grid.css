@@ -337,7 +337,7 @@ html[data-surface="desk"][data-journal] {
       scale: 0.98;
       transition-duration: 80ms;
     }
-    /* the open one: raised over the grid while the side shows it */
+    /* the open one: raised over the grid while its window is up */
     &[data-open] {
       background: color-mix(in srgb, var(--tone) 24%, var(--raise));
       box-shadow:

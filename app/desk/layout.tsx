@@ -50,6 +50,8 @@ import "./today-pult.css";
 import "./today-ether.css";
 import "./today-feed.css";
 import "./today-people.css";
+// the window in the middle of the page (D-252): every card a click opens
+import "./popup.css";
 // the transitions of the screen and of «Команда» (D-184): last, they style only ::view-transition-*
 import "./transitions.css";
 

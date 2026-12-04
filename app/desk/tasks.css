@@ -550,25 +550,22 @@
   }
 
   /* ====================================================================================== */
-  /* the task's panel under the cards (D-233): the task on the left, its thread on the right  */
+  /* the task's window (D-233, D-252): the task on the left, its thread on the right          */
   /* ====================================================================================== */
   .tasks-wide {
-    /* the sheet's margins are the screen's own: its words start under the screen's title and its
-       cards, and end where the screen's content ends — the gutter, and on the right the room the
-       screen's scrollbar takes (`--desk-main-bar`, DeskShell). `--wide-in` — each side of the rule
-       between the halves */
+    /* `--wide-in` — each side of the rule between the halves; the outer margins are the gutter */
     --wide-in: 24px;
-    --wide-end: calc(var(--gutter) + var(--desk-main-bar, 0px));
+    --wide-end: var(--gutter);
     display: grid;
     flex: 1;
     /* the task keeps a column as wide as it reads (760 px of words); the thread takes the rest */
     grid-template-columns: minmax(0, min(50%, calc(var(--gutter) + 760px + var(--wide-in)))) minmax(0, 1fr);
-    /* one line as tall as the panel: each half scrolls inside it, never the panel under them */
+    /* one line as tall as the window: each half scrolls inside it, never the window under them */
     grid-template-rows: minmax(0, 1fr);
     min-height: 0;
 
-    /* each half scrolls by itself: what sticks in the panel beside the screen (the answer field,
-       the form's foot) sticks here the same way, reaching the half's own edges */
+    /* each half scrolls by itself: what sticks in a one-column card (the answer field, the form's
+       foot) sticks here the same way, reaching the half's own edges */
     > .tasks-wide-main,
     > .tasks-wide-thread {
       min-width: 0;
@@ -590,7 +587,7 @@
       padding: 16px var(--wide-end) 24px var(--wide-in);
       border-left: 1px solid var(--rule-soft);
 
-      /* the thread's head stands on the line of the panel's «×» and leaves it room */
+      /* the thread's head stands on the line of the window's «×» and leaves it room */
       > .tasks-thread-head {
         min-height: 32px;
         margin-top: 0;
@@ -606,11 +603,6 @@
     .tasks-topbar {
       padding-right: 0;
     }
-  }
-  /* until its edge is dragged the panel is as tall as the task (D-240): the thread's half asks for
-     no height of its own — it takes the task's and scrolls inside it */
-  [data-testid="desk-panel"][data-auto] .tasks-wide > .tasks-wide-thread {
-    contain: size;
   }
   /* the marked rows' bar: glass that floats over the table's foot */
   .tasks-bulk {

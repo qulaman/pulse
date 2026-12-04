@@ -21,6 +21,7 @@ import "@/app/desk/today-pult.css";
 import "@/app/desk/today-ether.css";
 import "@/app/desk/today-feed.css";
 import "@/app/desk/today-people.css";
+import "@/app/desk/popup.css";
 import "@/app/desk/transitions.css";
 
 import { momentOf, nextOf } from "@/app/dev/today-band/BandSandbox";
@@ -29,7 +30,7 @@ import { clientOf, dayOf, errandOf, ME, RACE } from "@/app/dev/today-pult/PultSa
 import { DECISIONS, EXTRAS, LATE, SENT, TEL, WATCH, WORKING, NOW as WORK_NOW, task } from "@/app/dev/today-work/WorkSandbox";
 import { companyOf, rowsOf } from "@/app/dev/today/fixtures";
 import type { MomentCounter } from "@/components/desk/tasks/MomentBar";
-import { PeopleNowView, type PersonRow } from "@/components/desk/today/PeopleNow";
+import { PeopleNowView, PersonWindow, type PersonRow } from "@/components/desk/today/PeopleNow";
 import { Attention, Decisions, JustSent, Overdue, Working, type ExtraDecision, type WatchItem } from "@/components/desk/today/TodayParts";
 import { DayAgenda, agendaOf } from "@/components/desk/today/day/DayAgenda";
 import { DayColumn, type DaySlot } from "@/components/desk/today/day/DayColumn";
@@ -413,26 +414,29 @@ function Today({ setup, now, f }: { setup: Setup; now: Date; f: ReturnType<typeo
     {
       key: "people",
       node: (
-        <PeopleNowView
-          rows={f.people}
-          loading={false}
-          failed={false}
-          chosenId={chosenId}
-          onOpen={(id) => setChosenId((was) => (was === id ? null : id))}
-          onMenu={(_id, event) => event.preventDefault()}
-          note={null}
-          people={f.company.people}
-          departments={f.company.departments}
-          card={
-            opened ? (
+        <>
+          <PeopleNowView
+            rows={f.people}
+            loading={false}
+            failed={false}
+            chosenId={opened ? opened.id : null}
+            onOpen={(id) => setChosenId(id)}
+            onMenu={(_id, event) => event.preventDefault()}
+            note={null}
+            people={f.company.people}
+            departments={f.company.departments}
+          />
+          {/* the person's window (D-252): drawn where the sandbox draws the shell's window */}
+          {opened ? (
+            <PersonWindow id={opened.id} onClose={() => setChosenId(null)}>
               <div className="flex flex-col gap-1" data-testid="today-person-panel">
                 <p className="desk-figure truncate text-[20px] leading-7">{opened.name}</p>
                 <p className="text-[13px] leading-[18px] text-muted">{opened.line}</p>
                 <p className="text-[13px] leading-[18px] text-muted">Здесь на живом экране — карточка человека: его задачи и «Дать задачу».</p>
               </div>
-            ) : null
-          }
-        />
+            </PersonWindow>
+          ) : null}
+        </>
       ),
     },
     {

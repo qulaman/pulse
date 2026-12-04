@@ -1,6 +1,7 @@
 /* «Календарь» of the desk (D-180): cal-side.
-   The column beside the week — the day, or the meeting opened on it (CalendarSide.tsx) — and the
-   quick card of a new meeting (QuickCreate.tsx), the people field of both forms (PeopleField.tsx).
+   The column beside the week, the day (CalendarSide.tsx); the open meeting in its window in the
+   middle of the page (MeetingPanel there, D-252); the quick card of a new meeting (QuickCreate.tsx),
+   the people field of both forms (PeopleField.tsx).
    Base rules lay it out; «Графит» gives it a sheet, colour and motion. Words on a tinted plate use the `--*-deep` inks (D-175): 4.5:1 on the light. */
 
 /* ---- the base ------------------------------------------------------------------------------- */
@@ -85,7 +86,7 @@ html[data-surface="desk"][data-journal] {
     }
   }
 
-  /* the open meeting */
+  /* the open meeting, in its window */
   .cal-side-chip {
     font-size: 12px;
     font-weight: 500;
@@ -123,9 +124,6 @@ html[data-surface="desk"][data-journal] {
     background: var(--raise);
     box-shadow: var(--shadow-card), var(--lift);
     animation: cal-side-in 260ms var(--ease-snap) both;
-  }
-  .cal-side[data-mode="meeting"] .cal-side-meeting {
-    animation: cal-side-in 240ms var(--ease-snap) both;
   }
   .cal-quick .field:not(textarea),
   .cal-form .field:not(textarea) {
@@ -297,7 +295,8 @@ html[data-surface="desk"][data-journal] {
     color: var(--ok-deep) !important;
   }
 
-  /* the open meeting: its state as a chip in its colour, the facts by icons, people with rings */
+  /* the open meeting (on the window's sheet): its state as a chip in its colour, the facts by icons,
+     people with rings */
   .cal-side-chip {
     --tone: var(--sky);
     --ink-on: var(--sky);
@@ -394,9 +393,10 @@ html[data-surface="desk"][data-journal] {
     &:hover {
       background: var(--hover);
     }
+    /* the gap between the face and its ring is the window's own sheet */
     .team-face {
       box-shadow:
-        0 0 0 2px var(--raise),
+        0 0 0 2px var(--sheet),
         0 0 0 3.5px var(--ring, transparent);
     }
   }

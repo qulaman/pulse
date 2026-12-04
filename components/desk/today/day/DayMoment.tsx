@@ -69,8 +69,9 @@ export function DayMoment({
   // nothing open: the line tells what got done instead of standing empty
   const line = detail ?? (screen.detail || (open ? "" : `закрыто сегодня ${screen.closedToday} · за 7 дней ${screen.closedWeek}`));
   const places = placesOf(counters);
-  // the screen has one filled button: with the panel open it is the panel's, and this one steps back
-  const quiet = panel.isOpen;
+  // the screen has one filled button: with a column beside the screen it is the column's, and this one
+  // steps back; a window over the page leaves the page as it is (D-252)
+  const quiet = panel.beside;
 
   return (
     <section className="day-card day-moment" data-testid="desk-moment" data-tone={screen.tone} style={{ "--tone": TONE_VAR[screen.tone] } as CSSProperties}>

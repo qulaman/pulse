@@ -56,7 +56,7 @@ export const VT_PROBE = `(() => {
   };
 })();`;
 
-/** One view transition: the groups that moved, the desk's own keyframes they played (`vt-panel-in` …), its timing. */
+/** One view transition: the groups that moved, the desk's own keyframes they played (`vt-pop-in` …), its timing. */
 export type VtRun = { groups: string[]; names: string[]; ready: number | null; end: number | null; skipped: boolean };
 export const vtCount = (page: Page) => page.evaluate("window.__vt ? window.__vt.length : 0") as Promise<number>;
 export const vtSince = async (page: Page, from: number): Promise<VtRun[]> => JSON.parse((await page.evaluate(`JSON.stringify((window.__vt || []).slice(${from}))`)) as string);
@@ -79,7 +79,7 @@ export function watchServerTrips(page: Page): () => number {
   };
 }
 export const vtWords = (runs: VtRun[]) => runs.map((run) => `[${run.groups.filter((g) => !g.startsWith("_t_") && g !== "root").map((g) => g.replace(/-[0-9a-f-]{36}$/, "")).join(" ")}${cutShort(run) ? " оборван" : ""}]`).join(" ");
-/** The desk's own keyframes of each run, for a record's detail: `[vt-panel-in] [vt-fade-out vt-arrive]`. */
+/** The desk's own keyframes of each run, for a record's detail: `[vt-pop-in] [vt-fade-out vt-arrive]`. */
 export const vtNames = (runs: VtRun[]) => runs.map((run) => `[${[...new Set(run.names)].join(" ")}${cutShort(run) ? " оборван" : ""}]`).join(" ");
 
 /**

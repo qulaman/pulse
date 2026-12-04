@@ -1027,7 +1027,7 @@ export function TasksView({
 
       {openId ? (
         // under the cards, as wide as the screen (D-233): the task on the left, its thread on the right
-        <InPanel panelKey={`task:${openId}`} onClose={closeTask} side="bottom">
+        <InPanel panelKey={`task:${openId}`} onClose={closeTask} size="wide">
           <TaskPanel
             key={openId}
             wide

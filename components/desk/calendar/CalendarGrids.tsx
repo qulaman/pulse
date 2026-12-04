@@ -13,7 +13,7 @@ import { shortName } from "@/lib/people/names";
 import { pluralRu } from "@/lib/tasks/status-text";
 
 import { loudest, type DeadlineMark } from "./deadlines";
-import { meetingState } from "./state";
+import { meetingKey, meetingState } from "./state";
 import { useWorkHours } from "./useDirectorBusy";
 
 /** Deadline diamonds a month cell shows before their count. */
@@ -74,9 +74,9 @@ type Props = {
   today: Ymd;
   now: Date;
   meId: string;
-  /** A meeting was clicked: it opens in the side. */
+  /** A meeting was clicked: it opens as a window out of its chip. */
   onOpen: (event: CalendarEvent) => void;
-  /** The meeting open in the side: its chip stays lit. */
+  /** The meeting whose window is up: its chip stays lit. */
   openId: string | null;
   month: Month;
   /** A day's date or «ещё N»: that day, focused in its week. */
@@ -265,6 +265,7 @@ export function MonthGrid({ days, byDay, today, now, meId, onOpen, openId, month
                       type="button"
                       data-testid="desk-event"
                       data-event-id={event.id}
+                      data-pop-origin={meetingKey(event.id)}
                       data-state={state}
                       data-open={event.id === openId ? "" : undefined}
                       onClick={(click) => {
