@@ -8,10 +8,12 @@
      the same, their name the way («Опт › Филиал Алматы»). A rule only between departments.
    - The names stay under the block's own: 13 px regular against its 600, the rest 12 px muted.
    - A narrow block puts the head line over the circles, as one line.
-   - The circles stand still but the one that waits for the director (D-251); the light face draws
-     a free person as a pale plate. A circle's facts come in the desk's own hint (`.day-hint`).
+   - The circles of people with work move as on the phone (D-253): work in hand turns its arcs, an
+     order not taken breathes. A free person's grey circle stands and shivers only under the hand.
+     The light face draws a free person as a pale plate. A circle's facts come in the desk's own
+     hint (`.day-hint`).
    - A person's card is a window over the page (D-252, `PersonWindow`): their circle under the veil
-     wears a still ring and nothing else changes on it.
+     wears a still ring; the circle itself keeps what it did.
    ========================================================================================== */
 
 :root[data-surface="desk"][data-journal][data-graphite] {
@@ -110,33 +112,19 @@
     line-height: 16px;
   }
 
-  /* ---- still circles (D-251): on the desk only the circle that waits for the director moves ----
+  /* ---- the circles' motion (D-253) ----
      The circles are the phone's (components/pulse/CrewCircle.tsx, shared): their loops are inline
-     `animation`s, so the desk stills them by `!important`, here and nowhere else.
-     - A free person stands: neither the shiver (IdleCircle's root) nor the breath (its disc).
-     - A lit circle whose work merely goes stands too: the arcs of work in hand stop where they are
-       (each at its own angle), the ring of an order not taken stands whole, a department's hand-in
-       stands closed without its pings.
-     - What moves: the circle that waits for the director (`data-waits` — his task handed in, a
-       question or a request for time). One-shots stay: the circle's arrival, the badge, the gold of
-       «принято». `[data-asleep]` still pauses what moves. The one whose window is open moves no more
-       than the others: its ring is still (PeopleNow's `ChosenRing`). */
-  .desk-crew {
+     `animation`s, so the desk changes them by `!important`, here and nowhere else.
+     - A lit circle moves as on the phone; `[data-asleep]` pauses it after three minutes with no
+       hand on the page (app/globals.css; the desk's rest is woken by the mouse, the wheel and the
+       keys too — `useDeepRest(ms, "hand")`).
+     - A free person's grey circle stands: neither the shiver (IdleCircle's root) nor the breath
+       (its disc). Under the hand, or with the keyboard's focus on it, both play. They are held,
+       not taken off: the shiver goes on from where it stood and stops where it is — no jump. */
+  .desk-crew .desk-crew-tile:not(:hover):not(:focus-visible) {
     [data-idle] > .crew-anim,
     [data-idle] > .crew-anim > .crew-anim {
-      animation: none !important;
-    }
-    .desk-crew-tile:not([data-waits]) {
-      [data-ring="spinning"] .crew-anim {
-        animation-play-state: paused !important;
-      }
-      [data-ring="waiting"] .crew-anim {
-        opacity: 0.8;
-        animation: none !important;
-      }
-      [data-ring="closed"] .crew-anim {
-        animation: none !important;
-      }
+      animation-play-state: paused !important;
     }
   }
   /* the light face: a free person is a pale plate with quiet initials — never louder than the

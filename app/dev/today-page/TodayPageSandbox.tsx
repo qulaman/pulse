@@ -40,7 +40,7 @@ import { ReportsTile, WeekTile } from "@/components/desk/today/day/DayFigures";
 import { DayLine } from "@/components/desk/today/day/DayLine";
 import { DayMessages } from "@/components/desk/today/day/DayMessages";
 import { DayMoment } from "@/components/desk/today/day/DayMoment";
-import { DayNext, nextUp } from "@/components/desk/today/day/DayNext";
+import { DayNext, doorHolds, nextUp, restOfDay, standingNext } from "@/components/desk/today/day/DayNext";
 import { DayPult } from "@/components/desk/today/day/DayPult";
 import { Folded, Ghost } from "@/components/desk/today/day/kit";
 import { meetingNow } from "@/components/desk/today/day/NowBand";
@@ -67,7 +67,8 @@ import type { TvEvent } from "@/lib/tv/feed";
 import { useHydrated } from "@/lib/useHydrated";
 import type { Visit, VisitAnswer } from "@/lib/visits/queries";
 
-export type PageDay = "busy" | "quiet";
+/** `deadline` — a quiet day whose one thing ahead is a task's deadline today: it stands in «Дальше» alone (D-253). */
+export type PageDay = "busy" | "quiet" | "deadline";
 type Theme = "dark" | "light";
 type Setup = { day: PageDay; theme: Theme; width: number | null };
 
@@ -135,7 +136,7 @@ function fixturesOf(which: PageDay, day: number, now: Date) {
   /* the moment: amber with a queue on a busy day, green and calm on a quiet one — counting the people's work */
   const base = momentOf(busy ? "warn" : "calm", 0);
   const working = people.reduce((sum, row) => sum + row.active, 0);
-  const values: Record<string, number> = busy ? { working: 9, untaken: 2, today: DUE.length, overdue: LATE.length, held: 1 } : { working, today: 0 };
+  const values: Record<string, number> = busy ? { working: 9, untaken: 2, today: DUE.length, overdue: LATE.length, held: 1 } : { working, today: which === "deadline" ? 1 : 0 };
   const counters: MomentCounter[] = base.counters.map((counter) => ({ ...counter, value: values[counter.key] ?? counter.value, href: COUNTER_HREF[counter.key] }));
   const moment = busy
     ? {
@@ -147,17 +148,16 @@ function fixturesOf(which: PageDay, day: number, now: Date) {
 
   /* the day by the clock: today's meetings and deadlines; a quiet day has a deadline tomorrow and a meeting after it */
   const ahead = nextOf("due", day, now);
-  const meetings: CalendarEvent[] = busy ? MEETINGS.map((row) => meetingOf(day, row)) : ahead.events;
-  const due: TaskWithPeople[] = busy ? DUE.map((row) => dueOf(day, row)) : [];
-  const open: TaskWithPeople[] = busy ? due : ahead.tasks;
+  const lone: TaskWithPeople[] | null = which === "deadline" ? ahead.tasks.slice(0, 1).map((row) => ({ ...row, deadline: clockOf(day, "18:00").toISOString() })) : null;
+  const meetings: CalendarEvent[] = busy ? MEETINGS.map((row) => meetingOf(day, row)) : lone ? [] : ahead.events;
+  const due: TaskWithPeople[] = busy ? DUE.map((row) => dueOf(day, row)) : (lone ?? []);
+  const open: TaskWithPeople[] = busy ? due : (lone ?? ahead.tasks);
   const today = todayYmd(now);
   const todays = meetings.filter((event) => ymdOfEvent(event) === today);
   const meeting = meetingNow(meetings, now);
   const upcoming = nextUp(meetings, open, now, meeting);
   const agenda = agendaOf(meetings, now, meeting);
   const later = nextEvent(meetings.filter((event) => ymdOfEvent(event) > today), now);
-  const none = meeting ? "больше сегодня нет" : "сегодня нет";
-  const agendaWords = later ? `${none} · ближайшая ${humanAqtobe(new Date(later.starts_at), now)} — «${later.title}»` : none;
 
   /* the company's day: what the wall told, up to the made-up minute */
   const feed: TvEvent[] = busy ? DAY.filter((step) => step[0] <= AT).map((step, index) => eventOf(step, clockOf(day, step[0]), `e${index}`)) : [];
@@ -207,7 +207,7 @@ function fixturesOf(which: PageDay, day: number, now: Date) {
     meeting,
     upcoming,
     agenda,
-    agendaWords,
+    later,
     reminders: busy ? { count: 2, next: clockOf(day, "17:00") } : { count: 0, next: null },
     feed,
     taskIds,
@@ -309,6 +309,11 @@ function Today({ setup, now, f }: { setup: Setup; now: Date; f: ReturnType<typeo
   const taskMenu = (task: BoardTask): MenuItem[] => [{ key: "open", label: "Открыть", onSelect: () => openTask(task.id) }];
   const announce = () => note("объявить: строка поручения начнётся со слова «всем»");
   const visitors = useMemo(() => f.visitors.filter((visit) => !gone.has(visit.id)), [f.visitors, gone]);
+  // the thing that stands large in «Дальше» is not said again in «Встречи и сроки» (D-253), as on the
+  // live page: answer the visitor, and the nearest hour takes the cell and leaves the block
+  const rest = restOfDay(f.agenda, f.due, standingNext(doorHolds(visitors.length, 0, false), f.meeting, f.upcoming));
+  const none = f.meeting || rest.took ? "больше сегодня нет" : "сегодня нет";
+  const agendaWords = f.later ? `${none} · ближайшая ${humanAqtobe(new Date(f.later.starts_at), now)} — «${f.later.title}»` : none;
   const answer = (visit: Visit, value: VisitAnswer) => {
     note(`${visit.note} → ${value}`);
     setGone((was) => new Set([...was, visit.id]));
@@ -458,10 +463,10 @@ function Today({ setup, now, f }: { setup: Setup; now: Date; f: ReturnType<typeo
     {
       key: "agenda",
       node:
-        f.agenda.length > 0 || f.due.length > 0 || f.reminders.count > 0 ? (
-          <DayAgenda events={f.agenda} due={f.due} reminders={f.reminders} onOpenTask={openTask} now={now} note={null} index={0} />
+        rest.events.length > 0 || rest.due.length > 0 || f.reminders.count > 0 ? (
+          <DayAgenda events={rest.events} due={rest.due} reminders={f.reminders} onOpenTask={openTask} now={now} note={null} index={0} />
         ) : (
-          <Folded icon={CalendarClock} sign="calendar" title="Встречи и сроки" href="/desk/calendar" words={f.agendaWords} testId="today-quiet-agenda" />
+          <Folded icon={CalendarClock} sign="calendar" title="Встречи и сроки" href="/desk/calendar" words={agendaWords} testId="today-quiet-agenda" />
         ),
     },
     { key: "reports", node: <ReportsTile day={f.reports} index={0} remind={ME} now={now} /> },
@@ -516,6 +521,9 @@ function Switch({ setup, said }: { setup: Setup; said: string }) {
         </Pick>
         <Pick on={setup.day === "quiet"} href={href({ day: "quiet" })}>
           тихий день
+        </Pick>
+        <Pick on={setup.day === "deadline"} href={href({ day: "deadline" })}>
+          один срок
         </Pick>
       </Row>
       <Row>

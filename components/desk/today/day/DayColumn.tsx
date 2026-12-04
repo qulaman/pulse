@@ -3,7 +3,7 @@
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 
-import { useDeepRest } from "@/lib/useDeepRest";
+import { DEEP_REST_MS, useDeepRest } from "@/lib/useDeepRest";
 
 import { useHotLinks } from "./hot";
 import { useFirstArrival } from "./kit";
@@ -54,7 +54,7 @@ export function DayColumn({
   day: readonly DaySlot[];
 }) {
   const arrive = useFirstArrival();
-  const asleep = useDeepRest();
+  const asleep = useDeepRest(DEEP_REST_MS, "hand");
   const hot = useHotLinks();
   return (
     <div ref={hot} className="day-side" data-pult={pult === null ? "none" : undefined} data-arrive={arrive ? "" : undefined} data-asleep={asleep ? "" : undefined} data-testid="today-day">

@@ -78,7 +78,7 @@ import { DayPult } from "./day/DayPult";
 import { DayColumn, type DaySlot } from "./day/DayColumn";
 import { Card, Folded, Ghost, Head } from "./day/kit";
 import { DayMoment } from "./day/DayMoment";
-import { DayNext, nextUp } from "./day/DayNext";
+import { DayNext, doorHolds, nextUp, restOfDay, standingNext } from "./day/DayNext";
 import { meetingNow } from "./day/NowBand";
 import { BlockLink, RowsBone } from "./home/parts";
 import { LaunchBone, LaunchChecklist, useLaunchGate } from "./LaunchChecklist";
@@ -700,14 +700,23 @@ function TodayView({
   const calendarKnown = calendarLoad.kind !== "loading" && !calendarFailed;
   // the meeting of the moment stands in «Дальше»; «Встречи и сроки» keeps the rest of the day
   const meeting = calendarFailed ? null : meetingNow(events, now);
-  const agendaEvents = calendarKnown ? agendaOf(events, now, meeting) : [];
+  // «Дальше»: the nearest hours ahead — a meeting, or a deadline of a task still in work
+  const upcoming = useMemo(() => nextUp(calendarKnown ? events : [], open, now, meeting), [calendarKnown, events, open, now, meeting]);
   // the words of the director's tasks: questions and requests for time are «Ждут вас»'s on the left
   const words = useMemo(() => messagesOf(own, me.userId, now).filter((message) => message.kind === "word"), [own, me.userId, now]);
   const secretaries = useSecretaries();
   const rating = useRating("week", pointsEnabled);
   const leaders = useMemo(() => topOf(rating.data ?? []), [rating.data]);
   const ratingLoad = blockLoad(rating);
-  const agendaEmpty = agendaEvents.length === 0 && dueList.length === 0 && reminders.count === 0;
+  // the thing that stands large in «Дальше» is not said again in «Встречи и сроки» (D-253) — once
+  // the meetings and the door are read: half a day would take out a tile the cell then gives back
+  const doorHeld = doorHolds(visitors.length, messages.length, receptionLoad.kind === "failed");
+  const cellSettled = calendarLoad.kind !== "loading" && receptionLoad.kind !== "loading";
+  const agenda = useMemo(
+    () => restOfDay(calendarKnown ? agendaOf(events, now, meeting) : [], dueList, cellSettled ? standingNext(doorHeld, meeting, upcoming) : null),
+    [calendarKnown, events, now, meeting, dueList, cellSettled, doorHeld, upcoming],
+  );
+  const agendaEmpty = agenda.events.length === 0 && agenda.due.length === 0 && reminders.count === 0;
   const airKnown = airLoad.kind !== "loading" && airLoad.kind !== "failed";
   const noSecretary = secretaries.data !== undefined && secretaries.data.length === 0;
 
@@ -715,8 +724,6 @@ function TodayView({
   // meeting of today, the one on now too
   const todaysEvents = useMemo(() => (calendarKnown ? events.filter((event) => ymdOfEvent(event) === today || (ymdOfEvent(event) < today && !isOver(event, now))) : NO_EVENTS), [calendarKnown, events, today, now]);
   const line = <DayLine feed={feed.data ?? NO_FEED} events={todaysEvents} due={dueList} now={now} onOpenTask={openTask} onAsk={ask} loading={feedLoad.kind === "loading" || calendarLoad.kind === "loading"} />;
-  // «Дальше»: the nearest hours ahead — a meeting, or a deadline of a task still in work
-  const upcoming = useMemo(() => nextUp(calendarKnown ? events : [], open, now, meeting), [calendarKnown, events, open, now, meeting]);
   const next = (
     <DayNext
       visitors={visitors}
@@ -897,8 +904,8 @@ function TodayView({
       key: "agenda",
       node: (
         <DayAgenda
-          events={agendaEvents}
-          due={dueList}
+          events={agenda.events}
+          due={agenda.due}
           reminders={reminders}
           onOpenTask={openTask}
           now={now}
@@ -909,7 +916,7 @@ function TodayView({
     });
   } else {
     const later = nextEvent(events.filter((event) => ymdOfEvent(event) > today), now);
-    const none = meeting ? "больше сегодня нет" : "сегодня нет";
+    const none = meeting || agenda.took ? "больше сегодня нет" : "сегодня нет";
     daySlots.push({
       key: "agenda",
       node: (

@@ -20,11 +20,18 @@ export function wakeDeepRest(): void {
   for (const wake of wakers) wake();
 }
 
+/** A hand moving over the page says so many times a second: one word a second is enough to stay awake. */
+const HAND_EVERY_MS = 1_000;
+
 /**
  * true once nobody has touched the screen for `ms`; the next touch anywhere wakes it, and so does
  * news (`wakeDeepRest`). Nothing runs per frame: one timer, reset by a passive `pointerdown` listener.
+ *
+ * `by` — what counts as a touch. `"touch"` (a phone): a finger down. `"hand"` (a screen with a mouse
+ * — the desk): the mouse moving, the wheel and the keys too — a person reading the page with the
+ * wheel is at it, though he presses nothing (D-253).
  */
-export function useDeepRest(ms: number = DEEP_REST_MS): boolean {
+export function useDeepRest(ms: number = DEEP_REST_MS, by: "touch" | "hand" = "touch"): boolean {
   const [deep, setDeep] = useState(false);
   useEffect(() => {
     let timer = setTimeout(() => setDeep(true), ms);
@@ -33,13 +40,23 @@ export function useDeepRest(ms: number = DEEP_REST_MS): boolean {
       clearTimeout(timer);
       timer = setTimeout(() => setDeep(true), ms);
     };
+    let said = 0;
+    const hand = () => {
+      const at = performance.now();
+      if (at - said < HAND_EVERY_MS) return;
+      said = at;
+      poke();
+    };
+    const HAND = ["pointermove", "wheel", "keydown"] as const;
     window.addEventListener("pointerdown", poke, { passive: true });
+    if (by === "hand") for (const name of HAND) window.addEventListener(name, hand, { passive: true });
     wakers.add(poke);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("pointerdown", poke);
+      for (const name of HAND) window.removeEventListener(name, hand);
       wakers.delete(poke);
     };
-  }, [ms]);
+  }, [ms, by]);
   return deep;
 }

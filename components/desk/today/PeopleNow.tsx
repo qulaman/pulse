@@ -27,7 +27,7 @@ import { useDepartments } from "@/lib/people/org-queries";
 import { AVAILABILITY_LABEL, ROLE_LABEL, usePeople, type Person } from "@/lib/people/queries";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { deadlineLabel, isOverdue } from "@/lib/tasks/status-text";
-import { useDeepRest } from "@/lib/useDeepRest";
+import { DEEP_REST_MS, useDeepRest } from "@/lib/useDeepRest";
 
 import { Head, toneOf } from "./day/kit";
 import { hintFacts, PersonHint } from "./day/PersonHint";
@@ -181,7 +181,7 @@ export function PeopleNowView({
   const busy = rows.filter(isBusy).sort((a, b) => a.name.localeCompare(b.name, "ru"));
   const free = rows.filter((row) => !isBusy(row)).sort((a, b) => a.name.localeCompare(b.name, "ru"));
   // a board left open stops its rings (lib/useDeepRest.ts), as the phone's does
-  const asleep = useDeepRest();
+  const asleep = useDeepRest(DEEP_REST_MS, "hand");
 
   const tiles = (list: readonly PersonRow[], testId?: string) => (
     <div className={TILES} data-testid={testId}>
@@ -223,26 +223,16 @@ export function PeopleNowView({
   );
 }
 
-/**
- * Whether the circle waits for the director (D-251) — the one thing on «Люди» that keeps moving:
- * what the phone's look tells as «ждёт вас» — his own task handed in (the closed ring), or a
- * question or a request for time from his own tasks (the badge). A department's work never does:
- * it is the head's to settle (D-224).
- */
-function waitsForDirector(look: Look): boolean {
-  return look.busy && !look.lead?.department && (look.ring === "closed" || look.badge === "question");
-}
-
 /** The hand rests on a circle this long before its hint comes; the keyboard's focus brings it at once. */
 const HINT_REST_MS = 140;
 
 /**
  * One person as a tile: the circle and the short name under it. The phone's own circles — lit with
- * the stage ring when there is work, grey when there is none. On the desk the circles stand still
- * but the one that waits for the director (`data-waits`, app/desk/today-people.css). The circle is
+ * the stage ring when there is work and moving as on the phone, grey when there is none and standing
+ * until the hand is on it (D-253, app/desk/today-people.css). The circle is
  * the place the person's window comes out of and goes back into (`data-pop-origin`, lib/desk/pop.ts);
  * while the window stands, the circle wears a still ring of the pen's colour and its name turns the
- * same — nothing moves under the veil. The hand resting on it, or the keyboard's focus, brings the
+ * same. The hand resting on it, or the keyboard's focus, brings the
  * person's hint (`PersonHint`); leaving, Esc or a click takes it away.
  */
 function PersonTile({
@@ -324,7 +314,6 @@ function PersonTile({
       data-testid={lit || row.active > 0 ? "today-person" : "today-free-person"}
       data-person={row.id}
       data-chosen={chosen ? "" : undefined}
-      data-waits={waitsForDirector(row.look) ? "" : undefined}
       className="desk-crew-tile crew-hit flex min-w-0 flex-col items-center gap-1 pb-1"
       style={{ "--i": Math.min(place, 20) } as CSSProperties}
     >

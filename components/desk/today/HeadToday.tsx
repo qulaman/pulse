@@ -62,7 +62,7 @@ import { DayLine } from "./day/DayLine";
 import { ReportsFailedTile, ReportsTile, WeekTile } from "./day/DayFigures";
 import { Card, Folded, Head } from "./day/kit";
 import { DayMoment } from "./day/DayMoment";
-import { DayNext, nextUp } from "./day/DayNext";
+import { DayNext, nextUp, restOfDay, standingNext } from "./day/DayNext";
 import { meetingNow } from "./day/NowBand";
 import { RowsBone } from "./home/parts";
 import { PeopleNowView, PersonHome, PersonWindow, type PersonRow } from "./PeopleNow";
@@ -391,10 +391,16 @@ export function HeadTodayView({
   const calendarFailed = calendarLoad.kind === "failed";
   const calendarKnown = calendarLoad.kind !== "loading" && !calendarFailed;
   const meeting = calendarFailed ? null : meetingNow(events, now);
-  const agendaEvents = calendarKnown ? agendaOf(events, now, meeting) : [];
-  const agendaEmpty = agendaEvents.length === 0 && dueToday.length === 0;
   // «Дальше»: a head has no door — the meeting of the moment, or the nearest hour of his day
   const upcoming = useMemo(() => nextUp(calendarKnown ? events : [], [...own, ...lane.all], now, meeting), [calendarKnown, events, own, lane.all, now, meeting]);
+  // the thing that stands large in «Дальше» is not said again in «Встречи и сроки» (D-253) — once
+  // the meetings are read: half a day would take out a tile the cell then gives back
+  const cellSettled = calendarLoad.kind !== "loading";
+  const agenda = useMemo(
+    () => restOfDay(calendarKnown ? agendaOf(events, now, meeting) : [], dueToday, cellSettled ? standingNext(false, meeting, upcoming) : null),
+    [calendarKnown, events, now, meeting, dueToday, cellSettled, upcoming],
+  );
+  const agendaEmpty = agenda.events.length === 0 && agenda.due.length === 0;
 
   const airKnown = airLoad.kind !== "loading" && airLoad.kind !== "failed";
   const audience = useMemo(() => branchAudience(people.data, branch, me.userId), [people.data, branch, me.userId]);
@@ -406,8 +412,8 @@ export function HeadTodayView({
       key: "agenda",
       node: (
         <DayAgenda
-          events={agendaEvents}
-          due={dueToday}
+          events={agenda.events}
+          due={agenda.due}
           reminders={null}
           meId={me.userId}
           onOpenTask={openTask}
@@ -419,7 +425,7 @@ export function HeadTodayView({
     });
   } else {
     const later = nextEvent(events.filter((event) => ymdOfEvent(event) > today), now);
-    const none = meeting ? "больше сегодня нет" : "сегодня нет";
+    const none = meeting || agenda.took ? "больше сегодня нет" : "сегодня нет";
     daySlots.push({
       key: "agenda",
       node: (

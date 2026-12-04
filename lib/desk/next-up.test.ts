@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 
-import { minutesTo, nextUp, whenOf } from "./next-up";
+import { doorHolds, minutesTo, nextUp, restOfDay, standingNext, whenOf } from "./next-up";
 
 // Thursday 3 Dec 2026, 14:12 in Aqtobe (UTC+5)
 const NOW = new Date("2026-12-03T09:12:00Z");
@@ -55,6 +55,35 @@ describe("«Дальше» of the desk's «Сегодня» (D-250)", () => {
     const at = "2026-12-03T11:00:00Z";
     const twice = task("twice", at);
     expect(ids(nextUp([event("m", at)], [twice, twice], NOW))).toEqual(["e:m", "t:twice"]);
+  });
+
+  it("the nearest stands large unless the door or the meeting of the moment holds the cell (D-253)", () => {
+    const meeting = event("now", "2026-12-03T09:00:00Z", "2026-12-03T10:00:00Z");
+    const upcoming = nextUp([], [task("due18", "2026-12-03T13:00:00Z")], NOW);
+    expect(standingNext(false, null, upcoming)?.kind).toBe("due");
+    expect(standingNext(true, null, upcoming)).toBeNull();
+    expect(standingNext(false, meeting, upcoming)).toBeNull();
+    expect(standingNext(false, null, [])).toBeNull();
+    // the door: a visitor, a note of the secretary, or the reception that did not load
+    expect([doorHolds(0, 0, false), doorHolds(1, 0, false), doorHolds(0, 2, false), doorHolds(0, 0, true)]).toEqual([false, true, true, true]);
+  });
+
+  it("«Встречи и сроки» keep the rest of the day, without the thing that stands in «Дальше» (D-253)", () => {
+    const events = [event("a", "2026-12-03T10:00:00Z"), event("b", "2026-12-03T12:00:00Z")];
+    const due = [task("due16", "2026-12-03T11:00:00Z"), task("due18", "2026-12-03T13:00:00Z")];
+    const first = standingNext(false, null, nextUp(events, due, NOW));
+    const rest = restOfDay(events, due, first);
+    expect(rest.events.map((e) => e.id)).toEqual(["b"]);
+    expect(rest.due.map((t) => t.id)).toEqual(["due16", "due18"]);
+    expect(rest.took).toBe(true);
+    // a deadline standing in «Дальше» leaves the meetings whole
+    const onlyDue = restOfDay([], due, standingNext(false, null, nextUp([], due, NOW)));
+    expect(onlyDue.due.map((t) => t.id)).toEqual(["due18"]);
+    expect(onlyDue.took).toBe(true);
+    // the nearest thing is tomorrow's, or the door holds the cell: today's block is whole
+    const tomorrow = standingNext(false, null, nextUp([event("t", "2026-12-04T05:00:00Z")], [], NOW));
+    expect(restOfDay(events, due, tomorrow)).toEqual({ events, due, took: false });
+    expect(restOfDay(events, due, null).took).toBe(false);
   });
 
   it("the hour on the Aqtobe clock, the day in words", () => {

@@ -9,7 +9,7 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { peopleCount, timeRange } from "@/lib/calendar/agenda";
 import { isRunning } from "@/lib/calendar/overview";
 import type { CalendarEvent } from "@/lib/calendar/queries";
-import { minutesTo, whenOf, type NextItem } from "@/lib/desk/next-up";
+import { doorHolds, minutesTo, standingNext, whenOf, type NextItem } from "@/lib/desk/next-up";
 import { shortName } from "@/lib/people/names";
 import { pluralRu } from "@/lib/tasks/status-text";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
@@ -19,7 +19,7 @@ import { waitedSince } from "@/lib/visits/text";
 import { Bar, Ghost, Head, LiveDot, Mark, Person, Pill, toneOf, type Ink } from "./kit";
 import { MOVE, ROW_FROM, ROW_IN, ROW_OUT, SWAP_FROM, SWAP_IN, SWAP_OUT } from "./motion";
 
-export { nextUp, type NextItem } from "@/lib/desk/next-up";
+export { doorHolds, nextUp, restOfDay, standingNext, type NextItem } from "@/lib/desk/next-up";
 
 /*
  * «Дальше» of «Сегодня» (D-250): the band's third cell, always there, what stands in it changes in
@@ -45,10 +45,12 @@ type Shown =
   | { kind: "none" };
 
 function shownOf(door: boolean, meeting: CalendarEvent | null, upcoming: readonly NextItem[], now: Date): Shown {
+  // the nearest thing stands large only in a cell nothing louder holds (the rule «Встречи и сроки» read too)
+  const standing = standingNext(door, meeting, upcoming);
+  if (standing) return { kind: "next", item: standing };
   if (door) return { kind: "door" };
   if (meeting) return isRunning(meeting, now) ? { kind: "on", event: meeting } : { kind: "soon", event: meeting };
-  const first = upcoming[0];
-  return first ? { kind: "next", item: first } : { kind: "none" };
+  return { kind: "none" };
 }
 
 /** The plate's ink: the door — warn, a meeting on — ok, a meeting ahead — sky, a deadline — pen, nothing — none. */
@@ -111,7 +113,7 @@ export function DayNext({
   /** who looks: a deadline of his own says «вы», not his name (a head's day) */
   meId?: string | null;
 }) {
-  const door = visitors.length > 0 || messages.length > 0 || doorFailed;
+  const door = doorHolds(visitors.length, messages.length, doorFailed);
   const shown = shownOf(door, meeting, upcoming, now);
   const ink = inkOf(shown);
 
