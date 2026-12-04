@@ -22,7 +22,6 @@ import { VIEW_LABEL } from "@/components/mindboard/BoardPresenter";
 import { carryOver } from "@/components/mindboard/carry";
 import { WallPreview } from "@/components/mindboard/WallPreview";
 import { EXTEND_MINUTES, WallSheet } from "@/components/mindboard/WallSheet";
-import { AssignSheet } from "@/components/notes/AssignSheet";
 import { NoteIcon } from "@/components/notes/icons";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
@@ -40,7 +39,7 @@ import { useDictation, type Receipt } from "@/lib/notes/dictation";
 import { draftRow, firstLine } from "@/lib/notes/list";
 import type { NoteFields } from "@/lib/notes/pending";
 import { noteKeys, type Note } from "@/lib/notes/queries";
-import { useSentTasks } from "@/lib/tasks/queries";
+import { useSentTasks, type TaskWithPeople } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { firstNameOf } from "@/lib/text/normalize";
 import { stageOf } from "@/lib/tv/board";
@@ -50,6 +49,7 @@ import { tvKeys, type TvState } from "@/lib/tv/queries";
 import { BOARD_VIEWS, boardExtendTo, boardPointOf, boardViewOf, weekBoardLive, type BoardView } from "@/lib/tv/state";
 import { useNow } from "@/lib/useNow";
 
+import { AssignDialog } from "./AssignDialog";
 import { boardMenu, boardStateLine, type BoardCounts } from "./boardMenu";
 import { BoardBones, TitleField } from "./BoardParts";
 import { darkPaper, DeskSketch } from "./DeskSketch";
@@ -77,7 +77,8 @@ const VOICE_LABEL = "Сказать пункт — слово в слово";
  * увидит кабинет» — the real wall drawing (`WallPreview`), «Список · Карта» — and «Добавить из
  * мыслей…» behind a button (the room may see this screen).
  *
- * «Раздать поручения»: a «Кому» column over the lines and one «Отправить N» (`HandOut`).
+ * «Раздать поручения»: «Кому», «Срок» and «срочно» over the lines and one «Отправить N» (`HandOut`,
+ * D-254); «Поручить…» of one line is the same choice in a dialog (`AssignDialog`).
  *
  * «Ведущий» — only by «Вести совещание» (or `?lead=1` from the gallery's hero), never by itself:
  * the head becomes the live strip of the wall, the outline a narrow column with the lit point, and
@@ -134,6 +135,18 @@ export function DeskBoard() {
   const handed = rows.some((row) => row.converted_task_id !== null);
   const sent = useSentTasks(handed || leading ? me.data?.userId : undefined);
   const taskById = useMemo(() => new Map((sent.data ?? []).map((task) => [task.id, task])), [sent.data]);
+  // a line given to several people is copies of one order sharing a group (D-02, D-254)
+  const tasksByGroup = useMemo(() => {
+    const groups = new Map<string, TaskWithPeople[]>();
+    for (const task of sent.data ?? []) {
+      if (!task.group_id) continue;
+      const list = groups.get(task.group_id) ?? [];
+      list.push(task);
+      groups.set(task.group_id, list);
+    }
+    for (const list of groups.values()) list.sort((a, b) => (a.assignee?.full_name ?? "").localeCompare(b.assignee?.full_name ?? "", "ru"));
+    return groups;
+  }, [sent.data]);
   const branches = useMemo(() => branchesOf(rows), [rows]);
   const numbers = useMemo(() => numbersOf(branches), [branches]);
   const steps = useMemo(() => presenterPoints(rows.filter((row) => !phone.has(row.id)), id), [rows, phone, id]);
@@ -228,6 +241,16 @@ export function DeskBoard() {
   const counts: BoardCounts = { summary, toHand, open: open.length, ticks: ticks.length, handed: rows.filter((row) => row.converted_task_id !== null).length };
   const wallView = onWall ? boardViewOf(tv.data ?? null) : (previewView ?? boardViewOf(tv.data ?? null));
   const taskOf = (row: Note) => (row.converted_task_id ? taskById.get(row.converted_task_id) : undefined);
+  /** Every task of a handed line: the one it is marked with and the copies given to the others. */
+  const tasksOf = (row: Note): TaskWithPeople[] => {
+    const task = taskOf(row);
+    if (!task) return [];
+    return task.group_id ? (tasksByGroup.get(task.group_id) ?? [task]) : [task];
+  };
+  // the open sub-points of the point in «Поручить…»: they may go inside its task (D-254)
+  const assigningKids = assigning
+    ? rows.filter((row) => row.parent_id === assigning.id && row.text.trim() && row.converted_task_id === null && row.done_at === null && !phone.has(row.id))
+    : [];
   const preview = wallBoardOf(board, rows.filter((row) => !phone.has(row.id)), { view: wallView, focus: spot }, (row) => {
     const task = taskOf(row);
     if (!task || task.status === "revoked") return null;
@@ -371,6 +394,7 @@ export function DeskBoard() {
       spot={spot}
       onWall={onWall}
       taskOf={taskOf}
+      tasksOf={tasksOf}
       actions={actions}
       autoStart={rows.length === 0 && !compact}
       tail={mic}
@@ -471,7 +495,7 @@ export function DeskBoard() {
         ) : (
           <div className="board-body">
             <div className="min-w-0">
-              {mode === "handout" ? <HandOut rows={rows.filter((row) => !phone.has(row.id))} numbers={numbers} me={meData} taskOf={taskOf} onClose={() => setMode("prep")} /> : outline(false)}
+              {mode === "handout" ? <HandOut rows={rows.filter((row) => !phone.has(row.id))} numbers={numbers} me={meData} tasksOf={tasksOf} onClose={() => setMode("prep")} /> : outline(false)}
             </div>
             <aside className="board-aside flex min-w-0 flex-col gap-3">
               <section className="board-wall-card" data-testid="board-wall-card">
@@ -506,7 +530,7 @@ export function DeskBoard() {
         )}
       </div>
 
-      <AssignSheet note={assigning} onClose={() => setAssigning(null)} me={meData} />
+      <AssignDialog note={assigning} kids={assigningKids} onClose={() => setAssigning(null)} me={meData} />
       <ThoughtsPicker open={picking} onClose={() => setPicking(false)} notes={notes.data ?? EMPTY} now={now} onAdd={addThought} />
       <BoardPicker {...moves.picker} />
       <WallSheet

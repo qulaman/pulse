@@ -455,7 +455,7 @@ html[data-surface="desk"][data-journal] {
     }
   }
 
-  /* «Раздать поручения»: a «Кому» column over the lines */
+  /* «Раздать поручения»: «Кому», «Срок» and «срочно» over the lines (D-254) */
   .board-handout {
     padding: 12px;
   }
@@ -487,21 +487,128 @@ html[data-surface="desk"][data-journal] {
     text-align: center;
   }
   .board-handout-done {
-    width: 240px;
+    width: 484px;
+    max-width: 55%;
     flex-shrink: 0;
     color: var(--text-muted);
     font-size: 13px;
+  }
+  /* what a point takes with it, and the way to give its choice down instead */
+  .board-handout-note {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .board-handout-down {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    border-radius: 4px;
+    color: var(--pen-deep, var(--accent));
+    font-weight: 500;
+
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+  }
+  .board-handout-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 13px;
+
+    .tasks-when {
+      width: 188px;
+    }
+  }
+  .board-handout-when {
+    width: 188px;
+    flex-shrink: 0;
+  }
+  .board-handout-urgent {
+    display: inline-flex;
+    width: 32px;
+    height: 34px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    color: var(--text-muted);
+    transition:
+      background-color 140ms linear,
+      color 140ms linear;
+
+    &:hover:not(:disabled) {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    &[aria-checked="true"] {
+      background: color-mix(in srgb, var(--warn) 14%, transparent);
+      color: var(--warn);
+    }
+    &:disabled {
+      visibility: hidden;
+    }
   }
   .board-who {
     display: flex;
     width: 240px;
     flex-shrink: 0;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    height: 34px;
-    padding: 0 8px;
+    gap: 4px 6px;
+    min-height: 34px;
+    padding: 4px 8px;
     border: 1px solid var(--rule);
     border-radius: 8px
+  }
+  /* «Поручить» of one line: the same «Кому», as wide as its dialog. A dialog clips what hangs out of it, so it is tall enough for the list under «Кому»
+     and the list scrolls inside that room; the foot stands at the bottom */
+  .board-assign {
+    min-height: 300px;
+
+    .board-who {
+      width: 100%;
+      min-height: 36px;
+    }
+    .board-who-list {
+      max-height: 208px;
+      overflow-y: auto;
+    }
+  }
+  .board-assign-kids {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 18px;
+
+    input {
+      width: 15px;
+      height: 15px;
+      accent-color: var(--accent);
+    }
+  }
+  /* «2 из 3» at a point whose sub-points are tasks */
+  .board-progress {
+    margin-top: 5px;
+    flex-shrink: 0;
+    padding: 0 7px;
+    border-radius: 9999px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 20px;
+
+    &[data-done] {
+      background: color-mix(in srgb, var(--ok-ink) 14%, transparent);
+      color: var(--ok-ink);
+    }
   }
   .board-who-field {
     min-width: 0;
@@ -548,9 +655,17 @@ html[data-surface="desk"][data-journal] {
     left: 0;
     z-index: 20;
     display: flex;
+    min-width: 240px;
     flex-direction: column;
+    max-height: 264px;
+    overflow-y: auto;
     padding: 4px;
     border-radius: 8px;
+
+    /* the whole team under an empty «Кому»: a shorter window */
+    &[data-browse] {
+      max-height: 208px;
+    }
   }
   .board-who-option {
     display: flex;
@@ -564,6 +679,11 @@ html[data-surface="desk"][data-journal] {
     &[aria-selected="true"],
     &:hover {
       background: var(--surface-2);
+    }
+    &[aria-disabled="true"] {
+      background: transparent;
+      cursor: default;
+      opacity: 0.6;
     }
   }
   .board-quiet {

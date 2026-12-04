@@ -35,7 +35,6 @@ export type NoteActions = {
   toNewBoard: (notes: Note[]) => void;
   split: (note: Note, target: BoardTarget | "new") => void;
   announce: (note: Note) => void;
-  assignWithDeadline: (note: Note) => void;
   restore: (note: Note) => void;
   purge: (notes: Note[]) => void;
 };
@@ -191,7 +190,7 @@ export function useNoteActions(me: Me | undefined, leaving: (ids: ReadonlySet<st
       if (target === "new") freshBoard((board) => layOut(note, board));
       else layOut(note, target);
     };
-    // «Объявить» and «Поручить со сроком…»: the desk's confirm panel, the usual way (D-81)
+    // «Объявить»: the desk's confirm panel, the usual way (D-81); «Поручить» has its own dialog (D-254)
     const startFrom = (note: Note, as: "task" | "announcement") => useIngestStore.getState().startFromNote({ id: note.id, text: note.text, audio_path: note.audio_path }, as);
     return {
       bin,
@@ -203,7 +202,6 @@ export function useNoteActions(me: Me | undefined, leaving: (ids: ReadonlySet<st
       toNewBoard,
       split,
       announce: (note) => startFrom(note, "announcement"),
-      assignWithDeadline: (note) => startFrom(note, "task"),
       restore: (note) => {
         restore.mutate({ id: note.id });
         toast("Вернул в мысли");

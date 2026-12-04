@@ -11,6 +11,7 @@ import { NoteIcon } from "@/components/notes/icons";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { toast } from "@/components/ui/Toast";
 import { demotedPlace, promotedPlace } from "@/lib/mindboard/branch";
+import { branchProgress } from "@/lib/mindboard/handout";
 import { pointToThoughtRefusal } from "@/lib/mindboard/thought";
 import { hasContent, isDrawn, sketchFrom } from "@/lib/mindboard/sketch";
 import { splitList, type SplitPoint } from "@/lib/mindboard/split";
@@ -63,6 +64,8 @@ type Props = {
   /** The board is on the wall: a point can be lit from its menu. */
   onWall: boolean;
   taskOf: (row: Note) => TaskWithPeople | undefined;
+  /** Every task a handed line became (D-254): one per person of a line given to several; absent — `taskOf` alone. */
+  tasksOf?: (row: Note) => TaskWithPeople[];
   actions: OutlineActions;
   /** The board has nothing yet: the first line is ready to be typed. */
   autoStart: boolean;
@@ -113,7 +116,7 @@ const releaseBlur = () => {
  * line, the circle ticks, the handle drags a point with its branch (a sub-point within its
  * point), «⋯» and a right click open the line's menu. A new line is a draft until it has words.
  */
-export function Outline({ rows, phone, hearing, numbers, spot, onWall, taskOf, actions, autoStart, tail, addLabel = "Пункт", compact = false }: Props) {
+export function Outline({ rows, phone, hearing, numbers, spot, onWall, taskOf, tasksOf, actions, autoStart, tail, addLabel = "Пункт", compact = false }: Props) {
   const branches = useMemo(() => branchesOf(rows), [rows]);
   const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const [draft, setDraft] = useState<Draft | null>(() => (autoStart ? { id: crypto.randomUUID(), parent: null, after: null, text: "" } : null));
@@ -456,8 +459,21 @@ export function Outline({ rows, phone, hearing, numbers, spot, onWall, taskOf, a
   };
   const pointDrop = dropBefore(branches.map((branch) => branch.point.id));
 
-  const rowLine = (row: Note, level: 0 | 1) => {
+  // the point's own task is accepted: the sub-points that went inside it are done with it
+  const pointDone = (row: Note) => {
+    const tasks = allTasksOf(row);
+    return tasks.length > 0 && tasks.every((task) => task.status === "done");
+  };
+  const allTasksOf = (row: Note): TaskWithPeople[] => {
+    if (tasksOf) return tasksOf(row);
     const task = taskOf(row);
+    return task ? [task] : [];
+  };
+
+  const rowLine = (row: Note, level: 0 | 1, kids: Note[] = []) => {
+    const parent = level === 1 && row.parent_id ? rowById.get(row.parent_id) : undefined;
+    // a sub-point given inside its point's task (D-254) says so once, without the point's pill again
+    const inPoint = Boolean(parent && row.converted_task_id !== null && parent.converted_task_id === row.converted_task_id);
     return (
       <LineRow
         key={row.id}
@@ -467,7 +483,9 @@ export function Outline({ rows, phone, hearing, numbers, spot, onWall, taskOf, a
         lit={spot === row.id}
         onPhone={phone.has(row.id)}
         hearing={hearing.has(row.id)}
-        task={task}
+        tasks={inPoint ? [] : allTasksOf(row)}
+        inPoint={inPoint}
+        progress={level === 0 ? branchProgress(kids, allTasksOf, row.converted_task_id, pointDone(row)) : null}
         dragging={drag?.id === row.id}
         onToggle={() => toggle(row)}
         onKey={(event, api) => onRowKey(row, event, api)}
@@ -502,7 +520,7 @@ export function Outline({ rows, phone, hearing, numbers, spot, onWall, taskOf, a
         return (
           <div key={point.id} data-branch={point.id} className={`relative ${drag?.id === point.id ? "opacity-40" : ""}`}>
             {pointDrop && pointDrop.before === point.id ? <DropLine /> : null}
-            {rowLine(point, 0)}
+            {rowLine(point, 0, children)}
             {draft?.parent === point.id && draft.after === null ? draftNode : null}
             {children.map((child) => (
               <div key={child.id} className="relative">
@@ -570,7 +588,9 @@ function LineRow({
   lit,
   onPhone,
   hearing,
-  task,
+  tasks,
+  inPoint,
+  progress,
   dragging,
   onToggle,
   onKey,
@@ -587,7 +607,9 @@ function LineRow({
   lit: boolean;
   onPhone: boolean;
   hearing: boolean;
-  task: TaskWithPeople | undefined;
+  tasks: TaskWithPeople[];
+  inPoint: boolean;
+  progress: { done: number; total: number } | null;
   dragging: boolean;
   onToggle: () => void;
   onKey: (event: KeyboardEvent<HTMLTextAreaElement>, api: LineApi) => void;
@@ -655,7 +677,16 @@ function LineRow({
           </button>
         ) : null}
       </div>
-      {task ? <TaskPill task={task} /> : null}
+      {progress ? (
+        <span className="board-progress nums" data-done={progress.done === progress.total ? "" : undefined} title={`Подпункты: сделано ${progress.done} из ${progress.total}`} data-testid="desk-outline-progress">
+          {progress.done} из {progress.total}
+        </span>
+      ) : null}
+      {inPoint ? <span className="mt-[6px] shrink-0 text-[12px] leading-4 text-muted">в задаче пункта</span> : null}
+      {tasks.slice(0, MAX_PILLS).map((task) => (
+        <TaskPill key={task.id} task={task} />
+      ))}
+      {tasks.length > MAX_PILLS ? <span className="mt-[6px] shrink-0 text-[12px] leading-4 text-muted">+{tasks.length - MAX_PILLS}</span> : null}
       {lit ? (
         <span className="board-lit-chip mt-[5px] shrink-0" data-testid="desk-outline-lit">
           на стене
@@ -674,6 +705,9 @@ function LineRow({
     </div>
   );
 }
+
+/** A line given to several people shows this many of their tasks, then «+N». */
+const MAX_PILLS = 2;
 
 /** «◔ Айгуль · в работе» — what a handed point became, with its stage's ring; a click opens the task. */
 function TaskPill({ task }: { task: TaskWithPeople }) {

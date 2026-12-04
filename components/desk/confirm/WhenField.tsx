@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarClock } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Chevron } from "@/components/desk/confirm/PersonField";
 import { Kbd } from "@/components/desk/ui/Kbd";
@@ -12,7 +12,9 @@ import { formatWhen, fromLocalInput, parseWhen, toLocalInput, whenPresets } from
  * «Срок» and «Когда» on the desk (D-154 wave 3): the field takes the words — «завтра 15», «пт»,
  * «12.11 10:00», «через 3 дня», «без срока» — and shows under itself what they mean and the few
  * usual deadlines (сегодня 18:00, завтра, пятница, через неделю); ↑/↓ and Enter take a preset,
- * Enter takes the typed words once they are understood, Esc leaves the value as it was. The
+ * Enter takes the typed words once they are understood, Esc leaves the value as it was. Words
+ * understood are kept as well when the field is left by Tab, by a press of the mouse elsewhere or
+ * by Ctrl+Enter — a form sent straight after typing «пт» goes out with the Friday (D-254). The
  * exact date and hour can be picked with the mouse at the foot of the list.
  */
 export function WhenField({
@@ -24,6 +26,7 @@ export function WhenField({
   tone,
   heard,
   testId,
+  onApplied,
 }: {
   value: string | null;
   onChange: (iso: string | null) => void;
@@ -35,6 +38,8 @@ export function WhenField({
   /** The words the parser read the time from, when it was not sure: «„до пятницы“». */
   heard?: string | null;
   testId?: string;
+  /** A time was taken with Enter or a click on a preset: a list of fields moves on to its next line (D-254). */
+  onApplied?: () => void;
 }) {
   const listId = useId();
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -55,8 +60,29 @@ export function WhenField({
   const apply = (iso: string | null) => {
     onChange(iso);
     close();
+    onApplied?.();
   };
   const shown = value ? formatWhen(value, now) : "";
+
+  // the words typed and understood, taken when the field is left without Enter
+  const keep = useRef(() => {});
+  useLayoutEffect(() => {
+    keep.current = () => {
+      if (text?.trim() && understood) onChange(typed ?? null);
+    };
+  });
+  // a press elsewhere reaches the window before the popover's own listener (on the document)
+  // closes the list and drops the words
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (box?.contains(target) || inside.current?.contains(target)) return;
+      keep.current();
+    };
+    window.addEventListener("mousedown", away, true);
+    return () => window.removeEventListener("mousedown", away, true);
+  }, [open, box]);
 
   return (
     <div ref={setBox} className="tasks-when desk-input relative flex h-9 items-center gap-2" data-tone={open ? undefined : tone} aria-expanded={open}>
@@ -92,9 +118,10 @@ export function WhenField({
             if (!open) return setOpen(true);
             if (active >= 0 && presets[active]) apply(presets[active].iso);
             else if (understood) apply(typed ?? null);
-          } else if (event.key === "Tab" && open) {
-            // words understood are kept on the way out; anything else leaves the value as it was
-            if (text?.trim() && understood) onChange(typed ?? null);
+          } else if ((event.key === "Tab" || event.key === "Enter") && open) {
+            // Tab, or Ctrl+Enter of the form round the field: words understood are kept on the way
+            // out; anything else leaves the value as it was
+            keep.current();
             close();
           }
         }}

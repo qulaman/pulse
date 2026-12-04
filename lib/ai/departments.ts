@@ -49,6 +49,19 @@ function addressOf(department: DepartmentRef, byId: ReadonlyMap<string, Departme
 }
 
 /**
+ * Whom an order to this department goes to right now (D-225, D-236) — for a picker that names the
+ * department itself, not the words said: the hand-out of a board gives a line to «Продажи» and shows
+ * the head who will get it before anything is sent (D-254). The same rule as the parse's route.
+ */
+export function departmentAddress(department: DepartmentRef, departments: readonly DepartmentRef[], roster: readonly RosterPerson[]): AddressedDepartment {
+  return addressOf(
+    department,
+    new Map(departments.map((d) => [d.id, d])),
+    new Map(roster.filter((u) => u.is_active).map((u) => [u.id, u])),
+  );
+}
+
+/**
  * How an order reached a department: what was said, and the departments it fits — one is the address,
  * several the card asks about. `chosen` — the department the card stands on (its id): the one the words
  * named, or the one the director picked among several. Two departments may be given to one person (a

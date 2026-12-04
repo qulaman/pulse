@@ -9,7 +9,7 @@ import { Menu, type MenuItem } from "@/components/desk/ui/Menu";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { When } from "@/components/desk/ui/When";
 import { BoardPicker } from "@/components/mindboard/BoardPicker";
-import { AssignSheet } from "@/components/notes/AssignSheet";
+import { AssignDialog } from "@/components/desk/boards/AssignDialog";
 import { Original, SaveReceipt } from "@/components/notes/NoteCard";
 import { NoteIcon } from "@/components/notes/icons";
 import { RemindSheet } from "@/components/notes/RemindSheet";
@@ -220,7 +220,6 @@ function Thought({ note }: { note: Note }) {
     { key: "copy", label: "Скопировать текст", icon: <NoteIcon name="copy" size={14} />, disabled: empty, onSelect: () => actions.copy(note) },
     "separator",
     { key: "announce", label: "Объявить…", hint: "A", icon: <NoteIcon name="megaphone" size={14} />, disabled: empty, onSelect: () => actions.announce(note) },
-    { key: "deadline", label: "Поручить со сроком…", icon: <NoteIcon name="task" size={14} />, disabled: empty, onSelect: () => actions.assignWithDeadline(note) },
     ...(lines && lines.length > 1
       ? [{ key: "split", label: `Разложить по строкам на доску · ${lines.length}`, icon: <NoteIcon name="stack" size={14} />, onSelect: () => setIntent({ id: note.id, kind: "split" }) }]
       : []),
@@ -247,7 +246,7 @@ function Thought({ note }: { note: Note }) {
     <div className="nb-doc-wrap" data-testid="desk-note">
       {/* the bar stays on top while a long note scrolls under it */}
       <div className="nb-bar">
-        <Tooltip label="Поручить кому-то из команды — клик по имени отправит" keys={["T"]} side="bottom">
+        <Tooltip label="Поручить — человеку, нескольким или отделу, со сроком" keys={["T"]} side="bottom">
           <Button size="sm" icon={<NoteIcon name="task" size={15} />} disabled={empty} onClick={() => open("assign")} data-testid="desk-note-assign">
             Поручить
           </Button>
@@ -338,7 +337,7 @@ function Thought({ note }: { note: Note }) {
       </div>
 
       {/* the sheets are born when asked for: an arrow through the list mounts none of them */}
-      {mine === "assign" ? <AssignSheet note={note} onClose={close} me={me} /> : null}
+      <AssignDialog note={mine === "assign" ? note : null} onClose={close} me={me} />
       {mine === "remind-custom" ? <RemindSheet open onClose={close} currentIso={note.remind_at} onPick={(iso) => actions.remind([note], iso)} /> : null}
       {mine === "board-all" ? (
       <BoardPicker
