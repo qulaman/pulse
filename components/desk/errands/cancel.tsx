@@ -5,6 +5,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { dismissToast, toast } from "@/components/ui/Toast";
 import { useErrandActions } from "@/lib/errands/mutations";
+import { flushOnLeave } from "@/lib/leave";
 import { errandKeys, type Errand, type ErrandStatus } from "@/lib/errands/queries";
 
 import { cancelWord } from "./words";
@@ -22,17 +23,9 @@ const UNDO_MS = 5_000;
 /** Taps inside their window, by request: what sends each one now. */
 const waiting = new Map<string, () => void>();
 
-let listening = false;
-function listen() {
-  if (listening || typeof window === "undefined") return;
-  listening = true;
-  const flush = () => {
-    for (const send of [...waiting.values()]) send();
-  };
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flush();
-  });
-  window.addEventListener("pagehide", flush);
+/** Sends every tap still inside its window — the page is leaving (lib/leave.ts). */
+function flush() {
+  for (const send of [...waiting.values()]) send();
 }
 
 /** The request's state in every list the screens hold; a request has no cache of its own. */
@@ -45,7 +38,7 @@ export function useCancelErrand(): (errand: Errand) => void {
   const transition = useErrandActions();
   return (errand) => {
     if (waiting.has(errand.id)) return;
-    listen();
+    flushOnLeave(flush);
     // a refetch on its way would bring the old state back over the tap
     void client.cancelQueries({ queryKey: errandKeys.root });
     paint(client, errand.id, "cancelled");

@@ -4,7 +4,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { CalendarClock, Megaphone, MessageSquareText, Trophy } from "lucide-react";
 import { useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 
-// the desk's sheets in the order app/desk/layout.tsx puts them
+// the desk's shared sheets (app/desk/layout.tsx), then the ones of «Сегодня» (app/desk/today/layout.tsx)
 import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/person-stats.css";

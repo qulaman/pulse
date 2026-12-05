@@ -3,7 +3,7 @@
 import { Check, ChevronRight } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { Select } from "@/components/desk/ui/Toolbar";
@@ -39,6 +39,34 @@ export function landOn(id: string) {
   // the desk's select keeps the system's one inside, unseen: the caret goes to its button
   row.querySelector<HTMLElement>("input, select:not(.desk-select-native), button, a[href]")?.focus({ preventScroll: true });
   return true;
+}
+
+/** How often and how many times a search result looks for its row while the tab draws (50 ms × 40 = 2 s). */
+const LAND_EVERY_MS = 50;
+const LAND_TRIES = 40;
+
+/**
+ * A settings search result (`?focus=<row>`): once `ready`, its row is looked for until it is drawn
+ * (`landOn`) — at most two seconds — and then `done` drops the word from the address. `again` — a
+ * value whose change starts the look over (the tab the row is on).
+ */
+export function useLandOnFocus(focus: string | null, ready: boolean, done: () => void, again?: unknown) {
+  const finish = useRef(done);
+  useLayoutEffect(() => {
+    finish.current = done;
+  });
+  useEffect(() => {
+    if (!focus || !ready) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      if (landOn(focus) || tries > LAND_TRIES) {
+        clearInterval(timer);
+        finish.current();
+      }
+    }, LAND_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [focus, ready, again]);
 }
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45";

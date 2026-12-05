@@ -99,14 +99,38 @@ export const DESK_PROFILE = "/desk/profile";
 export const DESK_PROFILE_KEY = "P";
 
 /**
- * Where «G» and then this physical key goes for the role (D-154 wave 3): `KeyT` → «Задачи».
- * Null — the letter is no section of the role; the key is left to the screen.
+ * The role's sections as the navigation lists them: «Рейтинг» and «Магазин» only while the company
+ * plays for points (D-215). The «G» chord, its card of letters and the «?» help read the same list.
  */
-export function chordHref(code: string, role: DeskRole): string | null {
+export function deskNavFor(role: DeskRole, pointsEnabled: boolean): DeskNavItem[] {
+  return DESK_NAV[role].filter((item) => !item.game || pointsEnabled);
+}
+
+/**
+ * Where «G» and then this physical key goes for the role (D-154 wave 3): `KeyT` → «Задачи».
+ * Null — the letter is no section of the role (or a points section with the points off); the key
+ * is left to the screen.
+ */
+export function chordHref(code: string, role: DeskRole, pointsEnabled = true): string | null {
   const match = /^Key([A-Z])$/.exec(code);
   if (!match) return null;
   if (match[1] === DESK_PROFILE_KEY) return DESK_PROFILE;
-  return DESK_NAV[role].find((item) => item.key === match[1])?.href ?? null;
+  return deskNavFor(role, pointsEnabled).find((item) => item.key === match[1])?.href ?? null;
+}
+
+/**
+ * The sections a hard open of the desk prefetches in full (D-255): the three or four the role opens
+ * all day. The rest are prefetched only to their loading frame (Next's default): each full prefetch
+ * is a server render with its own session read.
+ */
+const PREFETCH_FULL: Record<DeskRole, readonly string[]> = {
+  director: ["/desk/today", "/desk/tasks", "/desk/team", "/desk/calendar"],
+  secretary: ["/desk/errands", "/desk/team", "/desk/calendar"],
+  manager: ["/desk/today", "/desk/tasks", "/desk/team", "/desk/calendar"],
+};
+
+export function prefetchInFull(href: string, role: DeskRole): boolean {
+  return PREFETCH_FULL[role].includes(href);
 }
 
 /**

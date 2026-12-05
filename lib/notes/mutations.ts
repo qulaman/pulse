@@ -8,10 +8,12 @@ import { revertEdit, valuesBefore } from "@/lib/mindboard/offline";
 import { nextPlaceIn } from "@/lib/mindboard/tree";
 import { isNetworkError, NetworkError } from "@/lib/net";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import { lowerFirst } from "@/lib/text/normalize";
 
 import {
   claim,
   dropCreate,
+  dropIfRefused,
   hasCreate,
   holdEdit,
   keepCreate,
@@ -46,6 +48,69 @@ export async function restoreNotes(ids: string[]): Promise<void> {
 
 type Me = { userId: string; companyId: string };
 
+/**
+ * The server did not answer this time (5xx, a gateway, an expired session the refresh did not cover,
+ * a rate limit): not a refusal — like the network, the note stays on the phone and goes again (D-255).
+ */
+export class ServerHiccup extends NetworkError {
+  constructor() {
+    super("Сервер не ответил — сохранил, отправлю сам");
+    this.name = "ServerHiccup";
+  }
+}
+
+/**
+ * The server refused a write for good. `message` keeps the server's own text — the branch rule is read
+ * from it (`refusedBranch`); `words` is what the person reads, in Russian (principle 9).
+ */
+export class NoteRefusal extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+    readonly words: string,
+  ) {
+    super(message);
+    this.name = "NoteRefusal";
+  }
+}
+
+/** A refusal in words; anything unknown is the generic line, never the database's English. */
+export const NOTE_REFUSED = "Сервер не принял заметку";
+const NOTE_REFUSALS: readonly [RegExp, string][] = [
+  [/bad_parent/, "Доска изменилась — пункт не встал на место"],
+  [/42501|row-level security|forbidden|permission denied/i, "Нет прав на эту заметку"],
+  [/bad_board|23503|foreign key/i, "Этой доски уже нет"],
+  [/23514|check constraint/i, "Заметка в таком виде не принимается"],
+];
+
+export function refusalWords(code: string | null | undefined, message: string): string {
+  const said = `${code ?? ""} ${message}`;
+  return NOTE_REFUSALS.find(([pattern]) => pattern.test(said))?.[1] ?? NOTE_REFUSED;
+}
+
+/** What a card says of a note the server refused for good (D-255): «Сервер не принял: этой доски уже нет». */
+export function refusedLine(failure: string): string {
+  return failure === NOTE_REFUSED ? failure : `Сервер не принял: ${lowerFirst(failure)}`;
+}
+
+/**
+ * What a PostgREST answer means for a note: no network (`NetworkError`), the server did not answer
+ * this time (`ServerHiccup`), or a refusal (`NoteRefusal`). `status` — the HTTP status supabase-js gives.
+ */
+export function noteFailureOf(error: { message: string; code?: string | null }, status: number): Error {
+  if (isNetworkError(error) || status === 0) return new NetworkError();
+  if (status >= 500 || status === 401 || status === 408 || status === 429) return new ServerHiccup();
+  return new NoteRefusal(error.message, error.code ?? null, refusalWords(error.code, error.message));
+}
+
+/** What the person reads for a failed write of a note. */
+export function failureWords(error: unknown): string {
+  if (error instanceof NoteRefusal) return error.words;
+  // our own words: a dead network, a server that did not answer
+  if (error instanceof NetworkError) return error.message;
+  return GENERIC_ERROR;
+}
+
 type NewNote = {
   id: string;
   text: string;
@@ -68,7 +133,7 @@ type NewNote = {
  */
 export async function insertNote(me: Me, row: NewNote): Promise<Note> {
   const supabase = createBrowserSupabase();
-  const { data, error } = await supabase
+  const { data, error, status } = await supabase
     .from("notes")
     .insert({ ...row, company_id: me.companyId, user_id: me.userId })
     .select("*")
@@ -77,13 +142,17 @@ export async function insertNote(me: Me, row: NewNote): Promise<Note> {
   if (error.code === "23505") {
     const again = await supabase.from("notes").select("*").eq("client_request_id", row.client_request_id).single();
     if (!again.error) return again.data;
+    // the row is there; reading it back failed — the network or the server this time, or a refusal
+    throw noteFailureOf(again.error, again.status);
   }
-  throw new Error(error.message);
+  throw noteFailureOf(error, status);
 }
 
 const GENERIC_ERROR = "Не получилось. Попробую ещё раз по тапу";
 /** The same words on the phone and on the desk (D-177). */
 const KEPT_OFFLINE = "Нет связи — сохранил, отправлю сам";
+/** The server did not answer (or failed in a way that is not a refusal): kept the same way. */
+const SERVER_KEPT = "Сервер не ответил — сохранил, отправлю сам";
 /** The server's branch rule said no (D-121): the move is undone on screen too. */
 const REFUSED_BRANCH = "Не получилось сложить ветку — вернул как было";
 /**
@@ -152,8 +221,8 @@ export class WaitsForRow extends Error {
  */
 export async function writeNoteFields(id: string, fields: NoteFields): Promise<void> {
   const supabase = createBrowserSupabase();
-  const { data, error } = await supabase.from("notes").update(fields).eq("id", id).select("id");
-  if (error) throw new Error(error.message);
+  const { data, error, status } = await supabase.from("notes").update(fields).eq("id", id).select("id");
+  if (error) throw noteFailureOf(error, status);
   if ((data ?? []).length === 0 && (await hasCreate(id))) throw new WaitsForRow();
 }
 
@@ -192,7 +261,15 @@ function rollback(queryClient: QueryClient, userId: string, snapshot: Note[] | u
 }
 
 function fail(error: unknown) {
-  toast(refusedBranch(error) ? REFUSED_BRANCH : error instanceof Error ? error.message : GENERIC_ERROR);
+  toast(refusedBranch(error) ? REFUSED_BRANCH : failureWords(error));
+}
+
+/**
+ * Kept on the phone rather than dropped: no network, a server that did not answer, or a failure that
+ * is not the server's refusal — the replay sends it again and counts real refusals (D-255).
+ */
+function keptThrough(error: unknown): boolean {
+  return isNetworkError(error) || !(error instanceof NoteRefusal);
 }
 
 /**
@@ -274,10 +351,10 @@ export function useCreateNote(me: Me | undefined) {
       if (me) upsertCached(queryClient, me.userId, row);
     },
     onError: (error, row) => {
-      // a dead network after all retries: the note stays on screen and on the phone,
-      // the replay sends it when the network is back (a sub-point — right after its point)
-      if (isNetworkError(error)) {
-        if (!(error instanceof WaitsForPoint)) toast(KEPT_OFFLINE);
+      // a dead network after all retries, or a server that did not answer: the note stays on
+      // screen and on the phone, the replay sends it later (a sub-point — right after its point)
+      if (keptThrough(error)) {
+        if (!(error instanceof WaitsForPoint)) toast(isNetworkError(error) && !(error instanceof ServerHiccup) ? KEPT_OFFLINE : SERVER_KEPT);
         return;
       }
       void dropCreate(row.id);
@@ -321,13 +398,18 @@ export function useUpdateNote(me: { userId: string } | undefined) {
     },
     onError: (error, { id, ...fields }, context) => {
       // the edit stays on screen and on the phone; the replay writes it later
-      if (isNetworkError(error)) {
+      if (isNetworkError(error) && !(error instanceof ServerHiccup)) {
         toast(KEPT_OFFLINE);
         return;
       }
       // the row is still on its way: the edit waits on the phone and goes right after it
       if (error instanceof WaitsForRow) {
         if (onlineManager.isOnline()) requestReplay();
+        return;
+      }
+      // a server that did not answer is not a refusal: the typed words stay, the replay writes them
+      if (keptThrough(error)) {
+        toast(SERVER_KEPT);
         return;
       }
       void settleEdit(id, fields);
@@ -383,10 +465,12 @@ export function useDeleteNote(me: { userId: string } | undefined, words: DeleteW
   return useMutation({
     mutationFn: async ({ id, at }: { id: string; at?: string; words?: DeleteWords }) => {
       const supabase = createBrowserSupabase();
-      const { error } = await supabase.from("notes").update({ deleted_at: at ?? new Date().toISOString() }).eq("id", id);
-      if (error) throw new Error(error.message);
+      const { error, status } = await supabase.from("notes").update({ deleted_at: at ?? new Date().toISOString() }).eq("id", id);
+      if (error) throw noteFailureOf(error, status);
     },
     onMutate: async ({ id, at }) => {
+      // a note the server refused for good is given up with it: its kept copy would never land (D-255)
+      void dropIfRefused(id);
       if (!me) return undefined;
       const key = keyOf(me.userId);
       await queryClient.cancelQueries({ queryKey: key });
@@ -423,8 +507,8 @@ export function useRestoreNote(me: { userId: string } | undefined) {
   return useMutation({
     mutationFn: async ({ id }: { id: string }) => {
       const supabase = createBrowserSupabase();
-      const { error } = await supabase.from("notes").update({ deleted_at: null }).eq("id", id);
-      if (error) throw new Error(error.message);
+      const { error, status } = await supabase.from("notes").update({ deleted_at: null }).eq("id", id);
+      if (error) throw noteFailureOf(error, status);
     },
     onMutate: async ({ id }) => {
       if (!me) return undefined;
@@ -488,8 +572,8 @@ export function usePurgeNotes(me: { userId: string } | undefined) {
     mutationFn: async ({ ids }: { ids: string[] }) => {
       if (ids.length === 0) return;
       const supabase = createBrowserSupabase();
-      const { error } = await supabase.from("notes").delete().in("id", ids).not("deleted_at", "is", null);
-      if (error) throw new Error(error.message);
+      const { error, status } = await supabase.from("notes").delete().in("id", ids).not("deleted_at", "is", null);
+      if (error) throw noteFailureOf(error, status);
     },
     onMutate: async ({ ids }) => {
       if (!me) return undefined;

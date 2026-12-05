@@ -5,13 +5,11 @@ import type { BoardTask } from "@/lib/pulse/board";
 import {
   asksDirector,
   dndChoices,
-  etherLinesOf,
   freeAction,
   graceLine,
   meetingEndOf,
   messagesOf,
   myErrandsOf,
-  newsWords,
   plainWords,
   shortWhen,
   topOf,
@@ -98,43 +96,6 @@ describe("messagesOf", () => {
       NOW,
     );
     expect(plainWords(list).map((m) => m.task.id)).toEqual(["w"]);
-  });
-});
-
-describe("etherLinesOf", () => {
-  const announcements = [
-    { id: "a-old", created_at: "2026-11-08T05:00:00Z" },
-    { id: "a-new", created_at: "2026-11-10T04:00:00Z" },
-    { id: "a-night", created_at: "2026-11-09T18:00:00Z" },
-    { id: "a-later", created_at: "2026-11-09T19:00:00Z" },
-  ];
-  const news = [{ id: "n1", created_at: "2026-11-09T10:00:00Z" }];
-
-  it("puts what waits for the window first — the soonest first — then everything else by time", () => {
-    const held = { "a-later": "2026-11-11T03:30:00Z", "a-night": "2026-11-11T03:00:00Z" };
-    const lines = etherLinesOf(announcements, news, held, NOW, 10);
-    expect(lines.map((line) => `${line.kind}:${line.item.id}`)).toEqual(["announcement:a-night", "announcement:a-later", "announcement:a-new", "news:n1", "announcement:a-old"]);
-    expect(lines[0]).toMatchObject({ until: "2026-11-11T03:00:00Z" });
-    expect(lines[2]).toMatchObject({ until: null });
-  });
-
-  it("a moment already past no longer waits", () => {
-    const lines = etherLinesOf(announcements, [], { "a-night": "2026-11-10T03:00:00Z" }, NOW, 10);
-    expect(lines.find((line) => line.item.id === "a-night")).toMatchObject({ until: null });
-    expect(lines[0].item.id).toBe("a-new");
-  });
-
-  it("keeps to the limit", () => {
-    expect(etherLinesOf(announcements, news, undefined, NOW, 3)).toHaveLength(3);
-    expect(etherLinesOf([], [], undefined, NOW, 4)).toEqual([]);
-  });
-});
-
-describe("newsWords", () => {
-  it("names a reward and the praise with its points", () => {
-    expect(newsWords({ kind: "merch", title: "Обед", amount: 300 })).toEqual({ what: "награда из магазина «Обед»", points: null });
-    expect(newsWords({ kind: "praise", title: "за объект", amount: 50 })).toEqual({ what: "за объект", points: 50 });
-    expect(newsWords({ kind: "praise", title: "молодец", amount: null })).toEqual({ what: "молодец", points: null });
   });
 });
 

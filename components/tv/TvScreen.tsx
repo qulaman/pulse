@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 
+import { ME_KEY } from "@/lib/people/me";
+import type { Me } from "@/lib/tasks/query-core";
 import { lineOf } from "@/lib/tv/feed";
 import { momentOf } from "@/lib/tv/moment";
 import { noticesToStamp, overlayOf } from "@/lib/tv/overlay";
@@ -20,6 +23,7 @@ import {
   ratingViewOf,
   roundOn,
   sceneOf,
+  wallAsleep,
   weekInRound,
 } from "@/lib/tv/state";
 import { tickerItems } from "@/lib/tv/ticker";
@@ -28,7 +32,7 @@ import { useNow } from "@/lib/useNow";
 
 import { TvFrame } from "./TvFrame";
 import { primeTvPhotos } from "./TvPhotos";
-import { useHeartbeat, useNightReload, useOffline, useRemoteReload } from "./useKiosk";
+import { useHeartbeat, useNightReload, useOffline, useRemoteReload, useStayedUp } from "./useKiosk";
 
 /**
  * Киоск: данные стены и её appliance-часть. Раскладку рисует `TvFrame` — чистый вид на
@@ -48,12 +52,22 @@ export function TvScreen({
   guest: initialGuest,
   logoUrl,
   role,
+  me,
 }: {
   company: string;
   guest: boolean;
   logoUrl: string | null;
   role: string;
+  /** The profile the page has just read: every live socket of the wall waits for `["me"]` (lib/realtime). */
+  me: Me;
 }) {
+  const queryClient = useQueryClient();
+  // seeded while rendering, as RoleScope and DeskScope do on the phone and the desk: the wall's channels
+  // open at once, without a first `/api/me` round trip that may fail while its Wi-Fi comes up (D-255)
+  useState(() => {
+    if (queryClient.getQueryData(ME_KEY) === undefined) queryClient.setQueryData(ME_KEY, me);
+    return null;
+  });
   // the wall's clock ticks every ten seconds: the minute on the wall is never late
   const now = useNow(10_000);
   const state = useTvState();
@@ -61,9 +75,11 @@ export function TvScreen({
 
   const mode = effectiveMode(row, now);
   const guest = guestOf(row, initialGuest, now);
+  // the dim night clock: nobody reads the numbers, so the polls stretch and the photos rest
+  const asleep = wallAsleep(row, now);
 
   const feed = useTvFeed();
-  const summary = useTvSummary(guest);
+  const summary = useTvSummary(guest, asleep);
   // the rating needs points (D-48); before the summary comes, the base decides (D-123)
   const points = summary.data?.points_enabled ?? true;
   const scene = sceneOf(row, now, points, guest);
@@ -76,14 +92,20 @@ export function TvScreen({
     guest,
     scene === "calendar" || round.includes("calendar"),
     calendarView === "month" ? { from: monthGridFrom(now), days: MONTH_DAYS } : { from: weekFrom(now), days: WEEK_FETCH_DAYS },
+    asleep,
   );
-  const overlay = useTvOverlay();
+  const overlay = useTvOverlay(asleep);
   // the director's board, only while it is on the wall (D-102) — or the week board's turn is in the round (D-144)
-  const board = useTvBoard(guest, scene === "board" || round.includes("board"), round.length > 0 ? (row?.week_board_id ?? null) : (row?.board_id ?? null));
+  const board = useTvBoard(
+    guest,
+    scene === "board" || round.includes("board"),
+    round.length > 0 ? (row?.week_board_id ?? null) : (row?.board_id ?? null),
+    asleep,
+  );
   // the rating scene: the first five, the riser, the rewards (D-123)
-  const rating = useTvRating(guest, scene === "rating" || round.includes("rating"), ratingViewOf(row));
-  // photos of finished tasks for the round's «Фото» (D-185); never for a guest
-  const photos = useTvPhotos({ enabled: scene === "photos" || round.includes("photos"), guest });
+  const rating = useTvRating(guest, scene === "rating" || round.includes("rating"), ratingViewOf(row), asleep);
+  // photos of finished tasks for the round's «Фото» (D-185); never for a guest, and not while the wall sleeps
+  const photos = useTvPhotos({ enabled: (scene === "photos" || round.includes("photos")) && !asleep, guest });
   // the person on the wall shows their own reports, the order its own photos, whatever its stage
   const employeeId = focus.data?.mode === "employee" ? focus.data.employee.id : null;
   const personPhotos = useTvPhotos({ enabled: mode === "employee" && employeeId !== null, guest, employeeId });
@@ -98,9 +120,16 @@ export function TvScreen({
   const [seen, setSeen] = useState<ReadonlyMap<string, number>>(() => new Map());
   const toStamp = noticesToStamp(overlay.data, now, seen);
   if (toStamp.length > 0) setSeen(new Map([...seen, ...toStamp.map((id): [string, number] => [id, now.getTime()])]));
-  const offline = useOffline(summary.dataUpdatedAt);
+  const offline = useOffline(summary.dataUpdatedAt, asleep);
+  // waking (08:00, a person or a board put up at night, «Разбудить»): every number of the wall is read anew
+  const wasAsleep = useRef(asleep);
+  useEffect(() => {
+    if (wasAsleep.current && !asleep) void queryClient.invalidateQueries({ queryKey: ["tv"] });
+    wasAsleep.current = asleep;
+  }, [asleep, queryClient]);
 
   useNightReload();
+  useStayedUp();
   useHeartbeat(role, row?.version ?? null);
   useRemoteReload(row);
 

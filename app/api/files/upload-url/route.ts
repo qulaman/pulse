@@ -16,6 +16,8 @@ const BodySchema = z.strictObject({
 export const POST = withAuth<z.infer<typeof BodySchema>>(
   "any",
   async ({ profile, body }) => {
+    // the wall only shows (principle 10): it uploads nothing
+    if (profile.role === "tv") return apiError(403, "forbidden", "Нет доступа");
     const path = `${profile.companyId}/${profile.userId}/${body.client_request_id}.${body.ext}`;
     const { data, error } = await createServiceSupabase().storage.from("photos").createSignedUploadUrl(path);
     // the object of this key is there already: an earlier upload of the same photo landed and

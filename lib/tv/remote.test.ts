@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { TvState } from "./queries";
-import { SCENE_LABEL, keyLabels, uncover, wallNext, wallNow, wallReceipt } from "./remote";
+import { SCENE_LABEL, keyLabels, uncover, wallNext, wallNow, wallReceipt, wallView } from "./remote";
+import { effectiveMode, focusRemainingMs, guestOf, roundOn, sceneOf, weekInRound } from "./state";
 
 const NOW = new Date("2026-09-18T09:00:00Z"); // 14:00 в Актобе
 
@@ -264,5 +265,52 @@ describe("uncover — заставка с пульта снимает челов
     expect(uncover(state(), NOW)).toEqual({});
     expect(uncover(state({ mode: "employee", employee_id: "e1", expires_at: "2026-09-18T08:59:00Z" }), NOW)).toEqual({});
     expect(uncover(null, NOW)).toEqual({});
+  });
+});
+
+describe("wallView — одно чтение стены для телефона и компьютера", () => {
+  const rows: (TvState | null)[] = [
+    null,
+    state(),
+    state({ carousel: true }),
+    state({ scene: "rating" }),
+    state({ mode: "employee", employee_id: "e1", expires_at: "2026-09-18T09:07:00Z" }),
+    state({ mode: "task", task_id: "t1", expires_at: "2026-09-18T09:05:00Z", carousel: true }),
+    state({ guest: true, guest_until: "2026-09-18T10:00:00Z" }),
+  ];
+
+  it("клавиша «Рейтинг» — только когда очки точно включены; пока они грузятся, её нет", () => {
+    const keys = (points: boolean | undefined) => wallView(state(), NOW, { points }).sceneKeys;
+    expect(keys(true)).toContain("rating");
+    expect(keys(false)).not.toContain("rating");
+    expect(keys(undefined)).not.toContain("rating");
+  });
+
+  it("сцена, пока очки грузятся, читается как у самой стены — с очками", () => {
+    const row = state({ scene: "rating" });
+    expect(wallView(row, NOW, { points: undefined }).scene).toBe(sceneOf(row, NOW, true, false));
+    expect(wallView(row, NOW, { points: false }).scene).toBe(sceneOf(row, NOW, false, false));
+    expect(wallView(row, NOW, { points: undefined }).points).toBe(true);
+  });
+
+  it("каждое поле — то же, что дают правила стены по одному", () => {
+    for (const row of rows) {
+      for (const points of [true, false]) {
+        const view = wallView(row, NOW, { points });
+        const mode = effectiveMode(row, NOW);
+        const guest = guestOf(row, false, NOW);
+        expect(view.mode).toBe(mode);
+        expect(view.guest).toBe(guest);
+        expect(view.scene).toBe(sceneOf(row, NOW, points, guest));
+        expect(view.round).toBe(roundOn(row, NOW));
+        expect(view.week).toBe(weekInRound(row, NOW, guest));
+        expect(view.receipt).toEqual(wallReceipt(row, NOW));
+        expect(view.remainingMs).toBe(focusRemainingMs(row, NOW));
+        expect(view.covered).toBe(mode !== "ether");
+        expect(view.takeDown).toEqual(uncover(row, NOW));
+        expect(view.personId).toBe(mode === "employee" ? (row?.employee_id ?? null) : null);
+        expect(view.taskId).toBe(mode === "task" ? (row?.task_id ?? null) : null);
+      }
+    }
   });
 });

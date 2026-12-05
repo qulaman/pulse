@@ -13,6 +13,7 @@ import {
   calendarViewOf,
   carouselNext,
   carouselScenes,
+  clockStyleOf,
   effectiveMode,
   focusRemainingMs,
   guestEndsAt,
@@ -21,10 +22,13 @@ import {
   ratingViewOf,
   roundOn,
   sceneOf,
+  TV_SCENES,
   wallAsleep,
+  weekInRound,
   type CalendarView,
   type ClockStyle,
   type RatingView,
+  type TvMode,
   type TvScene,
 } from "./state";
 
@@ -233,6 +237,71 @@ export function wallNext(state: TvState | null, now: Date, extra: { points?: boo
  */
 export function uncover(state: TvState | null, now: Date): { mode?: "ether" } {
   return effectiveMode(state, now) === "ether" ? {} : { mode: "ether" };
+}
+
+/** The wall as both remotes read it — the phone's `/screen` and the desk's «Экран» (`wallView`). */
+export type WallView = {
+  /** What lies over the screensavers: nothing (`ether`), a person or an order. */
+  mode: TvMode;
+  guest: boolean;
+  /** Points as the scene reads them: until the company's switch is known, on — as the wall itself (D-123). */
+  points: boolean;
+  scene: TvScene;
+  round: boolean;
+  /** The week board takes its turn in the round (D-144). */
+  week: boolean;
+  /** The scene keys of the remote: «Рейтинг» only once points are known to be on (D-48). */
+  sceneKeys: TvScene[];
+  clock: ClockStyle;
+  calendarView: CalendarView;
+  ratingView: RatingView;
+  guestEnds: Date | null;
+  night: boolean;
+  /** Woken from a remote until then (D-105). */
+  awake: Date | null;
+  receipt: WallReceipt;
+  /** How long the person or the order still stays; outside a focus — zero. */
+  remainingMs: number;
+  /** The person on the wall, the order on the wall. */
+  personId: string | null;
+  taskId: string | null;
+  /** A person or an order lies over the screensaver: no scene key is lit as «on the wall». */
+  covered: boolean;
+  /** Spread into a scene's or a board's command: it takes the person or the order down (`uncover`). */
+  takeDown: { mode?: "ether" };
+};
+
+/**
+ * One reading of the wall's row for both remotes, so a new rule of the wall is written once and the
+ * two never disagree. `points` — the company's points switch, `undefined` while it loads: the
+ * «Рейтинг» key waits for a known «on» (a key that appears and then goes is worse than one that comes
+ * a moment late), the scene reads «on» meanwhile, as the wall does.
+ */
+export function wallView(row: TvState | null, now: Date, { points }: { points: boolean | undefined }): WallView {
+  const mode = effectiveMode(row, now);
+  const known = points ?? true;
+  const guest = guestOf(row, false, now);
+  return {
+    mode,
+    guest,
+    points: known,
+    scene: sceneOf(row, now, known, guest),
+    round: roundOn(row, now),
+    week: weekInRound(row, now, guest),
+    sceneKeys: TV_SCENES.filter((value) => value !== "rating" || points === true),
+    clock: clockStyleOf(row),
+    calendarView: calendarViewOf(row),
+    ratingView: ratingViewOf(row),
+    guestEnds: guestEndsAt(row, now),
+    night: isNight(now),
+    awake: awakeUntil(row, now),
+    receipt: wallReceipt(row, now),
+    remainingMs: focusRemainingMs(row, now),
+    personId: mode === "employee" ? (row?.employee_id ?? null) : null,
+    taskId: mode === "task" ? (row?.task_id ?? null) : null,
+    covered: mode !== "ether",
+    takeDown: uncover(row, now),
+  };
 }
 
 export { keyLabels } from "@/lib/people/labels";

@@ -48,9 +48,37 @@ export function handedIn(photo: Pick<TvPhoto, "at" | "done_at">, now: Date): str
   return `готово ${dayFmt.format(at)}`;
 }
 
-/** The links live an hour: fresh for twenty minutes, asked again every half hour. */
-const STALE_MS = 20 * 60_000;
-const REFRESH_MS = 30 * 60_000;
+/**
+ * The list is asked again every ten minutes (a new report comes onto the wall within them); the
+ * server signs every link anew each time, for an hour (`SIGN_SECONDS`).
+ */
+const REFRESH_MS = 10 * 60_000;
+/**
+ * A photo the wall already has keeps its link this long: a new link is a new address, and the
+ * browser would download the whole photo again. Kept below the hour minus one refresh, so a link
+ * on the wall never outlives its signature.
+ */
+export const KEEP_LINK_MS = 45 * 60_000;
+
+export type HeldLink = { url: string; at: number };
+
+/**
+ * The list with the links the wall already holds: a known photo keeps its link until it is
+ * `KEEP_LINK_MS` old, then takes the new one; a new photo takes its own. `held` is the memory of
+ * links by photo id (moved here, pruned of what has aged out).
+ */
+export function keepLinks(photos: readonly TvPhoto[], held: Map<string, HeldLink>, now: number): TvPhoto[] {
+  for (const [id, link] of held) if (now - link.at >= KEEP_LINK_MS) held.delete(id);
+  return photos.map((photo) => {
+    const kept = held.get(photo.id);
+    if (kept) return kept.url === photo.url ? photo : { ...photo, url: kept.url };
+    held.set(photo.id, { url: photo.url, at: now });
+    return photo;
+  });
+}
+
+/** The links this kiosk holds, across its three lists (the round, a person, an order). */
+const heldLinks = new Map<string, HeldLink>();
 
 const NONE: TvPhoto[] = [];
 const hide = (): TvPhoto[] => NONE;
@@ -65,7 +93,7 @@ async function fetchPhotos(taskId: string | null, employeeId: string | null): Pr
   const res = await fetch(path, { credentials: "same-origin", cache: "no-store" });
   if (!res.ok) throw new Error(`tv photos: ${res.status}`);
   const body = (await res.json()) as { photos?: TvPhoto[] };
-  return Array.isArray(body.photos) ? body.photos : NONE;
+  return Array.isArray(body.photos) ? keepLinks(body.photos, heldLinks, Date.now()) : NONE;
 }
 
 /**
@@ -88,7 +116,7 @@ export function useTvPhotos({
     queryKey: taskId ? tvPhotoKeys.task(taskId) : employeeId ? tvPhotoKeys.person(employeeId) : tvPhotoKeys.recent,
     queryFn: () => fetchPhotos(taskId, employeeId),
     enabled: enabled && !guest,
-    staleTime: STALE_MS,
+    staleTime: REFRESH_MS,
     refetchInterval: REFRESH_MS,
     // a stopped query still answers from its cache: a guest gets an empty list instead
     select: guest ? hide : undefined,

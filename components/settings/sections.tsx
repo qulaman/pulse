@@ -46,6 +46,21 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+/**
+ * A paid model choice shown as its value only: without the developers' tools (`settings.dev_tools`)
+ * the company does not change the speech provider or the parsing model itself — the server keeps them.
+ */
+function FixedField({ label, value, testId }: { label: string; value: string; testId: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[14px] font-medium leading-[18px] text-muted">{label}</span>
+      <span className="flex min-h-[44px] items-center text-[16px] leading-[22px]" data-testid={testId}>
+        {value}
+      </span>
+    </div>
+  );
+}
+
 function Toggle({
   label,
   hint,
@@ -136,7 +151,8 @@ export function SectionActions({ pending, onSave, onReset }: { pending: boolean;
   );
 }
 
-export function SttSection() {
+/** `devTools` — the company has the developers' tools: only then are the providers a choice here. */
+export function SttSection({ devTools = false }: { devTools?: boolean }) {
   const { draft, server, update, dirty, save, saving } = useDraft();
   return (
     <Disclosure
@@ -144,24 +160,21 @@ export function SttSection() {
       title="Распознавание речи"
       dirty={dirty.stt}
       summary={`${STT_PROVIDER_SHORT[draft.stt.provider]} · ${draft.stt.language === "auto" ? "смешанная речь" : "только русский"}`}
-      hint="Итог СТТ-гейта: gpt-4o-transcribe без языковой подсказки. Менять — только по данным гейта."
+      hint={
+        devTools
+          ? "Итог СТТ-гейта: gpt-4o-transcribe без языковой подсказки. Менять — только по данным гейта."
+          : "Провайдеров выбирают разработчики по проверке на живых записях."
+      }
     >
       <div className="flex flex-col gap-4">
-        <Field label="Основной провайдер">
-          <select className={FIELD} value={draft.stt.provider} onChange={(e) => update({ stt: { ...draft.stt, provider: e.target.value as CompanySettings["stt"]["provider"] } })}>
-            {STT_PROVIDERS.map((p) => (
-              <option key={p} value={p}>{STT_PROVIDER_LABEL[p]}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Запасной провайдер (если основной упал)">
-          <select className={FIELD} value={draft.stt.fallback ?? ""} onChange={(e) => update({ stt: { ...draft.stt, fallback: (e.target.value || null) as CompanySettings["stt"]["fallback"] } })}>
-            <option value="">Нет</option>
-            {STT_PROVIDERS.filter((p) => p !== draft.stt.provider).map((p) => (
-              <option key={p} value={p}>{STT_PROVIDER_LABEL[p]}</option>
-            ))}
-          </select>
-        </Field>
+        {devTools ? (
+          <SttProviders />
+        ) : (
+          <>
+            <FixedField label="Основной провайдер" value={STT_PROVIDER_LABEL[draft.stt.provider] ?? draft.stt.provider} testId="settings-stt-provider" />
+            <FixedField label="Запасной провайдер" value={draft.stt.fallback ? (STT_PROVIDER_LABEL[draft.stt.fallback] ?? draft.stt.fallback) : "Нет"} testId="settings-stt-fallback" />
+          </>
+        )}
         <Field label="Язык">
           <select className={FIELD} value={draft.stt.language} onChange={(e) => update({ stt: { ...draft.stt, language: e.target.value as "auto" | "ru" } })}>
             <option value="auto">Авто — смешанная русско-казахская речь</option>
@@ -176,7 +189,32 @@ export function SttSection() {
   );
 }
 
-export function ParserSection() {
+/** The two provider choices, for a company with the developers' tools. */
+function SttProviders() {
+  const { draft, update } = useDraft();
+  return (
+    <>
+      <Field label="Основной провайдер">
+        <select className={FIELD} value={draft.stt.provider} onChange={(e) => update({ stt: { ...draft.stt, provider: e.target.value as CompanySettings["stt"]["provider"] } })}>
+          {STT_PROVIDERS.map((p) => (
+            <option key={p} value={p}>{STT_PROVIDER_LABEL[p]}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Запасной провайдер (если основной упал)">
+        <select className={FIELD} value={draft.stt.fallback ?? ""} onChange={(e) => update({ stt: { ...draft.stt, fallback: (e.target.value || null) as CompanySettings["stt"]["fallback"] } })}>
+          <option value="">Нет</option>
+          {STT_PROVIDERS.filter((p) => p !== draft.stt.provider).map((p) => (
+            <option key={p} value={p}>{STT_PROVIDER_LABEL[p]}</option>
+          ))}
+        </select>
+      </Field>
+    </>
+  );
+}
+
+/** `devTools` — the company has the developers' tools: only then are the models a choice here. */
+export function ParserSection({ devTools = false }: { devTools?: boolean }) {
   const { draft, server, update, dirty, save, saving } = useDraft();
   // `??`: a phone's offline copy (D-127) may hold settings from before the kinds (task 026)
   const kinds: readonly ParserKind[] = draft.parser.kinds ?? PARSER_KINDS;
@@ -198,27 +236,39 @@ export function ParserSection() {
       hint="Модель читает транскрипт и раскладывает его на задачи, объявления и очки."
     >
       <div className="flex flex-col gap-4">
-        <Field label="Основная модель">
-          <select className={FIELD} value={draft.parser.model} onChange={(e) => update({ parser: { ...draft.parser, model: e.target.value } })}>
-            {PARSER_MODELS.map((m) => (
-              <option key={m} value={m}>{PARSER_MODEL_LABEL[m] ?? m}</option>
-            ))}
-          </select>
-        </Field>
-        <Toggle
-          label="Перепроверять сильной моделью"
-          hint="Длинные монологи и сомнительные исполнители уходят на вторую модель"
-          checked={draft.parser.escalate}
-          onChange={(v) => update({ parser: { ...draft.parser, escalate: v } })}
-        />
-        {draft.parser.escalate ? (
-          <Field label="Модель для перепроверки">
-            <select className={FIELD} value={draft.parser.escalation_model} onChange={(e) => update({ parser: { ...draft.parser, escalation_model: e.target.value } })}>
+        {devTools ? (
+          <Field label="Основная модель">
+            <select className={FIELD} value={draft.parser.model} onChange={(e) => update({ parser: { ...draft.parser, model: e.target.value } })}>
               {PARSER_MODELS.map((m) => (
                 <option key={m} value={m}>{PARSER_MODEL_LABEL[m] ?? m}</option>
               ))}
             </select>
           </Field>
+        ) : (
+          <FixedField label="Основная модель" value={PARSER_MODEL_LABEL[draft.parser.model] ?? draft.parser.model} testId="settings-parser-model" />
+        )}
+        {devTools ? (
+          <Toggle
+            label="Перепроверять сильной моделью"
+            hint="Длинные монологи и сомнительные исполнители уходят на вторую модель"
+            checked={draft.parser.escalate}
+            onChange={(v) => update({ parser: { ...draft.parser, escalate: v } })}
+          />
+        ) : (
+          <FixedField label="Перепроверять сильной моделью" value={draft.parser.escalate ? "Да" : "Нет"} testId="settings-parser-escalate" />
+        )}
+        {draft.parser.escalate ? (
+          devTools ? (
+            <Field label="Модель для перепроверки">
+              <select className={FIELD} value={draft.parser.escalation_model} onChange={(e) => update({ parser: { ...draft.parser, escalation_model: e.target.value } })}>
+                {PARSER_MODELS.map((m) => (
+                  <option key={m} value={m}>{PARSER_MODEL_LABEL[m] ?? m}</option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <FixedField label="Модель для перепроверки" value={PARSER_MODEL_LABEL[draft.parser.escalation_model] ?? draft.parser.escalation_model} testId="settings-parser-escalation" />
+          )
         ) : null}
         <div className="flex flex-col" data-testid="settings-parser-kinds">
           <span className="text-[14px] font-medium leading-[18px] text-muted">Что модель различает</span>

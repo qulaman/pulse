@@ -24,6 +24,12 @@ type Device = {
 };
 
 const devicesKey = ["push-devices"] as const;
+/**
+ * The device list's writes run one after another (TanStack `scope`): a quick second tap on a switch
+ * reaches the server after the first, never before it, and the list is read again only once the last
+ * of them is in — an earlier answer flipped the switch back under the finger.
+ */
+const DEVICE_WRITES = { scope: { id: "push-devices" }, mutationKey: ["push-devices", "write"] } as const;
 
 async function fetchDevices(): Promise<Device[]> {
   const res = await fetch("/api/push/devices", { credentials: "include" });
@@ -79,24 +85,33 @@ export function NotifyDevices() {
     return () => clearTimeout(timer);
   }, []);
 
+  // the last write of the list settling (it still counts itself): the list is read again
+  const settled = () => {
+    if (queryClient.isMutating({ mutationKey: DEVICE_WRITES.mutationKey }) <= 1) void queryClient.invalidateQueries({ queryKey: devicesKey });
+  };
+
+  // the switch says what it is turned to, not «the other way»: two quick taps are on, then off
   const toggle = useMutation({
-    mutationFn: (device: Device) => send("PATCH", { id: device.id, enabled: !device.enabled }),
-    onMutate: (device) => {
-      queryClient.setQueryData<Device[]>(devicesKey, (list) =>
-        (list ?? []).map((d) => (d.id === device.id ? { ...d, enabled: !d.enabled } : d)),
-      );
+    ...DEVICE_WRITES,
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => send("PATCH", { id, enabled }),
+    onMutate: async ({ id, enabled }) => {
+      // a read already on its way would bring the switch back as it was
+      await queryClient.cancelQueries({ queryKey: devicesKey });
+      queryClient.setQueryData<Device[]>(devicesKey, (list) => (list ?? []).map((d) => (d.id === id ? { ...d, enabled } : d)));
     },
     onError: () => toast("Не сохранилось — попробуйте ещё раз"),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: devicesKey }),
+    onSettled: settled,
   });
 
   const remove = useMutation({
+    ...DEVICE_WRITES,
     mutationFn: (device: Device) => send("DELETE", { id: device.id }),
-    onMutate: (device) => {
+    onMutate: async (device) => {
+      await queryClient.cancelQueries({ queryKey: devicesKey });
       queryClient.setQueryData<Device[]>(devicesKey, (list) => (list ?? []).filter((d) => d.id !== device.id));
     },
     onError: () => toast("Не получилось удалить — попробуйте ещё раз"),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: devicesKey }),
+    onSettled: settled,
   });
 
   const enableHere = async () => {
@@ -130,7 +145,7 @@ export function NotifyDevices() {
               role="switch"
               aria-checked={device.enabled}
               aria-label={device.enabled ? "Не присылать сюда" : "Присылать сюда"}
-              onClick={() => toggle.mutate(device)}
+              onClick={() => toggle.mutate({ id: device.id, enabled: !device.enabled })}
               className="shrink-0 rounded-full"
             >
               <SwitchPill on={device.enabled} />

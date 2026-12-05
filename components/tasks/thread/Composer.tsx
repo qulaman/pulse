@@ -66,6 +66,9 @@ export function Composer({ taskId, companyId, actions, inline = false, micFirst 
   const recorder = useRef<Recorder | null>(null);
   const start = useRef({ x: 0, y: 0 });
   const armed = useRef(false);
+  // each press of the microphone gets a number: a microphone still starting for an earlier press
+  // lets itself go when a newer press has come (as the face's pipeline does, lib/store/ingest.ts)
+  const press = useRef(0);
   const ticker = useRef<ReturnType<typeof setInterval> | null>(null);
   // the timer fires outside React's render, so the slide-to-cancel state it reads
   // has to be a ref — a stale closure would send a recording meant to be forgotten
@@ -254,14 +257,23 @@ export function Composer({ taskId, companyId, actions, inline = false, micFirst 
     setHoldHint(false);
     start.current = { x: event.clientX, y: event.clientY };
     armed.current = true;
+    const mine = ++press.current;
     // before the microphone is asked for: a sound played while it records would be in the message (D-204)
     sound("recStart");
     const active = createRecorder();
     try {
       await active.start();
     } catch (error) {
+      // a newer press owns the microphone now: this one leaves quietly
+      if (mine !== press.current) return;
       armed.current = false;
       toast(error instanceof MicUnavailableError ? "Микрофон недоступен" : "Нет доступа к микрофону");
+      return;
+    }
+    // a tap and then a hold while the microphone was still starting: the hold records, the tap's
+    // microphone is let go — never two recorders, never one left on with nobody to stop it
+    if (mine !== press.current) {
+      active.cancel();
       return;
     }
     // the finger was lifted while the microphone was still starting (or permission was asked)
@@ -270,6 +282,8 @@ export function Composer({ taskId, companyId, actions, inline = false, micFirst 
       showHoldHint();
       return;
     }
+    // whatever recorded before is gone for good (it cannot be: a press is refused while recording)
+    if (recorder.current && recorder.current !== active) recorder.current.cancel();
     recorder.current = active;
     cancelling.current = false;
     setRecording(true);
@@ -278,6 +292,7 @@ export function Composer({ taskId, companyId, actions, inline = false, micFirst 
 
     // ten and out: at zero the recording stops and goes on its own, finger still down
     const startedAt = Date.now();
+    stopTicking();
     ticker.current = setInterval(() => {
       const remaining = MAX_RECORDING_MS - (Date.now() - startedAt);
       if (remaining <= 0) {

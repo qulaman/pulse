@@ -20,6 +20,7 @@ import { useContextMenu, type MenuItem } from "@/components/desk/ui/Menu";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { formatNum } from "@/lib/desk/format";
+import { commandLineText } from "@/lib/desk/keys";
 import { Bone } from "@/components/ui/Skeleton";
 import { isOver, nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
@@ -570,7 +571,7 @@ function TodayView({
   // a click on «Линия дня» ahead of now: the order line opens with the hour already said (D-251)
   // — and what he has already typed there stays: the hour is added to his words, not put over them
   const ask = useCallback((text: string) => {
-    const typed = document.querySelector<HTMLInputElement>("[data-testid='command-line']")?.value.trim() ?? "";
+    const typed = commandLineText();
     useComposeStore.getState().request(typed ? `${typed} ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text);
   }, []);
   const dueList = useMemo(() => [...dueToday].sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? "")), [dueToday]);

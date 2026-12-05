@@ -4,15 +4,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { toast } from "@/components/ui/Toast";
+import { withRequestKey } from "@/lib/request-key";
 import { useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 
-import { taskKeys } from "@/lib/tasks/query-core";
-
 import { mayAskLogin } from "./access";
 import { CLOSED_WINDOW_MS, SUBTASKS_SELECT } from "./counts";
 import { usePeopleLive } from "./live";
+import { useSessionMe } from "./me";
 import { countTeam, teamOf, type TeamCount } from "./team";
 
 export type Person = Database["public"]["Tables"]["profiles"]["Row"];
@@ -203,21 +203,33 @@ export type NewPerson = {
   department_id?: string | null;
 };
 
-/** Creating a login is a server job (service role): POST /api/people. */
+/**
+ * The same card asked for again — the global retry of a lost answer, or «Добавить» tapped once more
+ * after «не получилось» — carries the same key, so the server hands back the card it made (D-255,
+ * principle 7). Every field the form sends names it: another person is another key.
+ */
+export function newPersonSignature(input: NewPerson): string {
+  const { password: _password, ...fields } = input;
+  void _password;
+  return `person:${JSON.stringify(Object.entries(fields).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))}`;
+}
+
+/** Creating a login is a server job (service role): POST /api/people — under a key minted once per card (`requestKey`). */
 export function useCreatePerson() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: NewPerson): Promise<{ id: string }> => {
-      const res = await fetch("/api/people", {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const body = (await res.json().catch(() => ({}))) as { id?: string; error?: { code?: string; message_ru?: string } };
-      if (!res.ok || !body.id) throw new Error(body.error?.message_ru ?? "Не получилось создать");
-      return { id: body.id };
-    },
+    mutationFn: (input: NewPerson): Promise<{ id: string }> =>
+      withRequestKey(newPersonSignature(input), async (key) => {
+        const res = await fetch("/api/people", {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...input, client_request_id: key }),
+        });
+        const body = (await res.json().catch(() => ({}))) as { id?: string; error?: { code?: string; message_ru?: string } };
+        if (!res.ok || !body.id) throw new Error(body.error?.message_ru ?? "Не получилось создать");
+        return { id: body.id };
+      }),
     // no toast on success: the screen hands the login over in a sheet that says it
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
     onError: (error) => toast(error instanceof Error ? error.message : "Не получилось создать"),
@@ -233,19 +245,11 @@ export async function failure(res: Response, fallback: string): Promise<Error> {
 export type PersonLogin = { email: string | null; last_sign_in_at: string | null };
 
 /**
- * Who reads — `useMe`'s own query (`["me"]`, the same read and the same five minutes), shared with
- * it: `useMe` lives in lib/tasks, which itself reads this module, so it is not imported here.
+ * Who reads — `useMe`'s own query (`["me"]`, the same read and the same five minutes, ./me.ts): `useMe`
+ * lives in lib/tasks, which itself reads this module, so it is not imported here.
  */
 function useViewer(): { userId: string; role: string } | undefined {
-  return useQuery({
-    queryKey: taskKeys.me(),
-    staleTime: 5 * 60_000,
-    queryFn: async (): Promise<{ userId: string; role: string }> => {
-      const res = await fetch("/api/me", { credentials: "include" });
-      if (!res.ok) throw new Error("me failed");
-      return ((await res.json()) as { profile: { userId: string; role: string } }).profile;
-    },
-  }).data;
+  return useSessionMe().data;
 }
 
 /** The email a person signs in with and their last sign-in — for whoever may reset it (D-104); never asked by anybody else. */

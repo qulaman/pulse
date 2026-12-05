@@ -20,15 +20,12 @@ import { fromName } from "@/lib/tasks/issued";
 import { taskKeys } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
 
+import { removeTitle, type RemoveMode } from "./remove-title";
 import { Face, counted, reviveWords, roleLine, workNote } from "./shared";
 
 const TASK_FORMS: [string, string, string] = ["открытая задача", "открытые задачи", "открытых задач"];
 
-/**
- * What the dialog does: `remove` — the one «Удалить…» of a person at work; `erase` — «Удалить
- * насовсем…» of a person who has left; `pass` — only hand over what a person who left still holds.
- */
-export type RemoveMode = "remove" | "erase" | "pass";
+export type { RemoveMode } from "./remove-title";
 
 /** «3 можно передать · 1 на проверке · 1 отложена · 1 делегирована». */
 function workLine(open: OpenWork): string {
@@ -263,7 +260,7 @@ export function RemoveDialog({
     if (!busy) onClose();
   };
 
-  const title = mode === "pass" ? "Передать задачи" : kiosk && mode === "remove" ? "Выключить экран" : mode === "erase" ? "Удалить насовсем" : "Удалить сотрудника";
+  const title = removeTitle(mode, kiosk);
   const action =
     mode === "pass" ? (how === "pass" ? "Передать" : "Отозвать") : mode === "erase" ? (erasable || reading ? "Удалить насовсем" : "Понятно") : kiosk && !erasable ? "Выключить" : "Удалить";
   const danger = mode !== "pass" && !(mode === "erase" && !erasable && !reading);

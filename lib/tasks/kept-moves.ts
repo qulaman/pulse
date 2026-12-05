@@ -75,10 +75,17 @@ const KEY = "pulse.kept-moves.v1";
 const MAX_AGE_MS = 24 * 3_600_000;
 type Stored = KeptMove & { at: number };
 
+/**
+ * When each kept move was kept, by task. Every save writes all the moves, and a stamp taken at the
+ * save made one task's failure renew the day of every other one — a reason a week old never aged
+ * out while the person kept failing other moves (D-255).
+ */
+const keptAt = new Map<string, number>();
+
 function save(byTask: Record<string, KeptMove>) {
   if (typeof window === "undefined") return;
   try {
-    const list = Object.values(byTask).map((move) => ({ at: Date.now(), ...move }));
+    const list: Stored[] = Object.values(byTask).map((move) => ({ ...move, at: keptAt.get(move.taskId) ?? Date.now() }));
     if (list.length === 0) window.localStorage.removeItem(KEY);
     else window.localStorage.setItem(KEY, JSON.stringify(list));
   } catch {
@@ -99,18 +106,24 @@ export function restoreKeptMoves() {
   const fresh = list.filter((move) => move && typeof move.taskId === "string" && Date.now() - (move.at ?? 0) < MAX_AGE_MS);
   if (fresh.length === 0) return;
   const back: Record<string, KeptMove> = {};
-  for (const { taskId, toStatus, requestId, reason, comment, report } of fresh) back[taskId] = { taskId, toStatus, requestId, reason, comment, report };
-  // a move kept in this session already is the newer one
+  const current = useKeptMoves.getState().byTask;
+  for (const { taskId, toStatus, requestId, reason, comment, report, at } of fresh) {
+    back[taskId] = { taskId, toStatus, requestId, reason, comment, report };
+    // a move kept in this session already is the newer one, and so is its stamp
+    if (!current[taskId]) keptAt.set(taskId, at);
+  }
   useKeptMoves.setState((state) => ({ byTask: { ...back, ...state.byTask } }));
 }
 
 export function keepMove(move: KeptMove) {
+  keptAt.set(move.taskId, Date.now());
   useKeptMoves.setState((state) => ({ byTask: { ...state.byTask, [move.taskId]: move } }));
   save(useKeptMoves.getState().byTask);
 }
 
 export function forgetMove(taskId: string) {
   if (!useKeptMoves.getState().byTask[taskId]) return;
+  keptAt.delete(taskId);
   useKeptMoves.setState((state) => {
     const { [taskId]: _gone, ...rest } = state.byTask;
     void _gone;

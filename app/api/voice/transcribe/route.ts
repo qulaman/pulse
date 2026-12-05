@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
+import { AI_BUDGET_MESSAGE, aiBudgetLeft } from "@/lib/ai/budget";
 import { logStt } from "@/lib/ai/log";
 import { inOwnFolder } from "@/lib/files/folder";
 import { guardTranscript, isOpus, isSilentOpus } from "@/lib/ai/stt-guard";
@@ -53,11 +54,13 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     const supabase = createServiceSupabase();
     const who = { company_id: profile.companyId, user_id: profile.userId, client_request_id: body.client_request_id };
 
-    // three independent reads side by side — the director is waiting on this route (D-126)
-    const [file, roster, rawSettings] = await Promise.all([
+    // independent reads side by side — the director is waiting on this route (D-126); the
+    // company's paid recognitions today (lib/ai/budget.ts) among them
+    const [file, roster, rawSettings, budgetLeft] = await Promise.all([
       supabase.storage.from("voice").download(body.audio_path),
       loadRoster(profile.companyId),
       loadCompanySettings(profile.companyId),
+      aiBudgetLeft(supabase, profile.companyId, "stt"),
     ]);
     if (file.error || !file.data) {
       console.error("voice download failed:", file.error?.message);
@@ -80,6 +83,16 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
         ms: 0,
       });
       return apiOk({ transcript: null, code: "empty_transcript", guard: "silent" });
+    }
+
+    // the day's paid recognitions are spent: the recording stays in Storage (principle 5) and is
+    // recognised from the same path tomorrow; `message_ru` rides beside the error for the phrase's
+    // screens (lib/store/ingest.ts reads the body's own words)
+    if (!budgetLeft) {
+      return apiError(429, "rate_limited", AI_BUDGET_MESSAGE, {
+        audio_path: body.audio_path,
+        message_ru: AI_BUDGET_MESSAGE,
+      });
     }
 
     const settings = parseCompanySettings(rawSettings);

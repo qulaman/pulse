@@ -20,8 +20,8 @@ import { outboxSize, subscribeOutbox } from "@/lib/outbox";
 import type { ReportPerson, ReportRules } from "@/lib/people/stats";
 import { useRealtimeListener, useRealtimeQuery, type RealtimeEvent } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
-import { parseCompanySettings, type CompanySettings } from "@/lib/settings";
-import { fetchSettings, settingsKey } from "@/lib/settings-query";
+import type { CompanySettings } from "@/lib/settings";
+import { settingsKey, useSettingsOf } from "@/lib/settings-query";
 import { rpcJson } from "@/lib/supabase/rpc";
 import { useMe } from "@/lib/tasks/queries";
 
@@ -59,15 +59,16 @@ export const dailyReportKeys = {
   /** The person's rows of one calendar month — the «Табель» of /report (D-219), under `history()`. */
   historyMonths: () => ["daily-report", "history", "month"] as const,
   historyMonth: (from: Ymd) => ["daily-report", "history", "month", from] as const,
-  /** The company's report rules and the person's own profile — what a day's state is read with (D-219). */
-  tabelContext: () => ["daily-report", "tabel-context"] as const,
-  /** The module's rules and the delivery window as a head's report screens read them (Q6b). */
-  settings: () => ["daily-report", "settings"] as const,
+  /**
+   * The person's own profile — joining day, role, availability — what a day's state is read with
+   * beside the company's rules (D-219); the rules are a slice of the one settings read (D-255).
+   */
+  person: () => ["daily-report", "person"] as const,
   team: ["daily-report", "team"] as const,
   teamDay: (date: Ymd) => ["daily-report", "team", "day", date] as const,
   teamPeriod: (from: Ymd, to: Ymd) => ["daily-report", "team", "period", from, to] as const,
-  /** What Лента needs beside the day: `ask_from` and whether the person is away (D-167). */
-  feed: () => ["daily-report", "feed"] as const,
+  /** Whether the person is away (D-167) — what Лента needs beside the day and the settings' `ask_from`. */
+  away: () => ["daily-report", "away"] as const,
 };
 
 /** The route that carries the submit (and the outbox's replay of it) to `submit_daily_report`. */
@@ -163,8 +164,10 @@ function refreshMine(client: QueryClient, join: boolean): void {
     if (client.isMutating({ mutationKey: SUBMIT_KEY }) > 0) return;
     void client.invalidateQueries({ queryKey: dailyReportKeys.myDay() }, options);
     void client.invalidateQueries({ queryKey: dailyReportKeys.history() }, options);
-    // the morning's missed row comes with a new `checked_on`: the «Табель» reads its rules again (D-219)
-    void client.invalidateQueries({ queryKey: dailyReportKeys.tabelContext() }, options);
+    // the morning's missed row comes with a new `checked_on`: the «Табель» reads its rules again (D-219) —
+    // the settings, under their own key (D-255) — and the person with them
+    void client.invalidateQueries({ queryKey: settingsKey }, options);
+    void client.invalidateQueries({ queryKey: dailyReportKeys.person() }, options);
   });
 }
 
@@ -269,63 +272,47 @@ export function useMyReportMonth(from: Ymd, to: Ymd, enabled = true) {
 
 export type TabelContext = { rules: ReportRules; person: ReportPerson };
 
-/**
- * What a day's state is read with (lib/daily-report/tabel.ts): the company's report rules —
- * weekdays, holidays, when the reports started, the last day the morning tick closed — and the
- * person's own joining day, role and availability. Straight under RLS, as `readFeedContext`:
- * /api/settings is the director's and the secretary's only.
- */
-async function readTabelContext(): Promise<TabelContext> {
+/** The person's own joining day, role and availability — straight under RLS (`profiles_select`). */
+async function readTabelPerson(): Promise<ReportPerson> {
   const supabase = createBrowserSupabase();
-  const [company, session] = await Promise.all([
-    supabase.from("companies").select("daily_report:settings->daily_report").limit(1).maybeSingle(),
-    supabase.auth.getSession(),
-  ]);
-  if (company.error) throw new Error(company.error.message);
+  const session = await supabase.auth.getSession();
   const userId = session.data.session?.user.id;
   if (!userId) throw new Error("no session");
   const profile = await supabase.from("profiles").select("is_active, role, availability, created_at").eq("id", userId).maybeSingle();
   if (profile.error) throw new Error(profile.error.message);
   if (!profile.data) throw new Error("no profile");
-  const rules = reportRulesOf((company.data as { daily_report?: unknown } | null)?.daily_report);
-  return { rules, person: profile.data as ReportPerson };
+  return profile.data as ReportPerson;
 }
 
-/** The rules and the person for the «Табель» (D-219); a settings save reads them again (the module's key). */
-export function useTabelContext(enabled = true) {
-  return useQuery({ queryKey: dailyReportKeys.tabelContext(), enabled, staleTime: 60_000, queryFn: readTabelContext });
+const tabelRulesOf = (settings: CompanySettings): ReportRules => reportRulesOf(settings.daily_report);
+
+/**
+ * What a day's state is read with (lib/daily-report/tabel.ts), for the «Табель» (D-219): the company's
+ * report rules — weekdays, holidays, when the reports started, the last day the morning tick closed —
+ * a slice of the one settings read (D-255), and the person's own profile. `data` — both, or undefined.
+ */
+export function useTabelContext(enabled = true): { data: TabelContext | undefined; isError: boolean; refetch: () => Promise<unknown> } {
+  const rules = useSettingsOf(tabelRulesOf, { enabled, staleTime: 60_000 });
+  const person = useQuery({ queryKey: dailyReportKeys.person(), enabled, staleTime: 60_000, queryFn: readTabelPerson });
+  const data = useMemo(() => (rules.data && person.data ? { rules: rules.data, person: person.data } : undefined), [rules.data, person.data]);
+  const refetchRules = rules.refetch;
+  const refetchPerson = person.refetch;
+  const refetch = useCallback(() => Promise.all([refetchRules(), refetchPerson()]), [refetchRules, refetchPerson]);
+  return { data, isError: rules.isError || person.isError, refetch };
 }
 
 /** What the team's report screens read of the company's settings: the module's rules and the delivery window. */
 export type ReportSettings = Pick<CompanySettings, "daily_report" | "delivery_window">;
 
-/**
- * The two sections of the settings a head's report screens read, straight under RLS (the company
- * row is its members', `companies_select`): `/api/settings` is the director's and the secretary's.
- */
-async function readReportSettings(): Promise<ReportSettings> {
-  const { data, error } = await createBrowserSupabase()
-    .from("companies")
-    .select("daily_report:settings->daily_report, delivery_window:settings->delivery_window")
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  const raw = (data ?? {}) as { daily_report?: unknown; delivery_window?: unknown };
-  const parsed = parseCompanySettings({ daily_report: raw.daily_report ?? {}, delivery_window: raw.delivery_window ?? {} });
-  return { daily_report: parsed.daily_report, delivery_window: parsed.delivery_window };
-}
+const reportSettingsOf = (settings: CompanySettings): ReportSettings => ({ daily_report: settings.daily_report, delivery_window: settings.delivery_window });
 
 /**
- * The settings of the team's report screens (Q6b): the director's — the settings' own cache
- * (`/api/settings`, as «Настройки» read it, a save is seen at once); a head's — the company row
- * under RLS, under the module's key. `data` undefined — not read yet.
+ * The settings of the team's report screens (Q6b): a slice of the one settings read (D-255) — the
+ * director's from `/api/settings` (as «Настройки» read it, a save is seen at once), a head's from the
+ * company row under RLS. `data` undefined — not read yet.
  */
 export function useReportSettings(): { data: ReportSettings | undefined; isError: boolean; refetch: () => Promise<unknown> } {
-  const role = useMe().data?.role;
-  const head = role === "manager";
-  const full = useQuery({ queryKey: settingsKey, queryFn: fetchSettings, enabled: role !== undefined && !head });
-  const own = useQuery({ queryKey: dailyReportKeys.settings(), queryFn: readReportSettings, enabled: head, staleTime: 60_000 });
-  const query = head ? own : full;
+  const query = useSettingsOf(reportSettingsOf);
   return { data: query.data, isError: query.isError, refetch: query.refetch };
 }
 
@@ -445,28 +432,19 @@ export function useRefreshAfterReplay() {
   }, [queryClient]);
 }
 
-type FeedContext = { askFrom: string; away: boolean };
-
-/**
- * `settings.daily_report.ask_from` and the person's own `availability`, read straight under RLS:
- * the company row is visible to its members (`companies_select`, like `points_enabled`), one's own
- * profile always (`profiles_select`). /api/settings is the director's and the secretary's only.
- * Under the module's key: a settings save (`["daily-report"]`) reads it again.
- */
-async function readFeedContext(): Promise<FeedContext> {
+/** Whether the person is away — on leave or ill — by their own `availability` (`profiles_select`). */
+async function readAway(): Promise<boolean> {
   const supabase = createBrowserSupabase();
-  const [company, session] = await Promise.all([
-    supabase.from("companies").select("ask_from:settings->daily_report->>ask_from").limit(1).maybeSingle(),
-    supabase.auth.getSession(),
-  ]);
-  if (company.error) throw new Error(company.error.message);
-  const askFrom = askFromOf((company.data as { ask_from?: unknown } | null)?.ask_from);
+  const session = await supabase.auth.getSession();
   const userId = session.data.session?.user.id;
-  if (!userId) return { askFrom, away: false };
+  if (!userId) return false;
   const profile = await supabase.from("profiles").select("availability").eq("id", userId).maybeSingle();
   if (profile.error) throw new Error(profile.error.message);
-  return { askFrom, away: profile.data?.availability === "vacation" || profile.data?.availability === "sick" };
+  return profile.data?.availability === "vacation" || profile.data?.availability === "sick";
 }
+
+/** `settings.daily_report.ask_from` — a slice of the one settings read (D-255). */
+const askFromIn = (settings: CompanySettings) => askFromOf(settings.daily_report?.ask_from);
 
 /**
  * Where today's report stands for Лента (D-167, `reportDue`): the row in «Дела», the face's call
@@ -477,9 +455,8 @@ async function readFeedContext(): Promise<FeedContext> {
 export function useReportDue(now: Date): ReportDue {
   const day = useMyDailyReport();
   // a minute, not five: «в отпуске» set by the director reaches the face soon enough (and on focus)
-  const context = useQuery({ queryKey: dailyReportKeys.feed(), staleTime: 60_000, queryFn: readFeedContext });
-  const askFrom = context.data?.askFrom ?? ASK_FROM_DEFAULT;
-  const away = context.data?.away ?? false;
+  const askFrom = useSettingsOf(askFromIn, { staleTime: 60_000 }).data ?? ASK_FROM_DEFAULT;
+  const away = useQuery({ queryKey: dailyReportKeys.away(), staleTime: 60_000, queryFn: readAway }).data ?? false;
   // a submit waiting on the phone is handed in as far as the person is concerned: a read of the day
   // that comes back without it must not bring «не сдан», the calling face and «Сдать» back (D-130)
   const waiting = useSubmitWaiting();

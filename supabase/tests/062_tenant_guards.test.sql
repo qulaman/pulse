@@ -367,7 +367,7 @@ select is(
 -- the keys of a device stay on the server side
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth) values
   ('e5ec0000-0000-0000-0000-00000000000a', 'e5ec0000-0000-0000-0000-000000000003',
-   'https://push.example/pgtap-sec-employee', 'pgtap-p256dh', 'pgtap-auth');
+   'https://fcm.googleapis.com/fcm/send/pgtap-sec-employee', 'pgtap-p256dh', 'pgtap-auth');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e5ec0000-0000-0000-0000-000000000001","role":"authenticated"}';
 select throws_ok(

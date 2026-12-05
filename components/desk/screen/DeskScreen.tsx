@@ -32,30 +32,17 @@ import { hmAt } from "@/lib/datetime/calendar";
 import { useTvBoardControl, useTvControl, useTvWeekBoard, type TvControlInput } from "@/lib/tv/mutations";
 import { cartridgeLine } from "@/lib/tv/presenter";
 import { tvKeys, useTvState, type TvState } from "@/lib/tv/queries";
-import { CALENDAR_LABEL, CLOCK_LABEL, RATING_LABEL, SCENE_LABEL, uncover, wallNext, wallNow, wallReceipt } from "@/lib/tv/remote";
+import { CALENDAR_LABEL, CLOCK_LABEL, RATING_LABEL, SCENE_LABEL, uncover, wallNext, wallNow, wallView } from "@/lib/tv/remote";
 import {
   afterBoard,
-  awakeUntil,
   boardExtendTo,
   boardUntilFrom,
   CALENDAR_VIEWS,
-  calendarViewOf,
   CAROUSEL_WORDS,
   CLOCK_STYLES,
-  clockStyleOf,
-  effectiveMode,
-  focusRemainingMs,
-  guestEndsAt,
-  guestOf,
-  isNight,
   RATING_VIEWS,
-  ratingViewOf,
-  roundOn,
-  sceneOf,
-  TV_SCENES,
   WAKE_MS,
   weekBoardLive,
-  weekInRound,
   type CalendarView,
   type ClockStyle,
   type RatingView,
@@ -116,22 +103,28 @@ export function DeskScreen() {
   const [pickBox, pickRoom] = useRoom<HTMLDivElement>(PICK_MIN);
 
   const row = state.data ?? null;
-  const mode = effectiveMode(row, now);
-  const guest = guestOf(row, false, now);
-  const scene = sceneOf(row, now, points, guest);
-  const round = roundOn(row, now);
-  const week = weekInRound(row, now, guest);
-  const sceneKeys = TV_SCENES.filter((value) => value !== "rating" || points);
-  const clock = clockStyleOf(row);
-  const calendarView = calendarViewOf(row);
-  const ratingView = ratingViewOf(row);
-  const guestEnds = guestEndsAt(row, now);
-  const night = isNight(now);
-  const awake = awakeUntil(row, now);
-  const receipt = wallReceipt(row, now);
-  const minutes = Math.max(1, Math.ceil(focusRemainingMs(row, now) / 60_000));
-  const personId = mode === "employee" ? (row?.employee_id ?? null) : null;
-  const taskId = mode === "task" ? (row?.task_id ?? null) : null;
+  // the wall as both remotes read it (`wallView`, lib/tv/remote.ts)
+  const {
+    mode,
+    guest,
+    scene,
+    round,
+    week,
+    sceneKeys,
+    clock,
+    calendarView,
+    ratingView,
+    guestEnds,
+    night,
+    awake,
+    receipt,
+    remainingMs,
+    personId,
+    taskId,
+    covered,
+    takeDown,
+  } = wallView(row, now, { points });
+  const minutes = Math.max(1, Math.ceil(remainingMs / 60_000));
   const taskTitle = taskId ? (sent.data?.find((task) => task.id === taskId)?.title ?? null) : null;
   const visitors = awaitingDirector(visits.data ?? []);
   const messages = unreadMessages(visits.data ?? []);
@@ -140,11 +133,9 @@ export function DeskScreen() {
   const weekId = row && weekBoardLive(row, now) ? row.week_board_id : null;
   const mine = wall.board !== null && wall.board.deleted_at === null;
   const until = row?.board_until ? new Date(row.board_until) : null;
-  // a person or an order over the screensaver: a scene or a board picked here takes them down in the
-  // same command (`uncover`, D-76) — the wall moves at once; a view of the clock, the calendar or the
-  // rating changes the look only and leaves them up
-  const covered = mode !== "ether";
-  const takeDown = uncover(row, now);
+  // a person or an order over the screensaver (`covered`): a scene or a board picked here takes them down
+  // in the same command (`takeDown`, D-76) — the wall moves at once; a view of the clock, the calendar or
+  // the rating changes the look only and leaves them up
 
   /** A command to the wall; `then` — the words of its toast, or what to do instead. */
   const show = (input: TvControlInput, then: string | ((row: TvState) => void)) => {

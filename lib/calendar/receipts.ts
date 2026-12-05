@@ -92,7 +92,8 @@ export function useMeetingReceipts(event: Pick<CalendarEvent, "id" | "created_at
       if (error) throw new Error(error.message);
       return (data ?? []) as DeliveryRow[];
     },
-    channel: { table: "notification_deliveries", filter: `event_kind=in.(${KINDS.join(",")})` },
+    // the company's socket, the kinds checked here (D-255)
+    channel: { table: "notification_deliveries", where: { event_kind: KINDS } },
     enabled: enabled && Boolean(event),
   });
 }

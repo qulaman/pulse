@@ -13,6 +13,7 @@ import { parseOptionsOf } from "@/lib/ai/parse";
 import { isDeepSeekModel } from "@/lib/ai/deepseek";
 import { buildSystemBlocks, buildUserMessage, parserSystemPrompt, rosterJson } from "@/lib/ai/prompt";
 import { normalizeRules, PARSER_GATES, PARSER_RULES_HISTORY_MAX, PARSER_RULES_MAX } from "@/lib/ai/rules";
+import { labBenchOpen, labClosed } from "@/lib/lab/access";
 import { pct } from "@/lib/lab/format";
 import type { ParserLabState } from "@/lib/lab/parser";
 import { loadCompanySettings, loadRoster } from "@/lib/roster";
@@ -29,7 +30,7 @@ import type { Json } from "@/lib/supabase/types";
  * versions. GET is the tab's state; PUT saves a new version of the rules — only after a
  * corpus run of exactly that text passed the gates (`/api/lab/parser/eval`), or an empty
  * text, which is the core prompt `pnpm eval:parser` measures. The director and the
- * secretary, as everywhere in the lab.
+ * secretary of a company whose lab is open, as everywhere in the lab (`labBenchOpen`).
  */
 
 const COUNT_TIMEOUT_MS = 3_000;
@@ -71,6 +72,7 @@ function answerText(content: Anthropic.MessageParam["content"]): string {
 }
 
 export const GET = withAuth(["director", "secretary"], async ({ profile }) => {
+  if (!(await labBenchOpen(profile))) return labClosed();
   const [rawSettings, roster] = await Promise.all([loadCompanySettings(profile.companyId), loadRoster(profile.companyId)]);
   const settings = parseCompanySettings(rawSettings);
   const active = activeParserRules(settings.parser_rules);
@@ -123,6 +125,7 @@ const RUN_PROBLEM: Record<"forged" | "stale" | "incomplete", string> = {
 export const PUT = withAuth<z.infer<typeof SaveSchema>>(
   ["director", "secretary"],
   async ({ req, profile, body }) => {
+    if (!(await labBenchOpen(profile))) return labClosed();
     const settings = parseCompanySettings(await loadCompanySettings(profile.companyId));
     const rules = settings.parser_rules;
     // a retried save is the save that already happened

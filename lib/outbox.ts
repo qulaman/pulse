@@ -8,6 +8,13 @@
  *
  * Nothing leaves it silently (D-130): a tap the server refused on the replay, and one that
  * waited too long to still mean anything, are told to the person who made it.
+ *
+ * One queue per browser, but every entry is the person's who tapped (`userId`: who the screen showed as
+ * signed in at the tap — the cached `["me"]` — else the session the replay binds): it is counted, sent
+ * and wiped only under his session — the next person signed in on a shared phone never sends it, nor
+ * hears about it. An entry nobody could be named for at the tap (or kept by a build before the stamp)
+ * waits unsent until a session is bound, and that session takes it: the queue was one per signed-in
+ * person, so it is his — an offline tap still lands exactly once (D-255).
  */
 import type { MessageRow } from "@/lib/media/message";
 
@@ -22,6 +29,8 @@ export type OutboxEntry = {
   path: string;
   payload: unknown;
   at: number;
+  /** Whose tap. Absent — nobody could be named at the tap (or kept by a build before the stamp): the next bound session takes it (D-255). */
+  userId?: string;
 };
 
 /** How a `message` entry is written on replay — supabase-js lives in the browser bundle, not here. */
@@ -29,6 +38,26 @@ export type MessageWriter = (row: MessageRow) => Promise<{ error: { message: str
 
 /** Entries dropped for age since the replay last asked — the replay says so once (D-130). */
 let stale = 0;
+
+/** The person signed in on this tab, bound by the replay from the session; null — not known (yet). */
+let owner: string | null = null;
+
+/**
+ * Who the screen shows as signed in right now — the cached `["me"]`, registered by the replay. Asked at
+ * every tap first: an app started without network on an expired token has no session to read, while
+ * the profile the page came with still names the person (D-255).
+ */
+let tapper: () => string | null = () => null;
+
+/** Whether an entry is the signed-in person's to count and send: only one stamped with his id. */
+function isOwners(entry: OutboxEntry): boolean {
+  return entry.userId !== undefined && entry.userId === owner;
+}
+
+/** Whether an entry is this person's — what his sign-out counts and wipes. */
+function isOf(entry: OutboxEntry, userId: string): boolean {
+  return entry.userId === userId;
+}
 
 /**
  * Entries inside an «Отменить» window of this very session (lib/tasks/grace.ts, D-139): kept
@@ -103,9 +132,14 @@ function read(): OutboxEntry[] {
     const raw = window.localStorage.getItem(KEY);
     const list = raw ? (JSON.parse(raw) as OutboxEntry[]) : [];
     const fresh = list.filter((e) => Date.now() - e.at < MAX_AGE_MS);
-    if (fresh.length !== list.length) {
-      stale += list.length - fresh.length;
-      write(fresh);
+    // a tap nobody could be named for (or kept by a build before the stamp) is the bound session's (D-255)
+    const adopt = owner !== null && fresh.some((e) => !e.userId);
+    if (fresh.length !== list.length || adopt) {
+      // only the signed-in person hears about his own; another person's old taps simply go
+      stale += list.filter((e) => !fresh.includes(e) && isOwners(e)).length;
+      const kept = adopt ? fresh.map((e) => (e.userId ? e : { ...e, userId: owner as string })) : fresh;
+      write(kept);
+      return kept;
     }
     return fresh;
   } catch {
@@ -123,14 +157,54 @@ function write(entries: OutboxEntry[]): void {
   for (const listener of listeners) listener();
 }
 
+/** The person signed in on this tab (the replay reads the session); null — nobody, or not known. */
+export function bindOutboxOwner(userId: string | null): void {
+  if (owner === userId) return;
+  owner = userId;
+  // the waiting count is another person's now (the next read hands him the taps nobody was named for)
+  for (const listener of listeners) listener();
+}
+
+/** Who the screen shows as signed in (the cached `["me"]`): every tap is stamped with it first (D-255). */
+export function bindOutboxTapper(source: () => string | null): void {
+  tapper = source;
+}
+
+/** Whose tap this is: the person on the screen, else the session's; null — nobody can be named. */
+function ownerAtTap(): string | null {
+  try {
+    return tapper() ?? owner;
+  } catch {
+    return owner;
+  }
+}
+
+/** What waits for the signed-in person (OfflineBanner, the replay's pace). */
 export function outboxSize(): number {
-  return typeof window === "undefined" ? 0 : read().filter((e) => !isHeld(e.id)).length;
+  return typeof window === "undefined" ? 0 : read().filter((e) => isOwners(e) && !isHeld(e.id)).length;
+}
+
+/** What this device still holds unsent of the person — the sign-out question counts it (D-130). */
+export function outboxCountOf(userId: string): number {
+  return typeof window === "undefined" ? 0 : read().filter((e) => isOf(e, userId)).length;
+}
+
+/** «Стереть и выйти» (D-130 §9): nothing of the person stays in the queue — his words, reasons, reports. */
+export function dropOutboxOf(userId: string): void {
+  if (typeof window === "undefined") return;
+  const all = read();
+  const rest = all.filter((e) => !isOf(e, userId));
+  for (const entry of all) if (isOf(entry, userId) && held.delete(entry.id)) say("release", entry.id);
+  if (rest.length !== all.length) write(rest);
 }
 
 export function enqueue(entry: Omit<OutboxEntry, "at">): void {
   if (typeof window === "undefined") return;
-  const rest = read().filter((e) => e.id !== entry.id);
-  write([...rest, { ...entry, at: Date.now() }]);
+  const all = read();
+  const rest = all.filter((e) => e.id !== entry.id);
+  // a call kept again under its key stays the tap's: the person who made it, not who is here now
+  const userId = entry.userId ?? all.find((e) => e.id === entry.id)?.userId ?? ownerAtTap() ?? undefined;
+  write([...rest, { ...entry, at: Date.now(), ...(userId ? { userId } : {}) }]);
 }
 
 export function dequeue(id: string): void {
@@ -183,14 +257,16 @@ export type ReplayResult = {
 };
 
 /**
- * Send what is left, oldest first. A dead network or a server that failed (5xx) keeps the
- * entry for the next start; a 2xx closes it, and so does a 4xx — the server has spoken, and
- * its words go back to the caller to be shown.
+ * Send what is left of the signed-in person, oldest first. A dead network or a server that failed
+ * (5xx) keeps the entry for the next start; a 2xx closes it, and so does a 4xx — the server has
+ * spoken, and its words go back to the caller to be shown. Another person's taps stay for him.
  */
 export async function replayOutbox(writeMessage?: MessageWriter): Promise<ReplayResult> {
   const entries = read();
   const result: ReplayResult = { sent: 0, left: 0, refused: [] };
   for (const entry of entries) {
+    // another person's tap on this device: it goes under his session, never under this one
+    if (!isOwners(entry)) continue;
     // still inside its «Отменить» window, here or in another tab: the person may yet take it back
     if (isHeld(entry.id)) continue;
     if (entry.kind === "message") {
@@ -221,6 +297,6 @@ export async function replayOutbox(writeMessage?: MessageWriter): Promise<Replay
     if (res.ok) result.sent += 1;
     else result.refused.push(await refusalOf(res));
   }
-  result.left = read().filter((e) => !isHeld(e.id)).length;
+  result.left = read().filter((e) => isOwners(e) && !isHeld(e.id)).length;
   return result;
 }

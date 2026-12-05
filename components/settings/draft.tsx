@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { SettingsSectionsBone } from "@/components/ui/Skeleton";
@@ -85,15 +85,8 @@ export function SettingsDraftProvider({ children, enabled = true }: { children: 
         }
         return next as unknown as CompanySettings;
       });
-      // the rating, the team list and the award buttons read the switch on their own
-      if (patch.points_enabled !== undefined) void queryClient.invalidateQueries({ queryKey: ["company", "points_enabled"] });
-      // the home faces read the holiday switch on their own (D-119)
-      if (patch.mascot_seasons !== undefined) void queryClient.invalidateQueries({ queryKey: ["company", "mascot_seasons"] });
-      // the reaction prices and the employee face's worry switch (D-133)
-      if (patch.points_rules !== undefined) void queryClient.invalidateQueries({ queryKey: ["company", "points_rules"] });
-      if (patch.mascot_telegraph !== undefined) void queryClient.invalidateQueries({ queryKey: ["company", "mascot_telegraph"] });
-      // the secretary's buttons and their scenes are read by Пульс and the secretary's screen (D-97)
-      if (patch.secretary !== undefined) void queryClient.invalidateQueries({ queryKey: ["company"] });
+      // every other slice (points switch, seasons, prices, secretary buttons) reads this same cache
+      // through `useSettingsOf`, so the write above already reached it
       // the report screens read the module's switch, days and points through their RPCs (D-152)
       if (patch.daily_report !== undefined || patch.points_rules !== undefined) void queryClient.invalidateQueries({ queryKey: ["daily-report"] });
       toast("Сохранил настройки");
@@ -103,11 +96,16 @@ export function SettingsDraftProvider({ children, enabled = true }: { children: 
 
   const server = query.data ?? null;
   const draft = edited ?? server;
+  const mutate = save.mutate;
+  const pending = save.isPending;
+  const variables = save.variables;
 
-  let value: Draft | null = null;
-  if (draft && server) {
+  // one value while nothing of it changes: every section, tile and «не сохранено» mark reads it,
+  // and a new object on each render of the provider drew all of them again
+  const value = useMemo<Draft | null>(() => {
+    if (!draft || !server) return null;
     const conventions = draft.conventions;
-    value = {
+    return {
       server,
       draft,
       update: (patch) => setEdited({ ...draft, ...patch }),
@@ -131,11 +129,11 @@ export function SettingsDraftProvider({ children, enabled = true }: { children: 
       },
       save: (patch, onSaved) => {
         sent.current = draft;
-        save.mutate(patch, onSaved ? { onSuccess: () => onSaved() } : undefined);
+        mutate(patch, onSaved ? { onSuccess: () => onSaved() } : undefined);
       },
-      saving: (key) => save.isPending && save.variables?.[key] !== undefined,
+      saving: (key) => pending && variables?.[key] !== undefined,
     };
-  }
+  }, [draft, server, mutate, pending, variables]);
 
   return <DraftContext.Provider value={value}>{children}</DraftContext.Provider>;
 }

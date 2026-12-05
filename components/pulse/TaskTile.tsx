@@ -180,6 +180,7 @@ export function TaskTile({ task, lane, now, fresh, leaving, expanded, onToggle, 
               unreachable={unreachable}
               delegate={delegate}
               vacant={vacant}
+              now={now}
             />
           </div>
         </div>

@@ -1,16 +1,18 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { AwardDialog, type AwardFor } from "@/components/desk/points/AwardDialog";
+import type { AwardFor } from "@/components/desk/points/AwardDialog";
 import { BalancesTable, PERIOD_LABEL } from "@/components/desk/points/BalancesTable";
 import { DisputesList } from "@/components/desk/points/DisputesList";
 import { RatingHero } from "@/components/desk/points/Heroes";
 import { LedgerTable } from "@/components/desk/points/LedgerTable";
 import { PointsDraftKeeper, RatingRules, RulesBlock } from "@/components/desk/points/Rules";
 import { useScreenKeys } from "@/components/desk/team/keys";
+import { useOpenedOnce } from "@/components/desk/ui/lazy";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { SearchField, SegmentTabs, Select, Toolbar } from "@/components/desk/ui/Toolbar";
@@ -20,6 +22,9 @@ import { isTeamMember, usePeople } from "@/lib/people/queries";
 import { useOpenDisputes } from "@/lib/points/game";
 import { usePointsEnabled, type RatingPeriod } from "@/lib/points/queries";
 import { useShopSummary } from "@/lib/shop/queries";
+
+// «Начислить» comes in a chunk of its own, on its first opening (D-255)
+const AwardDialog = dynamic(() => import("@/components/desk/points/AwardDialog").then((m) => m.AwardDialog), { ssr: false });
 
 type View = "people" | "disputes" | "history" | "rules";
 
@@ -77,6 +82,7 @@ function RatingBody() {
   const [who, setWho] = useState("");
   const [query, setQuery] = useState("");
   const [award, setAward] = useState<AwardFor | null>(null);
+  const awardOpened = useOpenedOnce(award !== null);
   // the person chosen in the table: N gives to them, else the dialog asks whom
   const [chosen, setChosen] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -192,7 +198,7 @@ function RatingBody() {
           )}
         </div>
 
-        <AwardDialog target={award} people={team} onClose={() => setAward(null)} />
+        {awardOpened ? <AwardDialog target={award} people={team} onClose={() => setAward(null)} /> : null}
       </div>
     </DeskPage>
   );

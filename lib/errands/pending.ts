@@ -312,9 +312,22 @@ export async function flushErrands(now = Date.now()): Promise<void> {
   }
 }
 
+/**
+ * What the store holds once a person is its owner: his kept requests, newest first. The tab's
+ * first owner also keeps what was asked before he was known (it is his — the page just began);
+ * a NEW owner (another director signed in on this tab) never takes over the previous one's
+ * requests: they stay under the previous owner's key and go when he is back.
+ */
+export function adoptedList(firstOwner: boolean, inMemory: readonly PendingErrand[], kept: readonly PendingErrand[]): PendingErrand[] {
+  const base = firstOwner ? [...inMemory] : [];
+  const known = new Set(base.map((errand) => errand.id));
+  return [...base, ...kept.filter((errand) => !known.has(errand.id)).map((errand) => ({ ...errand, waiting: true }))];
+}
+
 /** Takes up the requests this author left on the phone — after a reload, a killed PWA. */
 function adopt(userId: string): void {
   if (owner === userId) return;
+  const firstOwner = owner === null;
   owner = userId;
   if (typeof window === "undefined") return;
   let raw: string | null = null;
@@ -323,10 +336,15 @@ function adopt(userId: string): void {
   } catch {
     raw = null;
   }
-  const mine = new Set(usePendingErrands.getState().pending.map((p) => p.id));
-  for (const errand of keptErrands(raw)) {
-    if (!mine.has(errand.id)) usePendingErrands.getState().add({ ...errand, waiting: true });
+  const previous = usePendingErrands.getState().pending;
+  if (!firstOwner) {
+    // the previous owner's requests leave this tab's memory: their refresh and toasts are not the new owner's
+    for (const errand of previous) {
+      refreshers.delete(errand.id);
+      takeDownSent(errand.id);
+    }
   }
+  usePendingErrands.setState({ pending: adoptedList(firstOwner, previous, keptErrands(raw)) });
   persist();
 }
 

@@ -3210,15 +3210,25 @@ export type Database = {
         Args: { p_counts: Json; p_export: string; p_sha256: string }
         Returns: undefined
       }
-      ops_export_page: {
-        Args: {
-          p_export: string
-          p_limit: number
-          p_offset: number
-          p_table: string
-        }
-        Returns: Json
-      }
+      ops_export_page:
+        | {
+            Args: {
+              p_export: string
+              p_limit: number
+              p_offset: number
+              p_table: string
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              p_after: Json
+              p_export: string
+              p_limit: number
+              p_table: string
+            }
+            Returns: Json
+          }
       ops_grant_operator: {
         Args: { p_note: string; p_user: string }
         Returns: undefined

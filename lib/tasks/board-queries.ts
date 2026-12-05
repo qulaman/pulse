@@ -10,6 +10,7 @@ import { usePeople } from "@/lib/people/queries";
 import { hearsOf, sameRows } from "@/lib/pulse/own";
 import { useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import { useNow } from "@/lib/useNow";
 
 import { awayHeadOf, delegatesByParent, isDepartmentTask } from "./department";
 import { vacancyWords } from "./issued";
@@ -233,7 +234,9 @@ export function inboxOf(rows: readonly BoardTask[], now: Date, meId: string): Di
 export function useDirectorInbox(me: Me | undefined, enabled = true) {
   const { board, own: rows } = useOwnBoard(me, enabled);
   const meId = me?.userId ?? "";
-  const data = useMemo(() => (rows ? inboxOf(rows, new Date(), meId) : undefined), [rows, meId]);
+  // the minute's clock: a deadline passing is no change of a row, and the overdue lane must still grow (D-255)
+  const now = useNow();
+  const data = useMemo(() => (rows ? inboxOf(rows, now, meId) : undefined), [rows, now, meId]);
   return { data, isLoading: board.isLoading, isError: board.isError };
 }
 

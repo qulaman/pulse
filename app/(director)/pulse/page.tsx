@@ -4,14 +4,13 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { ACT_MS, type MascotAct, type MascotState } from "@/components/brand/Mascot";
-import { CalendarList } from "@/components/calendar/CalendarList";
-import { ConfirmInline, type ConfirmHandle } from "@/components/confirm/ConfirmInline";
+import type { ConfirmHandle } from "@/components/confirm/ConfirmInline";
 import { entitiesSummary } from "@/components/confirm/format";
-import { EtherSection } from "@/components/ether/EtherSection";
 import type { AssistantLine } from "@/components/pulse/Assistant";
 import { CardDeck } from "@/components/pulse/CardDeck";
 import { EdgeBackGuard } from "@/components/pulse/EdgeBackGuard";
 import { HomeStage } from "@/components/pulse/home/HomeStage";
+import { EmptyPanel, PanelSwap } from "@/components/pulse/home/PanelSwap";
 import { ExchangeButtons, ServiceLines, UnparsedButtons } from "@/components/pulse/home/PulseLines";
 import {
   BAND_SPRING,
@@ -24,9 +23,10 @@ import {
   QuietThreadSheet,
   RING_RADIUS,
   ROW_GAP,
-  SWAP_IN,
-  SWAP_OUT,
+  useHomeThread,
   useNews,
+  useWakeOnNews,
+  useYawnAfterNews,
   type Mode,
 } from "@/components/pulse/home/stage";
 import { useDeskState } from "@/components/pulse/home/useDeskState";
@@ -37,19 +37,15 @@ import { LocalPresence } from "@/components/pulse/LocalPresence";
 import { MascotLever } from "@/components/pulse/MascotLever";
 import { OrbitBalls, type OrbitBall, type OrbitId } from "@/components/pulse/OrbitBalls";
 import { AFTER_CARD, recede } from "@/components/pulse/PanelCard";
-import { PickCard, type Picked } from "@/components/pulse/PickCard";
+import type { Picked } from "@/components/pulse/PickCard";
 import { SaidBand } from "@/components/pulse/SaidBand";
-import { SecretaryCard } from "@/components/pulse/SecretaryCard";
 import { DESK_FACE, DESK_H, DESK_W, SecretaryDesk } from "@/components/pulse/SecretaryDesk";
 import { useStableActions, useStableCallback } from "@/components/pulse/stable";
 import { newsActOf } from "@/components/pulse/newsActs";
 import { useMascotActs } from "@/components/pulse/useMascotActs";
 import { useNoPush } from "@/components/pulse/useNoPush";
 import { useSpeech } from "@/components/pulse/useSpeech";
-import { RatingPanel } from "@/components/rating/RatingPanel";
 import { useDirectorControls } from "@/components/tasks/list/useDirectorControls";
-import { MessageAsk } from "@/components/visits/MessageAsk";
-import { VisitAsk } from "@/components/visits/VisitAsk";
 import { useKeptPill } from "@/components/voice/KeptPhrases";
 import { ERROR_THING, ERROR_VIEW, PhraseErrorButtons } from "@/components/voice/phraseErrors";
 import { nextEvent, startsSoon, todayCount } from "@/lib/calendar/agenda";
@@ -68,7 +64,7 @@ import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
 import { useOpenDisputes } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
-import { countsOf, emptyLanes, hasMessage, HELD_STATUS, isOnBoard, lanesOf, type BoardTask, type Lanes } from "@/lib/pulse/board";
+import { countsOf, emptyLanes, hasMessage, HELD_STATUS, isOnBoard, lanesOf, type Lanes } from "@/lib/pulse/board";
 import { quoteTitle } from "@/lib/pulse/briefing";
 import { markHeard, useHeard } from "@/lib/pulse/heard";
 import { LESSON_WORDS, type Lesson } from "@/lib/pulse/lessons";
@@ -85,10 +81,38 @@ import { useBossWords } from "@/lib/tasks/department-queries";
 import { useMe, useOwnBoard } from "@/lib/tasks/queries";
 import { firstNameOf } from "@/lib/text/normalize";
 import { useComeback } from "@/lib/useComeback";
-import { wakeDeepRest } from "@/lib/useDeepRest";
+import { chunkOf, lazyPart, preload } from "@/lib/lazy-part";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNow } from "@/lib/useNow";
 import { ERROR_ACT } from "@/lib/voice/stages";
+
+/**
+ * The second layer of Пульс (principle 1): what shows only after a tap, a phrase or a knock at the
+ * door — a ball's panel, the phrase's cards, the errand buttons, a picked person's card — comes in
+ * chunks of its own. They are fetched right after the first paint (`SECOND_LAYER`), so the home
+ * screen comes up without them and a tap finds them already here. A chunk still on its way, or one
+ * that did not come, holds only its own place, never the screen: it is asked for again (lib/lazy-part.ts,
+ * D-255).
+ */
+const ratingChunk = chunkOf(() => import("@/components/rating/RatingPanel"));
+const etherChunk = chunkOf(() => import("@/components/ether/EtherSection"));
+const calendarListChunk = chunkOf(() => import("@/components/calendar/CalendarList"));
+const confirmChunk = chunkOf(() => import("@/components/confirm/ConfirmInline"));
+const pickCardChunk = chunkOf(() => import("@/components/pulse/PickCard"));
+const secretaryCardChunk = chunkOf(() => import("@/components/pulse/SecretaryCard"));
+const visitAskChunk = chunkOf(() => import("@/components/visits/VisitAsk"));
+const messageAskChunk = chunkOf(() => import("@/components/visits/MessageAsk"));
+const SECOND_LAYER = [ratingChunk, etherChunk, calendarListChunk, confirmChunk, pickCardChunk, secretaryCardChunk, visitAskChunk, messageAskChunk];
+const RatingPanel = lazyPart(ratingChunk, (m) => m.RatingPanel);
+const EtherSection = lazyPart(etherChunk, (m) => m.EtherSection);
+const CalendarList = lazyPart(calendarListChunk, (m) => m.CalendarList);
+const ConfirmInline = lazyPart(confirmChunk, (m) => m.ConfirmInline);
+const PickCard = lazyPart(pickCardChunk, (m) => m.PickCard);
+const SecretaryCard = lazyPart(secretaryCardChunk, (m) => m.SecretaryCard);
+const VisitAsk = lazyPart(visitAskChunk, (m) => m.VisitAsk);
+const MessageAsk = lazyPart(messageAskChunk, (m) => m.MessageAsk);
+/** After the first paint, in a quiet moment: the second layer's chunks, so no tap waits for the network. */
+const PREFETCH_AFTER_MS = 1_200;
 
 /**
  * The face's look at a point, px from its middle, as a direction it can hold: mostly
@@ -147,6 +171,12 @@ export default function PulsePage() {
   // a namesake on screen gets the surname's initial once the roster has come (D-146)
   const namesKey = useNamesKey();
   const me = useMe();
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      for (const chunk of SECOND_LAYER) preload(chunk);
+    }, PREFETCH_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
   // the board holds the whole company; whatever counts, alarms or speaks reads only the director's
   // own lane (`own`, D-224) — the people and a passed-down task's subtask read all of it
   const { board, all, own, delegates, vacant } = useOwnBoard(me.data);
@@ -290,13 +320,7 @@ export default function PulsePage() {
   const [wakeKey, setWakeKey] = useState(0);
   // the thread opens over the board; Пульс underneath is never unmounted, so the deck,
   // the balls and the mascot are where they were when the sheet closes (D-64 §5)
-  // with whose department it is and who holds it: a department's status lines name its head (D-222)
-  const [thread, setThread] = useState<{ id: string; title: string; department_id: string | null; assignee_id: string } | null>(null);
-  const openThread = useCallback(
-    (task: BoardTask) => setThread({ id: task.id, title: task.title, department_id: task.department_id, assignee_id: task.assignee_id }),
-    [],
-  );
-  const closeThread = useCallback(() => setThread(null), []);
+  const { thread, openThread, closeThread } = useHomeThread();
   // which head runs a department's task, for those lines: the tree the director's board reads already
   useBossWords(thread?.department_id != null);
 
@@ -564,17 +588,9 @@ export default function PulsePage() {
     [],
   );
   // the news gone and the face back to sleep: it dozes off with a yawn, as it does when tapped to rest
-  const hadNews = useRef(false);
-  useEffect(() => {
-    const had = hadNews.current;
-    hadNews.current = news !== null;
-    if (had && news === null && mascot === "sleeping") playAct("yawn");
-  }, [news, mascot, playAct]);
-  // News on the board wakes whatever has gone still on the screen (lib/useDeepRest.ts), as a touch does
-  const newsId = speech.line && !speech.line.opening ? speech.line.id : null;
-  useEffect(() => {
-    if (newsId) wakeDeepRest();
-  }, [newsId]);
+  useYawnAfterNews(news !== null, mascot === "sleeping", playAct);
+  // News on the board wakes whatever has gone still on the screen, as a touch does
+  useWakeOnNews(speech.line);
   // «не разобрал» plays the moment the parse comes back empty — the hand to the crown — once per
   // phrase: corrected words are a new request, and a second miss scratches again
   const playedUnparsed = useRef<string | null>(null);
@@ -774,19 +790,19 @@ export default function PulsePage() {
       panel === "tasks" ? (
         // what waits for the morning still has its closing card (D-139)
         taskCount === 0 && heldTasks.length === 0 ? (
-          <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Задач нет. Потяните меня вниз и скажите, что нужно сделать.</p>
+          <EmptyPanel>Задач нет. Потяните меня вниз и скажите, что нужно сделать.</EmptyPanel>
         ) : (
           <CardDeck lanes={taskLanes} now={now} since={since} actions={actions} companyId={companyId} meId={meId} onReply={openThread} focus={null} held={heldTasks} onMore={moreTask} delegates={delegates} vacant={vacant} />
         )
       ) : panel === "messages" ? (
         messageTasks.length === 0 ? (
-          <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Непрочитанных сообщений нет.</p>
+          <EmptyPanel>Непрочитанных сообщений нет.</EmptyPanel>
         ) : (
           <CardDeck lanes={questionLanes} now={now} since={since} actions={actions} companyId={companyId} meId={meId} onReply={openThread} replyLine focus={null} showWork={false} onMore={moreTask} delegates={delegates} vacant={vacant} />
         )
       ) : panel === "calendar" ? (
         events.length === 0 ? (
-          <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Встреч нет. Скажите: «планёрка завтра в 10 со всеми».</p>
+          <EmptyPanel>Встреч нет. Скажите: «планёрка завтра в 10 со всеми».</EmptyPanel>
         ) : (
           <CalendarList events={events} now={now} meId={meId} onOpen={setOpenEvent} variant="compact" />
         )
@@ -794,7 +810,7 @@ export default function PulsePage() {
         <RatingPanel />
       ) : panel === "ether" ? (
         etherCount === 0 ? (
-          <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Объявлений пока нет. Скажите: «всем: …».</p>
+          <EmptyPanel>Объявлений пока нет. Скажите: «всем: …».</EmptyPanel>
         ) : (
           <EtherSection variant="page" />
         )
@@ -806,25 +822,9 @@ export default function PulsePage() {
     () => (
       <div className="flex min-h-full flex-col gap-2 pt-1">
         {asks}
-        {/* another ball changes what is in the card, not the card: the old content is gone in a
-            blink (popLayout — the new one does not wait for it, and nothing of it is left over
-            the service lines), the new one rises into its place and shows once the old is gone
-            — two «нет» lines never stand one over the other; position only — a layout
-            animation of its size squashed the deck inside */}
+        {/* another ball changes what is in the card, not the card (PanelSwap) */}
         <div className="relative">
-          <LocalPresence mode="popLayout" initial={false}>
-            <motion.div
-              key={panel}
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, transition: SWAP_OUT }}
-              transition={{ ...BAND_SPRING, opacity: SWAP_IN }}
-              data-testid="panel"
-              data-panel={panel}
-            >
-              {panelContent}
-            </motion.div>
-          </LocalPresence>
+          <PanelSwap panel={panel}>{panelContent}</PanelSwap>
         </div>
         {/* the panel is what the tap asked for: service lines wait under it (D-139) — once for
             the card, so a switch of balls does not mount them anew; at the card's bottom while

@@ -74,7 +74,7 @@ insert into profiles (id, company_id, full_name, role, is_active, availability, 
 
 -- everybody has a phone switched on, but E5's is switched off
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth, enabled)
-select p.company_id, p.id, 'https://push.example/pgtap-191/' || p.id, 'k', 'a', p.id <> '19100000-0000-0000-0000-0000000000a6'
+select p.company_id, p.id, 'https://fcm.googleapis.com/fcm/send/pgtap-191-' || p.id, 'k', 'a', p.id <> '19100000-0000-0000-0000-0000000000a6'
   from profiles p where p.full_name like 'pgtap-191 %';
 
 -- tasks, by the clock of «today 08:30»

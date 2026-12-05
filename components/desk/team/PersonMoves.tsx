@@ -2,12 +2,14 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Plane, Thermometer, UserCheck, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { useDeskScope } from "@/components/desk/DeskScope";
-import { AwardDialog, type AwardFor } from "@/components/desk/points/AwardDialog";
+import type { AwardFor } from "@/components/desk/points/AwardDialog";
+import { useOpenedOnce } from "@/components/desk/ui/lazy";
 import { MenuButton, type MenuItem } from "@/components/desk/ui/Menu";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
@@ -23,6 +25,9 @@ import { personFeedHref } from "@/lib/desk/reports-address";
 import { useMe } from "@/lib/tasks/queries";
 
 import { addressOf, reviveWords } from "./shared";
+
+// «Начислить» comes in a chunk of its own, on its first opening (D-255)
+const AwardDialog = dynamic(() => import("@/components/desk/points/AwardDialog").then((m) => m.AwardDialog), { ssr: false });
 
 /** What a screen does its own way: the card under a tile edits in place, the page opens its dialogs. */
 export type MoveHandlers = Partial<Record<MoveKey, () => void>>;
@@ -53,6 +58,7 @@ export function usePersonMoves(place: MovePlace, branch?: ReadonlySet<string>) {
   const departments = useDepartments();
   const queryClient = useQueryClient();
   const [award, setAward] = useState<AwardFor | null>(null);
+  const awardOpened = useOpenedOnce(award !== null);
   const viewer = me.data ? { id: me.data.userId, role: me.data.role } : null;
   const reportsOn = settings.data?.daily_report.enabled;
   // the people the points are for: the team (lib/people/team.ts), as «Очки и магазин» gives them
@@ -124,7 +130,7 @@ export function usePersonMoves(place: MovePlace, branch?: ReadonlySet<string>) {
     /** The right button's menu: every move, the head's first. */
     menu: (person: Person, handlers?: MoveHandlers, held?: number): MenuItem[] => allMoves(setOf(person, held)).map((move) => itemOf(person, handlers, move)),
     /** The dialog the moves open here; drawn once by the screen. */
-    node: pointsEnabled ? <AwardDialog target={award} people={team} onClose={() => setAward(null)} /> : null,
+    node: pointsEnabled && awardOpened ? <AwardDialog target={award} people={team} onClose={() => setAward(null)} /> : null,
   };
 }
 

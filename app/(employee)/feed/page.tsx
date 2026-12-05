@@ -14,6 +14,7 @@ import { DeskUnder, PresenceSheet, SecretaryCards, SecretaryTop } from "@/compon
 import { useSecretaryHome } from "@/components/feed/useSecretaryHome";
 import type { AssistantLine } from "@/components/pulse/Assistant";
 import { HomeStage } from "@/components/pulse/home/HomeStage";
+import { EmptyPanel, PanelSwap } from "@/components/pulse/home/PanelSwap";
 import {
   BAND_SPRING,
   ballsShowOf,
@@ -26,9 +27,10 @@ import {
   QuietThreadSheet,
   RING_RADIUS,
   ROW_GAP,
-  SWAP_IN,
-  SWAP_OUT,
+  useHomeThread,
   useNews,
+  useWakeOnNews,
+  useYawnAfterNews,
   type Mode,
 } from "@/components/pulse/home/stage";
 import { IdleScene } from "@/components/pulse/IdleScene";
@@ -210,9 +212,9 @@ export default function FeedPage() {
     }
     setSeenDecisions(decisions);
   }
-  // the secretary's face calls harder by the minute and counts how long the door is shut:
-  // its clock ticks every ten seconds, everybody else's every minute
-  const now = useNow(me.data?.role === "secretary" ? 10_000 : 60_000);
+  // a minute's clock for everybody: the secretary's desk keeps a ten-second one in the parts that count
+  // the minutes (SecretaryParts), and its face is woken when a request starts to call harder (useSecretaryHome)
+  const now = useNow();
   // one identity for the screen's life: the cards and the thread are memoised (D-178)
   const actions = useStableActions(useTaskActions(me.data));
   const companyId = me.data?.companyId ?? "";
@@ -325,7 +327,7 @@ export default function FeedPage() {
   const openTasks = useCallback(() => show("panel", "tasks"), [show]);
   const [wakeKey, setWakeKey] = useState(0);
   // the thread opens over Лента, the face and the balls stay as they were (D-64 §5)
-  const [thread, setThread] = useState<{ id: string; title: string; department_id: string | null; assignee_id: string } | null>(null);
+  const { thread, openThread, closeThread } = useHomeThread();
 
   const balls = useMemo<OrbitBall[]>(
     () => [
@@ -484,18 +486,10 @@ export default function FeedPage() {
   const acts = useMascotActs(mascot, !isSecretary && !loading && !news && !cheering && mode !== "panel" && !comeback);
   const play = acts.play;
   // the news gone and the face back to sleep: it dozes off with a yawn, as it does when tapped to rest
-  const hadNews = useRef(false);
-  useEffect(() => {
-    const had = hadNews.current;
-    hadNews.current = news !== null;
-    if (had && news === null && !isSecretary && mascot === "sleeping") play("yawn");
-  }, [news, mascot, isSecretary, play]);
-  // News wakes whatever has gone still on the screen (lib/useDeepRest.ts), as a touch does: a word
-  // from the director, a request to the secretary — said as news or shown by the desk
-  const newsId = speech.line && !speech.line.opening ? speech.line.id : null;
-  useEffect(() => {
-    if (newsId) wakeDeepRest();
-  }, [newsId]);
+  useYawnAfterNews(news !== null, !isSecretary && mascot === "sleeping", play);
+  // News wakes whatever has gone still on the screen, as a touch does: a word from the director, a
+  // request to the secretary — said as news or shown by the desk
+  useWakeOnNews(speech.line);
   // one called act after another — an accepted pile nods once per card — but never far behind
   const actsEnd = useRef(0);
   const actTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -697,11 +691,6 @@ export default function FeedPage() {
   }, [dismissNews, newsPanel, show]);
   const newsLeads = news !== null && !(mode === "panel" && panel === newsPanel);
   const newsLabel = `открыть «${balls.find((ball) => ball.id === newsPanel)?.label ?? "Дела"}»`;
-  const openThread = useCallback(
-    (task: BoardTask) => setThread({ id: task.id, title: task.title, department_id: task.department_id, assignee_id: task.assignee_id }),
-    [],
-  );
-  const closeThread = useCallback(() => setThread(null), []);
 
   // what the open ball shows inside its card — drawn again only when its own data changes (D-178)
   const etherCount = (ether.data ?? []).length;
@@ -735,7 +724,7 @@ export default function FeedPage() {
           <ReportDueRow now={now} />
         </motion.div>
         {todo.length === 0 && inWork.length === 0 && onReview.length === 0 && decisions.length === 0 ? (
-          <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Дел нет. Придёт задача — я позову.</p>
+          <EmptyPanel>Дел нет. Придёт задача — я позову.</EmptyPanel>
         ) : (
         // One list, each card keyed by its task: «Принял» moves a card down among those in work and
         // «Выполнено» under «На проверке» — the same card glides there instead of jumping (D-167),
@@ -765,6 +754,7 @@ export default function FeedPage() {
                         delegateTo={isHead && canDelegate(task, headWho, branch.size > 0, delegates.has(task.id)) ? branch : null}
                         me={headWho.role === "manager" ? headWho : null}
                         delegate={delegates.get(task.id) ?? null}
+                        now={now}
                       />
                     </div>
                   </div>
@@ -793,7 +783,7 @@ export default function FeedPage() {
       </div>
     ) : panel === "messages" ? (
       unread.length === 0 ? (
-        <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Новых сообщений от директора нет.</p>
+        <EmptyPanel>Новых сообщений от директора нет.</EmptyPanel>
       ) : (
         <div className="flex flex-col gap-2">
           {unread.map((task) => (
@@ -811,7 +801,7 @@ export default function FeedPage() {
       )
     ) : panel === "calendar" ? (
       events.length === 0 ? (
-        <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Встреч нет.</p>
+        <EmptyPanel>Встреч нет.</EmptyPanel>
       ) : (
         <CalendarList events={events} now={now} meId={meId} onOpen={setOpenEvent} variant="compact" />
       )
@@ -819,7 +809,7 @@ export default function FeedPage() {
       <ErrandCards errands={errandRows} meId={meId} now={now} catalogue={catalogueRows} />
     ) : panel === "ether" ? (
       etherCount === 0 ? (
-        <p className="py-4 text-center text-[16px] leading-[22px] text-muted">Объявлений пока нет.</p>
+        <EmptyPanel>Объявлений пока нет.</EmptyPanel>
       ) : (
         <EtherSection variant="page" />
       )
@@ -830,25 +820,9 @@ export default function FeedPage() {
   const cardBody = useMemo(
     () => (
       <div className="flex min-h-full flex-col">
-        {/* another ball changes what is in the card, not the card: the old content is gone in a
-            blink (popLayout — the new one does not wait for it, and nothing of it is left over the
-            service cards), the new one rises into its place and shows once the old is gone — two
-            «нет» lines never stand one over the other; position only, a size animation squashed
-            the cards */}
+        {/* another ball changes what is in the card, not the card (PanelSwap) */}
         <div className="relative pt-1">
-          <LocalPresence mode="popLayout" initial={false}>
-            <motion.div
-              key={panel}
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, transition: SWAP_OUT }}
-              transition={{ ...BAND_SPRING, opacity: SWAP_IN }}
-              data-testid="panel"
-              data-panel={panel}
-            >
-              {panelContent}
-            </motion.div>
-          </LocalPresence>
+          <PanelSwap panel={panel}>{panelContent}</PanelSwap>
         </div>
         {/* the panel is what the tap asked for: the service cards wait under it (D-143) — once
             for the card, so a switch of balls does not mount them anew; at the card's bottom
@@ -868,7 +842,7 @@ export default function FeedPage() {
     <HomeStage
       mode={mode}
       box={box}
-      top={isSecretary ? <SecretaryTop home={secretary} meId={meId} now={now} showTally={showTally} /> : null}
+      top={isSecretary ? <SecretaryTop home={secretary} meId={meId} showTally={showTally} /> : null}
       flight={FLIGHT}
       // above the head: what the assistant says — the summary and every piece of news in the same
       // place (D-231); it glides with the band's edge on a mode change, not cut off by the band's new
@@ -952,7 +926,7 @@ export default function FeedPage() {
                 exit={FADE_AWAY}
                 data-testid="desk-under"
               >
-                <DeskUnder home={secretary} now={now} acceptByFace={acceptByFace} act={secretaryAct} waiting={secretaryWaiting} onTasks={openTasks} />
+                <DeskUnder home={secretary} acceptByFace={acceptByFace} act={secretaryAct} waiting={secretaryWaiting} onTasks={openTasks} />
               </motion.div>
             ) : null}
           </LocalPresence>
@@ -961,7 +935,7 @@ export default function FeedPage() {
       band={
         <>
           {/* the secretary's requests live on the waiting screen itself: «Принял» in one tap */}
-          {isSecretary && mode === "idle" ? <SecretaryCards home={secretary} meId={meId} now={now} /> : null}
+          {isSecretary && mode === "idle" ? <SecretaryCards home={secretary} meId={meId} /> : null}
           {/* service cards only once the face has been tapped — the resting screen is the face
               alone; after a card they wait for it to be gone, and the face dozing off takes them
               with it in a short fade (D-178) */}

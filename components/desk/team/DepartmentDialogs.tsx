@@ -26,28 +26,19 @@ import {
   type DepartmentOpen,
   type DepartmentDraft,
 } from "@/lib/people/org";
-import { DepartmentRefusal, useDeleteDepartment, useJoinDepartment, useSaveDepartment, type SaveDepartment } from "@/lib/people/org-mutations";
+import { DepartmentRefusal } from "@/lib/people/org-mutations";
 import { textHas } from "@/lib/people/search";
 import type { Person } from "@/lib/people/queries";
 import { useMe } from "@/lib/tasks/queries";
 import { PEOPLE_FORMS, pluralRu } from "@/lib/text/plural";
 
 import type { HeadScope } from "./head";
+import type { StructureActions } from "./structure-actions";
 import { counted, leftBehindWords } from "./shared";
 
 const NAME_MAX = 60;
 
-/**
- * What the structure's screen does to the company (D-221): the live screen hands it the mutations
- * (`useLiveStructure`), the sandbox its own made-up company — the same dialogs either way. Each
- * resolves when done and throws a `DepartmentRefusal` (its `code` names the field) when refused.
- */
-export type StructureActions = {
-  save: (input: SaveDepartment) => Promise<unknown>;
-  /** a department removed: the departments under it, and its people when it is a group, one step up (live finding 19) */
-  remove: (input: { id: string; client_request_id: string }) => Promise<unknown>;
-  join: (input: { ids: string[]; departmentId: string }) => Promise<unknown>;
-};
+export type { StructureActions } from "./structure-actions";
 
 /**
  * `forbidden` is no word about a field: the move is not this viewer's (a head outside his tree, a
@@ -55,14 +46,6 @@ export type StructureActions = {
  */
 function refusedOutright(refusal: unknown): boolean {
   return (refusal instanceof DepartmentRefusal && refusal.code === "forbidden") || (refusal instanceof Error && refusal.message === "Нет доступа");
-}
-
-/** The structure's moves on the company's real rows: `save_department`, `delete_department`, the cards' «Отдел». */
-export function useLiveStructure(): StructureActions {
-  const save = useSaveDepartment();
-  const remove = useDeleteDepartment();
-  const join = useJoinDepartment();
-  return { save: save.mutateAsync, remove: remove.mutateAsync, join: join.mutateAsync };
 }
 
 /** Which question the department's dialog asks first: a new one, its name, its head, its place. */

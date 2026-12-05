@@ -14,6 +14,13 @@
  * an API route changed its body, an RPC changed its arguments, a table the client reads
  * changed its shape. A phone on another number gets the «обновите» screen, not a line.
  * An additive change (new route, new column) leaves it alone.
+ *
+ * It also decides whether the data an earlier build kept on the phone is shown by this one
+ * (lib/offline/persist.ts, `isUsable`, D-255): a snapshot of the same COMPAT is restored into the
+ * new code before the network answers. So raise it as well when a kept query keeps its key but
+ * changes the shape of its data — a list that becomes `{ open, closed }`, a field renamed, a
+ * settings slice that returns another type: the new code would read the old shape and fall on
+ * the first render, again on every start until the re-read lands. A new key needs nothing.
  */
 export const COMPAT = 1;
 

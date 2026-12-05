@@ -51,11 +51,13 @@ type CompanyRow = { id: string; name: string; settings: unknown };
  * next render.
  */
 const loadCompanyRow = cache(async (companyId: string): Promise<CompanyRow | null> => {
-  const { data } = await createServiceSupabase()
+  const { data, error } = await createServiceSupabase()
     .from("companies")
     .select("id, name, settings")
     .eq("id", companyId)
     .maybeSingle();
+  // a read that failed is not «no such company»: the caller decides what a failure means
+  if (error) throw new Error(`company read failed: ${error.message}`);
   return data;
 });
 
@@ -72,6 +74,16 @@ export async function loadBrand(companyId: string): Promise<Brand> {
     console.error("brand load failed:", error instanceof Error ? error.message : error);
     return PRODUCT_BRAND;
   }
+}
+
+/**
+ * The brand of an unattended screen — the wall: a read that failed throws, so the wall's own error
+ * page tries again until the company's name and logo come, instead of the product's brand standing
+ * there till the next night's reload. A company with no row is still the product's brand.
+ */
+export async function loadBrandOrThrow(companyId: string): Promise<Brand> {
+  const data = await loadCompanyRow(companyId);
+  return data ? brandOf(data) : PRODUCT_BRAND;
 }
 
 /**

@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
-import type { MascotState } from "@/components/brand/Mascot";
+import type { MascotAct, MascotState } from "@/components/brand/Mascot";
 import { EventSheet } from "@/components/calendar/EventSheet";
 import type { BallsShow, OrbitId } from "@/components/pulse/OrbitBalls";
 import { ThreadSheet } from "@/components/tasks/thread/ThreadSheet";
 import { springs } from "@/lib/design/tokens";
+import type { BoardTask } from "@/lib/pulse/board";
+import { wakeDeepRest } from "@/lib/useDeepRest";
 
 /**
  * The home stage both faces stand on — Пульс for the director, Лента for everybody else (D-57,
@@ -106,4 +108,39 @@ export function useNews<L extends { id: string; opening: boolean }>(line: L | nu
     gone.current?.();
   }, [newsId]);
   return { news, dismiss };
+}
+
+/**
+ * The thread a home screen opens over itself (D-64 §5): the screen underneath is never unmounted,
+ * so the deck, the balls and the face are where they were when the sheet closes. It carries whose
+ * department the task is and who holds it: a department's status lines name its head (D-222).
+ */
+export type HomeThread = Pick<BoardTask, "id" | "title" | "department_id" | "assignee_id">;
+
+export function useHomeThread(): { thread: HomeThread | null; openThread: (task: BoardTask) => void; closeThread: () => void } {
+  const [thread, setThread] = useState<HomeThread | null>(null);
+  const openThread = useCallback(
+    (task: BoardTask) => setThread({ id: task.id, title: task.title, department_id: task.department_id, assignee_id: task.assignee_id }),
+    [],
+  );
+  const closeThread = useCallback(() => setThread(null), []);
+  return { thread, openThread, closeThread };
+}
+
+/** The news gone and the face back to sleep (`asleep`): it dozes off with a yawn, as it does when tapped to rest. */
+export function useYawnAfterNews(newsUp: boolean, asleep: boolean, play: (act: MascotAct) => void): void {
+  const hadNews = useRef(false);
+  useEffect(() => {
+    const had = hadNews.current;
+    hadNews.current = newsUp;
+    if (had && !newsUp && asleep) play("yawn");
+  }, [newsUp, asleep, play]);
+}
+
+/** News on the board wakes whatever has gone still on the screen (lib/useDeepRest.ts), as a touch does. */
+export function useWakeOnNews(line: { id: string; opening: boolean } | null): void {
+  const newsId = line && !line.opening ? line.id : null;
+  useEffect(() => {
+    if (newsId) wakeDeepRest();
+  }, [newsId]);
 }

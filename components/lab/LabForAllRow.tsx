@@ -20,7 +20,8 @@ function FlaskIcon() {
  * «Лаборатория для всех» (D-150): while the company tests the product, the team gets «Лаб» on
  * its bar — the haptics bench, «Как работает Pulse», «Технология», the mascot shelf; the
  * model, parser and cost benches stay with the director and the secretary. Off at release.
- * The switch moves at once and rolls back if the save fails.
+ * The switch moves at once and rolls back if the save fails. Opening it is the developers' switch:
+ * without their tools (`settings.dev_tools`) the row is drawn only while «Лаб» is open, to close it.
  */
 export function LabForAllRow() {
   const queryClient = useQueryClient();
@@ -43,6 +44,7 @@ export function LabForAllRow() {
     },
   });
 
+  if (settings.data && !settings.data.dev_tools && !settings.data.lab_for_all) return null;
   return (
     <div className="mb-3">
       <div className="card overflow-hidden">

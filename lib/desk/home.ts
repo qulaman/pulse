@@ -84,48 +84,6 @@ export function plainWords(messages: readonly HomeMessage[]): HomeMessage[] {
 }
 
 /* -------------------------------------------------------------------------- */
-/* «Эфир»                                                                      */
-/* -------------------------------------------------------------------------- */
-
-type Dated = { id: string; created_at: string };
-
-export type EtherLine<A extends Dated, E extends Dated> =
-  | { kind: "announcement"; item: A; at: string; /** the moment its pushes go, while it waits for the window */ until: string | null }
-  | { kind: "news"; item: E; at: string };
-
-/**
- * The phone's Эфир in a few rows: what still waits for the delivery window first (the soonest
- * to go first), then announcements and good news together, the newest first — the feed mixes
- * the two by time (D-133).
- */
-export function etherLinesOf<A extends Dated, E extends Dated>(
-  announcements: readonly A[],
-  news: readonly E[],
-  held: Readonly<Record<string, string>> | undefined,
-  now: Date,
-  limit: number,
-): EtherLine<A, E>[] {
-  const waiting: { item: A; until: string }[] = [];
-  const rest: EtherLine<A, E>[] = [];
-  for (const item of announcements) {
-    const until = held?.[item.id];
-    if (until && new Date(until) > now) waiting.push({ item, until });
-    else rest.push({ kind: "announcement", item, at: item.created_at, until: null });
-  }
-  for (const item of news) rest.push({ kind: "news", item, at: item.created_at });
-  waiting.sort((a, b) => a.until.localeCompare(b.until));
-  rest.sort((a, b) => b.at.localeCompare(a.at));
-  const first: EtherLine<A, E>[] = waiting.map(({ item, until }) => ({ kind: "announcement", item, at: item.created_at, until }));
-  return [...first, ...rest].slice(0, Math.max(0, limit));
-}
-
-/** A line of good news in words: a reward from the shop, or the director's praise with its points. */
-export function newsWords(event: { kind: "merch" | "praise"; title: string; amount: number | null }): { what: string; points: number | null } {
-  if (event.kind === "merch") return { what: `награда из магазина «${event.title}»`, points: null };
-  return { what: event.title, points: event.amount && event.amount > 0 ? event.amount : null };
-}
-
-/* -------------------------------------------------------------------------- */
 /* «Рейтинг»                                                                   */
 /* -------------------------------------------------------------------------- */
 

@@ -2,16 +2,17 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
-import { useDeskParams } from "@/components/desk/DeskAddress";
+import { useDeskParams, writeDeskAddress } from "@/components/desk/DeskAddress";
 import { DraftKeeper, SettingsCardsBone } from "@/components/desk/settings/DraftKeeper";
-import { landOn, NumberInput, SaveBar, Segmented, SettingRow, SettingsGroup } from "@/components/desk/settings/form";
+import { NumberInput, SaveBar, Segmented, SettingRow, SettingsGroup, useLandOnFocus } from "@/components/desk/settings/form";
 import { patchOf, resetOf } from "@/components/desk/settings/sections";
 import { Switch } from "@/components/desk/ui/Switch";
 import { useDraft, useOptionalDraft } from "@/components/settings/draft";
 import { toast } from "@/components/ui/Toast";
+import { withParams } from "@/lib/desk/address-state";
 import { REACTION_CODES, REACTION_LABEL } from "@/lib/points/reactions";
 import type { CompanySettings } from "@/lib/settings";
 import { fetchSettings, settingsKey } from "@/lib/settings-query";
@@ -188,22 +189,9 @@ export function RulesBlock({ name, cards, testId, children }: { name: string; ca
   const focus = params.get("focus");
   const ready = draft !== null;
 
-  // a search result: land on its row once the cards are drawn, then drop it from the address
-  useEffect(() => {
-    if (!focus || !ready) return;
-    let tries = 0;
-    const timer = setInterval(() => {
-      tries += 1;
-      if (landOn(focus) || tries > 40) {
-        clearInterval(timer);
-        const query = new URLSearchParams(window.location.search);
-        query.delete("focus");
-        const text = query.toString();
-        window.history.replaceState(null, "", text ? `${window.location.pathname}?${text}` : window.location.pathname);
-      }
-    }, 50);
-    return () => clearInterval(timer);
-  }, [focus, ready]);
+  // a search result: land on its row once the cards are drawn, then drop it from the address (the
+  // desk's own writer: the screen's params learn it too)
+  useLandOnFocus(focus, ready, () => writeDeskAddress(withParams(window.location.pathname, window.location.search.slice(1), { focus: null })));
 
   return (
     <section className="set-panel pts-rules flex max-w-[880px] flex-col gap-6" data-testid={testId} aria-label={name}>

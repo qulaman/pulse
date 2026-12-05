@@ -1,6 +1,6 @@
 import { apiError, apiOk } from "@/lib/api/respond";
 import { STARTER_SHOP } from "@/lib/company/starter";
-import { createAuthUser, issueOpsCodeSoftly, removeAuthUsers } from "@/lib/ops/accounts";
+import { createAuthUser, issueOpsCodeSoftly, profileState, removeAuthUsers } from "@/lib/ops/accounts";
 import { CreateCompanyBodySchema, type CompaniesAnswer, type CreateCompanyAnswer } from "@/lib/ops/contract";
 import { opsRpc } from "@/lib/ops/db";
 import { withOps } from "@/lib/ops/handler";
@@ -15,7 +15,10 @@ export const GET = withOps({ gate: "read" }, async ({ db }) =>
 /**
  * A new company with its director and its kiosk. Logins live outside the base's transaction, so
  * their ids are prepared by the base (`ops_prepare_company`): a repeat comes to the same people,
- * and a failed base call takes back the logins this very request made.
+ * and a base call the base refused takes back the logins this very request made. A failure is
+ * checked first: the director's profile standing means the base did create the company and only its
+ * answer was lost — the logins stay (taking them would take the director's profile with them) and
+ * the request goes on as created; a base that cannot say keeps them too, for the repeat.
  */
 export const POST = withOps(
   {
@@ -28,7 +31,7 @@ export const POST = withOps(
       parser: body.parser.provider,
       points_enabled: body.points_enabled,
     }),
-    replay: (result) => ({ ...result, login: null }),
+    replay: (result) => ({ ...result, login: null, no_code: "replayed" }),
   },
   async ({ req, service, ticket, body }) => {
     const free = await opsRpc(service, "ops_slug_free", { p_slug: body.slug });
@@ -62,8 +65,13 @@ export const POST = withOps(
       });
       companyId = created.company_id as string;
     } catch (error) {
-      await removeAuthUsers(service, made);
-      throw error;
+      const after = await profileState(service, directorId);
+      if (after.state !== "stands") {
+        // refused for sure: the logins go; unknown: they stay, the repeat comes to the same people
+        if (after.state === "absent") await removeAuthUsers(service, made);
+        throw error;
+      }
+      companyId = after.company;
     }
 
     // the company stands: a code that failed comes from the card
@@ -81,6 +89,7 @@ export const POST = withOps(
         slug: body.slug,
         duplicate: false,
         login,
+        ...(login ? {} : { no_code: "failed" as const }),
       } satisfies CreateCompanyAnswer,
       201,
     );

@@ -1,6 +1,5 @@
 "use client";
 
-import { keysTaken } from "@/components/desk/ui/layers";
 import { CAN_START } from "@/lib/desk/voice";
 import { useIngestStore, type Pin } from "@/lib/store/ingest";
 
@@ -55,7 +54,3 @@ export async function cancelDeskVoice(): Promise<void> {
   const store = useIngestStore.getState();
   if (store.stage === "recording") store.cancelVoice();
 }
-
-/** Something of the desk holds the keys right now: a dialog, a sheet, a popover or a menu. */
-/** @deprecated the same rule — use `keysTaken` from "@/components/desk/ui/layers". */
-export const deskLayerUp = keysTaken;

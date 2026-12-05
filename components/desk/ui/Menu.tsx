@@ -157,12 +157,14 @@ export function MenuButton({
  * `onContextMenu={(e) => menu.open(e, items)}` on a row and `{menu.node}` once on the screen.
  */
 export function useContextMenu() {
-  const [state, setState] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  // the point is kept as one object while the menu is up: a fresh one each render of the screen would
+  // measure the menu and take its layer again (Popover's effects follow the anchor)
+  const [state, setState] = useState<{ at: { x: number; y: number }; items: MenuItem[] } | null>(null);
   return {
     open: (event: ReactMouseEvent, items: MenuItem[]) => {
       event.preventDefault();
-      setState({ x: event.clientX, y: event.clientY, items });
+      setState({ at: { x: event.clientX, y: event.clientY }, items });
     },
-    node: <Menu open={Boolean(state)} onClose={() => setState(null)} anchor={state ? { x: state.x, y: state.y } : null} items={state?.items ?? []} />,
+    node: <Menu open={Boolean(state)} onClose={() => setState(null)} anchor={state?.at ?? null} items={state?.items ?? []} />,
   };
 }

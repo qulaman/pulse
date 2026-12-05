@@ -100,8 +100,8 @@ insert into auth.sessions (id, user_id, created_at, updated_at) values
 insert into auth.refresh_tokens (token, user_id, session_id, revoked, created_at, updated_at) values
   ('t-96-a1', '0430a000-0000-0000-0000-000000000008', '96000000-0000-0000-0000-0000000000a1', false, now(), now());
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth) values
-  ('0430c000-0000-0000-0000-000000000000', '0430a000-0000-0000-0000-000000000008', 'https://push.example/96-a1', 'k', 'a'),
-  ('0430c000-0000-0000-0000-000000000000', '0430a000-0000-0000-0000-000000000008', 'https://push.example/96-a2', 'k', 'a');
+  ('0430c000-0000-0000-0000-000000000000', '0430a000-0000-0000-0000-000000000008', 'https://fcm.googleapis.com/fcm/send/pgtap-043-96-a1', 'k', 'a'),
+  ('0430c000-0000-0000-0000-000000000000', '0430a000-0000-0000-0000-000000000008', 'https://fcm.googleapis.com/fcm/send/pgtap-043-96-a2', 'k', 'a');
 
 -- ---------------------------------------------------------------------------
 -- 1. A live session sees the company; a deleted one does not
@@ -165,12 +165,12 @@ insert into auth.sessions (id, user_id, created_at, updated_at) values
   ('96000000-0000-0000-0000-0000000000b1', '0430a000-0000-0000-0000-000000000008', now(), now()),
   ('96000000-0000-0000-0000-0000000000b2', '0430a000-0000-0000-0000-000000000008', now(), now());
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth) values
-  ('0430c000-0000-0000-0000-000000000000', '0430a000-0000-0000-0000-000000000008', 'https://push.example/96-b1', 'k', 'a'),
-  ('0430c000-0000-0000-0000-000000000000', '0430a000-0000-0000-0000-000000000008', 'https://push.example/96-b2', 'k', 'a');
+  ('0430c000-0000-0000-0000-000000000000', '0430a000-0000-0000-0000-000000000008', 'https://fcm.googleapis.com/fcm/send/pgtap-043-96-b1', 'k', 'a'),
+  ('0430c000-0000-0000-0000-000000000000', '0430a000-0000-0000-0000-000000000008', 'https://fcm.googleapis.com/fcm/send/pgtap-043-96-b2', 'k', 'a');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"0430a000-0000-0000-0000-000000000008","role":"authenticated","session_id":"96000000-0000-0000-0000-0000000000b1"}';
 select is(
-  revoke_sessions('0430a000-0000-0000-0000-000000000008', true, 'https://push.example/96-b1') ->> 'sessions',
+  revoke_sessions('0430a000-0000-0000-0000-000000000008', true, 'https://fcm.googleapis.com/fcm/send/pgtap-043-96-b1') ->> 'sessions',
   '1',
   'one other phone signed out'
 );
@@ -182,7 +182,7 @@ select is(
 );
 select is(
   (select array_agg(endpoint order by endpoint) from push_subscriptions where user_id = '0430a000-0000-0000-0000-000000000008'),
-  array['https://push.example/96-b1'],
+  array['https://fcm.googleapis.com/fcm/send/pgtap-043-96-b1'],
   'and its pushes'
 );
 

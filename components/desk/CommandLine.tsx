@@ -2,15 +2,16 @@
 
 import { ArrowUp } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { DeskConfirm } from "@/components/desk/DeskConfirm";
+import { useDeskScope } from "@/components/desk/DeskScope";
 import { InPanel } from "@/components/desk/ui/DeskPanel";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { useLineBreakSend } from "@/components/desk/ui/useLineBreakSend";
 import { cancelDeskVoice } from "@/components/desk/voice/control";
+import { InFlight } from "@/components/desk/voice/InFlight";
 import { MicButton, RecordingHint } from "@/components/desk/voice/MicButton";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { isSendEnter } from "@/lib/desk/enter";
@@ -19,9 +20,10 @@ import { COMMAND_FIELD_ID } from "@/lib/desk/keys";
 import { commandHint, DEPARTMENTS_SECTION, matchCommands, matchSections, matchTasks, taskLookup } from "@/lib/desk/palette";
 import { useDepartments } from "@/lib/people/org-queries";
 import { useEveryDepartmentTask } from "@/lib/tasks/department-queries";
-import { DESK_NAV, DESK_PROFILE, DESK_PROFILE_KEY } from "@/lib/desk/routes";
+import { DESK_PROFILE, DESK_PROFILE_KEY, deskNavFor } from "@/lib/desk/routes";
 import { suggestPeople, wordAtCaret } from "@/lib/desk/suggest";
 import { IN_FLIGHT, VOICE_KEY } from "@/lib/desk/voice";
+import { chunkOf } from "@/lib/lazy-part";
 import { shortName } from "@/lib/people/names";
 import { usePeople } from "@/lib/people/queries";
 import { searchPeople } from "@/lib/people/search";
@@ -38,8 +40,43 @@ const WORKING: ReadonlySet<IngestStage> = new Set(["uploading", "transcribing", 
  */
 const IN_PANEL: ReadonlySet<IngestStage> = new Set([...IN_FLIGHT, "confirm", "sending", "question", "error"]);
 
+type ConfirmEditor = typeof import("@/components/desk/DeskConfirm")["DeskConfirm"];
+
+/** The order's editor, fetched once; a failed fetch (no network) is tried again the next time (lib/lazy-part.ts). */
+const confirmChunk = chunkOf(() => import("@/components/desk/DeskConfirm"));
+
+/**
+ * The parsed order's editor (DeskConfirm with its fields) stands in the panel only once a phrase has
+ * landed, so it is not in the desk's first load: its code comes when the browser is idle after the
+ * desk has drawn, or earlier when the line takes the caret or a phrase starts (`warm`) — seconds
+ * before any parse returns, so the result shows at once. Fetched ahead, it is on this computer when
+ * the network goes. Until it is here the panel shows the phrase on its way (`InFlight`), never an
+ * error page; a fetch that failed offline is tried again when the network is back.
+ */
+function useConfirmEditor(): { Editor: ConfirmEditor | null; warm: () => void } {
+  const [Editor, setEditor] = useState<ConfirmEditor | null>(null);
+  const warm = useCallback(() => {
+    confirmChunk.load().then(
+      (module) => setEditor(() => module.DeskConfirm),
+      () => undefined,
+    );
+  }, []);
+  useEffect(() => {
+    const idle = typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(warm, { timeout: 4000 }) : null;
+    const late = idle === null ? window.setTimeout(warm, 2000) : null;
+    window.addEventListener("online", warm);
+    return () => {
+      if (idle !== null) window.cancelIdleCallback(idle);
+      if (late !== null) window.clearTimeout(late);
+      window.removeEventListener("online", warm);
+    };
+  }, [warm]);
+  return { Editor, warm };
+}
+
 const LIST_ID = "desk-command-list";
-const SECTIONS = [...DESK_NAV.director, { href: DESK_PROFILE, label: "Профиль", key: DESK_PROFILE_KEY }];
+/** The sections the line offers: the director's navigation as it stands (no «Рейтинг», «Магазин» with the points off) and the profile. */
+const sectionsOf = (pointsEnabled: boolean) => [...deskNavFor("director", pointsEnabled), { href: DESK_PROFILE, label: "Профиль", key: DESK_PROFILE_KEY }];
 
 type Person = { id: string; full_name: string; position: string | null; aliases: string[] | null };
 
@@ -127,6 +164,11 @@ export function CommandLine() {
   const [focused, setFocused] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const fieldWidth = useFieldWidth(field);
+  const { Editor, warm } = useConfirmEditor();
+  // a phrase has started (typed, spoken with «V», replayed from this computer): the editor comes now
+  useEffect(() => {
+    if (stage !== "idle") warm();
+  }, [stage, warm]);
   const [touched, setTouched] = useState(false);
   const people = usePeople(touched);
   const me = useMe().data;
@@ -136,7 +178,8 @@ export function CommandLine() {
   const departments = useDepartments(touched && me?.role === "director");
   const departmentNames = useMemo(() => new Map((departments.data ?? []).map((one) => [one.id, one.name])), [departments.data]);
   const theirs = useEveryDepartmentTask(touched && departmentNames.size > 0);
-  const sections = useMemo(() => (departmentNames.size > 0 ? [...SECTIONS, DEPARTMENTS_SECTION] : SECTIONS), [departmentNames.size]);
+  const { pointsEnabled } = useDeskScope();
+  const sections = useMemo(() => [...sectionsOf(pointsEnabled), ...(departmentNames.size > 0 ? [DEPARTMENTS_SECTION] : [])], [pointsEnabled, departmentNames.size]);
 
   useShortcuts("Строка поручения", [
     { keys: ["Ctrl K"], label: "Встать в строку" },
@@ -329,6 +372,7 @@ export function CommandLine() {
           onFocus={() => {
             setTouched(true);
             setFocused(true);
+            warm();
           }}
           onBlur={() => {
             setFocused(false);
@@ -426,7 +470,8 @@ export function CommandLine() {
       {inPanel ? (
         // the result claims the panel anew: a task opened over the travelling phrase does not hide it
         <InPanel panelKey={IN_FLIGHT.has(stage) ? "ingest-flight" : "ingest"} onClose={closePanel} side="right">
-          <DeskConfirm />
+          {/* on its way the phrase needs no editor; the result waits a moment for it only if it is not here yet */}
+          {IN_FLIGHT.has(stage) || !Editor ? <InFlight /> : <Editor />}
         </InPanel>
       ) : null}
     </div>

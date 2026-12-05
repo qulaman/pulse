@@ -1,5 +1,7 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+
 import { idbStore } from "@/lib/offline/idb";
 import type { Json } from "@/lib/supabase/types";
 
@@ -36,7 +38,24 @@ export type PendingCreate = {
   parentId?: string | null;
   /** A drawing of a board point (D-141): kept on the phone with the line until it lands. */
   sketch?: Json | null;
-};
+} & Refusals;
+
+/**
+ * How the server answered the replay of an entry that is not the network (D-255): the rounds it was
+ * refused in, and — once given up after `MAX_NOTE_ATTEMPTS` — its words. A note given up stays on the
+ * phone, the card says why and offers «Удалить»: the words or the recording are never dropped silently.
+ * Absent in entries kept before attempts were counted.
+ */
+export type Refusals = { attempts?: number; failure?: string | null };
+
+/** A refusal the server keeps giving is given up after this many rounds — and the person is told. */
+export const MAX_NOTE_ATTEMPTS = 3;
+
+/** The entry after one more refusal: counted, and given up with these words once the count is reached. */
+export function afterRefusal(entry: Refusals, words: string): Required<Refusals> {
+  const attempts = (entry.attempts ?? 0) + 1;
+  return { attempts, failure: attempts >= MAX_NOTE_ATTEMPTS ? words : null };
+}
 
 /** A board born on the phone (D-102): it must reach the server before its points do. */
 export type PendingBoard = {
@@ -46,7 +65,7 @@ export type PendingBoard = {
   crid: string;
   title: string;
   createdAt: string;
-};
+} & Refusals;
 
 export type NoteFields = {
   text?: string;
@@ -74,6 +93,53 @@ const { run, changed } = db;
 /** The screen redraws its «ждёт связи» cards when the store changes. */
 export const subscribePending: (listener: () => void) => () => void = db.subscribe;
 
+/* --------------------------------------------------------------- refusals */
+
+/**
+ * Notes the server refused for good, id → its words, as the last reads of the phone saw them: a card
+ * says «Сервер не принял» without asking IndexedDB itself (`useKeptFailure`).
+ */
+let failed: ReadonlyMap<string, string> = new Map();
+const failedListeners = new Set<() => void>();
+
+function setFailed(next: ReadonlyMap<string, string>): void {
+  failed = next;
+  for (const listener of failedListeners) listener();
+}
+
+function learnFailures(entries: readonly { id: string; failure?: string | null }[]): void {
+  let next: Map<string, string> | null = null;
+  for (const entry of entries) {
+    if (!entry.failure || failed.get(entry.id) === entry.failure) continue;
+    next ??= new Map(failed);
+    next.set(entry.id, entry.failure);
+  }
+  if (next) setFailed(next);
+}
+
+function forgetFailure(id: string): void {
+  if (!failed.has(id)) return;
+  const next = new Map(failed);
+  next.delete(id);
+  setFailed(next);
+}
+
+function subscribeFailed(listener: () => void): () => void {
+  failedListeners.add(listener);
+  return () => {
+    failedListeners.delete(listener);
+  };
+}
+
+/** The server's words for a note it refused for good (D-255); null — it is not refused (or not known to be). */
+export function useKeptFailure(id: string): string | null {
+  return useSyncExternalStore(
+    subscribeFailed,
+    () => failed.get(id) ?? null,
+    () => null,
+  );
+}
+
 /* ---------------------------------------------------------------- creates */
 
 /** Keep a new note on the phone. False — nothing was kept (no IndexedDB here). */
@@ -92,7 +158,31 @@ export async function patchCreate(id: string, fields: Partial<Pick<PendingCreate
 /** The row is on the server (or the director gave the recording up): the phone forgets it. */
 export async function dropCreate(id: string): Promise<void> {
   const { ok } = await run(CREATES, "readwrite", (store) => store.delete(id));
-  if (ok) changed();
+  if (ok) {
+    forgetFailure(id);
+    changed();
+  }
+}
+
+/**
+ * The server refused this note again (not the network): one more round counted; past
+ * `MAX_NOTE_ATTEMPTS` it is given up with these words. Returns them once it is — null while it still goes.
+ */
+export async function refuseCreate(id: string, words: string): Promise<string | null> {
+  const current = await run<PendingCreate | undefined>(CREATES, "readonly", (store) => store.get(id));
+  if (!current.value) return null;
+  const next = afterRefusal(current.value, words);
+  const { ok } = await run(CREATES, "readwrite", (store) => store.put({ ...current.value, ...next }));
+  if (!ok || !next.failure) return null;
+  learnFailures([{ id, failure: next.failure }]);
+  changed();
+  return next.failure;
+}
+
+/** Deleting a note the server refused for good: its kept copy goes too — it can never land. */
+export async function dropIfRefused(id: string): Promise<void> {
+  const { value } = await run<PendingCreate | undefined>(CREATES, "readonly", (store) => store.get(id));
+  if (value?.failure) await dropCreate(id);
 }
 
 /** Is this note still only on the phone — e.g. the point a sub-point waits for (D-121)? */
@@ -104,7 +194,9 @@ export async function hasCreate(id: string): Promise<boolean> {
 /** What this author still owes the server, oldest first. */
 export async function listCreates(userId: string): Promise<PendingCreate[]> {
   const { value } = await run<PendingCreate[]>(CREATES, "readonly", (store) => store.getAll());
-  return (value ?? []).filter((entry) => entry.userId === userId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const list = (value ?? []).filter((entry) => entry.userId === userId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  learnFailures(list);
+  return list;
 }
 
 /* ----------------------------------------------------------------- boards */
@@ -119,6 +211,15 @@ export async function keepBoard(entry: PendingBoard): Promise<boolean> {
 export async function dropBoard(id: string): Promise<void> {
   const { ok } = await run(BOARDS, "readwrite", (store) => store.delete(id));
   if (ok) changed();
+}
+
+/** The server refused this board again: one more round counted. Returns its words once it is given up. */
+export async function refuseBoard(id: string, words: string): Promise<string | null> {
+  const current = await run<PendingBoard | undefined>(BOARDS, "readonly", (store) => store.get(id));
+  if (!current.value) return null;
+  const next = afterRefusal(current.value, words);
+  await run(BOARDS, "readwrite", (store) => store.put({ ...current.value, ...next }));
+  return next.failure;
 }
 
 /** Boards this author still owes the server, oldest first. */
@@ -166,6 +267,26 @@ export async function settleEdit(id: string, written: NoteFields): Promise<void>
 export async function listEdits(userId: string): Promise<PendingEdit[]> {
   const { value } = await run<PendingEdit[]>(EDITS, "readonly", (store) => store.getAll());
   return (value ?? []).filter((entry) => entry.userId === userId).sort((a, b) => a.at - b.at);
+}
+
+/* ------------------------------------------------------------- the person */
+
+/** How many notes and boards this person still owes the server — the sign-out question counts them (D-130). */
+export async function countKeptNotes(userId: string): Promise<number> {
+  const [creates, edits, boards] = await Promise.all([listCreates(userId), listEdits(userId), listBoards(userId)]);
+  return new Set([...creates.map((entry) => entry.id), ...edits.map((entry) => entry.id), ...boards.map((entry) => entry.id)]).size;
+}
+
+/** «Стереть и выйти» (D-130 §9): nothing of the person's notes stays on this device — words, recordings, boards. */
+export async function forgetKeptNotes(userId: string): Promise<void> {
+  const [creates, edits, boards] = await Promise.all([listCreates(userId), listEdits(userId), listBoards(userId)]);
+  await Promise.all([
+    ...creates.map((entry) => run(CREATES, "readwrite", (store) => store.delete(entry.id))),
+    ...edits.map((entry) => run(EDITS, "readwrite", (store) => store.delete(entry.id))),
+    ...boards.map((entry) => run(BOARDS, "readwrite", (store) => store.delete(entry.id))),
+  ]);
+  for (const entry of creates) forgetFailure(entry.id);
+  changed();
 }
 
 /* ----------------------------------------------------------------- claims */

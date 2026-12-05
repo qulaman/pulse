@@ -1,18 +1,25 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import type { RefObject } from "react";
 
+import { chunkOf, lazyPart } from "@/lib/lazy-part";
 import { useMe } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
 
 // The alarm screen — the secretary's face, the room, its CSS and the settings parser — loads
 // only for a secretary: mounted in the root layout, it used to ride in every page's bundle,
-// the login screen included (D-126).
-const SecretaryAlarm = dynamic(() => import("./SecretaryAlarmScreen").then((m) => m.SecretaryAlarm), { ssr: false });
+// the login screen included (D-126). A chunk that does not come draws nothing and is asked for
+// again — never the whole app's error page (lib/lazy-part.ts, D-255).
+const SecretaryAlarm = lazyPart(
+  chunkOf(() => import("./SecretaryAlarmScreen")),
+  (m) => m.SecretaryAlarm,
+);
 // The computer's alarm (D-175): no mascot, no `tel:` — its own chunk, only for a secretary's desk.
-const DeskAlarm = dynamic(() => import("@/components/desk/errands/DeskAlarm").then((m) => m.DeskAlarm), { ssr: false });
+const DeskAlarm = lazyPart(
+  chunkOf(() => import("@/components/desk/errands/DeskAlarm")),
+  (m) => m.DeskAlarm,
+);
 
 /** The desk's pages: the same test as the head script that puts `data-surface="desk"` on <html>. */
 function onDesk(pathname: string | null): boolean {

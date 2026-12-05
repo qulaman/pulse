@@ -11,6 +11,7 @@ import { EntityEditor, type EditorContext } from "@/components/desk/confirm/Enti
 import type { PickPerson } from "@/components/desk/confirm/PersonField";
 import { PanelHeader } from "@/components/desk/ui/DeskPanel";
 import { Kbd } from "@/components/desk/ui/Kbd";
+import { keysTaken } from "@/components/desk/ui/layers";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { startDeskVoice } from "@/components/desk/voice/control";
 import { InFlight } from "@/components/desk/voice/InFlight";
@@ -43,6 +44,9 @@ const ERROR_LINE: Partial<Record<IngestErrorCode, string>> = {
   upload_failed: "Не смог сохранить аудио — повторить?",
   network: "Нет связи. Попробую ещё раз",
 };
+
+/** The order's own section, whichever face it shows: a key pressed inside it is always the order's. */
+const CONFIRM_SELECTOR = '[data-testid="desk-confirm"]';
 
 /** Failures after which the words can still become a task by hand. */
 const BY_HAND: ReadonlySet<IngestErrorCode> = new Set(["parse_failed", "parse_refused", "parse_empty", "ai_timeout", "rate_limited", "unknown"]);
@@ -217,6 +221,11 @@ export function DeskConfirm() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      // a dialog, a popover, a menu, a task's form or a window over the page (this panel is under its
+      // veil then) holds the keys: they are its, unless the hand is in this order itself (its «Кому»
+      // list is a popover of its own)
+      const covered = keysTaken() || document.documentElement.hasAttribute("data-desk-popup");
+      if (covered && !(event.target instanceof Element && event.target.closest(CONFIRM_SELECTOR))) return;
       if ((event.ctrlKey || event.metaKey) && (event.key === "Enter" || event.code === "NumpadEnter")) {
         event.preventDefault();
         keys.current.send(event.shiftKey);

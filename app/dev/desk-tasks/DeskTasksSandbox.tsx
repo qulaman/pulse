@@ -17,6 +17,8 @@ import { TasksView } from "@/components/desk/tasks/TasksScreen";
 import { useDeskDepartments } from "@/components/desk/tasks/useDeskDepartments";
 import { parseWhose } from "@/lib/desk/departments";
 import { DESK_THEME_KEY } from "@/lib/desk/theme";
+import { parseCompanySettings } from "@/lib/settings";
+import { settingsKey, settingsRowKey } from "@/lib/settings-query";
 import { departmentKeys } from "@/lib/people/org-queries";
 import { peopleKeys } from "@/lib/people/queries";
 import { reactionKeys } from "@/lib/points/game";
@@ -61,7 +63,8 @@ function Sandbox({ as, onlyDirector, theme }: Props) {
     queryClient.setQueryData(departmentTaskKeys.subtasks(made.showcase.id), [made.showcaseSub]);
     // the director's reactions as the reader sees them, and the points game on (D-237, D-245)
     if (as === "head") queryClient.setQueryData(reactionKeys.all, made.reactions);
-    queryClient.setQueryData(["company", "points_enabled"], true);
+    // the director reads the settings through the route, a head the company's row (`settingsSourceOf`)
+    queryClient.setQueryData(as === "head" ? settingsRowKey : settingsKey, parseCompanySettings({ points_enabled: true }));
     return made;
   });
 

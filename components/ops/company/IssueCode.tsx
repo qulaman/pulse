@@ -52,8 +52,11 @@ export function IssueCode({ companyId, person, onClose }: { companyId: string; p
         if (answer.login) {
           issued.current = true;
           setLogin(answer.login);
+        } else if (answer.no_code === "failed") {
+          toast("Код не выдался. Открой выдачу ещё раз");
         } else {
-          toast("Этот код уже выдан и показан. Открой выдачу ещё раз, будет новый");
+          // a repeat of a request already done: its code exists only as a hash, it cannot be shown twice
+          toast("Код по этому запросу уже выдавали, второй раз его не показать. Открой выдачу ещё раз, будет новый");
         }
       }}
     >

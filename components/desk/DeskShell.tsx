@@ -6,15 +6,14 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, Vie
 import { DeskAddress } from "@/components/desk/DeskAddress";
 import { DeskScope } from "@/components/desk/DeskScope";
 import { DeskTapSound } from "@/components/desk/DeskTapSound";
-import { QuickNote } from "@/components/desk/QuickNote";
 import { DeskLinks } from "@/components/desk/ui/DeskLinks";
 import { DeskPanelColumn, DeskPanelProvider, DeskPopup, DeskVeil, useDeskPanelState } from "@/components/desk/ui/DeskPanel";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { keysTaken, modalOpen } from "@/components/desk/ui/layers";
 import { ShortcutsHelp, useShortcuts, type Shortcut } from "@/components/desk/ui/Shortcuts";
-import { SideNav, useDeskBadges, useSettled, type DeskBrand } from "@/components/desk/ui/SideNav";
+import { DeskBadgesScope, SideNav, useDeskBadgeCounts, useSettled, type DeskBrand } from "@/components/desk/ui/SideNav";
 import { TopBar } from "@/components/desk/ui/TopBar";
-import { NotesReplay } from "@/components/notes/NotesReplay";
+import { DeskKeptPhrases } from "@/components/desk/voice/DeskKeptPhrases";
 import { DeskAlarmGate } from "@/components/secretary/SecretaryAlarm";
 import { keepAudioAwake, playChime, playRing, RING_EVERY_MS, unlockAudio, useAudioUnlocked, useDeskSound } from "@/lib/desk/chime";
 import { goPhoneView } from "@/lib/desk/device";
@@ -22,14 +21,16 @@ import { directorSignal, newKeys, secretarySignal, tabTitle, type SignalDot } fr
 import { useErrands, useSecretaryActions } from "@/lib/errands/queries";
 import { MeetingRing } from "@/lib/calendar/ring";
 import { useReminderFlag, useReminderRinger } from "@/lib/notes/reminders";
-import { useNow } from "@/lib/pulse/queries";
 import { useVisits } from "@/lib/visits/queries";
 import { useDeskLook, useDeskTheme } from "@/lib/desk/theme";
+import { chunkOf, lazyPart } from "@/lib/lazy-part";
+import { useHydrated } from "@/lib/useHydrated";
+import { useNow } from "@/lib/useNow";
 import { LIST_MIN, NAV_ICONS, NAV_WIDE, PANEL_DEFAULT, PANEL_MIN, readNavFolded, readPanelWidth, subscribeFrame, writeNavCookie, writeNavFolded, writePanelWidth } from "@/lib/desk/frame";
 import { isCommandKey, focusCommandLine, isPlainKey, isTypingTarget } from "@/lib/desk/keys";
 import { screenMove, type ScreenMove } from "@/lib/desk/motion";
 import { notePress } from "@/lib/desk/pop";
-import { chordHref, DESK_NAV, DESK_PROFILE_KEY, deskAllows, deskHomeFor, type DeskRole } from "@/lib/desk/routes";
+import { chordHref, DESK_NAV, DESK_PROFILE_KEY, deskAllows, deskHomeFor, deskNavFor, type DeskRole } from "@/lib/desk/routes";
 import { homeForRole } from "@/lib/routes";
 import type { Me } from "@/lib/tasks/queries";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -136,7 +137,13 @@ const CHORD_HINT_MS = 350;
  * of the caret, otherwise the open window or the panel closes. The letter after «G» is taken in the capture phase:
  * it is the desk's, never a screen's own key (the calendar's «T», the inbox's «S»).
  */
-function useDeskKeys(role: DeskRole, panel: { isOpen: boolean; windowed: boolean; close: () => void }, toggleNav: () => void, onChord: (waiting: boolean) => void) {
+function useDeskKeys(
+  role: DeskRole,
+  pointsEnabled: boolean,
+  panel: { isOpen: boolean; windowed: boolean; close: () => void },
+  toggleNav: () => void,
+  onChord: (waiting: boolean) => void,
+) {
   const router = useRouter();
   const latest = useRef({ panel, toggleNav, onChord });
   useLayoutEffect(() => {
@@ -170,7 +177,7 @@ function useDeskKeys(role: DeskRole, panel: { isOpen: boolean; windowed: boolean
     // the second key of «G …», before any screen sees it
     const onCapture = (event: KeyboardEvent) => {
       if (!waiting) return;
-      const href = isPlainKey(event) && !event.shiftKey ? chordHref(event.code, role) : null;
+      const href = isPlainKey(event) && !event.shiftKey ? chordHref(event.code, role, pointsEnabled) : null;
       endChord();
       if (href || event.key === "Escape") {
         event.preventDefault();
@@ -222,7 +229,7 @@ function useDeskKeys(role: DeskRole, panel: { isOpen: boolean; windowed: boolean
       window.removeEventListener("keydown", onKey);
       clear();
     };
-  }, [role, router]);
+  }, [role, pointsEnabled, router]);
 }
 
 /** The icon the tab wears (app/layout.tsx metadata): drawn again with a dot while something waits. */
@@ -293,7 +300,7 @@ function showIcon(href: string | null): void {
  * Уведомления) rings for a closed tab.
  */
 function DeskSignals({ role, meId }: { role: DeskRole; meId: string }) {
-  const { counts } = useDeskBadges(role);
+  const { counts } = useDeskBadgeCounts();
   const pathname = usePathname();
   const settled = useSettled();
   const secretary = role === "secretary";
@@ -416,6 +423,34 @@ function DeskReminders({ meId }: { meId: string }) {
   return null;
 }
 
+// The director's own tools, in chunks of their own (D-255): the secretary and a head never load them,
+// and the director's first screen does not wait for them. A chunk that does not come never takes the
+// desk down: it is asked for again (lib/lazy-part.ts)
+const NotesReplay = lazyPart(
+  chunkOf(() => import("@/components/notes/NotesReplay")),
+  (m) => m.NotesReplay,
+);
+const QuickNote = lazyPart(
+  chunkOf(() => import("@/components/desk/QuickNote")),
+  (m) => m.QuickNote,
+);
+
+/**
+ * A thought kept on this computer without network lands once it is back, from any section (D-95,
+ * D-177); Alt+N — a thought into «Заметки» from any section, verbatim (D-177). After hydration
+ * only: nothing of them is in the server's HTML, and their keys work once the chunk is in.
+ */
+function DirectorTools({ me }: { me: Me }) {
+  const hydrated = useHydrated();
+  if (!hydrated) return null;
+  return (
+    <>
+      <NotesReplay />
+      <QuickNote me={me} />
+    </>
+  );
+}
+
 /** The narrow window's note put away for this tab: it said its piece once. */
 const NARROW_HINT_KEY = "desk-narrow-hint-off";
 
@@ -455,9 +490,9 @@ function NarrowHint({ role }: { role: DeskRole }) {
   );
 }
 
-/** «G» is held in mind: the letters it now waits for, at the foot of the navigation. */
-function ChordHint({ role, left }: { role: DeskRole; left: number }) {
-  const items = [...DESK_NAV[role].map((item) => ({ key: item.key ?? "", label: item.label })), { key: DESK_PROFILE_KEY, label: "Профиль" }];
+/** «G» is held in mind: the letters it now waits for, at the foot of the navigation — the sections the navigation lists. */
+function ChordHint({ role, pointsEnabled, left }: { role: DeskRole; pointsEnabled: boolean; left: number }) {
+  const items = [...deskNavFor(role, pointsEnabled).map((item) => ({ key: item.key ?? "", label: item.label })), { key: DESK_PROFILE_KEY, label: "Профиль" }];
   return (
     <div
       role="status"
@@ -481,10 +516,10 @@ function ChordHint({ role, left }: { role: DeskRole; left: number }) {
   );
 }
 
-/** The keys of the frame, for the «?» help: the sections by «G», the fold. */
-function frameShortcuts(role: DeskRole): Shortcut[] {
+/** The keys of the frame, for the «?» help: the sections by «G» (as the navigation lists them), the fold. */
+function frameShortcuts(role: DeskRole, pointsEnabled: boolean): Shortcut[] {
   return [
-    ...DESK_NAV[role].map((item) => ({ keys: ["G", item.key ?? ""], label: item.label })),
+    ...deskNavFor(role, pointsEnabled).map((item) => ({ keys: ["G", item.key ?? ""], label: item.label })),
     { keys: ["G", DESK_PROFILE_KEY], label: "Профиль" },
     { keys: ["["], label: "Свернуть или развернуть навигацию" },
   ];
@@ -552,8 +587,9 @@ export function DeskShell({
   const toggleNav = () => writeNavFolded(!folded);
   useDeskSurface();
   usePressNote();
-  useDeskKeys(role, panel.api, toggleNav, setChord);
-  useShortcuts("Переходы", frameShortcuts(role));
+  const pointsEnabled = brand.pointsEnabled;
+  useDeskKeys(role, pointsEnabled, panel.api, toggleNav, setChord);
+  useShortcuts("Переходы", frameShortcuts(role, pointsEnabled));
 
   useEffect(() => {
     if (!allowed) router.replace(deskHomeFor(role));
@@ -609,60 +645,63 @@ export function DeskShell({
     <DeskAddress>
       <DeskPanelProvider value={panel.api}>
         <DeskScope me={me} role={role} pointsEnabled={brand.pointsEnabled}>
-          <div ref={grid} data-desk="" data-nav={folded ? "icons" : "wide"} className="grid h-dvh overflow-hidden bg-bg" style={{ gridTemplateColumns: columns(panelWidth) }}>
-            <SideNav role={role} brand={brand} folded={folded} onToggle={toggleNav} />
-            <div className="flex min-h-0 min-w-0 flex-col">
-              <TopBar fullName={me.fullName} role={role} folded={folded} onToggleNav={toggleNav} />
-              {narrow ? <NarrowHint role={role} /> : null}
-              {/* the work area: the screen, and for a secretary the alarm over it or its strip above it (D-175) */}
-              <div className="relative flex min-h-0 flex-1 flex-col" data-desk-work="">
-                <DeskAlarmGate meId={me.userId} role={role} main={main} />
-                {/* `isolate`: the screen's light (DeskLight) sits under the content, inside the screen.
-                    The screen moves as one picture of its own box when the address leaves it (D-184):
-                    the navigation and the top bar stay live, the scroll offset does not travel. A
-                    switch inside it moves only its own part: a named part takes no click while it
-                    moves, and the tabs and the toolbar must take the next one at once. */}
-                <ViewTransition name="desk-screen" update={move} default="none" onUpdate={played}>
-                  <main ref={main} id="desk-main" className="relative isolate min-h-0 flex-1 overflow-y-auto">
-                    {allowed ? <DeskLinks className="contents">{children}</DeskLinks> : null}
-                  </main>
-                </ViewTransition>
+          {/* the counts read once for the navigation and the tab's title (D-255) */}
+          <DeskBadgesScope role={role}>
+            <div ref={grid} data-desk="" data-nav={folded ? "icons" : "wide"} className="grid h-dvh overflow-hidden bg-bg" style={{ gridTemplateColumns: columns(panelWidth) }}>
+              <SideNav role={role} brand={brand} folded={folded} onToggle={toggleNav} />
+              <div className="flex min-h-0 min-w-0 flex-col">
+                <TopBar fullName={me.fullName} role={role} folded={folded} onToggleNav={toggleNav} />
+                {narrow ? <NarrowHint role={role} /> : null}
+                {/* the work area: the screen, and for a secretary the alarm over it or its strip above it (D-175) */}
+                <div className="relative flex min-h-0 flex-1 flex-col" data-desk-work="">
+                  <DeskAlarmGate meId={me.userId} role={role} main={main} />
+                  {/* `isolate`: the screen's light (DeskLight) sits under the content, inside the screen.
+                      The screen moves as one picture of its own box when the address leaves it (D-184):
+                      the navigation and the top bar stay live, the scroll offset does not travel. A
+                      switch inside it moves only its own part: a named part takes no click while it
+                      moves, and the tabs and the toolbar must take the next one at once. */}
+                  <ViewTransition name="desk-screen" update={move} default="none" onUpdate={played}>
+                    <main ref={main} id="desk-main" className="relative isolate min-h-0 flex-1 overflow-y-auto">
+                      {allowed ? <DeskLinks className="contents">{children}</DeskLinks> : null}
+                    </main>
+                  </ViewTransition>
+                </div>
               </div>
+              {/* the right-hand panel comes in from the right edge and leaves there (D-184): the boundary
+                  sits on the column itself, inside a wrapper that stays, so React sees the column come */}
+              <DeskLinks className="contents">
+                {panelBeside ? (
+                  <ViewTransition enter="desk-panel-in" exit="desk-panel-out" default="none">
+                    <DeskPanelColumn onClose={panel.closeColumn} attachHost={panel.attach.right} size={panelWidth} onResize={resizePanel} />
+                  </ViewTransition>
+                ) : null}
+              </DeskLinks>
+              {/* the window in the middle of the page (D-252): the screen stays behind it under the veil.
+                  The veil is one element for the shell's life and only fades; the window is its own part
+                  of the transition, in a wrapper that stays, so React sees it come and go */}
+              <DeskVeil on={panelCentre} onClose={panel.close} />
+              <DeskLinks className="contents">
+                {panelCentre ? <DeskPopup onClose={panel.close} attachHost={panel.attach.center} size={panel.api.size} openKey={panel.windowKey} /> : null}
+              </DeskLinks>
             </div>
-            {/* the right-hand panel comes in from the right edge and leaves there (D-184): the boundary
-                sits on the column itself, inside a wrapper that stays, so React sees the column come */}
-            <DeskLinks className="contents">
-              {panelBeside ? (
-                <ViewTransition enter="desk-panel-in" exit="desk-panel-out" default="none">
-                  <DeskPanelColumn onClose={panel.closeColumn} attachHost={panel.attach.right} size={panelWidth} onResize={resizePanel} />
-                </ViewTransition>
-              ) : null}
-            </DeskLinks>
-            {/* the window in the middle of the page (D-252): the screen stays behind it under the veil.
-                The veil is one element for the shell's life and only fades; the window is its own part
-                of the transition, in a wrapper that stays, so React sees it come and go */}
-            <DeskVeil on={panelCentre} onClose={panel.close} />
-            <DeskLinks className="contents">
-              {panelCentre ? <DeskPopup onClose={panel.close} attachHost={panel.attach.center} size={panel.api.size} openKey={panel.windowKey} /> : null}
-            </DeskLinks>
-          </div>
-          {chord ? <ChordHint role={role} left={navWidth + 12} /> : null}
-          <DeskSignals role={role} meId={me.userId} />
-          {/* every button of the desk clicks — one listener, no button codes it (D-204) */}
-          <DeskTapSound />
-          {/* a meeting of this person rings a quarter of an hour before it (D-180) */}
-          <MeetingRing meId={me.userId} role={role} />
-          {role === "director" ? (
-            <>
-              {/* a thought kept on this computer without network lands once it is back, from any section (D-95, D-177) */}
-              <NotesReplay />
-              {/* Alt+N — a thought into «Заметки» from any section, verbatim (D-177) */}
-              <QuickNote me={me} />
-              <DeskReminders meId={me.userId} />
-            </>
-          ) : null}
-          {/* «?» — every key of the screen and of the desk (D-154 wave 3) */}
-          <ShortcutsHelp />
+            {chord ? <ChordHint role={role} pointsEnabled={pointsEnabled} left={navWidth + 12} /> : null}
+            <DeskSignals role={role} meId={me.userId} />
+            {/* every button of the desk clicks — one listener, no button codes it (D-204) */}
+            <DeskTapSound />
+            {/* a meeting of this person rings a quarter of an hour before it (D-180) */}
+            <MeetingRing meId={me.userId} role={role} />
+            {role === "director" ? (
+              <>
+                {/* the order line's phrases are kept on this computer and carried on without network (D-130,
+                    principle 5); a sandbox's fixtures are nobody's to keep */}
+                {preview ? null : <DeskKeptPhrases userId={me.userId} />}
+                <DirectorTools me={me} />
+                <DeskReminders meId={me.userId} />
+              </>
+            ) : null}
+            {/* «?» — every key of the screen and of the desk (D-154 wave 3) */}
+            <ShortcutsHelp />
+          </DeskBadgesScope>
         </DeskScope>
       </DeskPanelProvider>
     </DeskAddress>

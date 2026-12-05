@@ -12,12 +12,6 @@ import type { LoadState } from "@/lib/desk/tasks";
  * (D-164): a label with its way on, rows under a rule of ink.
  */
 
-/** A line of the right column: the time or the figure in the margin, the words on one vertical. */
-export const DAY_ROW = "grid grid-cols-[84px_minmax(0,1fr)] items-baseline gap-x-3 py-[7px] text-[13px] leading-5";
-
-/** The same, with a short figure on the right end: «3 из 9», «+50». */
-export const DAY_ROW_END = "grid grid-cols-[84px_minmax(0,1fr)_auto] items-baseline gap-x-3 py-[7px] text-[13px] leading-5";
-
 export function Aside({ children, testId }: { children: ReactNode; testId: string }) {
   return (
     <section className="flex flex-col gap-1" data-testid={testId}>

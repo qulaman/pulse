@@ -14,7 +14,6 @@ import {
   departmentTone,
   deskTabOf,
   fitsWhose,
-  handWords,
   issuerWord,
   laneByDepartment,
   matchesDepartmentName,
@@ -228,7 +227,6 @@ describe("who issued", () => {
     // among the departments' work his own task says so quietly (D-241)
     expect(issuerWord({ author_id: "boss", author: { full_name: "Ерлан Директоров" } }, "boss", { mark: true })).toBe("от вас");
     expect(issuerWord({ author_id: "marat", author: { full_name: "Марат Оспанов" } }, "boss", { mark: true })).toBe("Марат");
-    expect(handWords({ author: { full_name: "Марат Оспанов" }, assignee: { full_name: "Ерлан Беков" } })).toBe("Марат → Ерлан");
   });
 });
 

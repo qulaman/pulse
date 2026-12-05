@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 
@@ -8,7 +8,7 @@ import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
 
 import { CHAT_TYPES, toBoardTask, type BoardTask } from "@/lib/pulse/board";
-import { useRealtimeInvalidate, useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
+import { useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 
@@ -17,7 +17,7 @@ import { batchesOf, fromDirectorLane, linksWanted, type ChainLink, type HeadTree
 import { headAskCount, readHeadAsks, type HeadAsk } from "./head-decisions";
 import { setCompanyDepartments, useDepartmentsKey } from "./issued";
 import { CLOSED_STATUSES } from "./lifecycle";
-import { CLOSED_PAGE, TASK_SELECT, taskKeys, useTaskDeletes, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
+import { CLOSED_PAGE, refetchSoon, TASK_SELECT, taskKeys, useTaskDeletes, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
 
 type BoardNote = Parameters<typeof toBoardTask>[1][number];
 type BoardMessage = NonNullable<Parameters<typeof toBoardTask>[2]>;
@@ -47,27 +47,13 @@ export const departmentTaskKeys = {
   decisions: (headId: string, departments: string) => ["head-decisions", headId, departments] as const,
 };
 
-/** Bursts of task events (a batch confirmed, a cascade) ask for one read, not one each. */
-const COALESCE_MS = 200;
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
-
-function refetchSoon(client: QueryClient, key: QueryKey) {
-  const name = JSON.stringify(key);
-  if (timers.has(name)) return;
-  timers.set(
-    name,
-    setTimeout(() => {
-      timers.delete(name);
-      void client.invalidateQueries({ queryKey: key, exact: true });
-    }, COALESCE_MS),
-  );
-}
-
 /**
  * The departments of the company as the database counts their work (D-224): the director and the
  * secretary get every department, a head their branch, anybody else nothing. Any task event may
- * move a figure, so the unfiltered `tasks` socket the director's board already holds asks for a
- * fresh read; the threshold of «stale» is the company's and the database applies it.
+ * move a figure, so the company's `tasks` socket the director's board already holds asks for a
+ * fresh read; the threshold of «stale» is the company's and the database applies it. The figures
+ * hold no task ids, so the delete judge cannot tell a delete of a task they count: every delete
+ * reaches them (`everyDelete`), a burst of them one read (`refetchSoon`, D-255).
  */
 export function useDepartmentsOverview(enabled = true) {
   const key = departmentTaskKeys.overview();
@@ -78,7 +64,7 @@ export function useDepartmentsOverview(enabled = true) {
       if (error) throw new Error(error.message);
       return data ?? [];
     },
-    channel: { table: "tasks" },
+    channel: { table: "tasks", everyDelete: true },
     onEvent: (_payload, client) => refetchSoon(client, key),
     enabled,
   });
@@ -349,7 +335,8 @@ export function useHeadDecisionCount(headId: string | undefined, reach: Reach, e
   const live = enabled && Boolean(headId) && departments.length > 0;
   const queryClient = useQueryClient();
   const tree = useHeadTree(live);
-  useRealtimeInvalidate({ table: "tasks", event: "DELETE" }, key, live);
+  // a delete comes on the shared DELETE channel the company socket below joins — only one this
+  // phone holds, folded (D-255): no separate listener re-reads on every delete of the base
   const query = useRealtimeQuery<HeadAsk[], TaskRow>({
     queryKey: key,
     queryFn: () => readHeadAsks(createBrowserSupabase(), id, departments),

@@ -3,6 +3,7 @@ import "server-only";
 import webpush from "web-push";
 
 import { getServerEnv } from "@/lib/env";
+import { targetsByPerson } from "@/lib/push/endpoint";
 import { lockScreenText, pushTag, transportFor, ttlLeft } from "@/lib/push/policy";
 import { createServiceSupabase } from "@/lib/supabase/service";
 import type { Database } from "@/lib/supabase/types";
@@ -13,6 +14,11 @@ const BATCH = 50;
 const MIN_TTL = 30;
 /** Pushes in flight at once: an announcement to 500 people goes in one tick, not ten. */
 const CONCURRENCY = 8;
+/**
+ * The longest one push may keep its lane (connect, send, answer): past it the push counts as a
+ * temporary failure — the row's attempt is spent and it goes back to the queue like any other.
+ */
+export const PUSH_TIMEOUT_MS = 10_000;
 
 type Row = Database["public"]["Tables"]["notification_deliveries"]["Row"];
 type Sub = { id: string; user_id: string; endpoint: string; p256dh: string; auth: string };
@@ -49,16 +55,21 @@ export function pushPayload(row: Row): string {
   });
 }
 
-async function inPool<T>(items: T[], size: number, fn: (item: T) => Promise<void>): Promise<void> {
+/**
+ * `fn` over `items`, `size` at a time. Once `open()` says no, no lane takes another item: the ones
+ * never taken are answered for the caller to give back.
+ */
+async function inPool<T>(items: T[], size: number, fn: (item: T) => Promise<void>, open: () => boolean): Promise<T[]> {
   let next = 0;
   const lanes = Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length) {
+    while (next < items.length && open()) {
       const item = items[next];
       next += 1;
       await fn(item);
     }
   });
   await Promise.all(lanes);
+  return items.slice(next);
 }
 
 /**
@@ -66,44 +77,69 @@ async function inPool<T>(items: T[], size: number, fn: (item: T) => Promise<void
  * Called right after a mutation as a kick and by the minute sweep as insurance; rows are
  * claimed first (`claim_deliveries`, D-114), so two workers at once never send one push twice.
  * Without VAPID keys it leaves the rows queued — a receipt is never faked.
+ *
+ * `budgetMs` holds inside a batch too: past it no push starts (one already started ends within
+ * PUSH_TIMEOUT_MS), and the claimed rows never started go back to the queue at once.
  */
 export async function sweepDeliveries({ budgetMs = 8_000 }: { budgetMs?: number } = {}): Promise<Result> {
   const result: Result = { sent: 0, failed: 0, skipped: 0 };
-  if (!vapidReady()) return result;
+  if (budgetMs <= 0 || !vapidReady()) return result;
 
   const service = createServiceSupabase();
-  const started = Date.now();
-  while (Date.now() - started < budgetMs) {
+  const deadline = Date.now() + budgetMs;
+  const open = () => Date.now() < deadline;
+  while (open()) {
     const { data, error } = await service.rpc("claim_deliveries", { p_limit: BATCH });
     if (error) throw new Error(`outbox claim failed: ${error.message}`);
     const rows = (data ?? []) as Row[];
     if (rows.length === 0) break;
 
     const userIds = [...new Set(rows.map((r) => r.user_id))];
-    // a device the director switched off («присылать сюда») is not a target
+    // a device the director switched off («присылать сюда») is not a target; newest first, so
+    // the cap per person keeps the devices that checked in last
     const { data: subs } = await service
       .from("push_subscriptions")
       .select("id, user_id, endpoint, p256dh, auth")
       .in("user_id", userIds)
-      .eq("enabled", true);
-    const byUser = new Map<string, Sub[]>();
-    for (const sub of (subs ?? []) as Sub[]) {
-      const list = byUser.get(sub.user_id) ?? [];
-      list.push(sub);
-      byUser.set(sub.user_id, list);
-    }
+      .eq("enabled", true)
+      .order("updated_at", { ascending: false });
+    const byUser = targetsByPerson((subs ?? []) as Sub[]);
 
     const okSubs = new Set<string>();
-    await inPool(rows, CONCURRENCY, (row) => deliver(service, row, byUser.get(row.user_id) ?? [], okSubs, result));
+    const untaken = await inPool(rows, CONCURRENCY, (row) => deliver(service, row, byUser.get(row.user_id) ?? [], okSubs, result), open);
     if (okSubs.size > 0) {
       await service
         .from("push_subscriptions")
         .update({ last_ok_at: new Date().toISOString() })
         .in("id", [...okSubs]);
     }
+    if (untaken.length > 0) {
+      // claimed, never started: the next worker takes them now, not after the claim's two minutes
+      const { error: releaseError } = await service
+        .from("notification_deliveries")
+        .update({ claimed_at: null })
+        .in("id", untaken.map((row) => row.id))
+        .eq("status", "queued");
+      if (releaseError) console.error("outbox release failed:", releaseError.message);
+      break;
+    }
     if (rows.length < BATCH) break;
   }
   return result;
+}
+
+/** One push, bounded by the clock: web-push's own timeout counts idle socket time, this the whole send. */
+function sendWithin(sub: Sub, payload: string, options: webpush.RequestOptions): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("push timeout")), PUSH_TIMEOUT_MS);
+  });
+  const send = webpush.sendNotification(
+    { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+    payload,
+    { ...options, timeout: PUSH_TIMEOUT_MS },
+  );
+  return Promise.race([send, late]).finally(() => clearTimeout(timer));
 }
 
 async function deliver(service: Service, row: Row, targets: Sub[], okSubs: Set<string>, result: Result): Promise<void> {
@@ -133,32 +169,34 @@ async function deliver(service: Service, row: Row, targets: Sub[], okSubs: Set<s
 
   const payload = pushPayload(row);
   const transport = transportFor(row);
+  // a row that waited keeps only what is left of its life at the push service too
+  const options = { TTL: Math.max(MIN_TTL, Math.min(transport.ttl, left)), urgency: transport.urgency };
   let delivered = false;
   let lastError = "";
-  for (const sub of targets) {
-    try {
-      await webpush.sendNotification(
-        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-        payload,
-        // a row that waited keeps only what is left of its life at the push service too
-        { TTL: Math.max(MIN_TTL, Math.min(transport.ttl, left)), urgency: transport.urgency },
-      );
-      delivered = true;
-      okSubs.add(sub.id);
-    } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode;
-      lastError = `push ${status ?? "error"}`;
-      if (status === 404 || status === 410) {
-        // the browser dropped the subscription — forget it; the app re-registers on its next start
-        await service.from("push_subscriptions").delete().eq("id", sub.id);
-      } else {
-        await service
-          .from("push_subscriptions")
-          .update({ last_error: lastError, last_error_at: new Date().toISOString() })
-          .eq("id", sub.id);
+  // the person's devices side by side: a slow one holds neither the others nor the lane past the timeout
+  await Promise.all(
+    targets.map(async (sub) => {
+      try {
+        await sendWithin(sub, payload, options);
+        delivered = true;
+        okSubs.add(sub.id);
+      } catch (err) {
+        const status = (err as { statusCode?: number }).statusCode;
+        // a timeout is a temporary failure: the row's attempt is spent, the device is kept
+        const timedOut = status === undefined && err instanceof Error && /timeout/i.test(err.message);
+        lastError = status !== undefined ? `push ${status}` : timedOut ? "push timeout" : "push error";
+        if (status === 404 || status === 410) {
+          // the browser dropped the subscription — forget it; the app re-registers on its next start
+          await service.from("push_subscriptions").delete().eq("id", sub.id);
+        } else {
+          await service
+            .from("push_subscriptions")
+            .update({ last_error: lastError, last_error_at: new Date().toISOString() })
+            .eq("id", sub.id);
+        }
       }
-    }
-  }
+    }),
+  );
 
   if (delivered) {
     await service

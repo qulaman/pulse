@@ -30,7 +30,7 @@ import { departmentKeys } from "@/lib/people/org-queries";
 import { peopleKeys } from "@/lib/people/queries";
 import { rosterKey } from "@/lib/people/roster";
 import { parseCompanySettings } from "@/lib/settings";
-import { settingsKey } from "@/lib/settings-query";
+import { settingsKey, settingsRowKey } from "@/lib/settings-query";
 import { taskKeys } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
 
@@ -72,8 +72,8 @@ function Sandbox({ as, n, long, view, refused }: SandboxProps) {
     queryClient.setQueryData(departmentKeys.all, DEPARTMENTS);
     const rules = { enabled: true, ask_from: "09:00", started_on: "2026-10-01", checked_on: addDays(today, -1) };
     const settings = parseCompanySettings({ daily_report: rules });
-    if (as === "director") queryClient.setQueryData(settingsKey, settings);
-    else queryClient.setQueryData(dailyReportKeys.settings(), { daily_report: settings.daily_report, delivery_window: settings.delivery_window });
+    // the director reads the settings through the route, a head the company's row (`settingsSourceOf`)
+    queryClient.setQueryData(as === "director" ? settingsKey : settingsRowKey, settings);
     // the head's own day for `/report`: not handed in yet, the evening's form
     queryClient.setQueryData(dailyReportKeys.myDay(), {
       date: today,

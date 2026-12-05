@@ -3,6 +3,7 @@
 import { notifyManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import type { BoardTask } from "@/lib/pulse/board";
+import { holdsId } from "@/lib/realtime/plan";
 
 import { doerBelow } from "./department";
 import { boundOwner, deadlineCeiling, type BoundOwner } from "./parent-deadline";
@@ -103,7 +104,27 @@ export async function optimistic(queryClient: QueryClient, patch?: (old: unknown
   return snapshot;
 }
 
-/** One row back to how a snapshot had it — in a list at its old place, or the task's own object. */
+/**
+ * Whether the server wrote the row since `was` was read: the base stamps `updated_at` on every update
+ * of a task (`trg_tasks_updated_at`), and no optimistic patch touches it. A row without the stamp
+ * (a board's own shape) is never taken for newer.
+ */
+function rewrittenSince(was: unknown, is: unknown): boolean {
+  const a = (was as { updated_at?: unknown } | null | undefined)?.updated_at;
+  const b = (is as { updated_at?: unknown } | null | undefined)?.updated_at;
+  if (typeof a !== "string" || typeof b !== "string" || a === b) return false;
+  // the same moment written another way (a socket's payload, a read) is the same row
+  const then = Date.parse(a);
+  const since = Date.parse(b);
+  return Number.isNaN(then) || Number.isNaN(since) || then !== since;
+}
+
+/**
+ * One row back to how a snapshot had it — in a list at its old place, the task's own object, or a list
+ * inside an object of lists. Only a row still as the tap left it goes back: one the server rewrote since
+ * (a revoke the socket brought while the refused move was on its way) stays as the server has it — the
+ * tap-time row over it showed a revoked task as live (D-255).
+ */
 export function restoreOne(before: unknown, now: unknown, taskId: string): unknown {
   if (Array.isArray(before) && Array.isArray(now)) {
     const index = (before as TaskWithPeople[]).findIndex((task) => task?.id === taskId);
@@ -112,29 +133,70 @@ export function restoreOne(before: unknown, now: unknown, taskId: string): unkno
     const at = (now as TaskWithPeople[]).findIndex((task) => task?.id === taskId);
     // the row is back already: the very list
     if (at >= 0 && now[at] === row) return now;
+    if (at >= 0 && rewrittenSince(row, now[at])) return now;
     const copy = [...now];
     if (at >= 0) copy[at] = row;
     else copy.splice(Math.min(index, copy.length), 0, row);
     return copy;
   }
-  if (before && typeof before === "object" && (before as { id?: unknown }).id === taskId) return before;
+  if (before && typeof before === "object" && (before as { id?: unknown }).id === taskId) return rewrittenSince(before, now) ? now : before;
+  // lanes kept as lists inside one object (`releaseCached` moves them too): each list on its own
+  if (before && now && typeof before === "object" && typeof now === "object" && !Array.isArray(before) && !Array.isArray(now)) {
+    const was = before as Record<string, unknown>;
+    const is = now as Record<string, unknown>;
+    let changed = false;
+    const next: Record<string, unknown> = { ...is };
+    for (const [key, value] of Object.entries(was)) {
+      if (!Array.isArray(value) || !Array.isArray(is[key])) continue;
+      const back = restoreOne(value, is[key], taskId);
+      if (back !== is[key]) {
+        next[key] = back;
+        changed = true;
+      }
+    }
+    return changed ? next : now;
+  }
   return now;
+}
+
+/**
+ * The patches of the «Отменить» windows open right now (D-139), by call. The server has not heard
+ * of these taps yet, so any list that arrives meanwhile — a refetch, a resubscribe, a row patched
+ * from a socket's payload — shows the task as it was; the patch goes over it again at once.
+ */
+export const overlays = new Map<string, (old: unknown) => unknown>();
+
+/** A list with every open window's patch laid over it; the very list when no window touches it. */
+export function withOverlays(data: unknown): unknown {
+  let next = data;
+  for (const apply of overlays.values()) next = apply(next);
+  return next;
 }
 
 /**
  * A tap taken back or refused inside its window (D-139): only that task goes back. The whole
  * snapshot would also take back a neighbour's tap still in its own window and whatever the
  * socket brought meanwhile.
+ *
+ * `reread` — the server refused the move (D-255): every list that holds the task and is on a screen
+ * now is read anew, not only marked stale — the rollback puts back what the phone knew at the tap,
+ * and the server may know more (a row it took out of the list meanwhile comes back here until the
+ * read lands). A move taken back by «Отменить» never reached the server: nothing to read.
  */
-export function rollbackTask(queryClient: QueryClient, snapshot: TaskSnapshot, taskId: string) {
+export function rollbackTask(queryClient: QueryClient, snapshot: TaskSnapshot, taskId: string, { reread = true }: { reread?: boolean } = {}) {
+  const held: (typeof snapshot)[number][0][] = [];
   notifyManager.batch(() => {
     for (const [key, before] of snapshot) {
       const now = queryClient.getQueryData(key);
       const back = restoreOne(before, now, taskId);
       // only a list the move changed is written: the others keep their stamp
       if (back !== now && back !== undefined) queryClient.setQueryData(key, back);
+      if (holdsId(before, taskId) === true || holdsId(now, taskId) === true) held.push(key);
     }
   });
+  if (!reread) return;
+  // only the mounted ones read (TanStack's `refetchType: "active"`); the rest are read when opened
+  for (const key of held) void queryClient.invalidateQueries({ queryKey: key, exact: true });
 }
 
 /** The board row carries what the task row does not — a request for time, a reminder (D-128). */

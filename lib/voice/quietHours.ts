@@ -14,13 +14,16 @@ export const WINDOW_CLOSE_HOUR = 21;
 /** The company's window as stored in `company.settings.delivery_window` («HH:MM» strings). */
 export type DeliveryWindow = { from?: string | null; to?: string | null };
 
-/** Minutes since midnight for «HH:MM»; a malformed value falls back to the default hour. */
-function minutesOf(value: string | null | undefined, fallbackHour: number): number {
+/**
+ * Minutes since midnight for «HH:MM»; a malformed value falls back to the default hour. «24:00»
+ * is the end of the day (lib/settings.ts accepts it for «до конца суток»): 1440, never past it.
+ */
+export function minutesOf(value: string | null | undefined, fallbackHour: number): number {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value ?? "");
   if (!match) return fallbackHour * 60;
-  const hours = Math.min(23, Number(match[1]));
+  const hours = Math.min(24, Number(match[1]));
   const minutes = Math.min(59, Number(match[2]));
-  return hours * 60 + minutes;
+  return Math.min(24 * 60, hours * 60 + minutes);
 }
 
 export function isWithinDeliveryWindow(now: Date = new Date(), window?: DeliveryWindow): boolean {

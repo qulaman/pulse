@@ -32,6 +32,7 @@ import { useTaskActions } from "@/lib/tasks/mutations";
 import { useMe, useMyTasks, useOwnBoard, type TaskWithPeople } from "@/lib/tasks/queries";
 import { STATUS_LABEL, isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
 import { initialsOf } from "@/lib/people/names";
+import { useNow } from "@/lib/useNow";
 
 const STAT_COLOR = { danger: "var(--danger)", ok: "var(--ok)", gold: "var(--gold)", muted: "var(--text-muted)" } as const;
 
@@ -83,6 +84,8 @@ export function PersonCard() {
 
   // the clock is read once per mount: a lazy initializer is allowed where render is not
   const [now] = useState(() => Date.now());
+  // the cards' own clock: an order that runs out while the card is open turns «просрочена» (a minute's tick)
+  const clock = useNow();
   // the red number is the viewer's own late work, as on the desk's card (R17); the list and «открыто» are all of it
   const owns = useOwnRule();
   const groups = useMemo(() => {
@@ -121,7 +124,7 @@ export function PersonCard() {
     <div className="flex flex-col gap-3">
       {list.map((task) => (
         <div key={task.id} className="card-in">
-          <TaskCard task={task} variant="director" actions={actions} companyId={me.data?.companyId ?? ""} href={`/tasks/${task.id}`} delegate={delegates.get(task.id) ?? null} />
+          <TaskCard task={task} variant="director" actions={actions} companyId={me.data?.companyId ?? ""} href={`/tasks/${task.id}`} delegate={delegates.get(task.id) ?? null} now={clock} />
         </div>
       ))}
     </div>

@@ -303,9 +303,12 @@ export const useIngestStore = create<IngestState & IngestActions>((set, get) => 
     const code = classify(cause);
     const body =
       cause instanceof VoiceApiError ? (cause.body as Record<string, unknown> | null) : null;
+    // the routes answer `{ error: { code, message_ru } }` (lib/api/respond.ts): their words win over the
+    // phone's own line — the day's limit of recognitions is said as it is, not as «слишком часто» (D-255)
+    const said = (body?.error as { message_ru?: unknown } | undefined)?.message_ru ?? body?.message_ru;
     const patch: Partial<IngestState> = {
       stage: "error",
-      error: { code, message: typeof body?.message_ru === "string" ? body.message_ru : undefined },
+      error: { code, message: typeof said === "string" ? said : undefined },
       retryFrom: retryTargetFor(code, from),
     };
     // The server hands back whatever it managed to keep — audio path, raw transcript.

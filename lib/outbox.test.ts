@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { dequeue, enqueue, MAX_AGE_MS, outboxSize, replayOutbox, takeStale } from "./outbox";
+import { bindOutboxOwner, bindOutboxTapper, dequeue, dropOutboxOf, enqueue, MAX_AGE_MS, outboxCountOf, outboxSize, replayOutbox, takeStale } from "./outbox";
 
 /** A browser's localStorage, enough for the outbox. */
 function stubStorage() {
@@ -19,6 +19,9 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 beforeEach(() => {
   stubStorage();
+  // a session is known unless a test says otherwise; nobody on the screen
+  bindOutboxOwner("u-a");
+  bindOutboxTapper(() => null);
   takeStale();
 });
 
@@ -100,5 +103,95 @@ describe("replayOutbox", () => {
     const result = await replayOutbox(write);
 
     expect(result).toEqual({ sent: 1, left: 0, refused: ["сообщение не прошло"] });
+  });
+});
+describe("whose taps (D-255)", () => {
+  it("a tap is stamped with the person signed in; another person on this device neither counts nor sends it", async () => {
+    bindOutboxOwner("u-a");
+    enqueue({ id: "of-a", path: "/api/tasks/t1/transition", payload: { client_request_id: "of-a" } });
+    expect(outboxSize()).toBe(1);
+
+    bindOutboxOwner("u-b");
+    expect(outboxSize()).toBe(0);
+    const fetch = vi.fn().mockResolvedValue(json(200, {}));
+    vi.stubGlobal("fetch", fetch);
+    const result = await replayOutbox();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: 0, left: 0, refused: [] });
+
+    // A signs in again: his tap goes under his session
+    bindOutboxOwner("u-a");
+    expect(await replayOutbox()).toEqual({ sent: 1, left: 0, refused: [] });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a tap made with no session to read (offline, an expired token) is the person's on the screen — never the next one's (D-255)", async () => {
+    bindOutboxOwner(null);
+    bindOutboxTapper(() => "u-a");
+    enqueue({ id: "of-a", path: "/api/tasks/t1/transition", payload: {} });
+    // B signs in on this phone: A's tap is neither counted nor sent
+    bindOutboxTapper(() => "u-b");
+    bindOutboxOwner("u-b");
+    const fetch = vi.fn().mockResolvedValue(json(200, {}));
+    vi.stubGlobal("fetch", fetch);
+    expect(outboxSize()).toBe(0);
+    expect(await replayOutbox()).toEqual({ sent: 0, left: 0, refused: [] });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(outboxCountOf("u-a")).toBe(1);
+  });
+
+  it("a call kept again under its key stays the tap's person", () => {
+    enqueue({ id: "k", path: "/api/tasks/t1/transition", payload: {} });
+    bindOutboxOwner("u-b");
+    enqueue({ id: "k", path: "/api/tasks/t1/transition", payload: {} });
+    expect(outboxCountOf("u-a")).toBe(1);
+    expect(outboxCountOf("u-b")).toBe(0);
+  });
+
+  it("an entry nobody could be named for waits unsent, then the next bound session takes it and sends it once (D-255)", async () => {
+    bindOutboxOwner(null);
+    enqueue({ id: "nobody", path: "/api/tasks/t1/transition", payload: {} });
+    const fetch = vi.fn().mockResolvedValue(json(200, {}));
+    vi.stubGlobal("fetch", fetch);
+    expect(await replayOutbox()).toEqual({ sent: 0, left: 0, refused: [] });
+    expect(fetch).not.toHaveBeenCalled();
+    bindOutboxOwner("u-b");
+    expect(outboxCountOf("u-b")).toBe(1);
+    expect(await replayOutbox()).toEqual({ sent: 1, left: 0, refused: [] });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(outboxSize()).toBe(0);
+  });
+
+  it("an entry kept by a build before the stamp is taken by the session the same way", () => {
+    window.localStorage.setItem("pulse.outbox.v1", JSON.stringify([{ id: "old", path: "/api/tasks/t1/transition", payload: {}, at: Date.now() }]));
+    bindOutboxOwner("u-a");
+    expect(outboxCountOf("u-a")).toBe(1);
+    expect(outboxSize()).toBe(1);
+  });
+
+  it("another person's stale taps are dropped without a word to the one signed in", () => {
+    vi.useFakeTimers();
+    bindOutboxOwner("u-a");
+    enqueue({ id: "of-a", path: "/api/tasks/t1/transition", payload: {} });
+    bindOutboxOwner("u-b");
+    vi.advanceTimersByTime(MAX_AGE_MS + 1);
+    expect(outboxSize()).toBe(0);
+    expect(takeStale()).toBe(0);
+    expect(outboxCountOf("u-a")).toBe(0);
+  });
+
+  it("the sign-out question counts the person's taps; «Стереть и выйти» wipes them and leaves the others'", () => {
+    bindOutboxOwner("u-a");
+    enqueue({ id: "a1", path: "/api/tasks/t1/transition", payload: { text: "сдал" } });
+    enqueue({ id: "a2", kind: "message", path: "task_messages", payload: { content: "привет" } });
+    bindOutboxOwner("u-b");
+    enqueue({ id: "b1", path: "/api/tasks/t2/transition", payload: {} });
+    expect(outboxCountOf("u-a")).toBe(2);
+    expect(outboxCountOf("u-b")).toBe(1);
+
+    dropOutboxOf("u-a");
+    expect(outboxCountOf("u-a")).toBe(0);
+    expect(outboxCountOf("u-b")).toBe(1);
+    expect(outboxSize()).toBe(1);
   });
 });

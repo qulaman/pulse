@@ -1,9 +1,10 @@
 "use client";
 
 import { X } from "lucide-react";
-import { createContext, startTransition, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type MouseEvent as ReactMouseEvent, type ReactNode, type ViewTransitionInstance } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, ViewTransition, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, type ViewTransitionInstance } from "react";
 import { createPortal } from "react-dom";
 
+import { modalOpen } from "@/components/desk/ui/layers";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { clampPanel, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN } from "@/lib/desk/frame";
 import { PANEL_PICK, POPUP_SIZE } from "@/lib/desk/motion";
@@ -11,6 +12,44 @@ import { boxInSight, POP_EASE, POP_EASE_OUT, POP_IN_MS, POP_OUT_MS, popFlight, p
 
 /** A second click this soon after the window came is the tail of the double click that opened it. */
 const STRAY_CLICK_MS = 500;
+
+/** What Tab stops at inside the window. */
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Tab never leaves the window for the page behind the veil (D-255): from outside it Tab comes to its
+ * first control (Shift+Tab to its last), and at either end it goes round. The caret itself is not
+ * taken from the page — the list's own arrows keep walking the things under the window (D-252).
+ * A dialog or a sheet over the window keeps its own Tab, and so does a list or a calendar of the
+ * window drawn outside its frame, or a field that took the key itself.
+ */
+function useTabInside(frame: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      const box = frame.current;
+      if (!box || modalOpen()) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.closest(".desk-pop")) return;
+      const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+      if (items.length === 0) return;
+      const head = items[0];
+      const tail = items[items.length - 1];
+      if (!active || !box.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? tail : head).focus();
+      } else if (event.shiftKey && active === head) {
+        event.preventDefault();
+        tail.focus();
+      } else if (!event.shiftKey && active === tail) {
+        event.preventDefault();
+        head.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [frame]);
+}
 
 /**
  * Where the open thing stands (D-252): «center» — a window in the middle of the page, over the
@@ -405,7 +444,7 @@ export function DeskVeil({ on, onClose }: { on: boolean; onClose: () => void }) 
  * the transition, its picture set over the tile at the start of the way in and at the end of the
  * way out. With nothing to fly from — a task opened by its address, a row scrolled away — it comes
  * out of the middle (app/desk/transitions.css). The caret stays where it was: the list's own keys
- * keep walking the things under the window.
+ * keep walking the things under the window; Tab walks the window's own controls only (`useTabInside`).
  */
 export function DeskPopup({
   onClose,
@@ -420,6 +459,7 @@ export function DeskPopup({
   openKey: string | null;
 }) {
   const card = useRef<HTMLElement>(null);
+  useTabInside(card);
   // where it came from, and what it showed then
   const from = useRef<{ place: Element | null; key: string | null }>({ place: null, key: null });
   // its box as it last stood: on the way out the frame is already out of the page
@@ -492,7 +532,7 @@ export function DeskPopup({
 
   return (
     <ViewTransition enter="desk-pop-in" exit="desk-pop-out" update={POPUP_SIZE} default="none" onEnter={flyIn} onExit={flyOut}>
-      <aside ref={card} role="dialog" aria-label="Карточка" data-testid="desk-panel" data-side="center" data-size={size} className="desk-popup" onClickCapture={strayClick}>
+      <aside ref={card} role="dialog" aria-modal="true" aria-label="Карточка" data-testid="desk-panel" data-side="center" data-size={size} className="desk-popup" onClickCapture={strayClick}>
         <CloseButton onClose={onClose} label="Закрыть" />
         <div className="desk-popup-body no-bar">
           <div ref={attachHost} className="contents" />

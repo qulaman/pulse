@@ -26,29 +26,16 @@ import { useMe } from "@/lib/tasks/queries";
 import { hmAt } from "@/lib/datetime/calendar";
 import { useTvControl } from "@/lib/tv/mutations";
 import { useTvState, type TvState } from "@/lib/tv/queries";
-import { CALENDAR_LABEL, CLOCK_LABEL, keyLabels, RATING_LABEL, SCENE_LABEL, uncover, wallNext, wallNow, wallReceipt } from "@/lib/tv/remote";
+import { CALENDAR_LABEL, CLOCK_LABEL, keyLabels, RATING_LABEL, SCENE_LABEL, wallNext, wallNow, wallView } from "@/lib/tv/remote";
 import {
-  awakeUntil,
   boardLive,
   CALENDAR_VIEWS,
-  calendarViewOf,
   CAROUSEL_WORDS,
   CLOCK_STYLES,
-  clockStyleOf,
-  effectiveMode,
   FOCUS_MS,
-  focusRemainingMs,
-  guestEndsAt,
-  guestOf,
-  isNight,
   RATING_VIEWS,
-  ratingViewOf,
-  roundOn,
-  sceneOf,
-  TV_SCENES,
   WAKE_MS,
   wallAsleep,
-  weekInRound,
   type CalendarView,
   type ClockStyle,
   type RatingView,
@@ -147,28 +134,31 @@ export default function ScreenPage() {
   if (state.isLoading || people.isLoading) return <ScreenPageSkeleton />;
 
   const row = state.data ?? null;
-  const mode = effectiveMode(row, now);
-  // the rating needs points (D-48): the tile and the round follow the company switch (D-123)
-  const points = pointsEnabled.data ?? true;
-  const guest = guestOf(row, false, now);
-  const scene = sceneOf(row, now, points, guest);
-  const round = roundOn(row, now);
-  // the week board takes its turn last in the round (D-144) — the same round as the wall's
-  const week = weekInRound(row, now, guest);
-  const ratingView = ratingViewOf(row);
-  const sceneKeys = TV_SCENES.filter((value) => value !== "rating" || pointsEnabled.data === true);
-  const clock = clockStyleOf(row);
-  const calendarView = calendarViewOf(row);
-  const guestEnds = guestEndsAt(row, now);
-  const night = isNight(now);
-  const awake = awakeUntil(row, now);
-  const receipt = wallReceipt(row, now);
-  const remainingMs = focusRemainingMs(row, now);
-  const onScreenId = mode === "employee" ? row?.employee_id ?? null : null;
-  // a person or an order over the screensaver: a scene or a board put up from here takes them down in the
-  // same command (`uncover`), and no tile is lit as «on the wall» meanwhile
-  const covered = mode !== "ether";
-  const takeDown = uncover(row, now);
+  // the wall as both remotes read it (`wallView`, lib/tv/remote.ts): the rating needs points (D-48) — its tile
+  // waits for a known «on», the scene and the round follow the company switch (D-123); the week board takes its
+  // turn last in the round (D-144) — the same round as the wall's; a person or an order over the screensaver is
+  // `covered`: a scene or a board put up from here takes them down in the same command (`takeDown`), and no
+  // tile is lit as «on the wall» meanwhile
+  const {
+    mode,
+    points,
+    guest,
+    scene,
+    round,
+    week,
+    ratingView,
+    sceneKeys,
+    clock,
+    calendarView,
+    guestEnds,
+    night,
+    awake,
+    receipt,
+    remainingMs,
+    personId: onScreenId,
+    covered,
+    takeDown,
+  } = wallView(row, now, { points: pointsEnabled.data });
   const visitor = awaitingDirector(visits.data ?? [])[0] ?? null;
   // the secretary's words on the wall (D-116): the newest one, as the wall shows it
   const messages = unreadMessages(visits.data ?? []);

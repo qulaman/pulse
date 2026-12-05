@@ -162,10 +162,11 @@ export function CompanyScreen({
           <DictionarySection />
         </Rule>
         <Rule id="stt" focus={focus}>
-          <SttSection />
+          {/* the paid model choices are the developers' (settings.dev_tools): a client sees their values */}
+          <SttSection devTools={devTools} />
         </Rule>
         <Rule id="parser" focus={focus}>
-          <ParserSection />
+          <ParserSection devTools={devTools} />
         </Rule>
         <Rule id="conventions" focus={focus}>
           <ConventionsSection />

@@ -16,7 +16,7 @@ import { springs } from "@/lib/design/tokens";
 import { topOf } from "@/lib/desk/home";
 import { shortName } from "@/lib/people/names";
 import type { RatingRow } from "@/lib/points/queries";
-import { DeliveryWindowSchema } from "@/lib/settings";
+import { DELIVERY_WINDOW_DEFAULTS } from "@/lib/settings-plain";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { useTvControl } from "@/lib/tv/mutations";
 import { useNow } from "@/lib/useNow";
@@ -128,7 +128,7 @@ const REMIND_AT_ONCE = 100;
 /** How long «Напомнил» stands on the button before the receipt takes its place. */
 const DONE_MS = 1600;
 /** The delivery window when the company's settings have not come yet: the schema's own default. */
-const DEFAULT_HOURS = DeliveryWindowSchema.parse({});
+const DEFAULT_HOURS = DELIVERY_WINDOW_DEFAULTS;
 
 /** The day's latest reminder: the rows' own, or the press of this tile while the rows are not back yet. */
 function latestOf(reminders: readonly (DailyReportReminder | null | undefined)[]): DailyReportReminder | null {

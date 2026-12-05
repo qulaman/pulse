@@ -7,6 +7,8 @@ import { useState } from "react";
 import { toast } from "@/components/ui/Toast";
 import { useRealtimeInvalidate, useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
 import { withRequestKey } from "@/lib/request-key";
+import type { CompanySettings } from "@/lib/settings";
+import { useSettingsOf } from "@/lib/settings-query";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 export type RatingPeriod = "week" | "month" | "all";
@@ -189,31 +191,18 @@ export function useAwardPoints() {
   });
 }
 
-/** points_enabled is readable by everyone: the company row is visible to its members (D-48). */
-/** `company.settings.delivery_window` — what /confirm promises about quiet hours (the RPC decides for real). */
+const deliveryWindowOf = (settings: CompanySettings) => settings.delivery_window;
+const pointsEnabledOf = (settings: CompanySettings) => settings.points_enabled === true;
+
+/**
+ * `company.settings.delivery_window` — what /confirm promises about quiet hours (the RPC decides for
+ * real); a slice of the one settings read (`useSettingsOf`, D-255).
+ */
 export function useDeliveryWindow() {
-  return useQuery({
-    queryKey: ["company", "delivery_window"],
-    staleTime: 5 * 60_000,
-    // null, not undefined, for a company that never set its window: a query may not answer
-    // `undefined` — TanStack logs it as an error every time the confirmation cards come up
-    queryFn: async (): Promise<{ from?: string; to?: string } | null> => {
-      const supabase = createBrowserSupabase();
-      const { data } = await supabase.from("companies").select("settings").limit(1).maybeSingle();
-      const settings = data?.settings as { delivery_window?: { from?: string; to?: string } } | null;
-      return settings?.delivery_window ?? null;
-    },
-  });
+  return useSettingsOf(deliveryWindowOf, { staleTime: 5 * 60_000 });
 }
 
+/** points_enabled is readable by everyone: the company row is visible to its members (D-48). */
 export function usePointsEnabled() {
-  return useQuery({
-    queryKey: ["company", "points_enabled"],
-    queryFn: async (): Promise<boolean> => {
-      const supabase = createBrowserSupabase();
-      const { data } = await supabase.from("companies").select("settings").limit(1).maybeSingle();
-      const settings = data?.settings as { points_enabled?: boolean } | null;
-      return settings?.points_enabled === true;
-    },
-  });
+  return useSettingsOf(pointsEnabledOf);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chordHref, DESK_NAV, deskAllows, deskDevToolsOpen, deskHomeFor, deskNavActive, deskRouteFor, isDeskRole, mayHaveDeskRoute } from "./routes";
+import { chordHref, DESK_NAV, deskAllows, deskNavFor, prefetchInFull, deskDevToolsOpen, deskHomeFor, deskNavActive, deskRouteFor, isDeskRole, mayHaveDeskRoute } from "./routes";
 
 describe("deskHomeFor (D-153)", () => {
   it("sends the director to his day, the secretary to the errands, a head to his branch's day (D-245)", () => {
@@ -272,12 +272,31 @@ describe("chordHref (D-154 wave 3)", () => {
     expect(chordHref("Digit1", "director")).toBeNull();
   });
 
+  it("leaves «Рейтинг» and «Магазин» to the screen while the company has the points off (D-215)", () => {
+    expect(chordHref("KeyR", "director", true)).toBe("/desk/rating");
+    expect(chordHref("KeyM", "director", true)).toBe("/desk/shop");
+    expect(chordHref("KeyR", "director", false)).toBeNull();
+    expect(chordHref("KeyM", "director", false)).toBeNull();
+    expect(chordHref("KeyT", "director", false)).toBe("/desk/tasks");
+    expect(deskNavFor("director", false).map((item) => item.href)).not.toContain("/desk/rating");
+    expect(deskNavFor("director", true).map((item) => item.href)).toEqual(DESK_NAV.director.map((item) => item.href));
+  });
+
   it("gives every section of a role its own letter", () => {
     for (const role of ["director", "secretary", "manager"] as const) {
       const keys = DESK_NAV[role].map((item) => item.key);
       expect(keys.every(Boolean)).toBe(true);
       expect(new Set([...keys, "P"]).size).toBe(keys.length + 1);
     }
+  });
+});
+
+describe("prefetchInFull (D-255)", () => {
+  it("prefetches in full only the sections the role opens all day", () => {
+    expect(DESK_NAV.director.filter((item) => prefetchInFull(item.href, "director")).map((item) => item.href)).toEqual(["/desk/today", "/desk/tasks", "/desk/team", "/desk/calendar"]);
+    expect(prefetchInFull("/desk/errands", "secretary")).toBe(true);
+    expect(prefetchInFull("/desk/settings", "director")).toBe(false);
+    expect(prefetchInFull("/desk/profile", "manager")).toBe(false);
   });
 });
 

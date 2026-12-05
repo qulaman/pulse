@@ -65,7 +65,8 @@ import { PersonEditor } from "./PersonEditor";
 import { PersonMovesBar, usePersonMoves, type MoveHandlers } from "./PersonMoves";
 import { personFacts } from "./PersonPeek";
 import { PersonStats } from "./PersonStats";
-import { RemoveDialog, type RemoveMode } from "./RemoveDialog";
+import type { RemoveMode } from "./remove-title";
+import { RemoveDialog } from "./RemoveDialogLazy";
 import { addressOf, AVAILABILITY_TONE, GridBone, LoadFailed, loadWords, reviveWords, roleLine, StateWord, workNote } from "./shared";
 import { stateTone, tileState } from "./TeamGrid";
 

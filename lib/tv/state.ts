@@ -245,7 +245,7 @@ export function ratingViewOf(state: TvState | null): RatingView {
  * Перезапуск с пульта. Считается от времени загрузки страницы, а не от флага в базе:
  * иначе киоск, поднявшийся после перезапуска, увидел бы ту же отметку и ушёл в петлю.
  */
-export function shouldReload(state: TvState | null, bootedAt: Date): boolean {
+export function shouldReload(state: Pick<TvState, "reload_requested_at"> | null, bootedAt: Date): boolean {
   if (!state?.reload_requested_at) return false;
   return new Date(state.reload_requested_at).getTime() > bootedAt.getTime();
 }

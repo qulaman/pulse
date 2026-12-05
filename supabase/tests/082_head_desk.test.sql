@@ -124,9 +124,9 @@ set local request.jwt.claims = '{}';
 -- E1: a device that works; E4: the last push failed after the last good one; M2: his only device
 -- switched off; E2: no device; E3 (another branch): no device
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth, enabled, last_ok_at, last_error, last_error_at) values
-  ('08200000-0000-0000-0000-000000000a00', '08200000-0000-0000-0000-0000000000a6', 'https://push.example/082-1', 'k', 'a', true, now() - interval '1 hour', null, null),
-  ('08200000-0000-0000-0000-000000000a00', '08200000-0000-0000-0000-0000000000aa', 'https://push.example/082-2', 'k', 'a', true, now() - interval '2 days', 'gone', now() - interval '1 hour'),
-  ('08200000-0000-0000-0000-000000000a00', '08200000-0000-0000-0000-0000000000a4', 'https://push.example/082-3', 'k', 'a', false, now() - interval '1 hour', null, null);
+  ('08200000-0000-0000-0000-000000000a00', '08200000-0000-0000-0000-0000000000a6', 'https://fcm.googleapis.com/fcm/send/pgtap-082-1', 'k', 'a', true, now() - interval '1 hour', null, null),
+  ('08200000-0000-0000-0000-000000000a00', '08200000-0000-0000-0000-0000000000aa', 'https://fcm.googleapis.com/fcm/send/pgtap-082-2', 'k', 'a', true, now() - interval '2 days', 'gone', now() - interval '1 hour'),
+  ('08200000-0000-0000-0000-000000000a00', '08200000-0000-0000-0000-0000000000a4', 'https://fcm.googleapis.com/fcm/send/pgtap-082-3', 'k', 'a', false, now() - interval '1 hour', null, null);
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"08200000-0000-0000-0000-0000000000a3","role":"authenticated"}';

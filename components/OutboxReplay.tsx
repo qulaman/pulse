@@ -1,14 +1,27 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@/components/ui/Toast";
 import { insertMessage } from "@/lib/media/message";
-import { outboxSize, replayOutbox, subscribeOutbox, takeStale } from "@/lib/outbox";
+import { bindOutboxOwner, bindOutboxTapper, outboxSize, replayOutbox, subscribeOutbox, takeStale } from "@/lib/outbox";
+import { ME_KEY } from "@/lib/people/me";
 import { kickPush } from "@/lib/push/client";
+import { createBrowserSupabase } from "@/lib/supabase/client";
 import { taskKeys } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
+
+/** The person of the session in this tab — read from the session itself, not from /api/me. */
+async function sessionUser(): Promise<string | null> {
+  try {
+    const { data } = await createBrowserSupabase().auth.getSession();
+    return data.session?.user.id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** While something waits, the outbox is tried again this often — and twice as rarely after each try that sent nothing. */
 const RETRY_MS = 20_000;
@@ -20,9 +33,33 @@ const RETRY_MAX_MS = 5 * 60_000;
  * network comes back, when the app is looked at again, and — while anything is left — on a
  * timer: a tap that ran out of its retries on a weak signal waits here with the phone «online»
  * all along, so no event will ever come for it.
+ *
+ * Only the signed-in person's taps go (lib/outbox.ts): the session is read before every pass and on
+ * every sign-in or sign-out. A tap is stamped with who the screen shows as signed in (the cached
+ * `["me"]`), else with the session — an app started offline on an expired token has no session to
+ * read, and its taps must not go out later under whoever signs in next (D-255).
  */
 export function OutboxReplay() {
   const queryClient = useQueryClient();
+  const pathname = usePathname();
+
+  // set while rendering, before any screen below can take a tap
+  useState(() => {
+    bindOutboxTapper(() => queryClient.getQueryData<{ userId?: string }>(ME_KEY)?.userId ?? null);
+    return null;
+  });
+
+  // a sign-out lands on /login and a sign-in leaves it — both by the server, which this tab's client
+  // does not hear: the person is read again on every screen change, before anybody taps there
+  useEffect(() => {
+    let alive = true;
+    void sessionUser().then((userId) => {
+      if (alive) bindOutboxOwner(userId);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [pathname]);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,6 +92,11 @@ export function OutboxReplay() {
     };
     /** One pass over the outbox: true — something left it; null — not tried, a mutation is on its way. */
     const send = async (): Promise<boolean | null> => {
+      // whose taps go now: the person of this very session (a shared phone may have changed hands)
+      const userId = await sessionUser();
+      if (cancelled) return false;
+      bindOutboxOwner(userId);
+      if (!userId) return false;
       // reading the outbox drops what waited too long to still mean anything — and says so (D-130)
       const size = outboxSize();
       const dropped = takeStale();
@@ -93,6 +135,10 @@ export function OutboxReplay() {
       delay = RETRY_MS;
       void run();
     };
+    // a sign-in or a sign-out in this tab: the taps made from now on are the new person's
+    const { data: auth } = createBrowserSupabase().auth.onAuthStateChange((_event, session) => {
+      bindOutboxOwner(session?.user.id ?? null);
+    });
     void run();
     const offOnline = onlineManager.subscribe((online) => {
       if (online) now();
@@ -105,6 +151,7 @@ export function OutboxReplay() {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      auth.subscription.unsubscribe();
       if (timer !== null) clearTimeout(timer);
       offOnline();
       offOutbox();

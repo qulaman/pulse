@@ -163,7 +163,8 @@ export function useHeldAnnouncements(enabled: boolean) {
       }
       return held;
     },
-    channel: { table: "notification_deliveries", filter: "event_kind=eq.announcement" },
+    // the company's socket, the kind checked here (D-255)
+    channel: { table: "notification_deliveries", where: { event_kind: "announcement" } },
     enabled,
   });
 }

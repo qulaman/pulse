@@ -337,7 +337,7 @@ select lives_ok(
 
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth, label, last_ok_at)
 values ('0300c000-0000-0000-0000-000000000000', '0300a000-0000-0000-0000-000000000007',
-        'https://push.example/93-marat', 'k', 'a', 'Android · Chrome', now());
+        'https://fcm.googleapis.com/fcm/send/pgtap-030-93-marat', 'k', 'a', 'Android · Chrome', now());
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"0300a000-0000-0000-0000-000000000001","role":"authenticated"}';
 select is(

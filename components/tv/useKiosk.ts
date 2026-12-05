@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { msUntilNightReload } from "@/lib/tv/clock";
 import type { TvState } from "@/lib/tv/queries";
+import { RECOVER_KEY, STAYED_UP_MS } from "@/lib/tv/recover";
 import { shouldReload } from "@/lib/tv/state";
 
 /**
@@ -26,13 +27,22 @@ export function useNightReload(): void {
 /**
  * «Оффлайн» в углу: либо браузер сам знает, что сети нет, либо последняя удачная
  * загрузка сводки старше трёх минут. Никогда не врёт «всё хорошо» на замерзшем экране.
+ *
+ * While the wall sleeps its summary is read every ten minutes (`NIGHT_REFRESH_MS`) and the band
+ * with the mark is off: only the network counts. On waking the summary is read at once, and the
+ * three minutes count from the waking, so the mark never flashes while that read is on its way.
  */
-export function useOffline(lastUpdatedAt: number): boolean {
+export function useOffline(lastUpdatedAt: number, asleep = false): boolean {
   const [offline, setOffline] = useState(false);
+  const wokeAt = useRef(0);
+  const wasAsleep = useRef(asleep);
 
   useEffect(() => {
+    if (wasAsleep.current && !asleep) wokeAt.current = Date.now();
+    wasAsleep.current = asleep;
     const check = () => {
-      const stale = lastUpdatedAt > 0 && Date.now() - lastUpdatedAt > STALE_MS;
+      const since = Math.max(lastUpdatedAt, wokeAt.current);
+      const stale = !asleep && lastUpdatedAt > 0 && Date.now() - since > STALE_MS;
       setOffline(!navigator.onLine || stale);
     };
     check();
@@ -44,9 +54,26 @@ export function useOffline(lastUpdatedAt: number): boolean {
       window.removeEventListener("online", check);
       window.removeEventListener("offline", check);
     };
-  }, [lastUpdatedAt]);
+  }, [lastUpdatedAt, asleep]);
 
   return offline;
+}
+
+/**
+ * The wall has stayed up five minutes: its error page's count of reloads in a row starts afresh
+ * (lib/tv/recover.ts), so the next failure gets the quick first retries again.
+ */
+export function useStayedUp(): void {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        window.sessionStorage.removeItem(RECOVER_KEY);
+      } catch {
+        // no session storage in this browser: nothing was kept either
+      }
+    }, STAYED_UP_MS);
+    return () => clearTimeout(timer);
+  }, []);
 }
 
 /**

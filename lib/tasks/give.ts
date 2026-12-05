@@ -4,7 +4,7 @@ import { shortName } from "@/lib/people/names";
 import type { BoardTask } from "@/lib/pulse/board";
 
 import { wallIso } from "./deadline-choices";
-import { MANUAL_TASK_MAX_PEOPLE, ManualTaskSchema, type ManualTask } from "./manual-issue";
+import type { ManualTask } from "./manual-issue";
 import { pluralRu } from "./status-text";
 
 /**
@@ -24,11 +24,24 @@ export type GiveDraft = {
   urgent: boolean;
 };
 
-/** The route's bounds — the server's own schema (`ManualTaskSchema`): the form says them before the server has to. */
-export const GIVE_LIMITS = { people: MANUAL_TASK_MAX_PEOPLE, title: 300, body: 2000 } as const;
+/**
+ * The route's bounds: the form says them before the server has to, and the server's schema
+ * (`ManualTaskSchema`, lib/tasks/manual-issue.ts) is built on these very numbers. `people` — as many
+ * as one phrase of the director may name (D-02). Plain numbers here: the form is a phone screen, and
+ * the schema's zod stays out of the browser (D-126).
+ */
+export const GIVE_LIMITS = { people: 20, title: 300, body: 2000 } as const;
 
-/** A key of the right shape for checking a draft against the schema before a tap has minted the real one. */
-const PROBE_KEY = "00000000-0000-4000-8000-000000000000";
+/** An instant as the route's schema takes it (`z.iso.datetime({ offset: true })`): seconds, a real day, `Z` or `±HH:MM`. */
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+export function isInstant(iso: string): boolean {
+  const match = INSTANT.exec(iso);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return month >= 1 && month <= 12 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 
 export function emptyGive(assigneeIds: readonly string[] = []): GiveDraft {
   return { assigneeIds: [...assigneeIds], title: "", body: "", deadlineIso: null, urgent: false };
@@ -60,13 +73,12 @@ export const GIVE_PROBLEM_WORDS: Record<GiveProblem, string> = {
 };
 
 /**
- * Nothing stands in the way, and the body passes the very schema the route reads (one rule for both
- * sides). The people are checked by count and once each; their ids come from the picker, not the hand.
+ * Nothing stands in the way, and the body is one the route's schema takes: the bounds are the same
+ * numbers, the deadline an instant of its shape (give.test.ts holds the two to each other). The people
+ * are checked by count; their ids come from the picker, not the hand.
  */
 export function canGive(draft: GiveDraft, now: Date = new Date()): boolean {
-  const body = giveBody(draft, PROBE_KEY);
-  const probe = { ...body, assignee_ids: body.assignee_ids.map((_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`) };
-  return giveProblems(draft, now).length === 0 && ManualTaskSchema.safeParse(probe).success;
+  return giveProblems(draft, now).length === 0 && (!draft.deadlineIso || isInstant(draft.deadlineIso));
 }
 
 /** The body of `POST /api/tasks` (`ManualTask`) — the key is the tap's, so a repeat is the same task (principle 7). */

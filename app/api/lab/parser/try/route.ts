@@ -1,14 +1,17 @@
 import { z } from "zod";
 
 import { withAuth } from "@/lib/api/handler";
-import { apiOk } from "@/lib/api/respond";
+import { apiError, apiOk } from "@/lib/api/respond";
+import { AI_BUDGET_MESSAGE, aiBudgetLeft } from "@/lib/ai/budget";
 import { parseOptionsOf, parseTranscript } from "@/lib/ai/parse";
 import { postprocess } from "@/lib/ai/postprocess";
 import { normalizeRules, PARSER_RULES_MAX } from "@/lib/ai/rules";
+import { labClosed, labRunsOpen } from "@/lib/lab/access";
 import type { TryResponse, TrySide } from "@/lib/lab/parser";
 import { callsCost, parseErrorText, RunModelSchema } from "@/lib/lab/parser-run";
 import { loadCompanySettings, loadRoster } from "@/lib/roster";
 import { activeParserRules, parseCompanySettings } from "@/lib/settings";
+import { createServiceSupabase } from "@/lib/supabase/service";
 
 export const maxDuration = 60;
 
@@ -29,6 +32,11 @@ const BodySchema = z.strictObject({
 export const POST = withAuth<z.infer<typeof BodySchema>>(
   ["director", "secretary"],
   async ({ profile, body }) => {
+    if (!(await labRunsOpen(profile))) return labClosed();
+    // a paid run: the company's day of parses has a cap (lib/ai/budget.ts)
+    if (!(await aiBudgetLeft(createServiceSupabase(), profile.companyId, "parse"))) {
+      return apiError(429, "rate_limited", AI_BUDGET_MESSAGE);
+    }
     const [rawSettings, roster] = await Promise.all([loadCompanySettings(profile.companyId), loadRoster(profile.companyId)]);
     const settings = parseCompanySettings(rawSettings);
     const options = parseOptionsOf(settings, body.run);

@@ -15,7 +15,9 @@ import { parentsFirst } from "@/lib/mindboard/branch";
 import { insertBoard, upsertBoardCached } from "@/lib/mindboard/mutations";
 import { withoutBranch } from "@/lib/mindboard/offline";
 
-import { BRANCH_AS_POINT, insertNote, lastPointPlace, refusedBranch, REFUSED_LATER, upsertCached } from "./mutations";
+import { lowerFirst } from "@/lib/text/normalize";
+
+import { BRANCH_AS_POINT, insertNote, lastPointPlace, NOTE_REFUSED, NoteRefusal, noteFailureOf, refusalWords, refusedBranch, REFUSED_LATER, upsertCached } from "./mutations";
 import {
   claim,
   dropBoard,
@@ -27,6 +29,8 @@ import {
   listEdits,
   onReplayRequest,
   patchCreate,
+  refuseBoard,
+  refuseCreate,
   release,
   settleEdit,
   subscribePending,
@@ -38,10 +42,43 @@ import { noteKeys, type Note } from "./queries";
 
 type Me = { userId: string; companyId: string };
 
-/** No network, or a server that did not answer this time: keep it for the next round. */
+/** No network, or a server that did not answer this time (a lost session, a rate limit): keep it for the next round. */
 export function isTransient(error: unknown): boolean {
   if (isNetworkError(error)) return true;
-  return error instanceof VoiceApiError && (error.code === "network" || error.status === 0 || error.status >= 500);
+  return (
+    error instanceof VoiceApiError &&
+    (error.code === "network" || error.code === "rate_limited" || error.status === 0 || error.status === 401 || error.status === 429 || error.status >= 500)
+  );
+}
+
+/** The words a refusal is kept with, in Russian: ours for the database's refusals, the route's own for the recording's upload. */
+export function refusalOf(error: unknown): string {
+  if (error instanceof NoteRefusal) return error.words;
+  if (error instanceof VoiceApiError) {
+    const said = (error.body as { error?: { message_ru?: unknown } } | null)?.error?.message_ru;
+    return typeof said === "string" && said ? said : "Сервер не принял запись";
+  }
+  return NOTE_REFUSED;
+}
+
+/**
+ * Whether a board's insert was refused for good. `insertBoard` (lib/mindboard) turns every answer that
+ * is the server not answering this time — no network, 5xx, a gateway, an expired session, a rate
+ * limit — into `NetworkError`, so whatever else it throws is a refusal, in words the base chose or in
+ * words nobody foresaw (a column the schema cache lacks, a value too long): counted, and given up after
+ * a few rounds. Read as «no answer», an unknown refusal ended every round at that board and kept every
+ * note behind it on the phone for good (D-255). `refusalWords` only picks the words.
+ */
+export function boardRefused(error: unknown): boolean {
+  return !isTransient(error);
+}
+
+/** One round: what landed, and what the server refused for good in it, as «заметку — этой доски уже нет» (D-255). */
+export type RoundResult = { sent: number; failed: string[] };
+
+/** «заметку — этой доски уже нет», «доску «План»»: what was given up, with the reason when it is known. */
+export function givenUp(what: string, words: string): string {
+  return words === NOTE_REFUSED ? what : `${what} — ${lowerFirst(words)}`;
 }
 
 /**
@@ -138,8 +175,12 @@ export function useReplayHearing(): ReadonlySet<string> {
  * One round: the boards, then the notes, oldest first (a sub-point right after its point),
  * then the edits. The first dead network ends the round — the rest waits for the next one.
  */
-async function sendRound(me: Me, queryClient: QueryClient): Promise<number> {
+async function sendRound(me: Me, queryClient: QueryClient): Promise<RoundResult> {
   let sent = 0;
+  const failed: string[] = [];
+  const done = () => ({ sent, failed });
+  /** Boards still only on the phone after this round's try: their points wait for them. */
+  const boardsBehind = new Set<string>();
   // boards first: a point cannot land on a board the server has not seen (D-102)
   for (const board of await listBoards(me.userId)) {
     try {
@@ -147,8 +188,14 @@ async function sendRound(me: Me, queryClient: QueryClient): Promise<number> {
       upsertBoardCached(queryClient, me.userId, row);
       await dropBoard(board.id);
     } catch (error) {
-      if (isTransient(error)) return sent;
-      // refused for good: its points would be refused too, the board stays on the phone
+      if (!boardRefused(error)) return done();
+      // refused: counted; given up after a few rounds — the person is told, and its points, kept with
+      // their words, then say themselves that the board is not there (D-255)
+      const words = await refuseBoard(board.id, refusalWords(null, error instanceof Error ? error.message : String(error)));
+      if (words) {
+        await dropBoard(board.id);
+        failed.push(givenUp(`доску «${board.title}»`, words === "Нет прав на эту заметку" ? "Нет прав на эту доску" : words));
+      } else boardsBehind.add(board.id);
     }
   }
   // a sub-point goes after its point, whatever the clocks said (D-121)
@@ -156,9 +203,10 @@ async function sendRound(me: Me, queryClient: QueryClient): Promise<number> {
   const behind = new Set<string>();
   let asPoints = 0;
   for (const entry of creates) {
-    // its point did not land in this round (sent by someone else right now, or refused):
-    // the server would refuse the sub-point too — it waits for the next round
-    if (entry.parentId && behind.has(entry.parentId)) {
+    // its point did not land in this round (sent by someone else right now, or refused), its board
+    // is still on the phone, or the server refused it for good and it waits for the person: the
+    // server would refuse it now — it waits (a refusal is counted only for itself)
+    if ((entry.parentId && behind.has(entry.parentId)) || (entry.boardId && boardsBehind.has(entry.boardId)) || entry.failure) {
       behind.add(entry.id);
       continue;
     }
@@ -177,10 +225,16 @@ async function sendRound(me: Me, queryClient: QueryClient): Promise<number> {
         if (words) applyWords(queryClient, me.userId, note.id, words);
       }
     };
+    /** Refused again: counted, and given up with the server's words after a few rounds. */
+    const refused = async (error: unknown) => {
+      behind.add(entry.id);
+      const words = await refuseCreate(entry.id, refusalOf(error));
+      if (words) failed.push(givenUp("заметку", words));
+    };
     try {
       await landed(await deliverCreate(me, entry));
     } catch (error) {
-      if (isTransient(error)) return sent;
+      if (isTransient(error)) return done();
       if (entry.parentId && refusedBranch(error) && !(await hasCreate(entry.parentId))) {
         // its point is on the server but no point of this board any more (it became a
         // sub-point, or moved, on another device): asked again every round it would be
@@ -192,12 +246,12 @@ async function sendRound(me: Me, queryClient: QueryClient): Promise<number> {
           if (asPoints === 0) toast(BRANCH_AS_POINT);
           asPoints += 1;
         } catch (again) {
-          if (isTransient(again)) return sent;
-          behind.add(entry.id);
+          if (isTransient(again)) return done();
+          await refused(again);
         }
       } else {
-        // the server refused this one for good: it stays on the phone until «Удалить»
-        behind.add(entry.id);
+        // the server refused this one: it stays on the phone — after a few rounds the card says why, with «Удалить»
+        await refused(error);
       }
     } finally {
       release(entry.id);
@@ -208,8 +262,9 @@ async function sendRound(me: Me, queryClient: QueryClient): Promise<number> {
   for (const edit of await listEdits(me.userId)) {
     // this tab's own mutation is writing these fields right now: it answers for them
     if (editHeld(edit.id)) continue;
-    const { data, error } = await supabase.from("notes").update(edit.fields).eq("id", edit.id).select("id");
-    if (error && isNetworkError(error)) return sent;
+    const { data, error, status } = await supabase.from("notes").update(edit.fields).eq("id", edit.id).select("id");
+    // no network, or a server that did not answer this time (D-255): the edit stays for the next round
+    if (error && isTransient(noteFailureOf(error, status))) return done();
     // its row has not landed yet (refused this round, or sent by another tab right now): an
     // update of nothing is no answer — the edit waits for the next round
     if (!error && (data ?? []).length === 0 && (await hasCreate(edit.id))) continue;
@@ -220,7 +275,7 @@ async function sendRound(me: Me, queryClient: QueryClient): Promise<number> {
       const rest = withoutBranch(edit.fields);
       if (rest) {
         const again = await supabase.from("notes").update(rest).eq("id", edit.id);
-        if (again.error && isNetworkError(again.error)) return sent;
+        if (again.error && isTransient(noteFailureOf(again.error, again.status))) return done();
       }
     }
     // written, or refused for good (the note is gone): either way nothing is owed any more
@@ -231,10 +286,10 @@ async function sendRound(me: Me, queryClient: QueryClient): Promise<number> {
     void queryClient.invalidateQueries({ queryKey: noteKeys.mine(me.userId) });
     toast(REFUSED_LATER);
   }
-  return sent;
+  return done();
 }
 
-let running: Promise<number> | null = null;
+let running: Promise<RoundResult> | null = null;
 /** Somebody asked for a round while one was running: what they kept may be past its reading. */
 let again = false;
 
@@ -243,19 +298,21 @@ let again = false;
  * gets that round's promise and one more round right after it — a sub-point kept a moment
  * after the round read the phone must not wait for the next beat.
  */
-export function flushPendingNotes(me: Me, queryClient: QueryClient): Promise<number> {
+export function flushPendingNotes(me: Me, queryClient: QueryClient): Promise<RoundResult> {
   if (running) {
     again = true;
     return running;
   }
   running = (async () => {
-    let sent = 0;
+    const total: RoundResult = { sent: 0, failed: [] };
     try {
       do {
         again = false;
-        sent += await sendRound(me, queryClient);
+        const round = await sendRound(me, queryClient);
+        total.sent += round.sent;
+        total.failed.push(...round.failed);
       } while (again && onlineManager.isOnline());
-      return sent;
+      return total;
     } finally {
       running = null;
     }
@@ -278,8 +335,11 @@ export function useNotesReplay(me: Me | undefined) {
     async (alive) => {
       if (!userId || !companyId) return;
       // flushPendingNotes keeps its own lock: a round asked for while one runs makes it go again
-      const sent = await flushPendingNotes({ userId, companyId }, queryClient);
-      if (alive() && sent > 0) toast(`Отправил ${sent} ${pluralRu(sent, ["заметку", "заметки", "заметок"])}, что ждали связи`);
+      const { sent, failed } = await flushPendingNotes({ userId, companyId }, queryClient);
+      if (!alive()) return;
+      if (sent > 0) toast(`Отправил ${sent} ${pluralRu(sent, ["заметку", "заметки", "заметок"])}, что ждали связи`);
+      // given up after a few refusals: said once, the card keeps saying it with «Удалить» (D-255)
+      if (failed.length > 0) toast(`Сервер не принял ${failed[0]}${failed.length > 1 ? ` и ещё ${failed.length - 1}` : ""}`, { lifetimeMs: 8_000 });
     },
     // a sub-point waits for its point with the network up (D-121): both go now
     { on: userId && companyId ? `${userId}/${companyId}` : null, extra: onReplayRequest },

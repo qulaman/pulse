@@ -28,7 +28,7 @@ type TabNavigation = EventTarget & { traverseTo: (key: string) => unknown };
  */
 export function useLeaveGuard(dirty: boolean, passed: RefObject<boolean>, ask: (go: () => void) => void, stays?: (url: URL) => boolean) {
   const router = useRouter();
-  const { role } = useDeskScope();
+  const { role, pointsEnabled } = useDeskScope();
   const latest = useRef(ask);
   const latestStays = useRef(stays);
   useLayoutEffect(() => {
@@ -63,7 +63,7 @@ export function useLeaveGuard(dirty: boolean, passed: RefObject<boolean>, ask: (
       if (free()) return;
       if (chord) {
         endChord();
-        const href = isPlainKey(event) && !event.shiftKey ? chordHref(event.code, role) : null;
+        const href = isPlainKey(event) && !event.shiftKey ? chordHref(event.code, role, pointsEnabled) : null;
         if (!href) return;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -104,7 +104,7 @@ export function useLeaveGuard(dirty: boolean, passed: RefObject<boolean>, ask: (
       tab?.removeEventListener("navigate", onNavigate);
       window.removeEventListener("beforeunload", onUnload);
     };
-  }, [dirty, passed, role, router]);
+  }, [dirty, passed, role, pointsEnabled, router]);
 }
 
 /** A draft that left without a word, waiting for its form in this tab's memory — never in storage: a form may hold a first password. */

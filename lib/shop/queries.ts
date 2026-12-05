@@ -5,6 +5,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "@/components/ui/Toast";
 import { kickPush } from "@/lib/push/client";
 import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
+import { withRequestKey } from "@/lib/request-key";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 
@@ -112,7 +113,24 @@ function messageRu(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/**
+ * What a shop call is, for its key (`withRequestKey`): the order of one item, the cancel of one
+ * order, one order moved to one status. The same action again while the first has not answered is
+ * the same call; once it has landed, the same item ordered again is a new order.
+ */
+export const shopSignature = {
+  order: (item: Pick<ShopItem, "id">) => `shop:order:${item.id}`,
+  cancel: (order: Pick<Order, "id">) => `shop:cancel:${order.id}`,
+  status: ({ order, status }: { order: Pick<Order, "id">; status: string }) => `shop:status:${order.id}:${status}`,
+};
+
+/**
+ * A shop call under the key of its action (`withRequestKey`, principle 7): the hook's retries after a
+ * lost answer and the person's next tap after «не получилось» land on the order already written — a
+ * fresh key per attempt held the points twice (D-255). `signature` names the action.
+ */
 function useShopMutation<TInput>(
+  signature: (input: TInput) => string,
   call: (input: TInput, requestId: string) => Promise<unknown>,
   done: (input: TInput) => string,
   fallback: string,
@@ -120,7 +138,7 @@ function useShopMutation<TInput>(
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: TInput) => {
-      const result = await call(input, crypto.randomUUID());
+      const result = await withRequestKey(signature(input), (key) => call(input, key));
       // the shopkeeper / the buyer hears it now, not on the minute sweep (D-114)
       kickPush();
       return result;
@@ -137,6 +155,7 @@ function useShopMutation<TInput>(
 /** An order: the points hold and the item reserve in one transaction (RPC, idempotent). */
 export function useCreateOrder() {
   return useShopMutation<ShopItem>(
+    shopSignature.order,
     async (item, requestId) => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase.rpc("create_shop_order", {
@@ -154,6 +173,7 @@ export function useCreateOrder() {
 /** A cancel: exactly the held points come back (D-10). */
 export function useCancelOrder() {
   return useShopMutation<Order>(
+    shopSignature.cancel,
     async (order, requestId) => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase.rpc("cancel_shop_order", {
@@ -171,6 +191,7 @@ export function useCancelOrder() {
 /** The storekeeper runs an order: confirmed → handed out. Handing out writes no new transactions. */
 export function useSetOrderStatus() {
   return useShopMutation<{ order: Order; status: Extract<OrderStatus, "approved" | "delivered"> }>(
+    shopSignature.status,
     async ({ order, status }, requestId) => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase.rpc("set_shop_order_status", {

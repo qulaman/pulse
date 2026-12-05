@@ -40,11 +40,21 @@ function SecretaryScreen() {
   const history = useErrandHistory(30, Boolean(me.data));
   const rows = useMemo(() => history.data ?? [], [history.data]);
   const [openId, setOpenId] = useState<string | null>(null);
+  // the request a push led to, once its sheet is closed: it does not come back by itself
+  const [dismissed, setDismissed] = useState<string | null>(null);
 
   const isDirector = me.data?.role === "director";
   const meId = me.data?.userId ?? "";
   const active = rows.filter(isActive);
-  const focused = rows.find((row) => row.id === (openId ?? deepLink)) ?? null;
+  const linked = deepLink !== null && deepLink !== dismissed ? deepLink : null;
+  const focused = rows.find((row) => row.id === (openId ?? linked)) ?? null;
+  const closeSheet = () => {
+    setOpenId(null);
+    if (!deepLink) return;
+    setDismissed(deepLink);
+    // the push's `?e=` leaves the address too: a reload or a return here shows the list, not the sheet
+    window.history.replaceState(null, "", window.location.pathname);
+  };
 
   const today = useMemo(() => {
     // the company's day (Asia/Aqtobe), whatever time zone the phone is set to
@@ -113,7 +123,7 @@ function SecretaryScreen() {
         </>
       )}
 
-      <Sheet open={Boolean(focused)} onClose={() => setOpenId(null)} title={focused?.label ?? ""}>
+      <Sheet open={Boolean(focused)} onClose={closeSheet} title={focused?.label ?? ""}>
         {focused ? (
           isDirector || !isActive(focused) ? (
             <div className="flex flex-col gap-1">

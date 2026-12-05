@@ -1,9 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useCallback, useRef } from "react";
 
 import { AQTOBE_OFFSET_MS } from "@/lib/ai/time";
-import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
+import { useRealtimeInvalidate, useRealtimeQuery, type RealtimeEvent } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 
@@ -36,6 +37,19 @@ export const tvKeys = {
 const FEED_LIMIT = 20;
 /** Сводка живёт медленнее ленты: вердикт и карусель пересчитываются раз в минуту. */
 const SUMMARY_REFRESH_MS = 60_000;
+
+/**
+ * While the wall sleeps — its dim night clock (`wallAsleep`) — nobody looks at its numbers: every
+ * poll waits this long instead. A person, an order, a board or a visitor put up at night still come
+ * at once — over the wall's row (a command raises its `version`), not over a poll. On waking the
+ * kiosk reads everything anew (components/tv/TvScreen.tsx).
+ */
+export const NIGHT_REFRESH_MS = 10 * 60_000;
+
+/** A poll's interval: its own by day, the night's while the wall sleeps. */
+export function pollEvery(ms: number, asleep: boolean): number {
+  return asleep ? Math.max(ms, NIGHT_REFRESH_MS) : ms;
+}
 
 async function fetchFeed(): Promise<TvEvent[]> {
   const supabase = createBrowserSupabase();
@@ -133,7 +147,8 @@ export type TvSummary = {
   events: TvEventRow[];
 };
 
-const EMPTY_SUMMARY: TvSummary = {
+/** The summary before the base answers (and the fields an older base does not send); «Команда» draws empty tiles from it. */
+export const EMPTY_SUMMARY: TvSummary = {
   guest: false,
   points_enabled: false,
   now: new Date(0).toISOString(),
@@ -151,10 +166,10 @@ const EMPTY_SUMMARY: TvSummary = {
  * Вердикт, три числа дня и карусель — одним вызовом. Маска гостя считается в БД:
  * в гостевом режиме сюда физически не приезжают ни фамилии, ни очки (D-33).
  */
-export function useTvSummary(guest: boolean) {
+export function useTvSummary(guest: boolean, asleep = false) {
   const query = useQuery({
     queryKey: tvKeys.summary(guest),
-    refetchInterval: SUMMARY_REFRESH_MS,
+    refetchInterval: pollEvery(SUMMARY_REFRESH_MS, asleep),
     queryFn: async (): Promise<TvSummary> => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase.rpc("tv_summary", { p_guest: guest });
@@ -178,6 +193,42 @@ export function useTvSummary(guest: boolean) {
  */
 export type TvState = Database["public"]["Tables"]["tv_state"]["Row"];
 
+type RowEvent = RealtimeEvent<Record<string, unknown>>;
+
+/**
+ * The `version` an update of the wall's row carries; null for anything else (an insert, a delete,
+ * a payload without it). Every command to the wall raises `version` (tv_control, a visit, a board
+ * on the wall, the console); the kiosk's heartbeat — once a minute — writes only its receipt
+ * (`seen_at`, `applied_version`, `health`) and leaves it as it was.
+ */
+export function rowVersion(event: RowEvent): number | null {
+  if (event.eventType !== "UPDATE") return null;
+  const version = (event.new as Record<string, unknown> | undefined)?.version;
+  return typeof version === "number" ? version : null;
+}
+
+/**
+ * The receipt of a heartbeat to lay over the row in hand, or null when the change must be read
+ * anew: not an update, another command (`version` moved), no row in hand yet, or a value this
+ * client cannot read as is (the change then just refetches, as before).
+ */
+export function heartbeatReceipt(event: RowEvent, cached: TvState | null | undefined): Pick<TvState, "seen_at" | "applied_version"> | null {
+  const version = rowVersion(event);
+  if (version === null || !cached || version !== cached.version) return null;
+  const next = event.new as Record<string, unknown>;
+  if (next.company_id !== cached.company_id) return null;
+  const seen = next.seen_at;
+  const at = typeof seen === "string" ? Date.parse(seen) : Number.NaN;
+  const applied = next.applied_version;
+  if (Number.isNaN(at) || !(applied === null || typeof applied === "number")) return null;
+  return { seen_at: new Date(at).toISOString(), applied_version: applied };
+}
+
+/**
+ * The row of the wall (and of every remote that shows it). A heartbeat changes no command: its
+ * receipt is laid over the row in hand — the remote's «На стене» / «не отвечает с …» stays true
+ * with no read; any other change reads the row anew.
+ */
 export function useTvState() {
   return useRealtimeQuery<TvState | null>({
     queryKey: tvKeys.state,
@@ -188,7 +239,44 @@ export function useTvState() {
       return data ?? null;
     },
     channel: { table: "tv_state" },
+    onEvent: (event, queryClient) => {
+      const cached = queryClient.getQueryData<TvState | null>(tvKeys.state);
+      const receipt = heartbeatReceipt(event, cached);
+      if (receipt && cached) queryClient.setQueryData<TvState | null>(tvKeys.state, { ...cached, ...receipt });
+      else void queryClient.invalidateQueries({ queryKey: tvKeys.state });
+    },
   });
+}
+
+/** Whether a change of the wall's row is a command, judged against the version last known here. */
+export function isCommand(event: RowEvent, known: number | null): boolean {
+  const version = rowVersion(event);
+  return version === null || version !== known;
+}
+
+/**
+ * The `when` of a wall query's `tv_state` channel: a command re-reads it, a heartbeat does not.
+ * Each query keeps the version it last heard; before its first one, the version of the row in hand
+ * (that cache moves only by a read — `useTvState` never writes `version` from an event — so which
+ * listener hears a change first does not matter).
+ */
+function useWallCommand(): (event: RowEvent) => boolean {
+  const queryClient = useQueryClient();
+  const heard = useRef<number | null>(null);
+  return useCallback(
+    (event: RowEvent) => {
+      const known = heard.current ?? stateVersion(queryClient);
+      const command = isCommand(event, known);
+      const version = rowVersion(event);
+      if (version !== null) heard.current = version;
+      return command;
+    },
+    [queryClient],
+  );
+}
+
+function stateVersion(queryClient: QueryClient): number | null {
+  return queryClient.getQueryData<TvState | null>(tvKeys.state)?.version ?? null;
 }
 
 /**
@@ -311,7 +399,7 @@ export function useTvFocus(enabled: boolean) {
     },
   });
   useRealtimeInvalidate({ table: "tv_events" }, tvKeys.focus, enabled);
-  useRealtimeInvalidate({ table: "tv_state" }, tvKeys.focus, enabled);
+  useRealtimeInvalidate({ table: "tv_state" }, tvKeys.focus, enabled, useWallCommand());
   return query;
 }
 
@@ -353,12 +441,12 @@ export type TvRatingScene = {
 /** Рейтинг меняется наградами: по событию стены — сразу, иначе — раз в минуту. */
 const RATING_REFRESH_MS = 60_000;
 
-export function useTvRating(guest: boolean, enabled: boolean, period: "week" | "month") {
+export function useTvRating(guest: boolean, enabled: boolean, period: "week" | "month", asleep = false) {
   const key = tvKeys.rating(guest, period);
   const query = useQuery({
     queryKey: key,
     enabled,
-    refetchInterval: RATING_REFRESH_MS,
+    refetchInterval: pollEvery(RATING_REFRESH_MS, asleep),
     queryFn: async (): Promise<TvRatingScene> => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase.rpc("tv_rating", { p_guest: guest, p_period: period });
@@ -378,7 +466,7 @@ export function useTvRating(guest: boolean, enabled: boolean, period: "week" | "
   // a reward emits a wall event (`points`): the scene updates with it
   useRealtimeInvalidate({ table: "tv_events" }, key, enabled);
   // the guest switch and the period live in the wall row
-  useRealtimeInvalidate({ table: "tv_state" }, key, enabled);
+  useRealtimeInvalidate({ table: "tv_state" }, key, enabled, useWallCommand());
   return query;
 }
 
@@ -409,12 +497,12 @@ const CALENDAR_REFRESH_MS = 60_000;
  * первой недели месяца (`from` — `YYYY-MM-DD`, D-98). Сокета на мероприятия у киоска нет,
  * поэтому раз в минуту и по каждому событию стены (напоминание пишет `tv_events`).
  */
-export function useTvCalendar(guest: boolean, enabled: boolean, range: { from: string | null; days: number }) {
+export function useTvCalendar(guest: boolean, enabled: boolean, range: { from: string | null; days: number }, asleep = false) {
   const key = tvKeys.calendar(guest, range.from ?? "today", range.days);
   const query = useQuery({
     queryKey: key,
     enabled,
-    refetchInterval: CALENDAR_REFRESH_MS,
+    refetchInterval: pollEvery(CALENDAR_REFRESH_MS, asleep),
     queryFn: async (): Promise<TvCalendar> => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase.rpc("tv_calendar", {
@@ -439,14 +527,14 @@ const BOARD_REFRESH_MS = 30_000;
  * отдаёт только доску, которую автор сам поставил на стену, с маской гостя. Правка такой
  * доски поднимает версию `tv_state`, которую киоск и так слушает, — отдельного сокета нет.
  */
-export function useTvBoard(guest: boolean, enabled: boolean, which: string | null = null) {
+export function useTvBoard(guest: boolean, enabled: boolean, which: string | null = null, asleep = false) {
   // the board the wall expects (the meeting's or the week's): another one is another cache, so a
   // run-out meeting's board never stands in the week board's turn while the answer is on its way
   const key = tvKeys.board(guest, which);
   const query = useQuery({
     queryKey: key,
     enabled,
-    refetchInterval: BOARD_REFRESH_MS,
+    refetchInterval: pollEvery(BOARD_REFRESH_MS, asleep),
     queryFn: async (): Promise<TvBoard> => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase.rpc("tv_board", { p_guest: guest });
@@ -454,7 +542,7 @@ export function useTvBoard(guest: boolean, enabled: boolean, which: string | nul
       return boardFrom(data);
     },
   });
-  useRealtimeInvalidate({ table: "tv_state" }, key, enabled);
+  useRealtimeInvalidate({ table: "tv_state" }, key, enabled, useWallCommand());
   return query;
 }
 
@@ -493,10 +581,10 @@ const OVERLAY_REFRESH_MS = 20_000;
  * читает — функция отдаёт готовую надпись с маской гостя. Каждое изменение визита поднимает
  * версию `tv_state`, которую киоск и так слушает, поэтому отдельного сокета здесь нет.
  */
-export function useTvOverlay() {
+export function useTvOverlay(asleep = false) {
   const query = useQuery({
     queryKey: tvKeys.overlay,
-    refetchInterval: OVERLAY_REFRESH_MS,
+    refetchInterval: pollEvery(OVERLAY_REFRESH_MS, asleep),
     queryFn: async (): Promise<TvOverlay> => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase.rpc("tv_overlay");
@@ -510,6 +598,6 @@ export function useTvOverlay() {
       };
     },
   });
-  useRealtimeInvalidate({ table: "tv_state" }, tvKeys.overlay);
+  useRealtimeInvalidate({ table: "tv_state" }, tvKeys.overlay, true, useWallCommand());
   return query;
 }

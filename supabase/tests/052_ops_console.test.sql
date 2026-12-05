@@ -102,7 +102,7 @@ begin
 
   insert into notification_prefs (user_id, company_id) values (p_boss, p_company) on conflict do nothing;
   insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth)
-  values (p_company, p_worker, 'https://push.invalid/' || p_tag || '/' || p_company, 'k', 'a');
+  values (p_company, p_worker, 'https://fcm.googleapis.com/fcm/send/pgtap-052-' || p_tag || '-' || p_company, 'k', 'a');
   insert into login_codes (company_id, user_id, issued_by, code_hash, expires_at)
   values (p_company, p_worker, p_boss, 'pgtap-052-' || p_tag || p_company, now() + interval '10 minutes');
   insert into voice_kept (path, company_id, kept_by) values (v_path || '-kept.webm', p_company, p_boss);

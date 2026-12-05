@@ -5,6 +5,7 @@ import { create } from "zustand";
 
 import { Dialog } from "@/components/desk/ui/Dialog";
 import { Kbd } from "@/components/desk/ui/Kbd";
+import { keysTaken } from "@/components/desk/ui/layers";
 
 export type Shortcut = { keys: string[]; label: string };
 type Group = { id: string; title: string; items: Shortcut[] };
@@ -61,6 +62,8 @@ export function ShortcutsHelp() {
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (target?.isContentEditable || tag === "input" || tag === "textarea" || tag === "select") return;
+      // a dialog, a popover or a task's form holds the keys: the help waits (its own «?» still closes it)
+      if (!useShortcutsStore.getState().open && keysTaken()) return;
       event.preventDefault();
       show(!useShortcutsStore.getState().open);
     };

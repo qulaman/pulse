@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { outboxSize, release, replayOutbox } from "@/lib/outbox";
+import { bindOutboxOwner, outboxSize, release, replayOutbox } from "@/lib/outbox";
 
 // the toast is the window's face: catch its words and its «Отменить»
 const { shown, dismissed } = vi.hoisted(() => ({
@@ -38,6 +38,8 @@ const input = (id: string) => ({ id, path: `/api/tasks/t-${id}/transition`, payl
 
 beforeEach(() => {
   stubBrowser();
+  // every kept tap is somebody's (D-255): this tab's person
+  bindOutboxOwner("u-1");
   shown.length = 0;
   dismissed.length = 0;
   vi.useFakeTimers();
@@ -104,7 +106,7 @@ describe("«Отменить» (D-139)", () => {
       "pulse.outbox.v1",
       JSON.stringify([
         ...JSON.parse(window.localStorage.getItem("pulse.outbox.v1") ?? "[]"),
-        { id: "theirs", path: "/api/tasks/t9/transition", payload: { client_request_id: "theirs" }, at: Date.now() },
+        { id: "theirs", path: "/api/tasks/t9/transition", payload: { client_request_id: "theirs" }, at: Date.now(), userId: "u-1" },
       ]),
     );
     other.postMessage({ type: "hold", id: "theirs", until: Date.now() + 30_000 });

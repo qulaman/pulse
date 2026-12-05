@@ -25,15 +25,23 @@ type NewBoard = { id: string; title: string; client_request_id: string };
 
 const OFFLINE = "Нет связи — не получилось, попробуйте ещё раз";
 const KEPT_OFFLINE = "Нет связи — доска сохранена, отправлю сам";
+const SERVER_SILENT = "Сервер не ответил — доска сохранена, отправлю сам";
 const GENERIC_ERROR = "Не получилось. Попробую ещё раз по тапу";
 
 /** Creates of boards and notes run in one line: a point never overtakes its board. */
 const SERIAL = { id: "notes" };
 
-/** One insert keyed by `client_request_id` (principle 7): a replay reads the landed row back. */
+/** An answer that is the server not answering this time (no network, 5xx, a gateway, an expired session, a rate limit). */
+const silent = (status: number) => status === 0 || status >= 500 || status === 401 || status === 408 || status === 429;
+
+/**
+ * One insert keyed by `client_request_id` (principle 7): a replay reads the landed row back. Every
+ * answer that is not the server's word on this board throws `NetworkError` — the replay keeps the
+ * board for the next round; any other throw is a refusal and is counted (lib/notes/replay.ts, D-255).
+ */
 export async function insertBoard(me: Me, row: NewBoard): Promise<MindBoard> {
   const supabase = createBrowserSupabase();
-  const { data, error } = await supabase
+  const { data, error, status } = await supabase
     .from("mind_boards")
     .insert({ ...row, company_id: me.companyId, user_id: me.userId })
     .select("*")
@@ -42,7 +50,12 @@ export async function insertBoard(me: Me, row: NewBoard): Promise<MindBoard> {
   if (error.code === "23505") {
     const again = await supabase.from("mind_boards").select("*").eq("client_request_id", row.client_request_id).single();
     if (!again.error) return again.data;
+    // the board did land: a read-back with no answer is no refusal of it
+    if (silent(again.status) || isNetworkError(again.error)) throw new NetworkError(SERVER_SILENT);
   }
+  // the server did not answer this time: like no network, the board stays on the phone and goes
+  // again — only a real refusal is final (D-255)
+  if (silent(status) || isNetworkError(error)) throw new NetworkError(SERVER_SILENT);
   throw new Error(error.message);
 }
 
@@ -108,9 +121,9 @@ export function useCreateBoard(me: Me | undefined) {
       if (me) upsertBoardCached(queryClient, me.userId, row);
     },
     onError: (error, row) => {
-      // no network: the board stays on screen and on the phone, the replay sends it
+      // no network or the server did not answer: the board stays on screen and on the phone, the replay sends it
       if (isNetworkError(error)) {
-        toast(KEPT_OFFLINE);
+        toast(error instanceof Error && error.message === SERVER_SILENT ? SERVER_SILENT : KEPT_OFFLINE);
         return;
       }
       void dropBoard(row.id);

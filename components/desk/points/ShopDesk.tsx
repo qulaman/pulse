@@ -1,12 +1,13 @@
 "use client";
 
 import { EyeOff, Pencil, Plus } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { ItemDialog } from "@/components/desk/points/ItemDialog";
 import { DataGrid, type Column } from "@/components/desk/ui/DataGrid";
 import { EmptyState } from "@/components/desk/ui/EmptyState";
 import { Face, useAvatars } from "@/components/desk/ui/Face";
+import { useOpenedOnce } from "@/components/desk/ui/lazy";
 import { useContextMenu } from "@/components/desk/ui/Menu";
 import { Num } from "@/components/desk/ui/Num";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
@@ -19,6 +20,9 @@ import { shortName, useNamesKey } from "@/lib/people/names";
 import { isOpenOrder, ORDER_STATUS, pointsWord, recentDeliveries, takenCounts, takenLabel, waitingRu } from "@/lib/shop/format";
 import { useAllShopItems, useCancelOrder, useOrders, useSaveShopItem, useSetOrderStatus, type Order, type ShopItem } from "@/lib/shop/queries";
 import { useMe } from "@/lib/tasks/queries";
+
+// a reward's form comes in a chunk of its own, on its first opening (D-255)
+const ItemDialog = dynamic(() => import("@/components/desk/points/ItemDialog").then((m) => m.ItemDialog), { ssr: false });
 
 function SectionHead({ title, count, end }: { title: string; count?: number; end?: ReactNode }) {
   return (
@@ -142,6 +146,7 @@ export function ShopDesk() {
   const setStatus = useSetOrderStatus();
   const cancel = useCancelOrder();
   const [editing, setEditing] = useState<ShopItem | "new" | null>(null);
+  const itemOpened = useOpenedOnce(editing !== null);
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
   const saveItem = useSaveShopItem(me?.companyId);
@@ -357,7 +362,7 @@ export function ShopDesk() {
       ) : null}
 
       {menu.node}
-      <ItemDialog item={editing} companyId={me?.companyId} onClose={() => setEditing(null)} />
+      {itemOpened ? <ItemDialog item={editing} companyId={me?.companyId} onClose={() => setEditing(null)} /> : null}
     </div>
   );
 }

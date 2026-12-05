@@ -46,7 +46,7 @@ export const POST = withOps(
       new_person: Boolean(body.new_person),
       old_fate: body.old_fate,
     }),
-    replay: (result) => ({ new_id: result.new_id, moved: countMoved(result), login: null }),
+    replay: (result) => ({ new_id: result.new_id, moved: countMoved(result), login: null, no_code: "replayed" }),
   },
   async ({ req, db, service, ticket, body, params }) => {
     const person = body.new_person;
@@ -69,6 +69,12 @@ export const POST = withOps(
           requestId: body.client_request_id,
         })
       : null;
-    return apiOk({ new_id: newId, moved: countMoved(result), login, duplicate: false } satisfies ChangeDirectorAnswer);
+    return apiOk({
+      new_id: newId,
+      moved: countMoved(result),
+      login,
+      ...(person && !login ? { no_code: "failed" as const } : {}),
+      duplicate: false,
+    } satisfies ChangeDirectorAnswer);
   },
 );

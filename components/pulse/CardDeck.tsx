@@ -207,6 +207,9 @@ export function CardDeck({ lanes, now, since, actions, companyId, meId, onReply,
   }, [currentId, onCurrentChange]);
 
   const [open, setOpen] = useState<BoardTask | null>(null);
+  // the open card follows its task: a word, a new status or a deadline moved while the sheet is up
+  // shows at once; a task gone from the deck keeps its last row until the sheet is closed
+  const openTask = useMemo(() => (open ? (liveRowOf(open.id, lanes, held) ?? open) : null), [open, lanes, held]);
 
   // ---- gestures on the top card ---------------------------------------------------------
   // the card a swipe threw: AnimatePresence hands it to the leaving card, which flies off in that direction
@@ -375,25 +378,35 @@ export function CardDeck({ lanes, now, since, actions, companyId, meId, onReply,
       </div>
 
       {/* the full card: every button of the director, in a sheet over the deck */}
-      <Sheet open={open !== null} onClose={() => setOpen(null)} title={open ? quoteTitleOf(open.title) : undefined}>
-        {open ? (
+      <Sheet open={openTask !== null} onClose={() => setOpen(null)} title={openTask ? quoteTitleOf(openTask.title) : undefined}>
+        {openTask ? (
           <TaskCard
-            task={open}
+            task={openTask}
             variant="director"
             actions={actions}
             companyId={companyId}
-            href={`/tasks/${open.id}`}
-            question={open.question}
-            declineReason={open.decline_reason}
-            unreachable={noPush.has(open.assignee_id)}
-            delegate={delegates?.get(open.id) ?? null}
-            vacant={vacant?.get(open.id) ?? null}
+            href={`/tasks/${openTask.id}`}
+            question={openTask.question}
+            declineReason={openTask.decline_reason}
+            unreachable={noPush.has(openTask.assignee_id)}
+            delegate={delegates?.get(openTask.id) ?? null}
+            vacant={vacant?.get(openTask.id) ?? null}
+            now={now}
           />
         ) : null}
       </Sheet>
 
     </section>
   );
+}
+
+/** The task's row as the deck has it now, from any lane or the held ones. */
+function liveRowOf(id: string, lanes: Lanes, held: readonly BoardTask[]): BoardTask | null {
+  for (const lane of Object.values(lanes)) {
+    const row = lane.find((task) => task.id === id);
+    if (row) return row;
+  }
+  return held.find((task) => task.id === id) ?? null;
 }
 
 /**

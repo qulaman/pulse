@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
+import { authUnreachable } from "@/lib/auth-unreachable";
 import { isDesktopUa, VIEW_COOKIE, wantsPhoneView } from "@/lib/desk/device";
 import { deskHomeFor, deskRouteFor, isDeskRole, mayHaveDeskRoute } from "@/lib/desk/routes";
 import { getPublicEnv } from "@/lib/env.public";
 import { isOpsHost, requestHost } from "@/lib/ops/guard";
 import { isOpsPath } from "@/lib/ops/paths";
 import { homeForRole } from "@/lib/routes";
+import { SESSION_COOKIE_OPTIONS } from "@/lib/supabase/cookies";
 import type { Database } from "@/lib/supabase/types";
 
 function isPublicPath(pathname: string): boolean {
@@ -49,6 +51,7 @@ export async function proxy(request: NextRequest) {
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
+      cookieOptions: SESSION_COOKIE_OPTIONS,
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -71,11 +74,14 @@ export async function proxy(request: NextRequest) {
   // getClaims refreshes an expiring session like getUser did, then verifies the JWT here once
   // the project signs with an asymmetric key — every navigation and every tab-bar prefetch used
   // to pay an Auth round trip for it (D-126).
-  const { data } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
   const userId = data?.claims.sub;
 
   if (!userId) {
     if (isPublicPath(pathname)) return response;
+    // Auth did not answer (no network, a 5xx): the session is not known to be gone, so the page
+    // goes on and its own error screen retries — the wall must not land on /login for the day (D-255)
+    if (error && authUnreachable(error)) return response;
     return redirectTo(request, response, "/login");
   }
 

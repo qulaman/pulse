@@ -125,7 +125,7 @@ update profiles p set department_id = x.dep
 
 -- the brief needs a switched-on phone: everybody of A, B and C has one
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth, enabled)
-select p.company_id, p.id, 'https://push.example/pgtap-077/' || p.id, 'k', 'a', true
+select p.company_id, p.id, 'https://fcm.googleapis.com/fcm/send/pgtap-077-' || p.id, 'k', 'a', true
   from profiles p
  where p.company_id in ('07700000-0000-0000-0000-000000000a00', '07700000-0000-0000-0000-000000000b00', '07700000-0000-0000-0000-000000000c00');
 

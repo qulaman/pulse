@@ -155,8 +155,9 @@ function nextLoaded(photos: TvPhoto[], start: number, loaded: Map<string, Loaded
  * What the wall has learned about its photos, kept across the scene's mounts: the round comes back
  * to «Фото» every half hour or so, and the kiosk primes the list before the first turn
  * (`primeTvPhotos`), so the scene opens on a photo, not on an empty middle. A photo is known by its
- * id: the half-hourly refresh signs the same photo anew, and the wall keeps the link it already has
- * until the new one has loaded. A photo that fails to load stays off.
+ * id: the list keeps a photo's link for most of its hour (`keepLinks`, lib/tv/photos.ts), and when a
+ * fresh one comes the wall keeps the link it already has until the new one has loaded. A photo that
+ * fails to load stays off.
  */
 const shapes = new Map<string, Loaded>();
 const requested = new Map<string, string>();

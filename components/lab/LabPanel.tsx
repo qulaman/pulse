@@ -98,6 +98,36 @@ function CallLine({ call }: { call: LabCall }) {
   );
 }
 
+/**
+ * The models as values only: without the developers' tools (`settings.dev_tools`) the company does
+ * not switch the speech provider or the parsing models itself — the server keeps them (as the
+ * desk's «ИИ» panel shows them).
+ */
+function ModelsFixed({ settings }: { settings: LabSettings }) {
+  const lines: [string, string][] = [
+    ["Распознавание речи (STT)", STT_PROVIDER_LABEL[settings.stt.provider] ?? settings.stt.provider],
+    ["Рассуждения (разбор поручений)", PARSER_MODEL_LABEL[settings.parser.model] ?? settings.parser.model],
+    [
+      "Перепроверка сильной моделью",
+      settings.parser.escalate ? (PARSER_MODEL_LABEL[settings.parser.escalation_model] ?? settings.parser.escalation_model) : "Нет",
+    ],
+  ];
+  return (
+    <section className="card p-4" data-testid="lab-models-fixed">
+      <h2 className="text-[19px] font-semibold leading-6">Модели</h2>
+      <p className="mt-1 text-[13px] leading-4 text-muted">Модели выбирают разработчики по проверке на живых записях.</p>
+      <dl className="mt-4 flex flex-col gap-3">
+        {lines.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-[13px] leading-4 text-muted">{label}</dt>
+            <dd className="mt-0.5 text-[15px] leading-5">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function ModelsCard({ settings }: { settings: LabSettings }) {
   const queryClient = useQueryClient();
   const [edited, setEdited] = useState<LabSettings | null>(null);
@@ -243,9 +273,14 @@ function RowsTable({ rows }: { rows: LabRow[] }) {
                 </span>
                 <span className="nums shrink-0 text-[15px] font-semibold leading-5">{usd(row.total_cost)}</span>
               </div>
-              <p className="mt-0.5 truncate text-[14px] leading-5" title={row.transcript ?? ""}>
-                {row.transcript ?? "—"}
-              </p>
+              {row.own === false ? (
+                // another person's phrase: its words are theirs alone, the cost is the company's
+                <p className="mt-0.5 truncate text-[14px] leading-5 text-muted">Фраза другого человека — слова видит только он</p>
+              ) : (
+                <p className="mt-0.5 truncate text-[14px] leading-5" title={row.transcript ?? ""}>
+                  {row.transcript ?? "—"}
+                </p>
+              )}
               <div className="mt-1 text-[12px] leading-4 text-muted">
                 {row.stt ? (
                   <span className="block">
@@ -290,10 +325,10 @@ export function LabPanel() {
     );
   }
 
-  const { settings, rows, prices } = query.data;
+  const { settings, dev_tools: devTools, rows, prices } = query.data;
   return (
     <div className="flex flex-col gap-4">
-      <ModelsCard settings={settings} />
+      {devTools ? <ModelsCard settings={settings} /> : <ModelsFixed settings={settings} />}
       <SummaryCard rows={rows} />
       <RowsTable rows={rows} />
       <p className="text-[12px] leading-4 text-muted">

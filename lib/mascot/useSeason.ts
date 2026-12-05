@@ -1,27 +1,20 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 
 import { seasonOf, type MascotSeason } from "@/lib/mascot/season";
-import { createBrowserSupabase } from "@/lib/supabase/client";
+import type { CompanySettings } from "@/lib/settings";
+import { useSettingsOf } from "@/lib/settings-query";
+
+const seasonsOn = (settings: CompanySettings) => settings.mascot_seasons !== false;
 
 /**
  * What the home faces wear today (D-119): the holiday of the company's calendar, unless the
- * company has turned the dressing off. Read once an hour — a holiday does not start by the minute;
- * the settings screen invalidates the key when the switch is saved. No company row (a sandbox, a
- * signed-out page) — nothing to wear.
+ * company has turned the dressing off — a slice of the one settings read (D-255), so a save of the
+ * switch reaches the faces at once. The day is taken once a mount: a holiday does not start by the
+ * minute. Nobody signed in (a sandbox, a signed-out page) — nothing to wear.
  */
 export function useMascotSeason(): MascotSeason | null {
-  const query = useQuery({
-    queryKey: ["company", "mascot_seasons"],
-    queryFn: async (): Promise<MascotSeason | null> => {
-      const supabase = createBrowserSupabase();
-      const { data } = await supabase.from("companies").select("settings").limit(1).maybeSingle();
-      if (!data) return null;
-      const settings = data.settings as { mascot_seasons?: boolean } | null;
-      return settings?.mascot_seasons === false ? null : seasonOf(new Date());
-    },
-    staleTime: 60 * 60_000,
-  });
-  return query.data ?? null;
+  const on = useSettingsOf(seasonsOn, { staleTime: 60 * 60_000 }).data;
+  return useMemo(() => (on ? seasonOf(new Date()) : null), [on]);
 }

@@ -108,4 +108,21 @@ describe("buildLabRows", () => {
     expect(withRules.parse.rules_version).toBe(3);
     expect(before.parse.rules_version).toBeNull();
   });
+
+  it("another person's phrase keeps its cost but not its words (a dictated private note among them)", () => {
+    const [mine, theirs, unknown] = buildLabRows(
+      [
+        log({ id: "p1", kind: "parse", user_id: "me", transcript: "моя фраза", input_tokens: 500, output_tokens: 100 }),
+        log({ id: "p2", kind: "parse", user_id: "director", transcript: "запиши мысль", client_request_id: "req-2", input_tokens: 500, output_tokens: 100 }),
+        log({ id: "p3", kind: "parse", transcript: "без автора", client_request_id: "req-3" }),
+      ],
+      60,
+      "me",
+    );
+    expect(mine).toMatchObject({ own: true, transcript: "моя фраза" });
+    expect(theirs).toMatchObject({ own: false, transcript: null });
+    expect(theirs.total_cost).toBeCloseTo(mine.total_cost!, 9);
+    // a row read without its author is not taken for the caller's
+    expect(unknown).toMatchObject({ own: false, transcript: null });
+  });
 });

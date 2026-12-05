@@ -1,7 +1,7 @@
 import { dehydrate, hydrate, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isUsable, restoreSnapshot, shouldKeep, SNAPSHOT_MAX_AGE_MS, type Snapshot } from "./persist";
+import { changedSince, isUsable, keepQueries, restoreSnapshot, shouldKeep, SNAPSHOT_MAX_AGE_MS, type Snapshot } from "./persist";
 
 const query = (key: unknown[], status: "success" | "pending" | "error" = "success", meta?: Record<string, unknown>) =>
   ({ queryKey: key, state: { status }, meta }) as unknown as Parameters<typeof shouldKeep>[0];
@@ -25,19 +25,155 @@ describe("shouldKeep", () => {
 
 describe("isUsable", () => {
   const now = 1_800_000_000_000;
-  const snapshot = (build: string, age: number): Snapshot => ({ build, savedAt: now - age, state: { queries: [], mutations: [] } });
+  const mine = { id: "b1", compat: 3 };
+  const snapshot = (build: string, age: number, compat?: number): Snapshot => ({ build, compat, savedAt: now - age, state: { queries: [], mutations: [] } });
   it("takes this build's fresh snapshot", () => {
-    expect(isUsable(snapshot("b1", 60_000), "b1", now)).toBe(true);
+    expect(isUsable(snapshot("b1", 60_000, 3), mine, now)).toBe(true);
+    // saved before the contract was written down: still this build's own
+    expect(isUsable(snapshot("b1", 60_000), mine, now)).toBe(true);
   });
-  it("refuses another build's data — its shape may differ", () => {
-    expect(isUsable(snapshot("b0", 60_000), "b1", now)).toBe(false);
+  it("takes another build's snapshot of the same data contract — a deploy leaves only the code cold (D-255)", () => {
+    expect(isUsable(snapshot("b0", 60_000, 3), mine, now)).toBe(true);
   });
-  it("refuses a week-old snapshot and one from the future", () => {
-    expect(isUsable(snapshot("b1", SNAPSHOT_MAX_AGE_MS + 1), "b1", now)).toBe(false);
-    expect(isUsable(snapshot("b1", -1), "b1", now)).toBe(false);
+  it("refuses another build's data when the contract changed, or is not known", () => {
+    expect(isUsable(snapshot("b0", 60_000, 2), mine, now)).toBe(false);
+    expect(isUsable(snapshot("b0", 60_000), mine, now)).toBe(false);
+  });
+  it("refuses a week-old snapshot and one from the future, whatever the build", () => {
+    expect(isUsable(snapshot("b1", SNAPSHOT_MAX_AGE_MS + 1, 3), mine, now)).toBe(false);
+    expect(isUsable(snapshot("b0", SNAPSHOT_MAX_AGE_MS + 1, 3), mine, now)).toBe(false);
+    expect(isUsable(snapshot("b1", -1, 3), mine, now)).toBe(false);
   });
   it("refuses nothing kept", () => {
-    expect(isUsable(undefined, "b1", now)).toBe(false);
+    expect(isUsable(undefined, mine, now)).toBe(false);
+  });
+});
+
+/**
+ * The snapshot's IndexedDB as a list of writes: `pulse-offline` opens, a put is recorded and its
+ * transaction completes a task later.
+ */
+function recordingIndexedDb() {
+  const writes: Snapshot[] = [];
+  const db = {
+    close() {},
+    transaction() {
+      const tx: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore: () => unknown } = {
+        objectStore: () => ({
+          put(value: Snapshot) {
+            writes.push(value);
+            return { result: "queries" };
+          },
+        }),
+      };
+      setTimeout(() => tx.oncomplete?.(), 0);
+      return tx;
+    },
+  };
+  return {
+    writes,
+    open() {
+      const request: { result?: unknown; onsuccess?: () => void } = {};
+      setTimeout(() => {
+        request.result = db;
+        request.onsuccess?.();
+      }, 0);
+      return request;
+    },
+  };
+}
+
+describe("keepQueries — the phone writes only what changed (D-255)", () => {
+  const KEY = ["tasks", "mine", "u1"];
+  let client: QueryClient;
+  let idb: ReturnType<typeof recordingIndexedDb>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    idb = recordingIndexedDb();
+    vi.stubGlobal("indexedDB", idb);
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} });
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  });
+  afterEach(() => {
+    client.clear();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const settle = async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+  };
+
+  it("a read that brought the same rows writes nothing; new rows are written once", async () => {
+    const stop = keepQueries(client);
+    await client.fetchQuery({ queryKey: KEY, queryFn: async () => [{ id: "a" }] });
+    await settle();
+    expect(idb.writes).toHaveLength(1);
+    // the poll answers the same: TanStack keeps the old object, nothing to write
+    await client.fetchQuery({ queryKey: KEY, queryFn: async () => [{ id: "a" }], staleTime: 0 });
+    await settle();
+    expect(idb.writes).toHaveLength(1);
+    await client.fetchQuery({ queryKey: KEY, queryFn: async () => [{ id: "a" }, { id: "b" }], staleTime: 0 });
+    await settle();
+    expect(idb.writes).toHaveLength(2);
+    expect(idb.writes[1].compat).toBeTypeOf("number");
+    stop();
+  });
+
+  it("a burst of changes is one write", async () => {
+    const stop = keepQueries(client);
+    for (let i = 0; i < 5; i += 1) client.setQueryData(KEY, [{ id: String(i) }]);
+    await settle();
+    expect(idb.writes).toHaveLength(1);
+    stop();
+  });
+
+  it("what the copy brought back is on the phone already; what was read before keeping began is written", async () => {
+    client.setQueryData(["people"], [{ id: "p" }]);
+    const restoredBefore = new QueryClient();
+    restoredBefore.setQueryData(KEY, [{ id: "a" }]);
+    const filled = restoreSnapshot(client, dehydrate(restoredBefore));
+    restoredBefore.clear();
+    const stop = keepQueries(client, filled);
+    await settle();
+    // ["people"] was read this session and is not on the phone yet
+    expect(idb.writes).toHaveLength(1);
+    stop();
+  });
+
+  it("nothing new since the copy came back: nothing is written", async () => {
+    const restoredBefore = new QueryClient();
+    restoredBefore.setQueryData(KEY, [{ id: "a" }]);
+    const filled = restoreSnapshot(client, dehydrate(restoredBefore));
+    restoredBefore.clear();
+    const stop = keepQueries(client, filled);
+    await settle();
+    expect(idb.writes).toHaveLength(0);
+    stop();
+  });
+
+  it("a copy nothing has touched for the snapshot's lifetime is not written again", async () => {
+    const stop = keepQueries(client);
+    client.setQueryData(["orphan"], [{ id: "old" }], { updatedAt: Date.now() - SNAPSHOT_MAX_AGE_MS - 1 });
+    client.setQueryData(KEY, [{ id: "a" }]);
+    await settle();
+    expect(idb.writes).toHaveLength(1);
+    expect(idb.writes[0].state.queries.map((query) => query.queryKey)).toEqual([KEY]);
+    stop();
+  });
+
+  it("changedSince: unseen or another object is a change", () => {
+    client.setQueryData(KEY, [{ id: "a" }]);
+    const query = client.getQueryCache().find({ queryKey: KEY })!;
+    const saved = new WeakMap();
+    expect(changedSince(saved, query)).toBe(true);
+    saved.set(query, query.state.data);
+    expect(changedSince(saved, query)).toBe(false);
+    // the same rows again keep the same object (structural sharing): still nothing new
+    client.setQueryData(KEY, [{ id: "a" }]);
+    expect(changedSince(saved, query)).toBe(false);
+    client.setQueryData(KEY, [{ id: "b" }]);
+    expect(changedSince(saved, query)).toBe(true);
   });
 });
 

@@ -27,7 +27,10 @@ export interface LabRow {
   created_at: string;
   client_request_id: string | null;
   source: string | null;
+  /** The words said — only on the caller's own rows; another person's phrase comes without them (`own: false`). */
   transcript: string | null;
+  /** The row is the caller's own recognition. */
+  own: boolean;
   status: string;
   stt: {
     provider: string;
@@ -51,6 +54,8 @@ export interface LabRow {
 
 export interface LabResponse {
   settings: { stt: CompanySettings["stt"]; parser: CompanySettings["parser"] };
+  /** `settings.dev_tools`: the models are switched here only with the developers' tools; otherwise shown, not offered. */
+  dev_tools: boolean;
   rows: LabRow[];
   prices: { models: typeof MODEL_PRICES; stt_per_minute: typeof STT_PRICE_PER_MINUTE };
 }
@@ -71,6 +76,8 @@ export type LogRow = {
   status: string;
   client_request_id: string | null;
   created_at: string;
+  /** Whose recognition it was: with a `viewer` given, a row without it is somebody else's. */
+  user_id?: string | null;
 };
 
 export const LAB_ROW_LIMIT = 60;
@@ -137,8 +144,12 @@ function sumCosts(values: (number | null)[]): number | null {
   return known.length ? known.reduce((a, b) => a + b, 0) : null;
 }
 
-/** `logs` newest first; the first stt row per request is the one that counts. */
-export function buildLabRows(logs: LogRow[], limit = LAB_ROW_LIMIT): LabRow[] {
+/**
+ * `logs` newest first; the first stt row per request is the one that counts. `viewer` — the caller:
+ * the words of a phrase are the speaker's alone (a dictated private note among them, D-75), so
+ * another person's row keeps its time, models and cost but not its transcript.
+ */
+export function buildLabRows(logs: LogRow[], limit = LAB_ROW_LIMIT, viewer: string | null = null): LabRow[] {
   const sttByRequest = new Map<string, LogRow>();
   for (const row of logs) {
     if (row.kind === "stt" && row.client_request_id && !sttByRequest.has(row.client_request_id)) {
@@ -163,12 +174,14 @@ export function buildLabRows(logs: LogRow[], limit = LAB_ROW_LIMIT): LabRow[] {
       : null;
     const calls = callsOf(row);
     const parseTotal = sumCosts(calls.map((c) => c.cost));
+    const own = viewer === null || row.user_id === viewer;
     rows.push({
       id: row.id,
       created_at: row.created_at,
       client_request_id: row.client_request_id,
       source: row.source,
-      transcript: row.transcript,
+      transcript: own ? row.transcript : null,
+      own,
       status: row.status,
       stt: sttInfo,
       parse: {

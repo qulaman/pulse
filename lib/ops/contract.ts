@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { SettingsPatchSchema } from "@/lib/settings";
 
+import { OPS_PERSON_ROLES } from "./roles";
+
 /**
  * The console's frozen contract (D-157, tasks/029): every route body and answer, shared by the
  * routes and the screens. Free of `server-only` so client code and tests import it.
@@ -39,11 +41,7 @@ export type Write = z.infer<typeof WriteSchema>;
 const Slug = z.string().regex(/^[a-z0-9-]{2,40}$/);
 const Name = z.string().trim().min(2).max(120);
 const Position = z.string().trim().max(120);
-/**
- * Roles a person may hold, as the console shows them; `director` only through change_director.
- * «Руководитель» is shown, never set here (`roleByStructure`).
- */
-export const OPS_PERSON_ROLES = ["manager", "employee", "shopkeeper", "secretary"] as const;
+export { OPS_PERSON_ROLES };
 export const OpsPersonRoleSchema = z.enum(OPS_PERSON_ROLES);
 
 /**
@@ -185,6 +183,12 @@ export type CreateCompanyBody = z.infer<typeof CreateCompanyBodySchema>;
 
 /** The code exists in this answer only (D-135 §3): a repeat of the request brings no code. */
 export type IssuedCode = { code: string; expires_at: string; link: string; company: string; name: string };
+/**
+ * Why an answer has no code: `replayed` — a repeat of a request already done (its code was issued
+ * then, and is never shown twice); `failed` — the code could not be issued this time (the action
+ * itself stands). Either way a new code takes a new press.
+ */
+export type NoCode = "replayed" | "failed";
 export type CreateCompanyAnswer = {
   company_id: string;
   director_id: string;
@@ -192,6 +196,7 @@ export type CreateCompanyAnswer = {
   slug: string;
   duplicate: boolean;
   login: IssuedCode | null;
+  no_code?: NoCode;
 };
 
 export const UpdateCompanyBodySchema = WriteSchema.extend({
@@ -229,8 +234,8 @@ export type UpdatePersonAnswer = { ok: true; duplicate: boolean };
 
 export const PersonLoginBodySchema = WriteSchema.extend(OpsTargetSchema.shape);
 export type PersonLoginBody = z.infer<typeof PersonLoginBodySchema>;
-/** `login` is null on a repeat of the same request: a new code takes a new request. */
-export type PersonLoginAnswer = { login: IssuedCode | null; duplicate: boolean };
+/** `login` is null on a repeat of the same request (`no_code: "replayed"`): a new code takes a new request. */
+export type PersonLoginAnswer = { login: IssuedCode | null; duplicate: boolean; no_code?: NoCode };
 
 export const RevokeSessionsBodySchema = WriteSchema.extend(OpsTargetSchema.shape);
 export type RevokeSessionsBody = z.infer<typeof RevokeSessionsBodySchema>;
@@ -258,6 +263,7 @@ export type ChangeDirectorAnswer = {
   moved: { tasks: number; rules: number; events: number; errands_cancelled: number };
   /** The new director's way in, when a new person was created or asked for. */
   login: IssuedCode | null;
+  no_code?: NoCode;
   duplicate: boolean;
 };
 

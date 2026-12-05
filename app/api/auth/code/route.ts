@@ -21,8 +21,8 @@ type Redeemed = { ok: true; code_id: string; user_id: string; company_id: string
 
 /**
  * Sign-in by a one-time code (D-135) — the one route that runs without a session. The base
- * takes the code and counts the attempt (`redeem_login_code`: limits per address, device and
- * the whole base); then the server mints the person's Supabase session itself — a magic link
+ * takes the code and counts the attempt (`redeem_login_code`: limits per address and device,
+ * stricter for an address with misses while the whole base sees many, D-255); then the server mints the person's Supabase session itself — a magic link
  * generated and verified here, no email leaves — and sets the cookies on this answer. A
  * session that could not be minted gives the code back, so the person just tries again.
  * One message for a wrong, an expired and a used code: the answer tells a guesser nothing.

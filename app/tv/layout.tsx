@@ -1,26 +1,17 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-
-import { AuthError, getSessionProfile, homeForRole } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Пульс — ТВ" };
 
 /**
- * Киоск: собственный layout без шапки, таб-бара и голосовой кнопки — на стене нечего
- * нажимать (docs/FRONTEND.md «ТВ-режим»). Вход — auth-пользователь роли `tv`; директор
- * пускается тоже, чтобы посмотреть экран со своего ноутбука, не логинясь в киоск.
- * Курсор спрятан: мышь к мини-ПК подключена только на время настройки.
+ * The kiosk: a layout of its own without a header, tab bar or voice button — nothing on the wall
+ * is pressed (docs/FRONTEND.md «ТВ-режим»). The cursor is hidden: a mouse is plugged into the
+ * mini-PC only while it is set up.
+ *
+ * Who may in — the `tv` role, and the director from a laptop — is checked by the page, not here:
+ * a failure of a layout falls past the segment's own error page to the app's, which waits for a
+ * click, while the page's failure lands on `app/tv/error.tsx`, which brings the wall back by itself.
  */
-export default async function TvLayout({ children }: { children: React.ReactNode }) {
-  let profile;
-  try {
-    profile = await getSessionProfile();
-  } catch (error) {
-    if (error instanceof AuthError) redirect("/login");
-    throw error;
-  }
-  if (profile.role !== "tv" && profile.role !== "director") redirect(homeForRole(profile.role));
-
+export default function TvLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="h-dvh overflow-hidden bg-bg" style={{ cursor: "none" }}>
       {children}

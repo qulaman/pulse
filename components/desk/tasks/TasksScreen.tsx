@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, ViewTransition, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, ViewTransition, type MouseEvent } from "react";
 
 import { useDeskParams } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
@@ -9,7 +9,6 @@ import { InPanel, useDeskPanel } from "@/components/desk/ui/DeskPanel";
 import { Face, useAvatars } from "@/components/desk/ui/Face";
 import { useContextMenu, type MenuItem } from "@/components/desk/ui/Menu";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
-import { useShortcuts } from "@/components/desk/ui/Shortcuts";
 import { RecurrenceSection } from "@/components/recurrence/RecurrenceSection";
 import { Button } from "@/components/ui/Button";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
@@ -17,7 +16,6 @@ import { toast } from "@/components/ui/Toast";
 import { appendPage, inRange, parseRange, rowsLeft, type DayRange } from "@/lib/desk/archive";
 import { useDraftTasks } from "@/lib/desk/drafts";
 import { readLanes, subscribeFrame, writeLanes } from "@/lib/desk/frame";
-import { isPlainKey } from "@/lib/desk/keys";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { useGoneIds, usePeople } from "@/lib/people/queries";
@@ -66,7 +64,6 @@ import {
   receiptIds,
   rowKeys,
   rowMoves,
-  TABS,
   tableSections,
   worstLoad,
   type DueFilter,
@@ -80,11 +77,11 @@ import { DESK_NEW_TASK, MomentBar, momentAct, type MomentCounter } from "./Momen
 import { BulkBar, PurgeDialog, TasksEmpty, TasksToolbar, WhoseSegment } from "./TableParts";
 import { TaskCards, type CardGroup } from "./TaskCards";
 import { taskColumns } from "./taskColumns";
-import { pressTaskKey } from "./taskKeys";
 import { TaskPanel } from "./TaskPanel";
 import { useCallFirst } from "./RowMoves";
 import { useRowActs } from "./useRowActs";
-import { rowsOnScreen, useTaskSelection } from "./useTaskSelection";
+import { useTaskSelection } from "./useTaskSelection";
+import { useTasksKeys } from "./useTasksKeys";
 import { useDeskDepartments, useDeskOwnBoard, type DeskDepartments } from "./useDeskDepartments";
 
 /**
@@ -530,55 +527,22 @@ export function TasksView({
     [departments.has, departments.list, marked, byId],
   );
 
-  const onKey = (event: KeyboardEvent<HTMLDivElement>, row: TaskWithPeople | null) => {
-    // Ctrl/Cmd+A — every row in sight is marked
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyA") {
-      event.preventDefault();
-      pickAll();
-      return true;
-    }
-    if (!isPlainKey(event)) return false;
-    if (event.code === "Escape" && picked.size > 0) {
-      // the marks go first; the panel closes on the next Esc
-      event.preventDefault();
-      unpick();
-      return true;
-    }
-    const order = rowsOnScreen(gridBox.current);
-    // J / K and the arrows with Shift go by the reading order — on the cards ← and → too (D-233)
-    const forward = event.code === "ArrowDown" || event.code === "KeyJ" || (!archiveTab && event.code === "ArrowRight");
-    const backward = event.code === "ArrowUp" || event.code === "KeyK" || (!archiveTab && event.code === "ArrowLeft");
-    const step = forward ? 1 : backward ? -1 : 0;
-    if (step !== 0 && (event.shiftKey || event.code === "KeyJ" || event.code === "KeyK")) {
-      event.preventDefault();
-      const here = row ? order.indexOf(row.id) : -1;
-      const next = order[here < 0 ? 0 : Math.min(order.length - 1, Math.max(0, here + step))];
-      if (!next) return true;
-      // Shift+↑/↓ marks as it goes, from the row in hand
-      if (event.shiftKey) pickStep(row?.id ?? null, next);
-      choose(next);
-      return true;
-    }
-    if (event.shiftKey) return false;
-    if (/^Digit[1-3]$/.test(event.code)) {
-      event.preventDefault();
-      setTab(TABS[Number(event.code.slice(5)) - 1]);
-      return true;
-    }
-    if (!row) return false;
-    if (event.code === "KeyX") {
-      event.preventDefault();
-      pickOne(row.id);
-      return true;
-    }
-    const taken = pressTaskKey(event.code, row, {
-      root: gridBox.current,
-      letters: keysOf(row),
-      onLetter: (action) => (action === "reply" ? reply(row) : acts.press(action, row)),
-    });
-    if (taken) event.preventDefault();
-    return taken;
-  };
+  // the cards' and the archive's keys (D-154 wave 3); with a task's window up its own keys are the window's
+  const onKey = useTasksKeys({
+    archiveTab,
+    openId,
+    gridBox,
+    pickedCount: picked.size,
+    pickAll,
+    unpick,
+    pickStep,
+    pickOne,
+    choose,
+    setTab,
+    keysOf,
+    reply,
+    press: (action, task) => acts.press(action, task),
+  });
 
   /* ---- the mouse: Ctrl/Shift-click marks, a right click is the row's menu ---- */
   const rowOf = (target: EventTarget) => (target as Element).closest?.<HTMLElement>('[data-testid="desk-row"]') ?? null;
@@ -606,24 +570,6 @@ export function TasksView({
     else context.open(event, rowMenu(task));
   };
 
-  useShortcuts("Задачи", [
-    { keys: ["←", "→", "↑", "↓"], label: "Выбрать карточку (или J / K — по порядку)" },
-    { keys: ["Enter"], label: "Открыть в панели под карточками" },
-    { keys: ["A"], label: "Принять сданную" },
-    { keys: ["R"], label: "На доработку" },
-    { keys: ["O"], label: "Ответить — курсор в поле переписки" },
-    { keys: ["N"], label: "Напомнить" },
-    { keys: ["D"], label: "Срок — выбор даты" },
-    { keys: ["T"], label: "Передать другому" },
-    { keys: ["E"], label: "Изменить задачу — текст, срок, человек" },
-    { keys: ["."], label: "Все действия строки (или правый клик)" },
-    { keys: ["X"], label: "Отметить строку" },
-    { keys: ["Shift ↑↓"], label: "Отмечать подряд" },
-    { keys: ["Ctrl A"], label: "Отметить все строки" },
-    { keys: ["Esc"], label: "Снять отметки, затем закрыть панель" },
-    { keys: ["1", "2", "3"], label: "Вкладки: ждут вас · у команды · закрытые" },
-    { keys: ["1…6"], label: "В выборе срока — быстрые варианты" },
-  ]);
 
   /* ---- the tool bar ---- */
   // the people of the lane: their open tasks counted as the table shows them

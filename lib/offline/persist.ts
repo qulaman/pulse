@@ -2,13 +2,14 @@
 
 import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query";
 
-import { BUILD } from "@/lib/version";
+import { BUILD, type BuildInfo } from "@/lib/version";
 
 /**
  * The last data the phone saw, kept on the phone (D-127): the app starts with it instead of
  * skeletons and shows it without network, while fresh data is fetched over it. One snapshot
- * of the query cache in IndexedDB, tied to the build (a new build may shape its data
- * differently) and wiped at sign-in and sign-out (it is one person's view of the company).
+ * of the query cache in IndexedDB, tied to the data contract of the build (`COMPAT`, lib/version.ts:
+ * a deploy that keeps it keeps the snapshot, so only the code is cold after it) and wiped at sign-in
+ * and sign-out (it is one person's view of the company).
  */
 
 const DB_NAME = "pulse-offline";
@@ -22,7 +23,11 @@ const SAVE_DELAY_MS = 1_500;
 /** Screens whose data is large or only for the moment — read again each time. */
 const NOT_KEPT = new Set(["admin", "lab"]);
 
-export type Snapshot = { build: string; savedAt: number; state: DehydratedState };
+/**
+ * `compat` — the `COMPAT` of the build that saved it; absent in snapshots saved before it was
+ * written down (those come back only into the very build that saved them).
+ */
+export type Snapshot = { build: string; compat?: number; savedAt: number; state: DehydratedState };
 
 /**
  * What goes into the snapshot: settled data of any screen but the heavy desk tools — and never a read
@@ -36,9 +41,15 @@ export function shouldKeep(query: Pick<Query, "queryKey" | "state" | "meta"> & {
   return !(typeof head === "string" && NOT_KEPT.has(head));
 }
 
-/** Whether a stored snapshot may be shown: this build's, and not too old. */
-export function isUsable(snapshot: Snapshot | undefined | null, build: string, now: number): snapshot is Snapshot {
-  if (!snapshot || snapshot.build !== build) return false;
+/**
+ * Whether a stored snapshot may be shown: this build's or one of the same `COMPAT` (a deploy that
+ * changed no data contract), and not too old. It comes back as a copy that is read again at once
+ * (`restoreSnapshot`), so an older build's rows are on screen only until the network answers. A
+ * change to the shape of a kept query's data raises `COMPAT` (lib/version.ts, D-255).
+ */
+export function isUsable(snapshot: Snapshot | undefined | null, mine: Pick<BuildInfo, "id" | "compat">, now: number): snapshot is Snapshot {
+  if (!snapshot) return false;
+  if (snapshot.build !== mine.id && snapshot.compat !== mine.compat) return false;
   const age = now - snapshot.savedAt;
   return age >= 0 && age <= SNAPSHOT_MAX_AGE_MS;
 }
@@ -136,15 +147,17 @@ export function afterHydration(): Promise<void> {
 
 /**
  * Put the kept data into the cache once the page has hydrated (`restoreSnapshot`); screens opened
- * later find their data at once, and read it again.
+ * later find their data at once, and read it again. Returns the queries the copy filled — what
+ * IndexedDB holds already, for `keepQueries`.
  */
-export async function restoreQueries(client: QueryClient): Promise<void> {
+export async function restoreQueries(client: QueryClient): Promise<Query[]> {
   try {
     const [snapshot] = await Promise.all([readSnapshot(), afterHydration()]);
-    if (isUsable(snapshot, BUILD.id, Date.now())) restoreSnapshot(client, snapshot.state);
+    if (isUsable(snapshot, BUILD, Date.now())) return restoreSnapshot(client, snapshot.state);
   } catch {
     // no IndexedDB (a private window): the screens simply load
   }
+  return [];
 }
 
 /**
@@ -187,21 +200,45 @@ export function restoreSnapshot(client: QueryClient, state: DehydratedState): Qu
   return [...filled];
 }
 
-/** Keep the cache on the phone as it changes; returns the stop. */
-export function keepQueries(client: QueryClient): () => void {
+/**
+ * Whether a query's data differs from what the snapshot holds of it. A read that brought the same rows
+ * keeps the old object (TanStack's structural sharing), so «the same object» is «nothing new» — a poll
+ * that changed nothing writes nothing.
+ */
+export function changedSince(saved: WeakMap<Query, unknown>, query: Query): boolean {
+  return !saved.has(query) || saved.get(query) !== query.state.data;
+}
+
+/**
+ * Keep the cache on the phone as it changes; returns the stop. `restored` — the queries the kept copy
+ * filled (`restoreQueries`): IndexedDB holds them already. A write happens only when a kept query's
+ * data changed (or one left the cache), gathered over `SAVE_DELAY_MS`.
+ */
+export function keepQueries(client: QueryClient, restored: readonly Query[] = []): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** The data of each query as the last write took it. */
+  const saved = new WeakMap<Query, unknown>();
+  for (const query of restored) saved.set(query, query.state.data);
   const save = () => {
     timer = null;
-    const state = dehydrate(client, { shouldDehydrateQuery: shouldKeep, shouldDehydrateMutation: () => false });
+    const now = Date.now();
+    // a copy nothing has touched for the snapshot's whole lifetime goes: a screen no build opens any more
+    // (its key changed under the same data contract) does not ride from snapshot to snapshot for ever
+    const keep = (query: Query) => shouldKeep(query) && now - query.state.dataUpdatedAt <= SNAPSHOT_MAX_AGE_MS;
+    const state = dehydrate(client, { shouldDehydrateQuery: keep, shouldDehydrateMutation: () => false });
+    for (const query of client.getQueryCache().getAll()) if (shouldKeep(query)) saved.set(query, query.state.data);
     // a query whose data the browser cannot clone is simply not kept this time
-    void writeSnapshot({ build: BUILD.id, savedAt: Date.now(), state }).catch(() => {});
+    void writeSnapshot({ build: BUILD.id, compat: BUILD.compat, savedAt: now, state }).catch(() => {});
   };
   const later = () => {
     if (!timer) timer = setTimeout(save, SAVE_DELAY_MS);
   };
+  // what the screens read before keeping began (while the copy was being brought back) is not on the phone yet
+  if (client.getQueryCache().getAll().some((query) => shouldKeep(query) && changedSince(saved, query))) later();
   const unsubscribe = client.getQueryCache().subscribe((event) => {
-    if (event.type === "updated" && event.action.type === "success") later();
-    else if (event.type === "removed") later();
+    if (event.type === "updated" && event.action.type === "success") {
+      if (shouldKeep(event.query) && changedSince(saved, event.query)) later();
+    } else if (event.type === "removed" && saved.has(event.query)) later();
   });
   // a phone put away mid-way still keeps the last minute
   const flush = () => {

@@ -66,7 +66,7 @@ update profiles p set department_id = x.dep
 
 -- the heads have phones on: the morning brief goes only to one
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth, enabled)
-select p.company_id, p.id, 'https://push.example/pgtap-078/' || p.id, 'k', 'a', true
+select p.company_id, p.id, 'https://fcm.googleapis.com/fcm/send/pgtap-078-' || p.id, 'k', 'a', true
   from profiles p
  where p.id in ('07800000-0000-0000-0000-0000000000a2', '07800000-0000-0000-0000-0000000000a3', '07800000-0000-0000-0000-0000000000a4');
 

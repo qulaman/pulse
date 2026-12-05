@@ -27,12 +27,13 @@ import {
   dropCached,
   invalidateTasks,
   optimistic,
+  overlays,
   releaseCached,
   patchBoard,
   patchCached,
-  restoreTasks,
   rollbackTask,
   snapshotTasks,
+  withOverlays,
   type TaskSnapshot,
   type TaskPatch,
 } from "./task-cache";
@@ -65,12 +66,8 @@ function readAnew(queryClient: QueryClient, error: unknown, taskId: string) {
 /* «Отменить» windows (D-139)                                                  */
 /* -------------------------------------------------------------------------- */
 
-/**
- * The patches of the «Отменить» windows open right now (D-139), by call. The server has not
- * heard of these taps yet, so any list fetched meanwhile — a new task's refetch, a resubscribe,
- * another screen — brings the task back as it was; the patch goes over it again at once.
- */
-const overlays = new Map<string, (old: unknown) => unknown>();
+// The windows' patches (`overlays`, lib/tasks/task-cache.ts) — a list patched from a socket's
+// payload lays them over itself there (`withOverlays`); a fetched one gets them here.
 const overlaid = new WeakSet<QueryClient>();
 
 function keepOverlays(queryClient: QueryClient) {
@@ -81,8 +78,7 @@ function keepOverlays(queryClient: QueryClient) {
     // our own setQueryData is `manual`: only a fetch is laid over, so this never loops
     if (event.action.manual || event.query.queryKey[0] !== taskKeys.root[0]) return;
     const data = event.query.state.data;
-    let next: unknown = data;
-    for (const apply of overlays.values()) next = apply(next);
+    const next = withOverlays(data);
     if (next !== data) queryClient.setQueryData(event.query.queryKey, next);
   });
 }
@@ -93,16 +89,21 @@ function settleWindow(requestId: string) {
   forgetHold(requestId);
 }
 
-/** A tap that waits out «Отменить» (or a plain one) failed or was taken back: its task goes back. */
+/**
+ * A tap that waits out «Отменить» (or a plain one) failed or was taken back: its task goes back. A
+ * refusal also reads the lists on screen anew (`rollbackTask`); «Отменить» never reached the server.
+ */
 function takeBack(
   queryClient: QueryClient,
   { taskId, requestId, undo }: { taskId: string; requestId: string; undo?: string },
   snapshot: TaskSnapshot | undefined,
+  error: unknown,
 ) {
   if (undo) overlays.delete(requestId);
   if (!snapshot) return;
-  if (undo) rollbackTask(queryClient, snapshot, taskId);
-  else restoreTasks(queryClient, snapshot);
+  // only this task goes back: the whole snapshot would also wipe what the socket, a resync or
+  // another tap brought since (D-255)
+  rollbackTask(queryClient, snapshot, taskId, { reread: !(error instanceof Undone) });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -170,8 +171,8 @@ export function useTransition() {
     },
     onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
-      takeBack(queryClient, input, context?.snapshot);
-      if (input.alsoMove && context?.snapshot) rollbackTask(queryClient, context.snapshot, input.alsoMove.taskId);
+      takeBack(queryClient, input, context?.snapshot, error);
+      if (input.alsoMove && context?.snapshot) rollbackTask(queryClient, context.snapshot, input.alsoMove.taskId, { reread: !(error instanceof Undone) });
       if (error instanceof Undone) return;
       // the server failed without a word of why (D-130): the task is back as it was, the screen says the
       // move did not happen, the words typed stay for the sheet, and «Повторить» sends the very same call
@@ -299,7 +300,7 @@ export function usePass() {
     },
     onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
-      takeBack(queryClient, { taskId: input.taskId, requestId: input.requestId, undo: "window" }, context?.snapshot);
+      takeBack(queryClient, { taskId: input.taskId, requestId: input.requestId, undo: "window" }, context?.snapshot, error);
       if (error instanceof Undone) return;
       toastError(error);
     },
@@ -362,7 +363,7 @@ export function useDelegate() {
     },
     onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
-      takeBack(queryClient, { taskId: input.taskId, requestId: input.requestId, undo: "window" }, context?.snapshot);
+      takeBack(queryClient, { taskId: input.taskId, requestId: input.requestId, undo: "window" }, context?.snapshot, error);
       if (error instanceof Undone) return;
       toastError(error);
     },
@@ -392,7 +393,7 @@ export function useRevoke() {
     },
     onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
-      takeBack(queryClient, input, context?.snapshot);
+      takeBack(queryClient, input, context?.snapshot, error);
       if (error instanceof Undone) return;
       toastError(error);
     },
@@ -435,9 +436,9 @@ export function useSendNow() {
       toast(who ? `Отправлено · ${who}` : "Отправлено");
       return { snapshot };
     },
-    onError: (error, _input, context) => {
+    onError: (error, { taskId }, context) => {
       if (waitsInOutbox(error)) return toastError(error);
-      if (context) restoreTasks(queryClient, context.snapshot);
+      if (context) rollbackTask(queryClient, context.snapshot, taskId);
       toastError(error);
     },
     onSettled: (_data, error, { taskId }) => {
@@ -484,7 +485,7 @@ export function useExtendDeadline() {
     onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
       // one task goes back, not every list: another tap's window may be open on another task
-      if (input.undo) takeBack(queryClient, input, context?.snapshot);
+      if (input.undo) takeBack(queryClient, input, context?.snapshot, error);
       else if (context) rollbackTask(queryClient, context.snapshot, input.taskId);
       if (error instanceof Undone) return;
       toastError(error);
@@ -660,9 +661,9 @@ export function useRequestDeadline(me: Me | undefined) {
       });
       return { snapshot };
     },
-    onError: (error, _input, context) => {
+    onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
-      if (context) restoreTasks(queryClient, context.snapshot);
+      if (context) rollbackTask(queryClient, context.snapshot, input.taskId);
       toastError(error);
     },
     onSettled: (_data, error, input) => readAnew(queryClient, error, input.taskId),
@@ -690,9 +691,9 @@ export function useAnswerDeadline() {
       patchBoard(queryClient, input.taskId, { time_request: null });
       return { snapshot };
     },
-    onError: (error, _input, context) => {
+    onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
-      if (context) restoreTasks(queryClient, context.snapshot);
+      if (context) rollbackTask(queryClient, context.snapshot, input.taskId);
       toastError(error);
     },
     onSettled: (_data, error, input) => readAnew(queryClient, error, input.taskId),
@@ -808,7 +809,7 @@ export function useDeleteTask() {
     },
     onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
-      takeBack(queryClient, input, context?.snapshot);
+      takeBack(queryClient, input, context?.snapshot, error);
       if (error instanceof Undone) return;
       toastError(error);
     },

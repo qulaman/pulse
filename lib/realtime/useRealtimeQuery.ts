@@ -13,9 +13,13 @@ import type {
   RealtimePostgresChangesPayload,
 } from "@supabase/supabase-js";
 
+import { useSessionMe } from "@/lib/people/me";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
+import { deletedId, passesWhere, planChannel, type ChannelEvent, type ChannelSpec, type Session } from "./plan";
+
 export { lastSeqOf, mergeBySeq } from "./mergeBySeq";
+export type { ChannelSpec } from "./plan";
 
 /**
  * The single way to subscribe to Realtime (docs/FRONTEND.md "State management").
@@ -26,6 +30,10 @@ export { lastSeqOf, mergeBySeq } from "./mergeBySeq";
  *     (a return within QUICK_RETURN_MS to a still-joined socket keeps it as is).
  * Whatever the socket missed during the gap is caught by that snapshot — for
  * seq-carrying tables the snapshot is a cursor read — see ./mergeBySeq.
+ *
+ * Every socket belongs to the session: its name carries the company and the person, and a socket
+ * without a narrower filter takes the session's company only (./plan.ts) — a change of one company is
+ * never checked against the subscribers of another (D-255). A socket opens once the session is known.
  */
 
 /** Delay of the post-subscribe snapshot; the WAL listener attaches within this window. */
@@ -43,24 +51,31 @@ const LINGER_MS = 30_000;
  */
 const QUICK_RETURN_MS = 15_000;
 
+/**
+ * A resubscribe reads once, after the settle. Should the socket not come back in this long (the
+ * server down, a captive Wi-Fi), the read goes anyway: the screen is fresh, live or not.
+ */
+const RESYNC_FALLBACK_MS = 6_000;
+
+/**
+ * Back from the background after this long, the screen reads at once as well (D-255): the settle
+ * read alone left a phone unlocked after five minutes on the old picture for 3–4 s. The settle read
+ * still follows the new join — it closes the gap the WAL listener leaves.
+ */
+const LONG_AWAY_MS = 30_000;
+
+/** Deletes come in bursts (a purge, a cascade): their invalidations fold into one read per key. */
+const DELETE_FOLD_MS = 150;
+
 export type RealtimeEvent<TRow extends Record<string, unknown>> =
   RealtimePostgresChangesPayload<TRow>;
-
-export type ChannelSpec = {
-  table: string;
-  /** PostgREST-style filter, e.g. `assignee_id=eq.<uuid>`. */
-  filter?: string;
-  /**
-   * Which changes to take (default all). Realtime never delivers DELETE to a filtered channel —
-   * the old row carries its primary key alone, there is nothing to filter by — so a list that
-   * listens with a filter needs a second, unfiltered channel for DELETE only.
-   */
-  event?: "*" | "INSERT" | "UPDATE" | "DELETE";
-};
 
 type Listener<TRow extends Record<string, unknown>> = {
   onEvent: (payload: RealtimeEvent<TRow>) => void;
   onResync: () => void;
+  client: QueryClient;
+  /** Hears the deletes the table's judge drops too (`ChannelSpec.everyDelete`). */
+  everyDelete?: boolean;
 };
 
 type Entry = {
@@ -73,7 +88,19 @@ type Entry = {
 };
 
 /**
- * One Supabase channel per table + filter + event, shared by every mounted hook that asks
+ * Whether a deleted row matters to this tab, by table — registered by the domain that knows its
+ * caches (lib/tasks/query-core.ts for `tasks`). A delete nobody holds reaches no listener: every
+ * delete of every company comes to an unfiltered DELETE channel (Realtime cannot filter a delete), and
+ * a badge or a list that re-read on each was a read per delete per phone (D-255).
+ */
+const deleteJudges = new Map<string, (client: QueryClient, id: string) => boolean>();
+
+export function registerDeleteJudge(table: string, judge: (client: QueryClient, id: string) => boolean): void {
+  deleteJudges.set(table, judge);
+}
+
+/**
+ * One Supabase channel per session + table + filter + event, shared by every mounted hook that asks
  * for it, whatever its query: the board and the tab bar badge on the same rows, a feed and
  * its paired table — one socket join, one settle snapshot and one resubscribe on foreground
  * each (D-126; the topic used to carry the query key, so each query paid its own). The first
@@ -91,17 +118,19 @@ const registry = new Map<string, Entry>();
  */
 let joins = 0;
 
-function acquire<TRow extends Record<string, unknown>>(
-  topic: string,
-  { table, filter, event = "*" }: ChannelSpec,
-  listener: Listener<TRow>,
-): () => void {
+type Socket = { table: string; filter: string | undefined; event: ChannelEvent };
+
+/** A listener joins the shared channel of a topic (exported for useRealtimeQuery.test.ts); returns its leave. */
+export function acquire<TRow extends Record<string, unknown>>(topic: string, { table, filter, event }: Socket, listener: Listener<TRow>): () => void {
   let entry = registry.get(topic);
   if (!entry) {
     const supabase = createBrowserSupabase();
     const listeners = new Set<Listener<Record<string, unknown>>>();
     let active: RealtimeChannel | null = null;
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    // a resubscribe asked for a read that has not been made yet
+    let readOwed = false;
 
     let generation = 0;
     let torn = false;
@@ -114,6 +143,32 @@ function acquire<TRow extends Record<string, unknown>>(
         return;
       }
       for (const l of listeners) each(l);
+    };
+
+    const clearTimer = (timer: ReturnType<typeof setTimeout> | null) => {
+      if (timer !== null) clearTimeout(timer);
+    };
+
+    const read = () => {
+      readOwed = false;
+      clearTimer(fallbackTimer);
+      fallbackTimer = null;
+      deliver((l) => l.onResync());
+    };
+
+    const onChange = (payload: RealtimeEvent<Record<string, unknown>>) => {
+      const id = deletedId(payload);
+      const judge = id ? deleteJudges.get(table) : undefined;
+      if (id && judge) {
+        // judged before anyone handles it: a listener that drops the row must not hide it from the rest
+        const client = listeners.values().next().value?.client;
+        if (client && !judge(client, id)) {
+          // not held here: only a figure with no rows to tell by hears it (`everyDelete`)
+          for (const l of listeners) if (l.everyDelete) l.onEvent(payload);
+          return;
+        }
+      }
+      deliver((l) => l.onEvent(payload));
     };
 
     const subscribe = () => {
@@ -133,19 +188,24 @@ function acquire<TRow extends Record<string, unknown>>(
             "postgres_changes",
             // the overloads of `.on` want a literal event; the value is one of the four they take
             { event: event as "*", schema: "public", table, ...(filter ? { filter } : {}) },
-            (payload) => {
-              deliver((l) => l.onEvent(payload as RealtimeEvent<Record<string, unknown>>));
-            },
+            (payload) => onChange(payload as RealtimeEvent<Record<string, unknown>>),
           )
           .subscribe((status) => {
+            if (torn || mine !== generation) return;
             // SUBSCRIBED confirms the channel join, not the WAL listener: a change made
             // in the next ~1–2 s is never delivered (measured by scripts/smoke-realtime.ts).
-            // One late snapshot closes that gap after every (re)subscribe.
-            if (status !== "SUBSCRIBED") return;
-            if (settleTimer !== null) clearTimeout(settleTimer);
-            settleTimer = setTimeout(() => {
-              deliver((l) => l.onResync());
-            }, SETTLE_MS);
+            // One late snapshot closes that gap after every (re)subscribe — and it is the only
+            // read of a mere resubscribe (a reconnect, a short stay away): a read at once as well
+            // read the same rows twice; only a long stay away reads at once too (D-255).
+            if (status === "SUBSCRIBED") {
+              clearTimer(fallbackTimer);
+              fallbackTimer = null;
+              clearTimer(settleTimer);
+              settleTimer = setTimeout(read, SETTLE_MS);
+              return;
+            }
+            // the socket is not coming now: what the return owes is read at once, live or not
+            if (readOwed && (status === "CHANNEL_ERROR" || status === "TIMED_OUT")) read();
           });
       });
     };
@@ -153,8 +213,14 @@ function acquire<TRow extends Record<string, unknown>>(
     const resync = () => {
       if (active) void supabase.removeChannel(active);
       active = null;
+      clearTimer(settleTimer);
+      settleTimer = null;
+      readOwed = true;
+      clearTimer(fallbackTimer);
+      fallbackTimer = setTimeout(() => {
+        if (readOwed) read();
+      }, RESYNC_FALLBACK_MS);
       subscribe();
-      deliver((l) => l.onResync());
     };
 
     const onVisibility = () => {
@@ -162,10 +228,12 @@ function acquire<TRow extends Record<string, unknown>>(
         hiddenAt = Date.now();
         return;
       }
+      const away = hiddenAt > 0 ? Date.now() - hiddenAt : 0;
       // a glance at another app: the socket is still joined and nothing was lost (D-126)
-      const quick = hiddenAt > 0 && Date.now() - hiddenAt < QUICK_RETURN_MS;
-      if (quick && active?.state === "joined" && supabase.realtime.isConnected()) return;
+      if (hiddenAt > 0 && away < QUICK_RETURN_MS && active?.state === "joined" && supabase.realtime.isConnected()) return;
       resync();
+      // a long stay away: what is on the screen is read now, not after the new join settles (D-255)
+      if (away >= LONG_AWAY_MS) read();
     };
 
     subscribe();
@@ -180,7 +248,8 @@ function acquire<TRow extends Record<string, unknown>>(
         torn = true;
         document.removeEventListener("visibilitychange", onVisibility);
         window.removeEventListener("online", resync);
-        if (settleTimer !== null) clearTimeout(settleTimer);
+        clearTimer(settleTimer);
+        clearTimer(fallbackTimer);
         if (active) void supabase.removeChannel(active);
       },
     };
@@ -214,9 +283,19 @@ function acquire<TRow extends Record<string, unknown>>(
 }
 
 /**
+ * The session the sockets belong to: the signed-in profile (`["me"]`, seeded by the layout or read
+ * from `/api/me` once). Never read again for the sockets' sake — a session keeps its company.
+ */
+function useSession(enabled: boolean): Session | undefined {
+  const me = useSessionMe(enabled, Infinity).data;
+  return me?.userId && me.companyId ? { userId: me.userId, companyId: me.companyId } : undefined;
+}
+
+/**
  * Subscription lifecycle for one hook: attach to the shared channel of the topic,
  * detach on unmount. `onResync` runs after every resubscribe — that is where the
- * snapshot refetch belongs.
+ * snapshot refetch belongs. No socket opens before the session is known: a socket of no company
+ * would be the base's.
  */
 function useRealtimeChannel<TRow extends Record<string, unknown>>(
   spec: ChannelSpec,
@@ -224,32 +303,72 @@ function useRealtimeChannel<TRow extends Record<string, unknown>>(
   onResync: () => void,
   enabled: boolean,
 ) {
+  const client = useQueryClient();
   // Latest-callback refs: the handlers are inline closures, and re-subscribing
   // on every render would drop events. Assigned in an effect, never in render.
   const onEventRef = useRef(onEvent);
   const onResyncRef = useRef(onResync);
+  const whereRef = useRef(spec.where);
   useEffect(() => {
     onEventRef.current = onEvent;
     onResyncRef.current = onResync;
+    whereRef.current = spec.where;
   });
 
-  const { table, filter, event } = spec;
+  const session = useSession(enabled);
+  const { table, filter, event, everyDelete } = spec;
+  const userId = session?.userId;
+  const companyId = session?.companyId;
   useEffect(() => {
-    if (!enabled) return;
-    const topic = `rtq:${table}:${filter ?? "all"}:${event ?? "*"}`;
-    return acquire<TRow>(
-      topic,
-      { table, filter, event },
-      { onEvent: (payload) => onEventRef.current(payload), onResync: () => onResyncRef.current() },
-    );
-  }, [enabled, table, filter, event]);
+    if (!enabled || !userId || !companyId) return;
+    const plan = planChannel({ table, filter, event }, { userId, companyId });
+    const listener: Listener<TRow> = {
+      client,
+      everyDelete,
+      onEvent: (payload) => {
+        if (passesWhere(whereRef.current, payload)) onEventRef.current(payload);
+      },
+      onResync: () => onResyncRef.current(),
+    };
+    const release = acquire<TRow>(plan.topic, plan, listener);
+    // a company socket hears no delete: the table's shared DELETE channel brings them, as before;
+    // its own resync is the main channel's
+    const releaseDeletes = plan.deletes
+      ? acquire<TRow>(plan.deletes, { table, filter: undefined, event: "DELETE" }, { ...listener, onResync: () => {} })
+      : null;
+    return () => {
+      release();
+      releaseDeletes?.();
+    };
+  }, [enabled, userId, companyId, table, filter, event, everyDelete, client]);
+}
+
+/** Pending folded invalidations, by client and key. */
+const folds = new WeakMap<QueryClient, Map<string, ReturnType<typeof setTimeout>>>();
+
+/** One invalidation for a burst of deletes: the first starts a short wait, the rest join it. */
+function foldInvalidate(client: QueryClient, queryKey: QueryKey) {
+  let timers = folds.get(client);
+  if (!timers) {
+    timers = new Map();
+    folds.set(client, timers);
+  }
+  const name = JSON.stringify(queryKey);
+  if (timers.has(name)) return;
+  timers.set(
+    name,
+    setTimeout(() => {
+      timers.delete(name);
+      void client.invalidateQueries({ queryKey });
+    }, DELETE_FOLD_MS),
+  );
 }
 
 export type UseRealtimeQueryOptions<TData, TRow extends Record<string, unknown>> = {
   queryKey: QueryKey;
   queryFn: () => Promise<TData>;
   channel: ChannelSpec;
-  /** Default without a handler: invalidate the query. */
+  /** Default without a handler: invalidate the query (a burst of deletes — once). */
   onEvent?: (payload: RealtimeEvent<TRow>, queryClient: QueryClient) => void;
   enabled?: boolean;
   /** Shown until the first fetch lands (never cached) — e.g. a row already known from a list. */
@@ -271,6 +390,7 @@ export function useRealtimeQuery<
     channel,
     (payload) => {
       if (onEvent) onEvent(payload, queryClient);
+      else if (payload.eventType === "DELETE") foldInvalidate(queryClient, queryKey);
       else void queryClient.invalidateQueries({ queryKey });
     },
     () => {
@@ -302,16 +422,19 @@ export function useRealtimeListener<TRow extends Record<string, unknown>>(
 
 /**
  * A channel without a query of its own: a table whose changes invalidate someone
- * else's data.
+ * else's data. `when` — only the changes it accepts invalidate (a resync always reads).
  */
 export function useRealtimeInvalidate(
   channel: ChannelSpec,
   queryKey: QueryKey,
   enabled = true,
+  when?: (event: RealtimeEvent<Record<string, unknown>>) => boolean,
 ) {
   const queryClient = useQueryClient();
-  const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey });
+  const invalidate = (payload: RealtimeEvent<Record<string, unknown>>) => {
+    if (when && !when(payload)) return;
+    if (payload.eventType === "DELETE") foldInvalidate(queryClient, queryKey);
+    else void queryClient.invalidateQueries({ queryKey });
   };
   // a resync joins a fetch already on its way (D-126); a change always refetches anew
   const resync = () => {

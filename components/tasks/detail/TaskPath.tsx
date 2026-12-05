@@ -9,6 +9,8 @@ import { timeLeft, type Step } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { TONE_VAR } from "@/lib/tasks/tone";
 
+import styles from "./TaskPath.module.css";
+
 /**
  * Passed stages are green — done is the one thing green says; the stage the task stands at is
  * plain text-white — it is not done yet, and never the brand colour, which a client may have green
@@ -95,13 +97,12 @@ export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: rea
             <span aria-hidden className="relative flex h-[26px] w-[26px] items-center justify-center">
               {waiting ? (
                 <>
-                  {/* the breath of the station the task waits at */}
-                  <motion.span
-                    className="absolute inset-[5px] rounded-full"
-                    style={{ background: color }}
-                    initial={{ scale: 1, opacity: 0.35 }}
-                    animate={{ scale: [1, 1.9], opacity: [0.35, 0] }}
-                    transition={{ duration: 2.2, ease: "easeOut", repeat: Infinity, repeatDelay: 0.6, delay: delay + 0.5 }}
+                  {/* the breath of the station the task waits at: CSS on the compositor, never a JS
+                      loop for as long as the screen is open (TaskPath.module.css) */}
+                  <span
+                    className={`absolute inset-[5px] rounded-full ${styles.breath}`}
+                    style={{ background: color, animationDelay: `${(delay + 0.5).toFixed(2)}s` }}
+                    data-testid="task-breath"
                   />
                   {clock ? <Ring clock={clock} delay={delay} /> : null}
                 </>

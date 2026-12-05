@@ -249,11 +249,6 @@ export function parentWords(parent: { department_id: string | null; delegated_fr
   return parent.department_id != null || parent.delegated_from != null ? "Задача руководителя" : "Задача директора";
 }
 
-/** «Марат → Ерлан» — a department task as the director reads it (CONTRACT §1). */
-export function handWords(task: { author: { full_name: string } | null; assignee: { full_name: string } | null }): string {
-  return [shortName(task.author?.full_name), shortName(task.assignee?.full_name)].filter(Boolean).join(" → ");
-}
-
 /**
  * The form «Изменить задачу» of a task its head delegated (D-223, D-226), in one line: another person
  * — a plain «Передать», the server recalls the subtask; any other change — the cascade carries it to

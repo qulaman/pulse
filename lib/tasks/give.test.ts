@@ -1,12 +1,48 @@
 import { describe, expect, it } from "vitest";
 
 import { ManualTaskSchema } from "./manual-issue";
-import { canGive, emptyGive, giveBody, givePresets, giveProblems, giveReceipt, giveWhen, nextOpening, pendingGiven, reissueBody } from "./give";
+import { canGive, emptyGive, GIVE_LIMITS, giveBody, givePresets, giveProblems, giveReceipt, giveWhen, isInstant, nextOpening, pendingGiven, reissueBody } from "./give";
 
 // Monday 2026-11-30, 12:00 Aqtobe
 const NOW = new Date("2026-11-30T07:00:00Z");
 
 describe("«Новая задача» of a head (D-227)", () => {
+  it("the form's check is the route's schema without zod (D-255): the same deadlines pass, the same bounds", () => {
+    const stas = "11111111-1111-4111-8111-111111111111";
+    const shapes = [
+      "2026-12-01T18:00:00+05:00",
+      "2026-12-01T18:00:00.000Z",
+      "2026-12-01T18:00:00.123456789Z",
+      "2026-12-01T18:00Z",
+      "2026-12-01T18:00+05:00",
+      "2026-12-01T18:00:00+0500",
+      "2026-12-01 18:00:00Z",
+      "2026-13-01T18:00:00Z",
+      "2026-02-30T18:00:00Z",
+      "2026-12-01T25:00:00Z",
+      "2026-12-01T18:00:00",
+      "2026-12-01T18:00:60Z",
+    ];
+    for (const iso of shapes) {
+      const draft = { ...emptyGive([stas]), title: "КП", deadlineIso: iso };
+      const schema = ManualTaskSchema.safeParse(giveBody(draft, "22222222-2222-4222-8222-222222222222")).success;
+      expect(isInstant(iso), iso).toBe(schema);
+      expect(canGive(draft, NOW), iso).toBe(schema);
+    }
+    const ids = Array.from({ length: GIVE_LIMITS.people + 1 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const body = (draft: Parameters<typeof giveBody>[0]) => ManualTaskSchema.safeParse(giveBody(draft, "22222222-2222-4222-8222-222222222222")).success;
+    for (const draft of [
+      { ...emptyGive(ids.slice(0, GIVE_LIMITS.people)), title: "x" },
+      { ...emptyGive(ids), title: "x" },
+      { ...emptyGive([stas]), title: "x".repeat(GIVE_LIMITS.title) },
+      { ...emptyGive([stas]), title: "x".repeat(GIVE_LIMITS.title + 1) },
+      { ...emptyGive([stas]), title: "x", body: "y".repeat(GIVE_LIMITS.body) },
+      { ...emptyGive([stas]), title: "x", body: "y".repeat(GIVE_LIMITS.body + 1) },
+    ]) {
+      expect(canGive(draft, NOW)).toBe(body(draft));
+    }
+  });
+
   it("needs somebody and one line of what to do", () => {
     expect(giveProblems(emptyGive(), NOW)).toEqual(["nobody", "no_title"]);
     const stas = "11111111-1111-4111-8111-111111111111";

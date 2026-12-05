@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DeadlinePill, isUrgentNow, PersonChip, StatusEyebrow, TaskRail } from "@/components/tasks/TaskChrome";
 import { Button } from "@/components/ui/Button";
@@ -24,7 +24,7 @@ import { DeliveryStatus } from "./DeliveryStatus";
 import { Icon, type IconName } from "./icons";
 import { QuickAnswers, sendQuickAnswer } from "./director/QuickAnswers";
 import { ACTION_ICON, ACTION_LABEL, allActionsFor, isPrimaryKey, LifecycleNotes, wideLabelOf } from "./list/DirectorTaskCard";
-import { EmployeeKeys } from "./list/EmployeeKeys";
+import { EmployeeKeys, type EmployeeAction } from "./list/EmployeeKeys";
 import { useDirectorControls } from "./list/useDirectorControls";
 import { useEmployeeControls } from "./list/useEmployeeControls";
 import { Note, RevokedNote, TimeRequestNote, TranscriptSpoiler } from "./TaskNotes";
@@ -58,6 +58,11 @@ export type TaskCardProps = {
   me?: Pick<Me, "userId" | "role"> | null;
   /** The director's card of a department's task waiting for him — nobody heads its branch (D-224): the department's name. */
   vacant?: string | null;
+  /**
+   * The screen's clock (`useNow`): a card that stays on screen turns «просрочена» when its time runs out.
+   * Absent — the clock read once at mount, for a card that lives only as long as a sheet.
+   */
+  now?: Date;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -67,27 +72,38 @@ export type TaskCardProps = {
  * Its buttons are the hooks of «Задачи» (D-83, D-128), so a button means the same thing on
  * every screen: the employee's «Не могу» asks for time or names a colleague here too, the
  * director answers a request for time and hands a task to the suggested person in one tap.
+ *
+ * Each variant mounts only its own controls: an employee's card never reads the director's lists
+ * (rules of repeating tasks, their channel), nor a director's the employee's roster and branch.
  */
-export function TaskCard({ task, variant, actions, companyId, declineReason, question, href, unreachable = false, delegate = null, delegateTo = null, me = null, vacant = null }: TaskCardProps) {
+export function TaskCard(props: TaskCardProps) {
+  return props.variant === "employee" ? <EmployeeTaskCard {...props} /> : <DirectorCard {...props} />;
+}
+
+function EmployeeTaskCard(props: TaskCardProps) {
+  const { task, actions, companyId, delegateTo = null, me = null } = props;
+  const view = useCardView(props);
+  const employee = useEmployeeControls({ actions, companyId, tasks: [task], branch: delegateTo, me });
+  // the card itself: on Лента a press answers by sending a copy of it flying (D-167)
+  const card = useRef<HTMLElement>(null);
+  return (
+    <CardBody
+      props={props}
+      view={view}
+      cardRef={card}
+      onPress={(action) => employee.press(action, task, card.current)}
+      onDirectorPress={NO_PRESS}
+      onWords={NO_WORDS}
+      sheets={employee.sheets}
+    />
+  );
+}
+
+function DirectorCard(props: TaskCardProps) {
+  const { task, actions, companyId, question, href } = props;
   const router = useRouter();
-  // who gave it and who does it (D-222, D-223, D-224): «Марат → Ерлан», «Марат · делает Ерлан · в работе»,
-  // «Ерлан · Склад · без руководителя» to the director, «от Марата» to the holder of a department's task;
-  // null — the name as always
-  const passed = variant === "director" ? directorByline(task, delegate, vacant) : holderByline(task);
-  const byline = passed && variant === "director" && delegate ? `${passed} · ${delegateStage(delegate)}` : passed;
-
-  // the clock is read once per mount: the pill needs no live tick on a card
-  const [now] = useState(() => new Date());
-  const deadline = deadlineLabel(task, now);
-  // a new task is the holder's move (amber) and, to the director, amber once nobody has taken it for half an hour —
-  // or at once when the assignee's pushes do not reach them
-  const tone = toneOf(task.status, deadline.overdue, {
-    attention: variant === "employee" || isStaleUnaccepted(task, now) || (unreachable && task.status === "sent"),
-  });
-  const dimmed = task.status === "revoked" || task.status === "done";
-  const request = task.time_request && isWorking(task.status) ? task.time_request : null;
-  const suggestion = task.status === "declined" ? (task.suggestion ?? null) : null;
-
+  const view = useCardView(props);
+  const { request, suggestion, now } = view;
   const director = useDirectorControls({
     base: actions,
     companyId,
@@ -99,9 +115,66 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
     // on the task's own page there is nothing left to look at
     afterRemove: href ? undefined : () => router.back(),
   });
-  const employee = useEmployeeControls({ actions, companyId, tasks: [task], branch: delegateTo, me });
-  // the card itself: on Лента a press answers by sending a copy of it flying (D-167)
   const card = useRef<HTMLElement>(null);
+  return (
+    <CardBody
+      props={props}
+      view={view}
+      cardRef={card}
+      onPress={NO_PRESS}
+      onDirectorPress={(key) => director.press(key, task)}
+      onWords={() => director.answer(task, null)}
+      sheets={director.sheets}
+    />
+  );
+}
+
+const NO_PRESS = () => {};
+const NO_WORDS = () => {};
+
+type CardView = ReturnType<typeof useCardView>;
+
+/** What both variants read off the task: the clock, the deadline, the tone, a request for time, a suggestion. */
+function useCardView({ task, variant, unreachable = false, now: screenNow }: TaskCardProps) {
+  // without the screen's clock it is read once per mount: a lazy initializer is allowed where render is not
+  const [mounted] = useState(() => new Date());
+  const now = screenNow ?? mounted;
+  const deadline = deadlineLabel(task, now);
+  // a new task is the holder's move (amber) and, to the director, amber once nobody has taken it for half an hour —
+  // or at once when the assignee's pushes do not reach them
+  const tone = toneOf(task.status, deadline.overdue, {
+    attention: variant === "employee" || isStaleUnaccepted(task, now) || (unreachable && task.status === "sent"),
+  });
+  const request = task.time_request && isWorking(task.status) ? task.time_request : null;
+  const suggestion = task.status === "declined" ? (task.suggestion ?? null) : null;
+  return { now, deadline, tone, request, suggestion };
+}
+
+function CardBody({
+  props,
+  view,
+  cardRef,
+  onPress,
+  onDirectorPress,
+  onWords,
+  sheets,
+}: {
+  props: TaskCardProps;
+  view: CardView;
+  cardRef: RefObject<HTMLElement | null>;
+  onPress: (action: EmployeeAction) => void;
+  onDirectorPress: (key: DeskAction) => void;
+  onWords: () => void;
+  sheets: ReactNode;
+}) {
+  const { task, variant, actions, companyId, declineReason, question, href, delegate = null, delegateTo = null, vacant = null } = props;
+  const { now, deadline, tone, request, suggestion } = view;
+  // who gave it and who does it (D-222, D-223, D-224): «Марат → Ерлан», «Марат · делает Ерлан · в работе»,
+  // «Ерлан · Склад · без руководителя» to the director, «от Марата» to the holder of a department's task;
+  // null — the name as always
+  const passed = variant === "director" ? directorByline(task, delegate, vacant) : holderByline(task);
+  const byline = passed && variant === "director" && delegate ? `${passed} · ${delegateStage(delegate)}` : passed;
+  const dimmed = task.status === "revoked" || task.status === "done";
 
   const urgent = (
     <span className="inline-flex items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[12px] font-semibold leading-4 text-warn">
@@ -114,7 +187,7 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
 
   return (
     <article
-      ref={card}
+      ref={cardRef}
       className={[
         "card relative overflow-hidden p-4 pl-5 transition-transform duration-[120ms] active:scale-[0.995]",
         dimmed ? "opacity-70" : "",
@@ -186,7 +259,7 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
             sendQuickAnswer(actions, task.id, companyId, answer);
             toast("Ответил");
           }}
-          onWords={() => director.answer(task, null)}
+          onWords={onWords}
         />
       ) : null}
 
@@ -199,18 +272,18 @@ export function TaskCard({ task, variant, actions, companyId, declineReason, que
           </span>
         </p>
       ) : variant === "employee" ? (
-        <EmployeeKeys status={task.status} className="relative" delegable={Boolean(delegateTo)} onPress={(action) => employee.press(action, task, card.current)} />
+        <EmployeeKeys status={task.status} className="relative" delegable={Boolean(delegateTo)} onPress={onPress} />
       ) : (
         <div className="relative mt-4 flex flex-wrap gap-2">
           <DirectorButtons
             actions={allActionsFor(task, { request: Boolean(request), suggestion: Boolean(suggestion) })}
             label={(key) => wideLabelOf(key, request, suggestion, now) ?? (key === "reassign" ? BUTTON.reassign : ACTION_LABEL[key])}
-            onPress={(key) => director.press(key, task)}
+            onPress={onDirectorPress}
           />
         </div>
       )}
 
-      {variant === "employee" ? employee.sheets : director.sheets}
+      {sheets}
     </article>
   );
 }

@@ -39,9 +39,13 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     // has none: the queue and the offline line would think they were online
     if (typeof navigator !== "undefined" && navigator.onLine === false) onlineManager.setOnline(false);
     void registerServiceWorker();
+    // the wall (/tv, principle 10) polls all day and night and never starts from the phone's copy:
+    // it keeps nothing — a snapshot write a few times a minute would only wear the stick's flash
+    const path = window.location.pathname;
+    if (path === "/tv" || path.startsWith("/tv/")) return;
     // kept only after the kept data is back — a save before it would drop other screens' data
-    void restoreQueries(client).then(() => {
-      if (!gone) stopKeeping = keepQueries(client);
+    void restoreQueries(client).then((restored) => {
+      if (!gone) stopKeeping = keepQueries(client, restored);
     });
     return () => {
       gone = true;

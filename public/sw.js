@@ -6,9 +6,17 @@
 const OFFLINE = new URL(self.location.href).searchParams.has("offline");
 const STATIC_CACHE = "pulse-static-v1";
 const PAGES_CACHE = "pulse-pages-v1";
-const KEPT = [STATIC_CACHE, PAGES_CACHE];
+/**
+ * The day each build file was last used: the static cache is trimmed by last use. Content-named
+ * chunks that do not change between deploys (framework, runtime, fonts, icons) were put on the first
+ * visit and are used on every start — they must be the last to go, not the first.
+ */
+const USED_CACHE = "pulse-static-used-v1";
+const USED_KEY = "/__pulse/static-used";
+const KEPT = [STATIC_CACHE, PAGES_CACHE, USED_CACHE];
 /** The build's files are named by their content, so a kept one is never stale; builds pile up — capped. */
 const STATIC_MAX = 600;
+const DAY_MS = 86400000;
 /** The last screens opened, one copy per address. */
 const PAGES_MAX = 60;
 /** A network slower than this, with a kept copy of the screen at hand, reads as no network. */
@@ -33,6 +41,98 @@ async function trim(name, max) {
   for (let i = 0; i < keys.length - max; i += 1) await cache.delete(keys[i]);
 }
 
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Work of a fetch that the page does not wait for; the worker stays alive until it is done. */
+function afterwards(event, work) {
+  const done = Promise.resolve()
+    .then(work)
+    .catch(() => undefined);
+  try {
+    event.waitUntil(done);
+  } catch {
+    // the event is over already: the work still runs while the worker lives
+  }
+  return done;
+}
+
+/** The address a build file is known by in the index: path and version (`?v=N` of the icons). */
+function fileKey(url) {
+  return url.pathname + url.search;
+}
+
+/** File → the day (since 1970) it was last used. Read once per worker life, written at most about once a second. */
+let used = null;
+let usedLoading = null;
+let usedSaving = null;
+let staticTrimming = null;
+
+function loadUsed() {
+  if (used) return Promise.resolve(used);
+  if (!usedLoading) {
+    usedLoading = caches
+      .open(USED_CACHE)
+      .then((cache) => cache.match(USED_KEY))
+      .then((res) => (res ? res.json() : {}))
+      .catch(() => ({}))
+      .then((data) => {
+        used = new Map(Object.entries(data && typeof data === "object" ? data : {}));
+        return used;
+      });
+  }
+  return usedLoading;
+}
+
+function saveUsed() {
+  if (!usedSaving) {
+    usedSaving = pause(1000).then(async () => {
+      usedSaving = null;
+      const cache = await caches.open(USED_CACHE);
+      await cache.put(USED_KEY, new Response(JSON.stringify(Object.fromEntries(used)), { headers: { "content-type": "application/json" } }));
+    });
+  }
+  return usedSaving;
+}
+
+/** The file was used now: stamped with today, once a day at most. */
+async function touch(key) {
+  const map = await loadUsed();
+  const day = Math.floor(Date.now() / DAY_MS);
+  if (map.get(key) === day) return;
+  map.set(key, day);
+  await saveUsed();
+}
+
+/**
+ * Past the cap, the least recently used files go first; a file never stamped (kept before the index
+ * began) is the oldest of all. Gathered: one pass a couple of seconds after the files of a start land.
+ */
+function trimStatic() {
+  if (!staticTrimming) {
+    staticTrimming = pause(2000).then(async () => {
+      try {
+        const cache = await caches.open(STATIC_CACHE);
+        const keys = await cache.keys();
+        const over = keys.length - STATIC_MAX;
+        if (over <= 0) return;
+        const map = await loadUsed();
+        const order = keys.map((request, index) => ({ request, index, key: fileKey(new URL(request.url)) }));
+        order.sort((a, b) => (map.get(a.key) || 0) - (map.get(b.key) || 0) || a.index - b.index);
+        for (const { request } of order.slice(0, over)) await cache.delete(request);
+        // the index keeps only what the cache still holds
+        const left = new Set(order.slice(over).map((entry) => entry.key));
+        for (const key of [...map.keys()]) if (!left.has(key)) map.delete(key);
+        await saveUsed();
+      } finally {
+        staticTrimming = null;
+      }
+    });
+  }
+  return staticTrimming;
+}
+
 function isBuildFile(url) {
   return url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname === "/favicon.ico";
 }
@@ -49,14 +149,23 @@ function isKeptScreen(url) {
   );
 }
 
-async function buildFile(request) {
+/** A build file: the kept copy at once, else the network's — stored, stamped and trimmed after the page has it. */
+async function buildFile(request, event) {
+  const key = fileKey(new URL(request.url));
   const cache = await caches.open(STATIC_CACHE);
   const kept = await cache.match(request);
-  if (kept) return kept;
+  if (kept) {
+    afterwards(event, () => touch(key));
+    return kept;
+  }
   const response = await fetch(request);
   if (response.ok && response.type === "basic") {
-    await cache.put(request, response.clone());
-    void trim(STATIC_CACHE, STATIC_MAX);
+    const copy = response.clone();
+    afterwards(event, async () => {
+      await cache.put(request, copy);
+      await touch(key);
+      await trimStatic();
+    });
   }
   return response;
 }
@@ -111,7 +220,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (isBuildFile(url)) event.respondWith(buildFile(request));
+  if (isBuildFile(url)) event.respondWith(buildFile(request, event));
   else if (request.mode === "navigate" && isKeptScreen(url)) event.respondWith(screen(request, url));
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, FolderInput, FolderPlus, Pencil, Plus, Trash2, UserPlus, UserRoundCog } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 
 import { Face, type FaceState } from "@/components/desk/ui/Face";
@@ -15,9 +16,15 @@ import { branchSize, departmentPath, findNode, nodeSize, orgTree, type Departmen
 import { ROLE_LABEL, type Person } from "@/lib/people/queries";
 import { PEOPLE_FORMS } from "@/lib/text/plural";
 
-import { DeleteDepartmentDialog, DepartmentDialog, JoinDialog, type DepartmentAsk, type StructureActions } from "./DepartmentDialogs";
+import type { DepartmentAsk } from "./DepartmentDialogs";
 import type { HeadScope } from "./head";
 import { counted } from "./shared";
+import type { StructureActions } from "./structure-actions";
+
+// the department's dialogs come in a chunk of their own, on their first opening (D-255)
+const DepartmentDialog = dynamic(() => import("./DepartmentDialogs").then((m) => m.DepartmentDialog), { ssr: false });
+const DeleteDepartmentDialog = dynamic(() => import("./DepartmentDialogs").then((m) => m.DeleteDepartmentDialog), { ssr: false });
+const JoinDialog = dynamic(() => import("./DepartmentDialogs").then((m) => m.JoinDialog), { ssr: false });
 
 const DEPARTMENTS: [string, string, string] = ["отдел", "отдела", "отделов"];
 const GROUPS: [string, string, string] = ["группа", "группы", "групп"];

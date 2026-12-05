@@ -636,6 +636,8 @@ function HeadDepartment({
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>, row: TaskWithPeople | null) => {
     if (!row || !isPlainKey(event) || event.shiftKey) return false;
+    // a task's window is up (D-252): «.» and the letters are its own, never the card under the veil
+    if (openId) return false;
     const taken = pressTaskKey(event.code, row, {
       root: gridBox.current,
       letters: keysOf(row),

@@ -67,6 +67,8 @@ export default function NotesPage() {
   const purge = usePurgeNotes(me.data);
   const boards = useBoards(me.data?.userId);
   const createBoard = useCreateBoard(me.data);
+  // a board is being made: a second tap of «Новая доска» before the screen has moved on makes no second board
+  const [boardOpening, setBoardOpening] = useState(false);
   const restoreBoard = useRestoreBoard(me.data);
   const purgeBoards = usePurgeBoards(me.data);
   const movePoint = useMovePoint(me.data);
@@ -196,6 +198,8 @@ export default function NotesPage() {
 
   // «Новая доска»: a title by date, the board opens with the microphone ready (D-102 §3)
   const newBoard = () => {
+    if (boardOpening) return;
+    setBoardOpening(true);
     const id = crypto.randomUUID();
     createBoard.mutate({ id, title: defaultTitle(new Date()), client_request_id: crypto.randomUUID() });
     router.push(`/notes/b/${id}`);
@@ -203,7 +207,7 @@ export default function NotesPage() {
 
   const boardsList = (
     <div className="card-in mt-3 flex flex-col gap-2" data-testid="boards-list">
-      {query.trim() ? null : <NewBoardCard onCreate={newBoard} busy={false} />}
+      {query.trim() ? null : <NewBoardCard onCreate={newBoard} busy={boardOpening} />}
       {shownBoards.map((board: MindBoard) => (
         <BoardCard key={board.id} board={board} summary={summaries.get(board.id)} preview={previews.get(board.id)} onWall={boardOnWall(tv.data, board.id, now)} now={now} />
       ))}
@@ -465,9 +469,14 @@ export default function NotesPage() {
         summaries={summaries}
         onBoard={toBoard}
         onNewBoard={() => {
+          if (boardOpening) return;
+          setBoardOpening(true);
           const id = crypto.randomUUID();
           const title = defaultTitle(new Date());
-          createBoard.mutate({ id, title, client_request_id: crypto.randomUUID() }, { onSuccess: () => toBoard({ id, title, fresh: true }) });
+          createBoard.mutate(
+            { id, title, client_request_id: crypto.randomUUID() },
+            { onSuccess: () => toBoard({ id, title, fresh: true }), onSettled: () => setBoardOpening(false) },
+          );
         }}
         reminding={reminding}
         onRemindClose={() => setReminding(null)}

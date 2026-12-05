@@ -73,7 +73,11 @@ async function tellServer({ subscription, replaces }: Current): Promise<void> {
       ...(replaces && replaces !== json.endpoint ? { replaces } : {}),
     }),
   });
-  if (!res.ok) throw new Error("subscribe failed");
+  if (res.ok) return;
+  // a browser whose push service the server does not take: «Включить» says the server's words
+  const body = (await res.json().catch(() => null)) as { error?: { code?: unknown; message_ru?: unknown } } | null;
+  const words = body?.error?.code === "endpoint_unsupported" ? body.error.message_ru : null;
+  throw typeof words === "string" ? Object.assign(new Error("subscribe refused"), { messageRu: words }) : new Error("subscribe failed");
 }
 
 /** Ask permission, subscribe, tell the server. Resolves to the resulting state. */

@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+import { authUnreachable } from "@/lib/auth-unreachable";
 import { getPublicEnv } from "@/lib/env.public";
 import { homeForRole, type Role } from "@/lib/routes";
 import { createServerSupabase } from "@/lib/supabase/server";
@@ -82,24 +83,47 @@ export async function getSessionProfile(req?: Request): Promise<SessionProfile> 
  */
 const cookieProfile = cache(async (): Promise<SessionProfile> => loadProfile(await createServerSupabase()));
 
-async function loadProfile(supabase: SupabaseClient<Database>, token?: string): Promise<SessionProfile> {
+/**
+ * A PostgREST answer about the token itself: 401/403 from the gateway, or a `PGRST30x` JWT
+ * code. Everything else — a timeout, a 5xx, no network (status 0) — is the base, not the person.
+ */
+function profileReadRefusedToken(error: { code?: string }, status: number): boolean {
+  return status === 401 || status === 403 || (error.code ?? "").startsWith("PGRST30");
+}
+
+/**
+ * The profile behind a session. Only what really means «not signed in» is `AuthError(401)`: no
+ * session, a token Auth refuses, no profile row (a session the app no longer honours, D-135); a
+ * switched-off person is 403 `inactive`. A base or Auth that does not answer throws a plain
+ * `Error` — a 500 and the error page, so a hiccup never sends anyone to the sign-in screen
+ * (an unattended wall above all). Exported for its test.
+ */
+export async function loadProfile(supabase: SupabaseClient<Database>, token?: string): Promise<SessionProfile> {
   // getClaims verifies the JWT signature on this server once the project signs with an asymmetric
   // key (the JWKS is cached per instance) — no Auth round trip per render. Under the legacy
   // symmetric secret it asks the Auth server itself, exactly as getUser did (D-126).
   const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(token);
   const userId = claimsData?.claims.sub;
 
-  if (claimsError || !userId) {
+  if (claimsError) {
+    if (authUnreachable(claimsError)) throw new Error(`session check failed: ${claimsError.message}`);
+    throw new AuthError(401, "unauthorized");
+  }
+  if (!userId) {
     throw new AuthError(401, "unauthorized");
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id, company_id, role, is_active, full_name")
-    .eq("id", userId)
-    .maybeSingle();
+  const {
+    data: profile,
+    error: profileError,
+    status: profileStatus,
+  } = await supabase.from("profiles").select("id, company_id, role, is_active, full_name").eq("id", userId).maybeSingle();
 
-  if (profileError || !profile) {
+  if (profileError) {
+    if (profileReadRefusedToken(profileError, profileStatus)) throw new AuthError(401, "unauthorized");
+    throw new Error(`profile read failed: ${profileError.message}`);
+  }
+  if (!profile) {
     throw new AuthError(401, "unauthorized");
   }
   if (!profile.is_active) {

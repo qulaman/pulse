@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isStale, keptErrands, sentLine, STALE_MS, verdictOf } from "@/lib/errands/pending";
+import { adoptedList, isStale, keptErrands, sentLine, STALE_MS, verdictOf } from "@/lib/errands/pending";
 
 describe("verdictOf — what the server's answer means for a kept request (D-106)", () => {
   it("2xx — gone, a duplicate included", () => {
@@ -80,5 +80,28 @@ describe("requests for a time on the phone (D-106 §8)", () => {
 
   it("the toast says the time", () => {
     expect(sentLine("Такси", null, null, "2026-09-23T13:00:00Z")).toBe("Такси · к 18:00 · отправлено");
+  });
+});
+
+describe("adoptedList — whose kept requests a tab takes up (D-255)", () => {
+  const errand = (id: string, at: number) => ({ id, code: "coffee", label: "Кофе", icon: "coffee", note: null, at });
+
+  it("the tab's first owner keeps what was asked before he was known, and takes up his kept ones", () => {
+    const list = adoptedList(true, [errand("now", 3)], [errand("b", 2), errand("a", 1)]);
+    expect(list.map((e) => e.id)).toEqual(["now", "b", "a"]);
+    expect(list.find((e) => e.id === "b")?.waiting).toBe(true);
+  });
+
+  it("a request already in memory is not taken twice", () => {
+    expect(adoptedList(true, [errand("a", 1)], [errand("a", 1)]).map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("a new owner on the same tab never takes over the previous owner's requests", () => {
+    const list = adoptedList(false, [errand("of-a", 5)], [errand("of-b", 4)]);
+    expect(list.map((e) => e.id)).toEqual(["of-b"]);
+  });
+
+  it("a new owner with nothing kept starts empty", () => {
+    expect(adoptedList(false, [errand("of-a", 5)], [])).toEqual([]);
   });
 });

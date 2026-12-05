@@ -5,7 +5,7 @@ import { normalizeKinds } from "@/lib/ai/kinds/names";
 import { PARSER_RULES_HISTORY_MAX, PARSER_RULES_MAX } from "@/lib/ai/rules";
 import { DEFAULT_WORD_KINDS, KIND_LABEL_MAX, WORD_KINDS_MAX } from "@/lib/dictionary";
 import { DESK_SCENES } from "@/lib/errands/scene";
-import { RETENTION_DEFAULTS, STT_PROVIDERS } from "@/lib/settings-plain";
+import { PLAIN_SECRETARY_ACTIONS, RETENTION_DEFAULTS, STT_PROVIDERS } from "@/lib/settings-plain";
 
 // Plain values and helpers without zod live in settings-plain.ts — the pages that only need a
 // label or a code helper import them there and stay free of zod (D-126). Re-exported here, so
@@ -126,15 +126,7 @@ export type SecretaryAction = z.infer<typeof SecretaryActionSchema>;
  * catalogue saved before them got them appended by the migrations 20260923160000 and
  * 20260923235000.
  */
-export const DEFAULT_SECRETARY_ACTIONS: SecretaryAction[] = [
-  { code: "coffee", label: "Кофе", icon: "☕", synonyms: ["кофе", "кофейку"] },
-  { code: "tea", label: "Чай", icon: "🍵", synonyms: ["чай", "чайку"] },
-  { code: "dnd", label: "Не беспокоить", icon: "🔕", synonyms: ["не беспокоить", "никого не пускай", "никого не пускать"] },
-  { code: "guest", label: "Пригласи гостя", icon: "🤝", synonyms: ["пригласи гостя", "гостя в кабинет", "пусть гость заходит", "пусть заходит"] },
-  { code: "security", label: "Охрана", icon: "🚨", synonyms: ["охрана", "охрану", "вызови охрану", "вызвать охрану"] },
-  { code: "doctor", label: "Врач", icon: "🩺", synonyms: ["врач", "врача", "доктор"] },
-  { code: "come", label: "Зайди ко мне", icon: "🚪", synonyms: ["зайди", "зайди ко мне", "подойди"] },
-];
+export const DEFAULT_SECRETARY_ACTIONS: SecretaryAction[] = PLAIN_SECRETARY_ACTIONS;
 
 /** Two rows with one code would make the history of an errand ambiguous. */
 const SecretaryActionsSchema = z

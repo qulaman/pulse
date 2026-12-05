@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { userSupabase, withAuth } from "@/lib/api/handler";
 import { apiError, apiOk, NO_ACCESS, rpcFailure, rpcResult } from "@/lib/api/respond";
+import { clipTranscript } from "@/lib/ai/budget";
 import { editDiff } from "@/lib/ai/edit-diff";
 import { EntitySchema, type Entity } from "@/lib/ai/schema";
 import { kickDeliveries } from "@/lib/push/send";
@@ -25,7 +26,9 @@ const BodySchema = z.strictObject({
   client_request_id: z.uuid(),
   source: z.enum(["voice", "typed", "shared"]),
   audio_path: z.string().nullable().optional(), // typed input has no recording
-  transcript: z.string(),
+  // only a record of what was said (the entities carry the words that go out): kept to
+  // TRANSCRIPT_MAX, cut rather than refused — a long note handed out still becomes its task
+  transcript: z.string().transform(clipTranscript),
   parsed_entities: z.array(IncomingEntity),
   confirmed_entities: z.array(IncomingEntity),
   force_now: z.boolean().optional(),

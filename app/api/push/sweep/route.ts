@@ -1,5 +1,6 @@
 import { apiError, apiOk } from "@/lib/api/respond";
 import { drainStorage } from "@/lib/ops/db";
+import { queueBudgetMs } from "@/lib/push/budget";
 import { sweepDeliveries } from "@/lib/push/send";
 import { createServiceSupabase } from "@/lib/supabase/service";
 import { purgeVoice } from "@/lib/voice/retention";
@@ -7,7 +8,7 @@ import { purgeVoice } from "@/lib/voice/retention";
 /** One tick may drain a long queue (an announcement to the whole company); the platform allows a minute. */
 export const maxDuration = 60;
 
-/** A hand on the sweep's minute: the queue itself gets the 40 seconds of `sweepDeliveries`. */
+/** A hand on the sweep's minute: the queue gets what is left of it (lib/push/budget.ts). */
 const OPS_DRAIN_MS = 5_000;
 
 type Service = ReturnType<typeof createServiceSupabase>;
@@ -70,6 +71,7 @@ async function tick(service: Service, name: Tick): Promise<number> {
  * Called by the platform cron with the shared secret (Vercel Cron sends GET), never by a browser.
  */
 export async function POST(req: Request) {
+  const started = Date.now();
   const secret = process.env.CRON_SECRET;
   const given = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!secret || given !== secret) return apiError(401, "unauthorized", "Нет доступа");
@@ -85,9 +87,10 @@ export async function POST(req: Request) {
     const voicePurged = await purgeVoice(service);
     // files of wiped and removed companies (D-157); the same rule: logged, and the rest come again
     const opsFiles = await drainStorage(service, OPS_DRAIN_MS);
-    // the rows just queued go out on this very tick, not on the next one
+    // the rows just queued go out on this very tick, not on the next one — within what the ticks
+    // left of the function's minute, so the queue stops before the platform kills the function
     return apiOk({
-      ...(await sweepDeliveries({ budgetMs: 40_000 })),
+      ...(await sweepDeliveries({ budgetMs: queueBudgetMs(Date.now() - started, maxDuration) })),
       ...counts,
       voice_purged: voicePurged,
       ops_files: opsFiles,

@@ -29,9 +29,16 @@ export type ExportFolder = {
   open: (path: readonly string[]) => Promise<ExportWriter>;
 };
 
+/**
+ * One page of a table. `after` is the primary key of its last row, opaque to the browser: the next
+ * page starts past it, so a row changed during the run is neither lost nor given twice.
+ */
+export type ExportTablePage = ExportPageAnswer & { after: string | null };
+
 export type ExportApi = {
   start: (body: ExportStartBody) => Promise<ExportStartAnswer>;
-  page: (exportId: string, table: string, offset: number) => Promise<ExportPageAnswer>;
+  /** `after` — what the previous page handed back; null for the first page. */
+  page: (exportId: string, table: string, after: string | null) => Promise<ExportTablePage>;
   files: (exportId: string, offset: number) => Promise<ExportFilesAnswer>;
   finish: (exportId: string, body: ExportFinishBody) => Promise<ExportFinishAnswer>;
   /** The file's bytes by its signed address. */
@@ -97,6 +104,19 @@ export function nextOffset(offset: number, received: number, done: boolean): num
   if (done) return null;
   if (received === 0) throw new ExportError("Сервер вернул пустую страницу посреди выгрузки");
   return offset + received;
+}
+
+/**
+ * Where the next page of a table starts: past the key this one ended on; null when it was the last.
+ * A page that says «there is more» and brings nothing, no key, or the key it was asked from would
+ * loop for ever, and treating it as the end would cut the data short.
+ */
+export function nextAfter(after: string | null, page: ExportTablePage): string | null {
+  if (page.done) return null;
+  if (page.rows.length === 0 || page.after === null || page.after === after) {
+    throw new ExportError("Сервер вернул пустую страницу посреди выгрузки");
+  }
+  return page.after;
 }
 
 // what Windows refuses in a name; a storage key may hold any of these
@@ -194,14 +214,17 @@ async function writeTable(
   const writer = await folder.open([`${table}.ndjson`]);
   let count = 0;
   try {
-    let offset: number | null = 0;
-    while (offset !== null) {
+    let after: string | null = null;
+    let more = true;
+    while (more) {
       checkCancel(signal);
-      const page: ExportPageAnswer = await api.page(exportId, table, offset);
+      const page: ExportTablePage = await api.page(exportId, table, after);
       if (page.rows.length > 0) await writer.write(toNdjson(page.rows));
       count += page.rows.length;
       onRows(page.rows.length);
-      offset = nextOffset(offset, page.rows.length, page.done);
+      const next = nextAfter(after, page);
+      more = next !== null;
+      after = next;
     }
     await writer.close();
   } catch (error) {
@@ -337,8 +360,10 @@ export async function pickFolder(host: object = globalThis): Promise<ExportFolde
 export function opsExportApi(companyId: string): ExportApi {
   return {
     start: (body) => opsFetch<ExportStartAnswer>(`/api/ops/companies/${companyId}/export`, { body }),
-    page: (exportId, table, offset) =>
-      opsFetch<ExportPageAnswer>(`/api/ops/exports/${exportId}/page?table=${encodeURIComponent(table)}&offset=${offset}`),
+    page: (exportId, table, after) =>
+      opsFetch<ExportTablePage>(
+        `/api/ops/exports/${exportId}/page?table=${encodeURIComponent(table)}${after === null ? "" : `&after=${encodeURIComponent(after)}`}`,
+      ),
     files: (exportId, offset) => opsFetch<ExportFilesAnswer>(`/api/ops/exports/${exportId}/files?offset=${offset}`),
     finish: (exportId, body) => opsFetch<ExportFinishAnswer>(`/api/ops/exports/${exportId}/finish`, { body }),
     download: async (url, signal) => {

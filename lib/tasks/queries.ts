@@ -1,18 +1,21 @@
 "use client";
 
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 
 import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { warmRecurrenceRules } from "@/lib/recurrence/queries";
 import { useOwnProfileLive } from "@/lib/people/live";
+import { useSessionMe } from "@/lib/people/me";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { useHeadDecisionCount } from "./department-queries";
+import { laneChange } from "./lane-patch";
 import { myMoveFilter } from "./my-move";
 import { CLOSED_STATUSES } from "./lifecycle";
-import { CLOSED_PAGE, TASK_SELECT, taskKeys, useTaskDeletes, type Me, type TaskRow, type TaskWithPeople } from "./query-core";
+import { CLOSED_PAGE, refetchSoon, TASK_SELECT, taskKeys, useTaskDeletes, type TaskRow, type TaskWithPeople } from "./query-core";
 import { isOverdue } from "./status-text";
+import { withOverlays } from "./task-cache";
 
 /*
  * The task queries of the app, by area: this file holds the person's own lists (useMe, «Мои дела»,
@@ -50,16 +53,7 @@ export {
 /* -------------------------------------------------------------------------- */
 
 export function useMe() {
-  const query = useQuery({
-    queryKey: taskKeys.me(),
-    staleTime: 5 * 60_000,
-    queryFn: async (): Promise<Me> => {
-      const res = await fetch("/api/me", { credentials: "include" });
-      if (!res.ok) throw new Error("me failed");
-      const body = (await res.json()) as { profile: Me };
-      return body.profile;
-    },
-  });
+  const query = useSessionMe();
   // one's own row got another role or «работает» (a head made in «Структура», A-8): read again at once
   useOwnProfileLive(query.data);
   return query;
@@ -160,14 +154,11 @@ export function useFreshTaskCount(userId: string | undefined) {
 const OPEN_CAP = 2000;
 
 /**
- * How many closed tasks «Задачи» holds for a director right now and how many there are. Kept
- * outside the query key on purpose: every optimistic patch finds the list under the same key,
- * and a Realtime refetch keeps the pages the director has already opened.
+ * How many closed tasks «Задачи» holds for a director right now. Kept outside the query key on
+ * purpose: every optimistic patch finds the list under the same key, and a Realtime refetch keeps
+ * the pages the director has already opened.
  */
-export const useSentPages = create<{ limit: Record<string, number>; total: Record<string, number> }>(() => ({
-  limit: {},
-  total: {},
-}));
+export const useSentPages = create<{ limit: Record<string, number> }>(() => ({ limit: {} }));
 
 const newestFirst = (a: TaskRow, b: TaskRow) => (a.created_at > b.created_at ? -1 : a.created_at < b.created_at ? 1 : 0);
 
@@ -181,16 +172,23 @@ const newestFirst = (a: TaskRow, b: TaskRow) => (a.created_at > b.created_at ? -
  */
 const isLaneReader = (role: string | undefined) => role === "director";
 
+/** Whether a row belongs to the list: the director's lane, or the reader's own orders. */
+const laneOf =
+  (userId: string, lane: boolean) =>
+  (row: Partial<TaskRow>): boolean =>
+    lane ? row.department_id == null : row.author_id === userId;
+
 /**
  * Every open task of the list — an order from three weeks ago still in work must never fall off
  * it (the old single «last 200» cut it off in about a week of a live pilot) — and the closed ones,
- * most recently closed first, a page at a time.
+ * most recently closed first, a page at a time. How many closed ones there are is its own read
+ * (`useClosedTotal`): only the screens that show the closed tab ask it.
  */
 async function fetchSentTasks(userId: string, lane: boolean): Promise<TaskWithPeople[]> {
   const supabase = createBrowserSupabase();
   const limit = useSentPages.getState().limit[userId] ?? CLOSED_PAGE;
   const openRows = supabase.from("tasks").select(TASK_SELECT).not("status", "in", `(${CLOSED_STATUSES.join(",")})`);
-  const closedRows = supabase.from("tasks").select(TASK_SELECT, { count: "exact" }).in("status", [...CLOSED_STATUSES]);
+  const closedRows = supabase.from("tasks").select(TASK_SELECT).in("status", [...CLOSED_STATUSES]);
   const [open, closed] = await Promise.all([
     (lane ? openRows.is("department_id", null) : openRows.eq("author_id", userId))
       .order("created_at", { ascending: false })
@@ -202,9 +200,16 @@ async function fetchSentTasks(userId: string, lane: boolean): Promise<TaskWithPe
   ]);
   if (open.error) throw new Error(open.error.message);
   if (closed.error) throw new Error(closed.error.message);
-  useSentPages.setState((state) => ({ total: { ...state.total, [userId]: closed.count ?? 0 } }));
   const rows: TaskWithPeople[] = [...(open.data ?? []), ...(closed.data ?? [])];
   return rows.sort(newestFirst);
+}
+
+/** How many closed tasks the list has on the server — a count, no rows. */
+async function fetchClosedTotal(userId: string, lane: boolean): Promise<number> {
+  const base = createBrowserSupabase().from("tasks").select("id", { count: "exact", head: true }).in("status", [...CLOSED_STATUSES]);
+  const { count, error } = await (lane ? base.is("department_id", null) : base.eq("author_id", userId));
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 }
 
 /**
@@ -228,8 +233,9 @@ export function warmMyTasks(client: QueryClient, userId: string): Promise<void> 
  * «Задачи» of the director — his lane, newest first (`isLaneReader`); for anybody else what they
  * sent. Scheduled ones included (the author sees them). Deletes come on their own unfiltered
  * channel (`useTaskDeletes`). The lane has no column to filter a socket by, so the director listens
- * to the company's tasks (the board's own socket) and refetches on a change of a task with no
- * department, or of one the list holds; a department's work does not move the list.
+ * to the company's tasks (the board's own socket); a department's work does not move the list. A
+ * row the list holds is patched from the payload (D-255, `laneChange`); a new one — or one with a new
+ * person — is read with its names, once for a burst.
  */
 export function useSentTasks(userId: string | undefined) {
   useTaskDeletes(Boolean(userId));
@@ -237,20 +243,46 @@ export function useSentTasks(userId: string | undefined) {
   const role = me.data?.role;
   const lane = isLaneReader(role);
   const key = taskKeys.sent(userId ?? "");
+  const inLane = laneOf(userId ?? "", lane);
   return useRealtimeQuery<TaskWithPeople[], TaskRow>({
     queryKey: key,
     queryFn: () => fetchSentTasks(userId as string, lane),
     channel: { table: "tasks", filter: userId && !lane ? `author_id=eq.${userId}` : undefined },
-    onEvent: lane
-      ? (payload, client) => {
-          if (payload.eventType === "DELETE") return;
-          const row = payload.new as Partial<TaskRow>;
-          const held = client.getQueryData<TaskWithPeople[]>(key)?.some((task) => task.id === row.id);
-          if (row.department_id == null || held) void client.invalidateQueries({ queryKey: key });
-        }
-      : undefined,
+    onEvent: (payload, client) => {
+      if (payload.eventType === "DELETE") return;
+      const change = laneChange(client.getQueryData<TaskWithPeople[]>(key), payload.new as Partial<TaskRow>, inLane);
+      if (change.kind === "none") return;
+      if (change.kind === "refetch") refetchSoon(client, key);
+      else client.setQueryData(key, withOverlays(change.rows));
+      // the closed tab's number moves only when a row closes, opens again or leaves
+      if (change.closed) refetchSoon(client, closedTotalKey(userId ?? ""));
+    },
     // the scope follows the role: the list waits for it, as every screen of the list does
     enabled: Boolean(userId) && role !== undefined,
+  });
+}
+
+/** The count of the closed ones beside the list, under its key: the purge and «Удалить» reach it with the lists. */
+const closedTotalKey = (userId: string) => [...taskKeys.sent(userId), "closed-total"] as const;
+
+/**
+ * How many closed tasks the list has on the server — read only where the closed tab is shown
+ * (D-255): the list itself no longer counts them on every read. The list's own socket moves it (a row
+ * closed or opened again, see `useSentTasks`); a deleted one this phone holds does too.
+ */
+function useClosedTotal(userId: string | undefined) {
+  const role = useMe().data?.role;
+  const lane = isLaneReader(role);
+  const key = closedTotalKey(userId ?? "");
+  const enabled = Boolean(userId) && role !== undefined;
+  useRealtimeInvalidate({ table: "tasks", event: "DELETE" }, key, enabled);
+  return useRealtimeQuery<number, TaskRow>({
+    queryKey: key,
+    queryFn: () => fetchClosedTotal(userId as string, lane),
+    // the list's socket: its events move the number through `useSentTasks`; this one only resyncs
+    channel: { table: "tasks", filter: userId && !lane ? `author_id=eq.${userId}` : undefined },
+    onEvent: () => {},
+    enabled,
   });
 }
 
@@ -260,7 +292,7 @@ export function useSentTasks(userId: string | undefined) {
  */
 export function useClosedPages(userId: string | undefined) {
   const queryClient = useQueryClient();
-  const total = useSentPages((state) => (userId ? state.total[userId] : undefined));
+  const total = useClosedTotal(userId).data;
   const limit = useSentPages((state) => (userId ? (state.limit[userId] ?? CLOSED_PAGE) : CLOSED_PAGE));
   const more = () => {
     if (!userId) return Promise.resolve();

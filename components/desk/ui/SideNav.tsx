@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { PulseMark } from "@/components/brand/PulseMark";
 import { RollingNumber } from "@/components/ui/RollingNumber";
@@ -15,7 +15,7 @@ import { DeskIcon, type DeskIconName } from "@/components/desk/ui/icons";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { TONE_VAR, type Tone } from "@/components/desk/ui/tone";
 import { useDeskScope } from "@/components/desk/DeskScope";
-import { DESK_NAV, DESK_PROFILE, DESK_PROFILE_KEY, deskNavActive, type DeskBadge, type DeskRole } from "@/lib/desk/routes";
+import { DESK_PROFILE, DESK_PROFILE_KEY, deskNavActive, deskNavFor, prefetchInFull, type DeskBadge, type DeskRole } from "@/lib/desk/routes";
 import { useUncheckedReportsCount } from "@/lib/daily-report/review";
 import { activeCount, useErrands } from "@/lib/errands/queries";
 import { afterHydration } from "@/lib/offline/persist";
@@ -57,7 +57,7 @@ export type DeskBadges = { counts: Partial<Record<DeskBadge, number>>; tones: Pa
  * dispute, «Магазин» — the orders to hand out (D-215: each waits in its own section, so «Сегодня»
  * carries no count). The same counts name the browser tab (DeskShell).
  */
-export function useDeskBadges(role: DeskRole): DeskBadges {
+function useDeskBadges(role: DeskRole): DeskBadges {
   const me = useMe().data;
   const settled = useSettled();
   const director = role === "director";
@@ -68,7 +68,10 @@ export function useDeskBadges(role: DeskRole): DeskBadges {
   // the director's own lane (CONTRACT §4): a department's hand-in is its head's — but for a branch
   // with no head all the way up, whose work waits for him (`useDeskOwnBoard`, D-224)
   const { own } = useDeskOwnBoard(me, director && settled);
-  const inbox = useMemo(() => ({ data: own ? inboxOf(own, new Date(), me?.userId ?? "") : undefined }), [own, me?.userId]);
+  // the minute's clock, not the last change of the rows: a deadline that passes with the board
+  // unchanged still turns its task overdue in the count (D-255)
+  const now = useNow();
+  const inbox = useMemo(() => ({ data: own ? inboxOf(own, now, me?.userId ?? "") : undefined }), [own, now, me?.userId]);
   // a head (D-229): his «Задачи» number is his phone's «Дела» one — his own orders waiting for his
   // move and his department's work waiting for his decision, one sum already (`useFreshTaskCount`
   // adds the decisions for a head); his «Сегодня» carries none, as the director's (D-245)
@@ -78,7 +81,6 @@ export function useDeskBadges(role: DeskRole): DeskBadges {
   const visits = useVisits(director && settled);
   // a head's «Календарь» (D-245): his meetings, as a participant reads them (RLS)
   const calendar = useCalendar(settled);
-  const now = useNow();
   const myId = me?.userId;
   return useMemo(() => {
     const ask = head ? null : inbox.data ? inboxCounts(inbox.data) : null;
@@ -100,6 +102,24 @@ export function useDeskBadges(role: DeskRole): DeskBadges {
       tones: { tasks: ask && ask.overdue > 0 ? "danger" : "warn", errands: "accent", calendar: owed > 0 ? "warn" : "muted", rating: "warn", shop: "warn" },
     };
   }, [calendar.data, director, disputes.data, errands.data, game, inbox.data, myId, now, orders.data, visits.data, head, fresh.data]);
+}
+
+const BadgesContext = createContext<DeskBadges | null>(null);
+
+/**
+ * The counts read once for the whole frame (D-255): the side navigation and the tab's title and dot
+ * (DeskShell's signals) answer to the same figures, so they are asked once and handed down.
+ */
+export function DeskBadgesScope({ role, children }: { role: DeskRole; children: ReactNode }) {
+  const badges = useDeskBadges(role);
+  return <BadgesContext.Provider value={badges}>{children}</BadgesContext.Provider>;
+}
+
+/** The frame's counts (`DeskBadgesScope`); throws outside it. */
+export function useDeskBadgeCounts(): DeskBadges {
+  const badges = useContext(BadgesContext);
+  if (!badges) throw new Error("useDeskBadgeCounts outside DeskBadgesScope");
+  return badges;
 }
 
 /** Each section's own sign (D-214): beside the name in the wide navigation, alone when folded. */
@@ -156,6 +176,7 @@ function NavLink({
   active,
   chord,
   folded,
+  full = false,
 }: {
   href: string;
   label: string;
@@ -166,6 +187,8 @@ function NavLink({
   active: boolean;
   chord?: string;
   folded: boolean;
+  /** prefetched in full on sight — a section opened all day (D-255); else only its loading frame */
+  full?: boolean;
 }) {
   // a count that grows rolls up to its new figure; past 99 it is said as «99+», standing still
   const shown = count ? count > 99 ? "99+" : <RollingNumber value={count} /> : null;
@@ -173,7 +196,7 @@ function NavLink({
     <Tooltip label={label} keys={chord ? ["G", chord] : undefined} side="right" className="flex w-full">
       <Link
         href={href}
-        prefetch
+        prefetch={full ? true : null}
         aria-current={active ? "page" : undefined}
         aria-label={count ? `${label}, ${count}` : label}
         data-chord={chord}
@@ -234,8 +257,8 @@ export function SideNav({ role, brand, folded = false, onToggle }: { role: DeskR
   const pathname = usePathname();
   const { pointsEnabled } = useDeskScope();
   // «Рейтинг» and «Магазин» are listed only while the company plays for points (D-215)
-  const items = DESK_NAV[role].filter((item) => !item.game || pointsEnabled);
-  const badges = useDeskBadges(role);
+  const items = deskNavFor(role, pointsEnabled);
+  const badges = useDeskBadgeCounts();
   const unchecked = useUncheckedBadge(role);
   const active = deskNavActive(pathname, role);
   const logo = brand.logoUrl;
@@ -279,6 +302,7 @@ export function SideNav({ role, brand, folded = false, onToggle }: { role: DeskR
               active={active === item.href}
               chord={item.key}
               folded={folded}
+              full={prefetchInFull(item.href, role)}
             />
           </li>
         ))}

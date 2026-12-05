@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { appendPage, foldFirstPage, ilikeAny, phrasePattern, rangeBounds, searchWords, type DayRange } from "@/lib/desk/archive";
 import { useRealtimeInvalidate, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import type { CompanySettings, SecretaryAction } from "@/lib/settings";
-import { fetchSettings, settingsKey } from "@/lib/settings-query";
+import { useSettingsOf } from "@/lib/settings-query";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 import { useDebounced } from "@/lib/useDebounced";
@@ -235,9 +235,9 @@ export function useErrand(id: string | null, enabled = true) {
  */
 type SecretarySetup = { escalateAfterMin: number; window: { from: string; to: string }; securityPhone: string };
 
-// One read of the company settings for the whole app, parsed on the server (/api/settings, the
-// director and the secretary — the only ones who ask). Parsing here needed the zod schema, and
-// zod reached the browser with all of its locales: ~84 KB gz on every director's Пульс (D-126).
+// Slices of the one read of the company settings for the whole app (`useSettingsOf`, D-255): for the
+// director and the secretary — the only ones who ask — /api/settings, parsed on the server. Parsing
+// here needed the zod schema, and zod reached the browser with all of its locales (D-126).
 const actionsOf = (settings: CompanySettings): SecretaryAction[] => settings.secretary.actions;
 const setupOf = (settings: CompanySettings): SecretarySetup => ({
   escalateAfterMin: settings.secretary.escalate_after_min,
@@ -246,7 +246,7 @@ const setupOf = (settings: CompanySettings): SecretarySetup => ({
 });
 
 export function useSecretaryActions(enabled = true) {
-  return useQuery({ queryKey: settingsKey, queryFn: fetchSettings, enabled, select: actionsOf });
+  return useSettingsOf(actionsOf, { enabled });
 }
 
 /**
@@ -254,7 +254,7 @@ export function useSecretaryActions(enabled = true) {
  * moment the face runs on the spot — and the company's delivery window: outside it, night at the desk.
  */
 export function useSecretarySetup(enabled = true) {
-  return useQuery({ queryKey: settingsKey, queryFn: fetchSettings, enabled, staleTime: 5 * 60_000, select: setupOf });
+  return useSettingsOf(setupOf, { enabled, staleTime: 5 * 60_000 });
 }
 
 export type SecretaryPerson = { id: string; full_name: string; away_until: string | null };
@@ -270,7 +270,8 @@ export function useSecretaries(enabled = true) {
   return useRealtimeQuery<SecretaryPerson[], Database["public"]["Tables"]["profiles"]["Row"]>({
     queryKey: secretaryKeys.all,
     enabled,
-    channel: { table: "profiles", filter: "role=eq.secretary" },
+    // the company's socket, the role checked here (D-255)
+    channel: { table: "profiles", where: { role: "secretary" } },
     queryFn: async (): Promise<SecretaryPerson[]> => {
       const supabase = createBrowserSupabase();
       const { data, error } = await supabase
@@ -308,9 +309,9 @@ export function ballTone(rows: readonly Errand[] | undefined): string {
 
 /**
  * An errand's receipt (principle 8, D-32): the outbox row the trigger queued for the
- * secretary. The jsonb filter is in the query only (Realtime has no filter on meta);
- * the socket listens to the errands' rows only, not to every delivery of the company (D-126), and it is one
- * for all the open receipts.
+ * secretary. The jsonb filter is in the query only (Realtime has no filter on meta); the socket is
+ * the company's deliveries and only the errands' rows reach the receipt (`where`): a socket of one
+ * kind was checked against every company's subscribers (D-255). One socket for all the open receipts.
  */
 export function useErrandReceipt(errandId: string | null, enabled = true) {
   return useRealtimeQuery<DeliveryRow | null, DeliveryRow>({
@@ -327,7 +328,7 @@ export function useErrandReceipt(errandId: string | null, enabled = true) {
       if (error) throw new Error(error.message);
       return (data?.[0] ?? null) as DeliveryRow | null;
     },
-    channel: { table: "notification_deliveries", filter: "event_kind=eq.errand_sent" },
+    channel: { table: "notification_deliveries", where: { event_kind: "errand_sent" } },
     enabled: enabled && Boolean(errandId),
   });
 }

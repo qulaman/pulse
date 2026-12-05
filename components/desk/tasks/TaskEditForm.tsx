@@ -6,6 +6,7 @@ import { UrgentSwitch } from "@/components/desk/confirm/EntityEditor";
 import { PersonField, type PickPerson } from "@/components/desk/confirm/PersonField";
 import { WhenField } from "@/components/desk/confirm/WhenField";
 import { Kbd } from "@/components/desk/ui/Kbd";
+import { modalOpen } from "@/components/desk/ui/layers";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
@@ -199,8 +200,9 @@ export function TaskEditForm({ desk, onDone }: { desk: DeskTask; onDone: (saved:
   useEffect(() => {
     const onEsc = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      // a list or a calendar open over a field takes its own Esc (its listener comes after this one)
-      if (document.querySelector(".desk-pop")) return;
+      // a list or a calendar open over a field takes its own Esc (its listener comes after this one);
+      // a dialog over the form (the «?» help) is the top layer: its Esc is its own, the form stays
+      if (modalOpen() || document.querySelector(".desk-pop")) return;
       event.preventDefault();
       event.stopPropagation();
       cancelRef.current();

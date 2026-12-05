@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/client";
 import { NetworkError } from "@/lib/net";
@@ -63,6 +63,44 @@ describe("a move the server failed keeps its words (D-130)", () => {
       expect(useKeptMoves.getState().byTask.r?.reason).toBe("Нет ключа");
       expect(useKeptMoves.getState().byTask.r?.requestId).toBe("k2");
       forgetMove("r");
+      expect(store.size).toBe(0);
+    } finally {
+      scope.window = was;
+    }
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("each move keeps the day it was kept: another task's failure does not renew it (D-255)", () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    const scope = globalThis as { window?: unknown };
+    const was = scope.window;
+    scope.window = { localStorage: storage };
+    vi.useFakeTimers();
+    try {
+      const start = new Date("2026-12-01T06:00:00Z").getTime();
+      vi.setSystemTime(start);
+      keepMove({ taskId: "old", toStatus: "declined", requestId: "k3", reason: "Нет ключа" });
+      vi.setSystemTime(start + 20 * 3_600_000);
+      keepMove({ taskId: "new", toStatus: "rework", requestId: "k4", comment: "Нет октября" });
+      const stamps = Object.fromEntries((JSON.parse(store.get("pulse.kept-moves.v1") ?? "[]") as { taskId: string; at: number }[]).map((m) => [m.taskId, m.at]));
+      expect(stamps.old).toBe(start);
+      expect(stamps.new).toBe(start + 20 * 3_600_000);
+
+      // a reload a day and an hour after the first: the old one is gone, the new one stays and keeps its day
+      useKeptMoves.setState({ byTask: {} });
+      vi.setSystemTime(start + 25 * 3_600_000);
+      restoreKeptMoves();
+      expect(useKeptMoves.getState().byTask.old).toBeUndefined();
+      expect(useKeptMoves.getState().byTask.new?.comment).toBe("Нет октября");
+      keepMove({ taskId: "third", toStatus: "declined", requestId: "k5", reason: "Нет материалов" });
+      const after = Object.fromEntries((JSON.parse(store.get("pulse.kept-moves.v1") ?? "[]") as { taskId: string; at: number }[]).map((m) => [m.taskId, m.at]));
+      expect(after.new).toBe(start + 20 * 3_600_000);
+      forgetMove("new");
+      forgetMove("third");
       expect(store.size).toBe(0);
     } finally {
       scope.window = was;

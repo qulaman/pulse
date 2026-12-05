@@ -7,6 +7,8 @@ import { peopleKeys, type Person } from "@/lib/people/queries";
 import { DEFAULT_REACTION_PRICES, REACTION_GLYPH, reactionPricesOf, type ReactionCode, type ReactionPrices } from "@/lib/points/reactions";
 import { useRealtimeInvalidate } from "@/lib/realtime/useRealtimeQuery";
 import { callKey, withRequestKey } from "@/lib/request-key";
+import type { CompanySettings } from "@/lib/settings";
+import { useSettingsOf } from "@/lib/settings-query";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { dativeName } from "@/lib/tasks/issued";
 
@@ -18,24 +20,12 @@ import { reactionsByTask, type ReactionRead } from "./doer";
  * database (`tasks_points`, `react_to_task`, `dispute_points`): the phone only asks and shows.
  */
 
-async function companySettings(): Promise<Record<string, unknown> | null> {
-  const supabase = createBrowserSupabase();
-  const { data } = await supabase.from("companies").select("settings").limit(1).maybeSingle();
-  return (data?.settings as Record<string, unknown> | null) ?? null;
-}
+const reactionPricesIn = (settings: CompanySettings): ReactionPrices => reactionPricesOf(settings.points_rules?.reactions);
+const telegraphOf = (settings: CompanySettings) => settings.mascot_telegraph !== false;
 
-/** `settings.points_rules.reactions` — the «+10» under each reaction; the settings screen invalidates it. */
+/** `settings.points_rules.reactions` — the «+10» under each reaction; a slice of the one settings read (D-255). */
 export function useReactionPrices(): ReactionPrices {
-  const query = useQuery({
-    queryKey: ["company", "points_rules"],
-    staleTime: 5 * 60_000,
-    queryFn: async (): Promise<ReactionPrices> => {
-      const settings = await companySettings();
-      const rules = settings?.points_rules as { reactions?: unknown } | undefined;
-      return reactionPricesOf(rules?.reactions);
-    },
-  });
-  return query.data ?? DEFAULT_REACTION_PRICES;
+  return useSettingsOf(reactionPricesIn, { staleTime: 5 * 60_000 }).data ?? DEFAULT_REACTION_PRICES;
 }
 
 /**
@@ -43,12 +33,7 @@ export function useReactionPrices(): ReactionPrices {
  * call, panic, fret. Off, the face stays calm; scenes, dreams and the celebration stay.
  */
 export function useMascotTelegraph(): boolean {
-  const query = useQuery({
-    queryKey: ["company", "mascot_telegraph"],
-    staleTime: 60 * 60_000,
-    queryFn: async (): Promise<boolean> => (await companySettings())?.mascot_telegraph !== false,
-  });
-  return query.data ?? true;
+  return useSettingsOf(telegraphOf, { staleTime: 60 * 60_000 }).data ?? true;
 }
 
 // ---------------------------------------------------------------------------

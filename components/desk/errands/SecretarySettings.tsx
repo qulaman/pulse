@@ -2,12 +2,12 @@
 
 import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, type KeyboardEvent } from "react";
+import type { KeyboardEvent } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
 import { useDeskParams } from "@/components/desk/DeskAddress";
 import { DraftKeeper } from "@/components/desk/settings/DraftKeeper";
-import { GroupLink, landOn, NumberInput, SaveBar, SettingRow, SettingsGroup, TextInput } from "@/components/desk/settings/form";
+import { GroupLink, NumberInput, SaveBar, SettingRow, SettingsGroup, TextInput, useLandOnFocus } from "@/components/desk/settings/form";
 import { patchOf, resetOf } from "@/components/desk/settings/sections";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { Select } from "@/components/desk/ui/Toolbar";
@@ -411,18 +411,7 @@ export function SecretarySettings({ view }: { view: "buttons" | "settings" }) {
   const failed = !ready && settings.isError;
 
   // a search result: land on its row once the tab is drawn, then drop it from the address
-  useEffect(() => {
-    if (!focus || !ready) return;
-    let tries = 0;
-    const timer = setInterval(() => {
-      tries += 1;
-      if (landOn(focus) || tries > 40) {
-        clearInterval(timer);
-        writeParams({ focus: null });
-      }
-    }, 50);
-    return () => clearInterval(timer);
-  }, [focus, ready]);
+  useLandOnFocus(focus, ready, () => writeParams({ focus: null }));
 
   return (
     <section className="set-panel sec-settings" data-testid={`secretary-tab-${view}`} aria-label={view === "buttons" ? "Кнопки" : "Настройки"}>

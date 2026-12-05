@@ -138,7 +138,8 @@ export function useTaskReceipts(taskIds: readonly string[], enabled = true) {
       if (error) throw new Error(error.message);
       return newestByTask(data ?? []);
     },
-    channel: { table: "notification_deliveries", filter: "event_kind=eq.task_sent" },
+    // the company's socket, the kind checked here: a socket of one kind was checked against every company (D-255)
+    channel: { table: "notification_deliveries", where: { event_kind: "task_sent" } },
     enabled: enabled && ids.length > 0,
     placeholderData: keepPreviousData,
   });

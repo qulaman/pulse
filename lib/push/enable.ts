@@ -17,8 +17,10 @@ export async function enablePushAndSay(what?: string): Promise<PushState | null>
       toast(done.text, { lifetimeMs: done.lifetimeMs });
     } else if (next === "denied") toast("Уведомления запрещены в настройках браузера");
     return next;
-  } catch {
-    toast("Не получилось включить уведомления");
+  } catch (error) {
+    // a refusal the server worded (an unsupported browser) is said in its words
+    const words = (error as { messageRu?: unknown } | null)?.messageRu;
+    toast(typeof words === "string" && words ? words : "Не получилось включить уведомления");
     return null;
   }
 }

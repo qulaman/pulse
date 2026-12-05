@@ -7,7 +7,7 @@ import { useDeskParams, writeDeskAddress } from "@/components/desk/DeskAddress";
 import { useDeskScope } from "@/components/desk/DeskScope";
 import { useBrandDraft } from "@/components/desk/settings/brand";
 import { SettingsCardsBone, useSaveKey } from "@/components/desk/settings/DraftKeeper";
-import { landOn, SaveBar } from "@/components/desk/settings/form";
+import { SaveBar, useLandOnFocus } from "@/components/desk/settings/form";
 import { DIRECTOR_TEAM_TAB, patchOf, resetOf, SECTION_NAME } from "@/components/desk/settings/sections";
 import { AiPanel } from "@/components/desk/settings/panels/AiPanel";
 import { AppPanel } from "@/components/desk/settings/panels/AppPanel";
@@ -139,18 +139,7 @@ export function SettingsPanels({ tab }: { tab: SettingsTab }) {
   });
 
   // a search result: land on its row once the tab and the settings are drawn, then drop it from the address
-  useEffect(() => {
-    if (!focus) return;
-    let tries = 0;
-    const timer = setInterval(() => {
-      tries += 1;
-      if (landOn(focus) || tries > 40) {
-        clearInterval(timer);
-        writeDeskAddress(`/desk/settings?tab=${tab}`);
-      }
-    }, 50);
-    return () => clearInterval(timer);
-  }, [focus, tab]);
+  useLandOnFocus(focus, true, () => writeDeskAddress(`/desk/settings?tab=${tab}`), tab);
 
   const meta = SETTINGS_TAB_META[tab];
   return (

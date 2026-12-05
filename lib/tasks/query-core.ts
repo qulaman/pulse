@@ -1,8 +1,9 @@
 "use client";
 
-import { notifyManager, useQueryClient, type QueryClient, type QueryFilters } from "@tanstack/react-query";
+import { notifyManager, useQueryClient, type QueryClient, type QueryFilters, type QueryKey } from "@tanstack/react-query";
 
-import { useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
+import { holdsId } from "@/lib/realtime/plan";
+import { registerDeleteJudge, useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
 import type { Database } from "@/lib/supabase/types";
 
 /**
@@ -64,6 +65,42 @@ export function setChangedQueries(queryClient: QueryClient, filters: QueryFilter
     }
   });
 }
+
+/** Bursts of task events (a batch confirmed, a cascade) ask for one read, not one each. */
+const COALESCE_MS = 200;
+const pending = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** One read of exactly this key for a burst of events: the first starts a short wait, the rest join it. */
+export function refetchSoon(client: QueryClient, key: QueryKey) {
+  const name = JSON.stringify(key);
+  if (pending.has(name)) return;
+  pending.set(
+    name,
+    setTimeout(() => {
+      pending.delete(name);
+      void client.invalidateQueries({ queryKey: key, exact: true });
+    }, COALESCE_MS),
+  );
+}
+
+/**
+ * Where the phone keeps task rows: the lists under the tasks' root, a person's figures
+ * (`["people", id, …]`) and a head's rows waiting for a decision (`["head-decisions", …]`, D-255).
+ * The departments' figures hold no rows to tell by: they hear every delete (`everyDelete`,
+ * lib/tasks/department-queries.ts).
+ */
+const TASK_HOMES = [taskKeys.root, ["people"], ["head-decisions"]] as const;
+
+/**
+ * Whether a deleted task is one this phone holds (D-255): a delete of any company reaches every
+ * unfiltered DELETE channel, and only a held one may move a list, a badge or a figure here. Judged by
+ * lib/realtime before any listener runs — the listener that drops the row would hide it from the rest.
+ */
+export function holdsTask(queryClient: QueryClient, id: string): boolean {
+  return TASK_HOMES.some((home) => queryClient.getQueriesData<unknown>({ queryKey: home }).some(([, data]) => holdsId(data, id) === true));
+}
+
+registerDeleteJudge("tasks", holdsTask);
 
 /**
  * A deleted task leaves every cached list at once, the way «Удалить» on the author's own phone

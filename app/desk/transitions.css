@@ -111,9 +111,9 @@
 #desk-main * {
   view-transition-group: desk-screen;
 }
-::view-transition-group-children(desk-screen) {
-  overflow: clip;
-}
+/* The cut by the screen's box — `::view-transition-group-children(desk-screen) { overflow: clip }` —
+   stands in app/desk/layout.tsx (`SCREEN_CLIP`): the browser draws that pseudo-element, the build's
+   CSS compiler does not know it yet and warned on every build. */
 
 /* ---- a switch inside the screen: «Сетка» / «Список», a view, a tab ------------------------------ */
 

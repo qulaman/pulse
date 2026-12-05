@@ -4,7 +4,7 @@
 
 Зачем он нужен. Схема базы — результат всех миграций по порядку. Функция при каждой правке записывается целиком заново, поэтому одно имя встречается в нескольких файлах, а действует только последнее определение. Указатель говорит, где оно лежит. Перед правкой функции открой файл из столбца «Действует» и копируй тело оттуда, а не из первого найденного поиском.
 
-Миграций — 110, строк — 42326. Функций — 261, их определений — 508; устаревших тел — 21366 строк (50 % текста миграций).
+Миграций — 111, строк — 42850. Функций — 262, их определений — 514; устаревших тел — 21578 строк (50 % текста миграций).
 
 ## Функции
 
@@ -55,7 +55,7 @@
 | `departments_head_left` | `20261130100000_head_rights.sql:1160` | 1 |
 | `departments_history_up` | `20261201100000_task_pairs.sql:727` | 1 |
 | `departments_overdue_days` | `20261129120000_department_alerts.sql:533` | 1 |
-| `departments_overview` | `20261203100000_department_people_work.sql:47` | 3 |
+| `departments_overview` | `20261204130000_audit_fixes.sql:405` | 4 |
 | `departments_stale_before` | `20261129120000_department_alerts.sql:548` | 1 |
 | `departments_stale_line` | `20261201110000_department_numbers.sql:57` | 2 |
 | `director_busy` | `20261104121000_director_busy.sql:13` | 1 |
@@ -131,11 +131,11 @@
 | `ops_company_card` | `20261104130000_ops_console.sql:490` | 1 |
 | `ops_company_footprint` | `20261104130000_ops_console.sql:567` | 1 |
 | `ops_create_company` | `20261104130000_ops_console.sql:693` | 1 |
-| `ops_delete_task` | `20261104130000_ops_console.sql:1133` | 1 |
+| `ops_delete_task` | `20261204130000_audit_fixes.sql:223` | 2 |
 | `ops_export_begin` | `20261104130000_ops_console.sql:1288` | 1 |
 | `ops_export_files` | `20261104130000_ops_console.sql:1341` | 1 |
 | `ops_export_finish` | `20261104130000_ops_console.sql:1366` | 1 |
-| `ops_export_page` | `20261104130000_ops_console.sql:1310` | 1 |
+| `ops_export_page` | `20261204130000_audit_fixes.sql:322` | 2 |
 | `ops_grant_operator` | `20261104130000_ops_console.sql:1409` | 1 |
 | `ops_log_action` | `20261104130000_ops_console.sql:744` | 1 |
 | `ops_login_state` | `20261104130000_ops_console.sql:361` | 1 |
@@ -191,7 +191,7 @@
 | `recurrence_rules_schedule` | `20261022120000_recurrence_live.sql:155` | 1 |
 | `recurrence_run_at` | `20261022120000_recurrence_live.sql:130` | 1 |
 | `recurrence_spawn` | `20261022120000_recurrence_live.sql:324` | 1 |
-| `redeem_login_code` | `20261014150000_login_codes.sql:152` | 1 |
+| `redeem_login_code` | `20261204130000_audit_fixes.sql:156` | 2 |
 | `release_login_code` | `20261014150000_login_codes.sql:202` | 1 |
 | `remind_daily_report` | `20261202120000_head_reports.sql:650` | 2 |
 | `request_deadline` | `20260926120000_task_lifecycle.sql:225` | 1 |
@@ -214,6 +214,7 @@
 | `task_echo` | `20261201110000_department_numbers.sql:352` | 3 |
 | `task_follows_parent` | `20261129110000_department_tasks.sql:176` | 1 |
 | `task_handover` | `20261204100000_head_desk.sql:452` | 4 |
+| `task_messages_stamp` | `20261204130000_audit_fixes.sql:82` | 1 |
 | `task_of_my_company` | `20261124180000_tenant_guards_tail.sql:18` | 1 |
 | `task_owner` | `20261202100000_acting_head.sql:35` | 2 |
 | `task_question_answered` | `20261130100000_head_rights.sql:858` | 5 |
@@ -265,7 +266,7 @@
 | `tv_week_end` | `20261021150000_board_live_week.sql:27` | 1 |
 | `unseen_task_alerts_due` | `20261129120000_department_alerts.sql:429` | 3 |
 | `update_company_profile` | `20260924100000_secretary_admin.sql:29` | 2 |
-| `update_company_settings` | `20261130100000_head_rights.sql:1613` | 4 |
+| `update_company_settings` | `20261204130000_audit_fixes.sql:270` | 5 |
 | `visits_due_expiry` | `20260924180000_visit_messages.sql:220` | 2 |
 | `voice_keep` | `20261103121000_voice_retention.sql:65` | 1 |
 | `voice_mark_purged` | `20261103121000_voice_retention.sql:166` | 1 |
@@ -311,7 +312,7 @@
 | `point_transactions` | `20260910140000_points_and_settings.sql:8` | `20261014120000`, `20261028120000`, `20261202110000` |
 | `profile_phones` | `20261104120000_person_contact.sql:21` | — |
 | `profiles` | `20260907120000_foundation.sql:38` | `20260923235000`, `20261104120000`, `20261129100000` |
-| `push_subscriptions` | `20260910180000_delivery_outbox.sql:8` | `20260924150100` |
+| `push_subscriptions` | `20260910180000_delivery_outbox.sql:8` | `20260924150100`, `20261204130000` |
 | `recurrence_rules` | `20260910100000_voice_pipeline.sql:96` | `20261022120000` |
 | `reminders` | `20260910100000_voice_pipeline.sql:111` | — |
 | `shop_items` | `20260917160000_shop.sql:9` | — |
@@ -371,20 +372,18 @@
 | `profiles.profiles_update_manager` | `20261130100000_head_rights.sql:1318` | 1 |
 | `profiles.profiles_update_secretary` | `20260926210000_rls_initplan_fk_indexes.sql:82` | 2 |
 | `profiles.profiles_update_self` | `20260926210000_rls_initplan_fk_indexes.sql:86` | 2 |
-| `push_subscriptions.push_subscriptions_delete` | `20260926210000_rls_initplan_fk_indexes.sql:90` | 2 |
-| `push_subscriptions.push_subscriptions_insert` | `20260926210000_rls_initplan_fk_indexes.sql:93` | 2 |
 | `push_subscriptions.push_subscriptions_select` | `20260926210000_rls_initplan_fk_indexes.sql:96` | 2 |
 | `recurrence_rules.recurrence_rules_delete` | `20260926210000_rls_initplan_fk_indexes.sql:99` | 2 |
 | `recurrence_rules.recurrence_rules_insert` | `20260926210000_rls_initplan_fk_indexes.sql:102` | 2 |
-| `recurrence_rules.recurrence_rules_select` | `20260926210000_rls_initplan_fk_indexes.sql:105` | 2 |
+| `recurrence_rules.recurrence_rules_select` | `20261204130000_audit_fixes.sql:62` | 3 |
 | `recurrence_rules.recurrence_rules_update` | `20260926210000_rls_initplan_fk_indexes.sql:108` | 2 |
 | `reminders.reminders_select` | `20260926210000_rls_initplan_fk_indexes.sql:112` | 2 |
 | `shop_items.shop_items_select` | `20260926210000_rls_initplan_fk_indexes.sql:115` | 2 |
 | `shop_items.shop_items_write` | `20260926210000_rls_initplan_fk_indexes.sql:118` | 2 |
 | `storage.objects.avatars_insert_roster` | `20261130100000_head_rights.sql:1365` | 2 |
-| `storage.objects.photos_insert_own` | `20260910170000_photos_bucket.sql:9` | 1 |
+| `storage.objects.photos_insert_own` | `20261204130000_audit_fixes.sql:138` | 2 |
 | `storage.objects.photos_select_own` | `20260910170000_photos_bucket.sql:16` | 1 |
-| `storage.objects.voice_insert_own` | `20260910100000_voice_pipeline.sql:236` | 1 |
+| `storage.objects.voice_insert_own` | `20261204130000_audit_fixes.sql:130` | 2 |
 | `storage.objects.voice_select_own` | `20260910100000_voice_pipeline.sql:243` | 1 |
 | `task_messages.task_messages_insert` | `20261130100000_head_rights.sql:833` | 4 |
 | `task_messages.task_messages_select` | `20261129110000_department_tasks.sql:228` | 3 |
@@ -446,6 +445,7 @@
 | `trg_question_answered` | `task_messages` | `20260907120100_tasks_and_messages.sql:180` |
 | `trg_recurrence_rules_schedule` | `recurrence_rules` | `20261022120000_recurrence_live.sql:244` |
 | `trg_shop_items_updated` | `shop_items` | `20260917160000_shop.sql:31` |
+| `trg_task_messages_stamp` | `task_messages` | `20261204130000_audit_fixes.sql:96` |
 | `trg_task_status_guard` | `tasks` | `20260907120100_tasks_and_messages.sql:117` |
 | `trg_task_status_message` | `tasks` | `20260907120100_tasks_and_messages.sql:146` |
 | `trg_tasks_board_touch_tv` | `tasks` | `20261021150000_board_live_week.sql:272` |
@@ -503,3 +503,4 @@
 | `20261104122000_dev_tools_flag.sql` | `update companies` |
 | `20261129100000_departments.sql` | `update profiles` |
 | `20261202100000_acting_head.sql` | `update departments`, `update profiles` |
+| `20261204130000_audit_fixes.sql` | `delete from push_subscriptions`, `update storage.buckets` |

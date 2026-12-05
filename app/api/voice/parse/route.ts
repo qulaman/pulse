@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
+import { AI_BUDGET_MESSAGE, aiBudgetLeft, TRANSCRIPT_MAX } from "@/lib/ai/budget";
 import { departmentNames } from "@/lib/ai/departments";
 import { ParseError, parseOptionsOf, parseTranscript, providerOf } from "@/lib/ai/parse";
 import { pinAssignee } from "@/lib/ai/pin";
@@ -14,7 +15,11 @@ import type { Json } from "@/lib/supabase/types";
 
 export const maxDuration = 60;
 
+/** What a phrase past TRANSCRIPT_MAX is answered: the words stay, they become a task by hand. */
+const TOO_LONG_MESSAGE = "Слишком длинно для разбора — разделите на несколько фраз или сделайте задачей вручную";
+
 const BodySchema = z.strictObject({
+  // TRANSCRIPT_MAX is answered in words by the handler, not as a bare «Неверный запрос»
   transcript: z.string().min(1),
   audio_path: z.string().nullable().optional(), // typed input has no recording
   source: z.enum(["voice", "typed", "shared"]),
@@ -51,6 +56,16 @@ function capSuspicious(entities: PostprocessedEntity[]): PostprocessedEntity[] {
 export const POST = withAuth<z.infer<typeof BodySchema>>(
   ["director"],
   async ({ profile, body }) => {
+    if (body.transcript.length > TRANSCRIPT_MAX) {
+      // the same family as a refused parse: the words come back, the way out is «Сделать задачей».
+      // These two answers also carry `message_ru` beside the error: the phrase's screens show the
+      // body's own words in place of their stock line for the code (lib/store/ingest.ts)
+      return apiError(422, "parse_refused", TOO_LONG_MESSAGE, {
+        transcript: body.transcript,
+        message_ru: TOO_LONG_MESSAGE,
+      });
+    }
+
     const supabase = createServiceSupabase();
     const logRow = {
       company_id: profile.companyId,
@@ -65,7 +80,7 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     // is read alongside that check — a retry wastes three cheap reads, a first try saves the
     // director three round trips (D-126). The departments go along: «отделу продаж — …» goes to
     // its head (D-225).
-    const [previous, roster, rawSettings, secretaryOnDuty, departments] = await Promise.all([
+    const [previous, roster, rawSettings, secretaryOnDuty, departments, budgetLeft] = await Promise.all([
       supabase
         .from("ai_logs")
         .select("parsed_entities, model")
@@ -80,6 +95,8 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
       loadCompanySettings(profile.companyId),
       hasActiveSecretary(profile.companyId),
       loadSpeakerDepartments(profile.companyId),
+      // the company's paid parses today (lib/ai/budget.ts) — read alongside, checked before the model
+      aiBudgetLeft(supabase, profile.companyId, "parse"),
     ]);
 
     if (previous.data?.parsed_entities) {
@@ -99,6 +116,15 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     const errand = matchErrand(body.transcript, settings.secretary.actions, roster, secretaryOnDuty);
     if (errand) {
       return apiOk({ entities: [], errand, model: "matcher", escalated: false, latency_ms: 0 });
+    }
+
+    // the day's paid parses are spent: the words stay with the director (and on the phone, D-130),
+    // the same phrase goes through tomorrow
+    if (!budgetLeft) {
+      return apiError(429, "rate_limited", AI_BUDGET_MESSAGE, {
+        transcript: body.transcript,
+        message_ru: AI_BUDGET_MESSAGE,
+      });
     }
 
     let outcome;

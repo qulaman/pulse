@@ -2,6 +2,7 @@
 
 import { BookText, FlaskConical } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { CheckLine, Segmented, SelectInput, SettingRow, SettingsGroup, TextInput, TimeInput } from "@/components/desk/settings/form";
 import { useDevTools } from "@/components/desk/settings/SettingsFrame";
@@ -45,6 +46,18 @@ const CONVENTION_LABEL: Record<string, string> = {
   day_default: "День без времени",
   weekday_default: "День недели без времени",
 };
+
+/**
+ * A paid model choice shown as its value only: without the developers' tools (`settings.dev_tools`)
+ * the company does not change the speech provider or the parsing model itself — the server keeps them.
+ */
+function Fixed({ testId, children }: { testId: string; children: ReactNode }) {
+  return (
+    <span className="text-[14px] leading-5" data-testid={testId}>
+      {children}
+    </span>
+  );
+}
 
 /** Steps as a choice; a term set some other way (SQL, an older screen) is its own choice, never «none chosen». */
 const stepsOf = (steps: readonly number[], value: number) => stepsWith(steps, value).map((n) => ({ value: n, label: counted(n, DAYS_FORMS) }));
@@ -118,32 +131,49 @@ export function AiPanel() {
   const names = (people.data ?? []).filter((p) => p.is_active && p.role !== "tv").reduce((sum, p) => sum + p.aliases.length, 0);
   const words = server.vocabulary.length;
   const rules = server.parser_rules?.versions[0];
-  // the rules live in the lab (D-138): without the developers' tools the row would lead nowhere
+  // without the developers' tools the rules' row would lead nowhere (they live in the lab, D-138),
+  // and the speech provider and the models are the server's to keep: shown, never offered
   const devTools = useDevTools();
   const models = PARSER_MODELS.map((m) => ({ value: m as string, label: PARSER_MODEL_LABEL[m] ?? m }));
 
   return (
     <div className="flex flex-col gap-6">
-      <SettingsGroup id="stt" title="Распознавание речи" about="Как Pulse переводит голос в текст. Выбрано по проверке на живых записях: без нужды не меняйте.">
-        <SettingRow id="stt-provider" label="Основной провайдер" htmlFor="ctl-stt-provider" changed={stt.provider !== server.stt.provider}>
-          <SelectInput
-            id="ctl-stt-provider"
-            label="Основной провайдер"
-            value={stt.provider}
-            width={420}
-            onChange={(provider) => setStt({ provider, fallback: stt.fallback === provider ? null : stt.fallback })}
-            items={STT_PROVIDERS.map((p) => ({ value: p, label: STT_PROVIDER_LABEL[p] }))}
-          />
+      <SettingsGroup
+        id="stt"
+        title="Распознавание речи"
+        about={
+          devTools
+            ? "Как Pulse переводит голос в текст. Выбрано по проверке на живых записях: без нужды не меняйте."
+            : "Как Pulse переводит голос в текст. Провайдеров выбирают разработчики по проверке на живых записях."
+        }
+      >
+        <SettingRow id="stt-provider" label="Основной провайдер" htmlFor={devTools ? "ctl-stt-provider" : undefined} changed={stt.provider !== server.stt.provider}>
+          {devTools ? (
+            <SelectInput
+              id="ctl-stt-provider"
+              label="Основной провайдер"
+              value={stt.provider}
+              width={420}
+              onChange={(provider) => setStt({ provider, fallback: stt.fallback === provider ? null : stt.fallback })}
+              items={STT_PROVIDERS.map((p) => ({ value: p, label: STT_PROVIDER_LABEL[p] }))}
+            />
+          ) : (
+            <Fixed testId="settings-stt-provider">{STT_PROVIDER_LABEL[stt.provider] ?? stt.provider}</Fixed>
+          )}
         </SettingRow>
-        <SettingRow id="stt-fallback" label="Запасной провайдер" hint="Если основной не ответил" htmlFor="ctl-stt-fallback" changed={stt.fallback !== server.stt.fallback}>
-          <SelectInput
-            id="ctl-stt-fallback"
-            label="Запасной провайдер"
-            value={(stt.fallback ?? "") as SttProviderKey | ""}
-            width={420}
-            onChange={(value) => setStt({ fallback: (value || null) as CompanySettings["stt"]["fallback"] })}
-            items={[{ value: "" as const, label: "Нет" }, ...STT_PROVIDERS.filter((p) => p !== stt.provider).map((p) => ({ value: p, label: STT_PROVIDER_LABEL[p] }))]}
-          />
+        <SettingRow id="stt-fallback" label="Запасной провайдер" hint="Если основной не ответил" htmlFor={devTools ? "ctl-stt-fallback" : undefined} changed={stt.fallback !== server.stt.fallback}>
+          {devTools ? (
+            <SelectInput
+              id="ctl-stt-fallback"
+              label="Запасной провайдер"
+              value={(stt.fallback ?? "") as SttProviderKey | ""}
+              width={420}
+              onChange={(value) => setStt({ fallback: (value || null) as CompanySettings["stt"]["fallback"] })}
+              items={[{ value: "" as const, label: "Нет" }, ...STT_PROVIDERS.filter((p) => p !== stt.provider).map((p) => ({ value: p, label: STT_PROVIDER_LABEL[p] }))]}
+            />
+          ) : (
+            <Fixed testId="settings-stt-fallback">{stt.fallback ? (STT_PROVIDER_LABEL[stt.fallback] ?? stt.fallback) : "Нет"}</Fixed>
+          )}
         </SettingRow>
         <SettingRow id="stt-language" label="Язык" hint="«Авто» лучше слышит смешанную русско-казахскую речь" changed={stt.language !== server.stt.language}>
           <Segmented
@@ -159,20 +189,38 @@ export function AiPanel() {
       </SettingsGroup>
 
       <SettingsGroup id="parser" title="Разбор поручений" about="Модель читает транскрипт и раскладывает его на задачи, объявления и очки.">
-        <SettingRow id="parser-model" label="Основная модель" htmlFor="ctl-parser-model" changed={parser.model !== server.parser.model}>
-          <SelectInput id="ctl-parser-model" label="Основная модель" value={parser.model} width={420} onChange={(model) => setParser({ model })} items={models} />
+        <SettingRow id="parser-model" label="Основная модель" htmlFor={devTools ? "ctl-parser-model" : undefined} changed={parser.model !== server.parser.model}>
+          {devTools ? (
+            <SelectInput id="ctl-parser-model" label="Основная модель" value={parser.model} width={420} onChange={(model) => setParser({ model })} items={models} />
+          ) : (
+            <Fixed testId="settings-parser-model">{PARSER_MODEL_LABEL[parser.model] ?? parser.model}</Fixed>
+          )}
         </SettingRow>
         <SettingRow
           id="parser-escalate"
           label="Перепроверять сильной моделью"
           hint="Длинные монологи и сомнительные исполнители уходят на вторую модель"
-          htmlFor="ctl-parser-escalate"
+          htmlFor={devTools ? "ctl-parser-escalate" : undefined}
           changed={parser.escalate !== server.parser.escalate}
         >
-          <Switch id="ctl-parser-escalate" label="Перепроверять сильной моделью" checked={parser.escalate} onChange={(escalate) => setParser({ escalate })} />
+          {devTools ? (
+            <Switch id="ctl-parser-escalate" label="Перепроверять сильной моделью" checked={parser.escalate} onChange={(escalate) => setParser({ escalate })} />
+          ) : (
+            <Fixed testId="settings-parser-escalate">{parser.escalate ? "Да" : "Нет"}</Fixed>
+          )}
         </SettingRow>
-        <SettingRow id="parser-escalation-model" label="Модель для перепроверки" htmlFor="ctl-parser-escalation" muted={!parser.escalate} changed={parser.escalation_model !== server.parser.escalation_model}>
-          <SelectInput id="ctl-parser-escalation" label="Модель для перепроверки" value={parser.escalation_model} width={420} onChange={(escalation_model) => setParser({ escalation_model })} items={models} />
+        <SettingRow
+          id="parser-escalation-model"
+          label="Модель для перепроверки"
+          htmlFor={devTools ? "ctl-parser-escalation" : undefined}
+          muted={!parser.escalate}
+          changed={parser.escalation_model !== server.parser.escalation_model}
+        >
+          {devTools ? (
+            <SelectInput id="ctl-parser-escalation" label="Модель для перепроверки" value={parser.escalation_model} width={420} onChange={(escalation_model) => setParser({ escalation_model })} items={models} />
+          ) : (
+            <Fixed testId="settings-parser-escalation">{PARSER_MODEL_LABEL[parser.escalation_model] ?? parser.escalation_model}</Fixed>
+          )}
         </SettingRow>
         <SettingRow id="parser-kinds" label="Что модель различает" hint="Выключенного вида модель не знает: ни правил, ни примеров. Поручения — всегда" stack changed={!same(kinds, server.parser.kinds ?? PARSER_KINDS)}>
           <div className="grid grid-cols-2 gap-x-8" data-testid="settings-parser-kinds">

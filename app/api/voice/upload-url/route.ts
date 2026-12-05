@@ -20,6 +20,8 @@ const BodySchema = z.strictObject({
 export const POST = withAuth<z.infer<typeof BodySchema>>(
   "any",
   async ({ profile, body }) => {
+    // the wall only shows (principle 10): it records nothing
+    if (profile.role === "tv") return apiError(403, "forbidden", "Нет доступа");
     // a phrase to the parser is the director's alone (D-227); a voice message in a thread is anybody's
     if (body.context === "director_input" && profile.role !== "director") {
       return apiError(403, "forbidden", "Нет доступа");

@@ -47,4 +47,10 @@ describe("«Включить» push — one way of asking and saying, for the pr
     expect(await enablePushAndSay()).toBeNull();
     expect(mocks.toast).toHaveBeenCalledWith("Не получилось включить уведомления");
   });
+
+  it("refused by the server with its own words: says those", async () => {
+    mocks.enablePush.mockRejectedValue(Object.assign(new Error("subscribe refused"), { messageRu: "Этот браузер не умеет получать уведомления" }));
+    expect(await enablePushAndSay()).toBeNull();
+    expect(mocks.toast).toHaveBeenCalledWith("Этот браузер не умеет получать уведомления");
+  });
 });

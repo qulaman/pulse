@@ -1,7 +1,7 @@
 -- Delivery outbox, tier 1: triggers queue rows, receipts are readable by the
--- director and the addressee only, subscriptions are strictly one's own.
+-- director and the addressee only, subscriptions are strictly one's own and written by the server.
 begin;
-select plan(11);
+select plan(12);
 
 -- ---------------------------------------------------------------------------
 -- Own company. The file counts what its people see, and the demo company on dev holds live rows
@@ -173,26 +173,40 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- Subscriptions: own only
+-- Subscriptions: the server registers a browser (/api/push/subscribe, service role); a person
+-- reads her own only
 -- ---------------------------------------------------------------------------
-select lives_ok(
+select throws_ok(
   $$ insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth)
      values ('0100c000-0000-0000-0000-000000000000', '0100a000-0000-0000-0000-000000000005',
-             'https://push.example/own', 'k', 'a') $$,
-  'employee registers own browser'
+             'https://fcm.googleapis.com/fcm/send/pgtap-010-own', 'k', 'a') $$,
+  '42501',
+  null,
+  'employee registers no browser straight through PostgREST, not even her own'
 );
 select throws_ok(
   $$ insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth)
      values ('0100c000-0000-0000-0000-000000000000', '0100a000-0000-0000-0000-000000000007',
-             'https://push.example/other', 'k', 'a') $$,
+             'https://fcm.googleapis.com/fcm/send/pgtap-010-other', 'k', 'a') $$,
   '42501',
   null,
-  'employee cannot register a browser for somebody else'
+  'nor one for somebody else'
+);
+
+reset role;
+insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth)
+values ('0100c000-0000-0000-0000-000000000000', '0100a000-0000-0000-0000-000000000005',
+        'https://fcm.googleapis.com/fcm/send/pgtap-010-own', 'k', 'a');
+set local role authenticated;
+select is(
+  (select count(*) from push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/pgtap-010-own'),
+  1::bigint,
+  'the employee reads the browser the server registered for her'
 );
 
 set local request.jwt.claims = '{"sub":"0100a000-0000-0000-0000-000000000007","role":"authenticated"}';
 select is(
-  (select count(*) from push_subscriptions where endpoint = 'https://push.example/own'),
+  (select count(*) from push_subscriptions where endpoint = 'https://fcm.googleapis.com/fcm/send/pgtap-010-own'),
   0::bigint,
   'another employee does not see that subscription'
 );

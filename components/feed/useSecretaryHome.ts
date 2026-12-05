@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useDeskFocus } from "@/components/secretary/useDeskFocus";
 import { useErrandActions, useSetAway } from "@/lib/errands/mutations";
-import { useErrands, useSecretaries, useSecretaryActions, useSecretarySetup } from "@/lib/errands/queries";
+import { useErrands, useSecretaries, useSecretaryActions, useSecretarySetup, type Errand } from "@/lib/errands/queries";
 import { daypartOf, isAway, quickStreak, sceneOf, todayTally, urgencyOf } from "@/lib/errands/scene";
 import type { SecretaryAction } from "@/lib/settings";
 import { useVisits } from "@/lib/visits/queries";
@@ -46,7 +46,9 @@ export function useSecretaryHome({ isSecretary, meId, now, pointsEnabled }: { is
   const letIn = visitRows.find((v) => v.status === "invited" && !v.closed_at) ?? null;
   const showsGuest = letIn !== null && errandDesk.phase !== "asked";
   const desk = showsGuest ? { ...errandDesk, scene: "guest" as const, phase: "doing" as const } : errandDesk;
-  const urgency = urgencyOf(desk.phase === "asked" ? desk.errand : null, now, secretarySetup.data?.escalateAfterMin ?? 3);
+  const asked = desk.phase === "asked" ? desk.errand : null;
+  const escalateAfterMin = secretarySetup.data?.escalateAfterMin ?? 3;
+  const urgency = urgencyOf(asked, useUrgencyClock(asked, escalateAfterMin, now), escalateAfterMin);
   const daypart = daypartOf(now, secretarySetup.data?.window ?? OFFICE_HOURS);
   // «не беспокоить», whoever of the secretaries took it: the whole screen says so
   const guarded = useMemo(() => errandRows.find((e) => e.status === "accepted" && sceneOf(e, actions) === "dnd") ?? null, [errandRows, actions]);
@@ -76,4 +78,26 @@ export function useSecretaryHome({ isSecretary, meId, now, pointsEnabled }: { is
     tally,
     streak,
   };
+}
+
+/**
+ * The face calls harder the moment a request has waited a minute, and again at the company's limit
+ * (`urgencyOf`, D-97): the screen is woken at those two moments and keeps the minute clock of Лента
+ * otherwise — a ten-second tick drew the whole screen six times a minute to catch them.
+ */
+function useUrgencyClock(errand: Pick<Errand, "created_at" | "escalated_at" | "status"> | null, escalateAfterMin: number, now: Date): Date {
+  const [woke, setWoke] = useState<Date | null>(null);
+  // an escalated or taken request calls as hard as it ever will: nothing to wait for
+  const since = errand && errand.status === "sent" && !errand.escalated_at ? errand.created_at : null;
+  useEffect(() => {
+    if (!since) return;
+    const born = new Date(since).getTime();
+    const timers = [born + 60_000, born + escalateAfterMin * 60_000]
+      .map((at) => at - Date.now())
+      .filter((wait) => wait > 0)
+      // a moment past the mark, so the clock read then is over it
+      .map((wait) => setTimeout(() => setWoke(new Date()), wait + 50));
+    return () => timers.forEach(clearTimeout);
+  }, [since, escalateAfterMin]);
+  return woke && woke > now ? woke : now;
 }

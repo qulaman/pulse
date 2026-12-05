@@ -32,6 +32,12 @@ export function isCommandKey(event: { code: string; key: string; ctrlKey: boolea
   return isPlainKey(event) && (event.code === "Slash" || event.key === "/") && !isTypingTarget(event.target);
 }
 
+/** Browser only: what is typed in the order line right now, trimmed; empty — nothing, or no line. */
+export function commandLineText(): string {
+  const field = document.getElementById(COMMAND_FIELD_ID);
+  return field instanceof HTMLInputElement ? field.value.trim() : "";
+}
+
 /** Browser only: the caret into the order line; false — there is none (the secretary's desk). */
 export function focusCommandLine(): boolean {
   const field = document.getElementById(COMMAND_FIELD_ID);

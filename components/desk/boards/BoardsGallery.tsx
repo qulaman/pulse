@@ -43,6 +43,8 @@ export type BoardsTab = "live" | "finished" | "trash";
 const TABS: readonly BoardsTab[] = ["live", "finished", "trash"];
 const EMPTY: Note[] = [];
 const DAY_MS = 86_400_000;
+/** How long after «Новая доска» another press is the same gesture: the page is on its way to the board. */
+const NEW_BOARD_GAP_MS = 2_000;
 
 const tabOf = (value: string | null): BoardsTab => (TABS.includes(value as BoardsTab) ? (value as BoardsTab) : "live");
 
@@ -162,8 +164,14 @@ export function BoardsGallery() {
   const open = useCallback((id: string) => router.push(`/desk/boards/${id}`), [router]);
   const lead = useCallback((id: string) => router.push(`/desk/boards/${id}?lead=1`), [router]);
 
+  // one board per gesture: the second click of a double click, or N pressed again while the page
+  // is still on its way to the new board, is the same «Новая доска» — never a second empty one
+  const making = useRef(Number.NEGATIVE_INFINITY);
   const newBoard = useCallback(() => {
     if (!me.data) return;
+    const at = performance.now();
+    if (at - making.current < NEW_BOARD_GAP_MS) return;
+    making.current = at;
     const id = crypto.randomUUID();
     createBoard.mutate({ id, title: defaultTitle(new Date()), client_request_id: crypto.randomUUID() });
     router.push(`/desk/boards/${id}`);

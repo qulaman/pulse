@@ -84,4 +84,19 @@ html[data-surface="desk"] {
     padding: 16px 20px 24px;
     overflow-y: auto;
   }
+
+  /* a window is up: nothing under the veil moves. The veil blurs the whole viewport, and the blur is
+     drawn again on every frame in which something under it changes — the screen's circles, rings and
+     lines, the badges of the navigation and the top bar — while nobody reads them through it. They
+     hold where they stand and go on from there when the window closes. `!important`: the phone's
+     circles run their loops from inline styles (components/pulse/CrewCircle.tsx). The window, its
+     popovers and the panel beside the screen live outside these three, so they keep moving. */
+  &[data-desk-popup] {
+    :is(#desk-main, .desk-nav, .desk-head),
+    :is(#desk-main, .desk-nav, .desk-head) *,
+    :is(#desk-main, .desk-nav, .desk-head) *::before,
+    :is(#desk-main, .desk-nav, .desk-head) *::after {
+      animation-play-state: paused !important;
+    }
+  }
 }

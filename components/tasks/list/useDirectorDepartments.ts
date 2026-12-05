@@ -1,12 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import type { Department } from "@/lib/people/org";
 import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
-import { createBrowserSupabase } from "@/lib/supabase/client";
+import type { CompanySettings } from "@/lib/settings";
+import { useSettingsOf } from "@/lib/settings-query";
 import { workByDepartment } from "@/lib/tasks/department";
 import { closedAtOf } from "@/lib/tasks/overview";
 import { departmentLines, laneFigures, overdueDaysOf, staleLine, type DepartmentLine, type LaneFigures } from "@/lib/tasks/department-lines";
@@ -41,21 +41,14 @@ const newestFirst = (a: TaskWithPeople, b: TaskWithPeople) => (a.created_at > b.
 const isClosed = (task: TaskWithPeople) => task.status === "done" || task.status === "revoked";
 const latestClosedFirst = (a: TaskWithPeople, b: TaskWithPeople) => (closedAtOf(a) > closedAtOf(b) ? -1 : closedAtOf(a) < closedAtOf(b) ? 1 : 0);
 
+const overdueDaysIn = (settings: CompanySettings) => overdueDaysOf(settings);
+
 /**
- * The company's threshold of «late in a department» (`settings.departments.overdue_days`, D-224): the
- * company row is readable by its members, as `points_enabled` is — read only when the company has
- * departments at all.
+ * The company's threshold of «late in a department» (`settings.departments.overdue_days`, D-224): a
+ * slice of the one settings read (D-255) — asked only when the company has departments at all.
  */
 function useOverdueDays(enabled: boolean) {
-  return useQuery({
-    queryKey: ["company", "departments"],
-    staleTime: 5 * 60_000,
-    enabled,
-    queryFn: async (): Promise<number> => {
-      const { data } = await createBrowserSupabase().from("companies").select("settings").limit(1).maybeSingle();
-      return overdueDaysOf(data?.settings);
-    },
-  });
+  return useSettingsOf(overdueDaysIn, { enabled, staleTime: 5 * 60_000 });
 }
 
 /**

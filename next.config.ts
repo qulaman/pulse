@@ -21,9 +21,32 @@ const sha = process.env.VERCEL_GIT_COMMIT_SHA || git("rev-parse HEAD");
 const buildId =
   process.env.PULSE_BUILD_ID || process.env.VERCEL_DEPLOYMENT_ID || (sha ? `git-${sha.slice(0, 12)}` : "dev");
 
+/**
+ * The headers of every answer. No `script-src` policy: Next's own inline scripts would need it
+ * per build. Framing: the app's pages may be framed by the app itself only (the desk shows the
+ * wall `/tv` in a frame); the console (`/ops`, `/api/ops`) keeps its own stricter headers
+ * (lib/ops/guard.ts), so the framing pair skips its paths instead of contradicting them.
+ */
+const SECURITY_HEADERS = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  // the microphone (voice orders) and the camera (photos) for the app itself, for no frame of another site
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(self)" },
+];
+const FRAME_HEADERS = [
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+];
+
 const nextConfig: NextConfig = {
   // next dev would otherwise append an `nextjs-agent-rules` block to our CLAUDE.md
   agentRules: false,
+  async headers() {
+    return [
+      { source: "/(.*)", headers: SECURITY_HEADERS },
+      { source: "/:path((?!ops(?:/|$)|api/ops(?:/|$)).*)", headers: FRAME_HEADERS },
+    ];
+  },
   // the floating dev badge sits exactly on the first tab of the bottom bar
   devIndicators: false,
   // inlined into the client and the server bundles alike: both halves of one build agree

@@ -1,0 +1,22 @@
+/*
+ * The breath of the station a task waits at (TaskPath): the dot swells and fades in 2.2 s, rests
+ * 0.6 s, and again. Plain CSS on transform and opacity, so it runs on the compositor: a JS-driven
+ * loop kept the main thread busy for as long as the task screen stayed open. The station's own
+ * delay comes inline (`animation-delay`); before it the dot holds its first frame (`both`).
+ */
+.breath {
+  animation: task-breath 2.8s cubic-bezier(0, 0, 0.58, 1) infinite both;
+}
+
+@keyframes task-breath {
+  0% {
+    transform: scale(1);
+    opacity: 0.35;
+  }
+  /* 2.2 s of the 2.8 s cycle: then the faded dot waits for the next breath */
+  78.5714%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}

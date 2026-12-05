@@ -34,7 +34,23 @@ export function hashCode(digits: string): string {
 export function hashAddress(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   const ip = forwarded || req.headers.get("x-real-ip") || "unknown";
-  return hmac("ip", ip).slice(0, 32);
+  return hmac("ip", addressBucket(ip)).slice(0, 32);
+}
+
+/**
+ * What one sender counts as for the limits: an IPv4 address as it is, an IPv6 address by its /64 —
+ * the block one line or one machine gets, so its addresses share one limit (D-255).
+ */
+export function addressBucket(ip: string): string {
+  const mapped = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/i.exec(ip);
+  if (mapped) return mapped[1];
+  if (!ip.includes(":")) return ip;
+  const bare = ip.replace(/^\[|\](?::\d+)?$/g, "").split("%")[0].toLowerCase();
+  const [head, tail] = bare.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail !== undefined && tail !== "" ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 /**

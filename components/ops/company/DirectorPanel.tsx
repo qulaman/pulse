@@ -50,6 +50,11 @@ function DoneDialog({ name, answer, person, onClose, onCode }: { name: string; a
           <OutcomeLine count={moved.errands_cancelled}>Отменено заявок секретарю</OutcomeLine>
         </Outcome>
         {answer.login ? <CodeShow login={answer.login} /> : null}
+        {answer.no_code === "failed" ? (
+          <p className="text-[13px] leading-5 text-muted" data-testid="ops-director-no-code">
+            Код новому директору не выдался. Директор сменён, код выдай ещё раз.
+          </p>
+        ) : null}
         <div className="flex justify-end gap-2">
           {/* somebody of the company may have no way in yet, and a director without one is the next call */}
           {!answer.login && person ? (

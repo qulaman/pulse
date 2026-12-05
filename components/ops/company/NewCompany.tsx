@@ -46,6 +46,8 @@ function Created({ name, created }: { name: string; created: CreateCompanyAnswer
         <div className="ops-box border px-4 py-4">
           <CodeShow login={created.login} />
         </div>
+      ) : created.no_code === "failed" ? (
+        <EmptyState title="Код не выдался" hint="Компания создана, а код директору выдать не получилось. Открой компанию, кнопка «Выдать код директору»." />
       ) : (
         <EmptyState title="Код уже показывали" hint="Этот запрос уже выполнен, а код выдаётся один раз. Новый код: открой компанию, кнопка «Выдать код директору»." />
       )}

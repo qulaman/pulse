@@ -67,7 +67,7 @@ type Rpcs = {
   ops_wipe_activity: [Confirmed, Cleanup];
   ops_purge_company: [Confirmed, Cleanup];
   ops_export_begin: [InCompany, string];
-  ops_export_page: [{ p_export: string; p_table: string; p_offset: number; p_limit: number }, unknown[]];
+  ops_export_page: [{ p_export: string; p_table: string; p_after: Json | null; p_limit: number }, { rows: unknown[]; after: Json | null }];
   ops_export_files: [{ p_export: string; p_offset: number; p_limit: number }, ExportFile[]];
   ops_export_finish: [{ p_export: string; p_sha256: string; p_counts: Json }, null];
   ops_storage_next: [{ p_limit: number }, QueuedFile[]];

@@ -14,6 +14,8 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { postJson } from "@/lib/api/client";
 import { todayYmd, type Ymd } from "@/lib/datetime/calendar";
 import { isNetworkError, NetworkError } from "@/lib/net";
+// one key per tap: TanStack retries with the same variables object, so every retry and the outbox replay are one call
+import { callKey } from "@/lib/request-key";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { rpcJson } from "@/lib/supabase/rpc";
 import { pluralRu } from "@/lib/tasks/status-text";
@@ -35,20 +37,6 @@ export const REMIND_PATH = "/api/reports/remind";
 const REMIND_FAILED = "Не получилось напомнить. Попробуйте ещё раз";
 const EXCUSE_FAILED = "Не получилось записать причину. Попробуйте ещё раз";
 const PERSON_FAILED = "Не получилось загрузить отчёты";
-
-/**
- * One idempotency key per tap: TanStack retries a mutation after a dead network with the same
- * variables object, so the key follows the object — every retry and the outbox replay are one call.
- */
-const requestIds = new WeakMap<object, string>();
-function requestIdOf(variables: object): string {
-  let id = requestIds.get(variables);
-  if (!id) {
-    id = crypto.randomUUID();
-    requestIds.set(variables, id);
-  }
-  return id;
-}
 
 /** The Aqtobe day of the tap, kept with it like its key: a retry after midnight still says the tap's day. */
 const tapDays = new WeakMap<object, string>();
@@ -127,7 +115,7 @@ async function postRemind(userIds: string[], requestId: string, date: string): P
 export function useRemindDailyReport() {
   const queryClient = useQueryClient();
   return useMutation<RemindAnswer, Error, { userIds: string[] }>({
-    mutationFn: (input) => postRemind(input.userIds, requestIdOf(input), dayOf(input)),
+    mutationFn: (input) => postRemind(input.userIds, callKey(input), dayOf(input)),
     onSuccess: (answer) => {
       toast(remindWords(answer, new Date()));
     },
@@ -169,7 +157,7 @@ export function useExcuseDailyReport() {
         createBrowserSupabase().rpc(DAILY_REPORT_RPC.excuse, {
           p_report: input.reportId,
           p_reason: input.reason,
-          client_request_id: requestIdOf(input),
+          client_request_id: callKey(input),
         }),
       );
       if (error) throw failureOf(error.message, EXCUSE_FAILED);

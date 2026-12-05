@@ -11,6 +11,7 @@ import {
   filePath,
   folderFromHandle,
   manifestText,
+  nextAfter,
   nextOffset,
   pickFolder,
   runExport,
@@ -52,16 +53,18 @@ function memoryFolder() {
 
 type FakeFile = { bucket: string; name: string; text: string; bytes?: number };
 
-/** The routes: `pageSize` rows at a time, the last page says `done`. */
+/** The routes: `pageSize` rows at a time, the last page says `done`; a table page hands back its end as `after`. */
 function fakeApi({ rows = {}, files = [], pageSize = 2, onPage }: { rows?: Record<string, unknown[]>; files?: FakeFile[]; pageSize?: number; onPage?: () => void }) {
   const finish = vi.fn(async () => ({ ok: true as const }));
   const download = vi.fn(async (url: string) => new Blob([files.find((file) => file.name === url)?.text ?? ""]));
   const api: ExportApi = {
     start: async () => ({ export_id: "e1", tables: Object.keys(rows), duplicate: false }),
-    page: async (_id, table, offset) => {
+    page: async (_id, table, after) => {
       onPage?.();
       const all = rows[table] ?? [];
-      return { rows: all.slice(offset, offset + pageSize), done: offset + pageSize >= all.length };
+      const start = after === null ? 0 : Number(after);
+      const slice = all.slice(start, start + pageSize);
+      return { rows: slice, done: start + pageSize >= all.length, after: slice.length > 0 ? String(start + slice.length) : null };
     },
     files: async (_id, offset) => ({
       files: files.slice(offset, offset + pageSize).map((file) => ({ bucket: file.bucket, name: file.name, url: file.name, bytes: file.bytes ?? new Blob([file.text]).size })),
@@ -104,6 +107,26 @@ describe("nextOffset", () => {
 
   it("refuses an empty page that promises more: no endless loop, no silent cut", () => {
     expect(() => nextOffset(500, 0, false)).toThrow(ExportError);
+  });
+});
+
+describe("nextAfter", () => {
+  const page = (rows: number, done: boolean, after: string | null) => ({ rows: Array.from({ length: rows }, (_, i) => ({ id: i })), done, after });
+
+  it("steps to the key the page ended on", () => {
+    expect(nextAfter(null, page(500, false, '{"id":500}'))).toBe('{"id":500}');
+    expect(nextAfter('{"id":500}', page(500, false, '{"id":1000}'))).toBe('{"id":1000}');
+  });
+
+  it("stops on done, even on an empty last page", () => {
+    expect(nextAfter('{"id":500}', page(12, true, '{"id":512}'))).toBeNull();
+    expect(nextAfter('{"id":500}', page(0, true, null))).toBeNull();
+  });
+
+  it("refuses a page that promises more but gives no way on: no endless loop, no silent cut", () => {
+    expect(() => nextAfter('{"id":500}', page(0, false, null))).toThrow(ExportError);
+    expect(() => nextAfter(null, page(500, false, null))).toThrow(ExportError);
+    expect(() => nextAfter('{"id":500}', page(500, false, '{"id":500}'))).toThrow(ExportError);
   });
 });
 
@@ -175,6 +198,22 @@ describe("runExport", () => {
     { bucket: "photos", name: "c1/b.jpg", text: "фото" },
     { bucket: "photos", name: "c1/c.jpg", text: "ещё" },
   ];
+
+  it("asks each next page past the key the previous one ended on", async () => {
+    const { folder, files: written } = memoryFolder();
+    const { api } = fakeApi({ rows: { tasks: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }] } });
+    const asked: (string | null)[] = [];
+    const page = api.page;
+    api.page = async (id, table, after) => {
+      asked.push(after);
+      return page(id, table, after);
+    };
+
+    await runExport({ started: STARTED(["tasks"]), company: COMPANY, folder, api });
+
+    expect(asked).toEqual([null, "2", "4"]);
+    expect(written.get("tasks.ndjson")).toBe('{"id":1}\n{"id":2}\n{"id":3}\n{"id":4}\n{"id":5}\n');
+  });
 
   it("writes tables, files and the manifest, then finishes with its hash", async () => {
     const { folder, files: written } = memoryFolder();

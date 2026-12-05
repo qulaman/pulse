@@ -22,7 +22,8 @@ import {
   whenRu,
   type NoteGroupKey,
 } from "@/lib/notes/list";
-import { useNoteSaveState } from "@/lib/notes/mutations";
+import { refusedLine, useNoteSaveState } from "@/lib/notes/mutations";
+import { useKeptFailure } from "@/lib/notes/pending";
 import type { Note } from "@/lib/notes/queries";
 import { shortName } from "@/lib/people/names";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
@@ -256,6 +257,8 @@ type CardProps = {
 export function NoteCard(props: CardProps) {
   const { note, group, now, query, open, busy, offline, onToggle, onChangeText, onPin, onDelete, onAssign, onAnnounce, onRetranscribe, onRemind, onToBoard } = props;
   const waiting = awaitsWords(note);
+  // the server refused it for good (D-255): said instead of «ждёт связи», «Удалить» gives it up
+  const refused = useKeptFailure(note.id);
   const head = firstLine(note.text);
   const rest = restLines(note.text);
   const [dirty, setDirty] = useState(false);
@@ -369,7 +372,16 @@ export function NoteCard(props: CardProps) {
                   <span className="text-accent">закреплена</span>
                 </>
               ) : null}
-              {offline ? (
+              {refused ? (
+                <>
+                  <span aria-hidden className="opacity-40">
+                    ·
+                  </span>
+                  <span style={{ color: "var(--danger)" }} title={refusedLine(refused)} data-testid="note-refused">
+                    сервер не принял
+                  </span>
+                </>
+              ) : offline ? (
                 <>
                   <span aria-hidden className="opacity-40">
                     ·
@@ -604,9 +616,11 @@ export function TrashCard({
 /**
  * A thought that is still only on the phone (D-95): dictated or typed without network,
  * or its tab was closed before it landed. It goes out by itself when the network is back;
- * «Удалить» is the only way to give it up, and asks twice — a recording is not undone.
+ * «Удалить» is the only way to give it up, and asks twice — a recording is not undone. One the
+ * server refused for good says so in its words (D-255) — it no longer waits for anything.
  */
 export function PendingCard({ note, voiced, now, onDiscard }: { note: Note; voiced: boolean; now: Date; onDiscard: () => void }) {
+  const refused = useKeptFailure(note.id);
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -631,10 +645,20 @@ export function PendingCard({ note, voiced, now, onDiscard }: { note: Note; voic
           {head || (voiced ? "Голосовая заметка" : "Без текста")}
         </span>
         {rest ? <span className="mt-1 line-clamp-2 whitespace-pre-line text-[14px] leading-[19px] text-muted">{rest}</span> : null}
-        <span className="mt-1.5 flex items-center gap-1.5 text-[12px] leading-4">
-          <Dot tone="warn" pulse />
-          <span style={{ color: "var(--warn)" }}>{voiced ? "Голос на телефоне — отправлю, как появится связь" : "Ждёт связи — отправлю сам"}</span>
-        </span>
+        {refused ? (
+          <span className="mt-1.5 flex items-center gap-1.5 text-[12px] leading-4" data-testid="note-pending-refused">
+            <Dot tone="warn" />
+            <span style={{ color: "var(--danger)" }}>
+              {refusedLine(refused)}
+              {voiced ? " · голос на телефоне" : ""}
+            </span>
+          </span>
+        ) : (
+          <span className="mt-1.5 flex items-center gap-1.5 text-[12px] leading-4">
+            <Dot tone="warn" pulse />
+            <span style={{ color: "var(--warn)" }}>{voiced ? "Голос на телефоне — отправлю, как появится связь" : "Ждёт связи — отправлю сам"}</span>
+          </span>
+        )}
         <span className="mt-1 flex items-center justify-between gap-2 text-[12px] leading-4 text-muted">
           <span className="nums">{whenRu(note.created_at, now)}</span>
           <button

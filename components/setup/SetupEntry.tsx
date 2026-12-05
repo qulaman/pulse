@@ -1,32 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useSetup } from "@/components/setup/useSetup";
 import { ymdAt } from "@/lib/datetime/calendar";
-import { markSeen, registerWorker } from "@/lib/push/client";
 import { entryLine, progressLabel } from "@/lib/setup/steps";
 
 /**
  * The home screens' one line about the phone (D-190): «Настроить телефон · 2 из 4 ›» and, under it,
  * what to do first — the way into «Подключение» in place of the separate push and install cards,
  * no taller than a task's row. «×» hides it until tomorrow. Only while the push itself is not
- * through (`entryLine`); nothing once it is. It also does what the push card did on opening the
- * app: registers the worker and closes the receipts («увидел», D-32).
+ * through (`entryLine`); nothing once it is. The worker and the «увидел» of an opened app (D-32) are
+ * not the line's: QueryProvider registers the worker, PushSync says «увидел» once per coming to the
+ * screen — not on every mount of a row.
  */
 export function SetupEntry({ from = "feed" }: { from?: "feed" | "pulse" }) {
   const setup = useSetup();
   // the day is read once per mount: «×» hides the line until the next day's home screen
   const [today] = useState(() => ymdAt(new Date()));
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      void registerWorker();
-      markSeen();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, []);
 
   if (!setup) return null;
   const line = entryLine(setup.facts, setup.steps);

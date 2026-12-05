@@ -42,6 +42,25 @@ export async function createAuthUser(
   return { id: data.user.id, created: true };
 }
 
+/**
+ * Whether the base holds a person's profile — asked after a call to the base failed, before its
+ * logins are taken back: an answer lost on the way (a dropped connection, a timeout) can come
+ * after the base has committed, and a login taken away then takes its profile with it (the
+ * profile's key is the login's, `on delete cascade`). `stands` — the base did commit (with the
+ * person's company), `absent` — it did not, `unknown` — the base could not be read either.
+ */
+export type ProfileState = { state: "stands"; company: string } | { state: "absent" } | { state: "unknown" };
+
+export async function profileState(service: OpsClient, id: string): Promise<ProfileState> {
+  try {
+    const { data, error } = await service.from("profiles").select("company_id").eq("id", id).maybeSingle();
+    if (error) return { state: "unknown" };
+    return data ? { state: "stands", company: data.company_id } : { state: "absent" };
+  } catch {
+    return { state: "unknown" };
+  }
+}
+
 export async function removeAuthUsers(service: OpsClient, ids: string[]): Promise<void> {
   for (const id of ids) {
     const { error } = await service.auth.admin.deleteUser(id);
@@ -51,8 +70,10 @@ export async function removeAuthUsers(service: OpsClient, ids: string[]): Promis
 
 /**
  * A person added to a company under a ticket: the login, then the profile; a refused profile takes
- * the login away again, so a retry with the same email is not an «already registered». A namesake
- * already on the roster gets the initial that now tells the two apart, as in POST /api/people.
+ * the login away again, so a retry with the same email is not an «already registered». A failure
+ * whose profile turns out to stand in this company (the base committed, its answer was lost) is
+ * the person added: nothing is taken back. A namesake already on the roster gets the initial that
+ * now tells the two apart, as in POST /api/people.
  */
 export async function addOpsPerson(
   service: OpsClient,
@@ -73,10 +94,25 @@ export async function addOpsPerson(
       p_aliases: suggestion.mine,
     });
   } catch (error) {
-    await removeAuthUsers(service, [id]);
+    const after = await profileState(service, id);
+    // the profile stands: the base did add the person, only its answer was lost
+    if (after.state === "stands" && after.company === input.company) return finishAdd(service, input.company, roster, suggestion, id);
+    // not added: the login goes, so the email is free for the next try; the base cannot say — the
+    // login stays, a profile that did land must not lose it (D-255)
+    if (after.state === "absent") await removeAuthUsers(service, [id]);
     throw error;
   }
+  return finishAdd(service, input.company, roster, suggestion, id);
+}
 
+/** After the profile stands: a namesake on the roster gets the initial that now tells the two apart. */
+async function finishAdd(
+  service: OpsClient,
+  company: string,
+  roster: Awaited<ReturnType<typeof loadRoster>>,
+  suggestion: ReturnType<typeof suggestAliases>,
+  id: string,
+): Promise<string> {
   for (const other of suggestion.forOthers) {
     const namesake = roster.find((person) => person.full_name === other.full_name);
     if (!namesake) continue;
@@ -84,7 +120,7 @@ export async function addOpsPerson(
       .from("profiles")
       .update({ aliases: [...namesake.aliases, other.alias] })
       .eq("id", namesake.id)
-      .eq("company_id", input.company);
+      .eq("company_id", company);
     if (updated.error) console.error("ops namesake alias update failed:", updated.error.message);
   }
   return id;

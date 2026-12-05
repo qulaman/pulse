@@ -10,7 +10,7 @@ import { hmAt } from "@/lib/datetime/calendar";
 import type { TvMoment as TvMomentData } from "@/lib/tv/moment";
 import type { OverlayView } from "@/lib/tv/overlay";
 import type { TvPhoto } from "@/lib/tv/photos";
-import type { TvCalendar as TvCalendarData, TvFocusEmployee, TvRatingScene, TvSummary, TvTaskFocus as TvTaskFocusData } from "@/lib/tv/queries";
+import { EMPTY_SUMMARY, type TvCalendar as TvCalendarData, type TvFocusEmployee, type TvRatingScene, type TvSummary, type TvTaskFocus as TvTaskFocusData } from "@/lib/tv/queries";
 import { burnInShift, type CalendarView, type ClockStyle, type TvScene } from "@/lib/tv/state";
 import type { TickerItem } from "@/lib/tv/ticker";
 import type { TvSpeech } from "@/lib/tv/voice";
@@ -34,21 +34,6 @@ import { TvTaskFocus } from "./TvTaskFocus";
 import { TvTeam } from "./TvTeam";
 import { TvToday } from "./TvToday";
 import { TvWelcome } from "./TvWelcome";
-
-/** Сцена «команда» до первой сводки: пустые плитки лучше пустого экрана. */
-export const EMPTY_SUMMARY: TvSummary = {
-  guest: false,
-  points_enabled: false,
-  now: new Date(0).toISOString(),
-  pulse: [] as number[],
-  counts: { overdue: 0, declined: 0, review: 0, questions: 0 },
-  today: { sent: 0, done: 0, in_work: 0 },
-  rating: [],
-  load: [],
-  week: [],
-  merch: [],
-  events: [],
-};
 
 export type TvFrameProps = {
   company: string;
@@ -208,6 +193,7 @@ export function TvFrame(props: TvFrameProps) {
             ) : scene === "clock" ? (
               <TvClock company={company} logoUrl={logoUrl} now={now} next={summary?.events[0] ?? null} clock={clock} />
             ) : scene === "team" ? (
+              // «Команда» before the first summary: empty tiles are better than an empty screen
               <TvTeam summary={summary ?? EMPTY_SUMMARY} guest={guest} now={now} />
             ) : scene === "calendar" && !emptyWeek ? (
               <TvCalendar calendar={calendar} now={now} view={stage.calendarView} />

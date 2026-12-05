@@ -23,7 +23,8 @@ import { toast } from "@/components/ui/Toast";
 import { formatNum } from "@/lib/desk/format";
 import { newRequestId } from "@/lib/ops/client";
 import { useAddPerson, useAdjustPoints, useIssueCode, useRevokeSessions, useUpdatePerson } from "@/lib/ops/company-queries";
-import { OPS_PERSON_ROLES, type CardPerson, type CompanyCard, type IssuedCode, type UpdatePersonBody } from "@/lib/ops/contract";
+import type { CardPerson, CompanyCard, IssuedCode, UpdatePersonBody } from "@/lib/ops/contract";
+import { OPS_PERSON_ROLES } from "@/lib/ops/roles";
 import { firstNameOf } from "@/lib/text/normalize";
 
 type OpsRole = (typeof OPS_PERSON_ROLES)[number];
@@ -218,6 +219,9 @@ function AddDialog({ companyId, onClose, onAdded }: { companyId: string; onClose
         if (code.login) {
           issued.current = true;
           setLogin(code.login);
+        } else {
+          // the person is added; the code of this press was issued before (a repeat) or not at all
+          toast(code.no_code === "failed" ? "Человек добавлен, а код не выдался. Выдай его из списка" : "Человек добавлен. Код по этому запросу уже выдавали — новый выдай из списка");
         }
       }}
     >

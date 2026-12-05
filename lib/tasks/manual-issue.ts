@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { GIVE_LIMITS } from "./give";
+
 /**
  * «Новая задача» of a head of a department (D-227): voice and the parser are the director's, so a
  * head fills the task in by hand — whom, what, details, deadline, «срочно» — and gives it. The
@@ -7,8 +9,8 @@ import { z } from "zod";
  * branch, the department stamp, the delivery window and the key live there, once.
  */
 
-/** As many people as one phrase of the director may name (D-02). */
-export const MANUAL_TASK_MAX_PEOPLE = 20;
+/** As many people as one phrase of the director may name (D-02) — the form's bound (`GIVE_LIMITS`). */
+export const MANUAL_TASK_MAX_PEOPLE = GIVE_LIMITS.people;
 
 export const ManualTaskSchema = z.strictObject({
   /** guid: seed ids are not RFC 4122; the same person twice is a broken form, not two tasks */
@@ -17,8 +19,8 @@ export const ManualTaskSchema = z.strictObject({
     .min(1)
     .max(MANUAL_TASK_MAX_PEOPLE)
     .refine((ids) => new Set(ids).size === ids.length),
-  title: z.string().trim().min(1).max(300),
-  body: z.string().max(2000).optional(),
+  title: z.string().trim().min(1).max(GIVE_LIMITS.title),
+  body: z.string().max(GIVE_LIMITS.body).optional(),
   /** null or left out — «без срока»; a time behind us is refused by the route in words */
   deadline_iso: z.iso.datetime({ offset: true }).nullable().optional(),
   priority: z.enum(["normal", "high"]).optional(),

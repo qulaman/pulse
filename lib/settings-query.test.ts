@@ -9,7 +9,11 @@ describe("settingsSourceOf (live pass 2026-12-01)", () => {
   });
 
   it("anybody else reads the company's row: the route answers them 403", () => {
-    for (const role of ["manager", "employee", "shopkeeper", "tv"]) expect(settingsSourceOf(role)).toBe("row");
+    for (const role of ["manager", "employee", "shopkeeper"]) expect(settingsSourceOf(role)).toBe("row");
+  });
+
+  it("the wall asks nothing: it may read neither, and «no row» must not become the defaults (D-255)", () => {
+    expect(settingsSourceOf("tv")).toBeNull();
   });
 
   it("nothing is asked before it is known who reads", () => {

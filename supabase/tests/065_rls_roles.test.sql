@@ -80,7 +80,7 @@ insert into ether_events (company_id, kind, user_id, title) values
   ('06500000-0000-0000-0000-00000000000b', 'praise', '06500000-0000-0000-0000-000000000012', 'pgtap-065 похвала Б');
 insert into push_subscriptions (company_id, user_id, endpoint, p256dh, auth) values
   ('06500000-0000-0000-0000-00000000000b', '06500000-0000-0000-0000-000000000012',
-   'https://push.invalid/pgtap-065', 'p256dh', 'auth');
+   'https://fcm.googleapis.com/fcm/send/pgtap-065', 'p256dh', 'auth');
 insert into profile_phones (user_id, company_id, phone) values
   ('06500000-0000-0000-0000-000000000012', '06500000-0000-0000-0000-00000000000b', '+7 700 000 0065');
 insert into ai_logs (company_id, user_id, kind, provider, model, status) values

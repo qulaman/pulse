@@ -9,6 +9,7 @@ import { MessageButton, VisitorButton } from "@/components/visits/VisitorButton"
 import { askedDetails, AWAY_SPANS, awayUntil, deskLine, RESULTS, sceneOf, untilLine } from "@/lib/errands/scene";
 import { shortName } from "@/lib/people/names";
 import type { Phrase } from "@/lib/pulse/board";
+import { useNow } from "@/lib/useNow";
 
 import type { useSecretaryHome } from "./useSecretaryHome";
 
@@ -16,14 +17,24 @@ type SecretaryHome = ReturnType<typeof useSecretaryHome>;
 
 /** A finished job is offered for a result this long after «Готово» (D-99). */
 const RESULT_WINDOW_MS = 10 * 60_000;
+/**
+ * The desk's own clock: what counts the minutes of a request or of the shut door ticks every ten
+ * seconds here, inside the part that shows it — not the whole of Лента, whose clock is a minute.
+ */
+const DESK_TICK_MS = 10_000;
 
 /**
  * The top of the secretary's screen: the lamp of the director's door and the day's count — laid
  * over the screen, out of the flow, so the face keeps the very middle (D-87).
  */
-export function SecretaryTop({ home, meId, now, showTally }: { home: SecretaryHome; meId: string; now: Date; showTally: boolean }) {
+export function SecretaryTop({ home, meId, showTally }: { home: SecretaryHome; meId: string; showTally: boolean }) {
+  if (!home.guarded && !showTally) return null;
+  return <SecretaryTopBand home={home} meId={meId} showTally={showTally} />;
+}
+
+function SecretaryTopBand({ home, meId, showTally }: { home: SecretaryHome; meId: string; showTally: boolean }) {
   const { guarded, tally } = home;
-  if (!guarded && !showTally) return null;
+  const now = useNow(DESK_TICK_MS);
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center px-4" data-testid="secretary-top">
       {guarded ? (
@@ -53,20 +64,19 @@ export function SecretaryTop({ home, meId, now, showTally }: { home: SecretaryHo
  */
 export function DeskUnder({
   home,
-  now,
   acceptByFace,
   act,
   waiting = null,
   onTasks,
 }: {
   home: SecretaryHome;
-  now: Date;
   acceptByFace: boolean;
   act: ReturnType<typeof useSecretaryActs>;
   waiting?: Phrase | null;
   onTasks?: () => void;
 }) {
   const { desk, urgency, showsGuest, streak, away, meAtDesk, visitRows } = home;
+  const now = useNow(DESK_TICK_MS);
   const thanks = act === "thanks";
   return (
     <>
@@ -151,8 +161,9 @@ function WaitingTasks({ line, onOpen }: { line: Phrase; onOpen: () => void }) {
  * The secretary's requests live on the waiting screen itself: the reception's cards, the live
  * requests with «Принял» in one tap (D-87), and the latest finished job asking for its result.
  */
-export function SecretaryCards({ home, meId, now }: { home: SecretaryHome; meId: string; now: Date }) {
+export function SecretaryCards({ home, meId }: { home: SecretaryHome; meId: string }) {
   const { visitRows, mineErrands, errandRows, actions, skipped, setSkipped } = home;
+  const now = useNow(DESK_TICK_MS);
   return (
     <>
       <ReceptionCards visits={visitRows} now={now} />

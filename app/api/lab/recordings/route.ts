@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { userSupabase, withAuth } from "@/lib/api/handler";
 import { apiOk } from "@/lib/api/respond";
+import { labBenchOpen, labClosed } from "@/lib/lab/access";
 
 const BodySchema = z.object({ crids: z.array(z.uuid()).max(500) });
 
@@ -11,7 +12,8 @@ const BodySchema = z.object({ crids: z.array(z.uuid()).max(500) });
  */
 export const POST = withAuth<z.infer<typeof BodySchema>>(
   ["director"],
-  async ({ req, body }) => {
+  async ({ req, profile, body }) => {
+    if (!(await labBenchOpen(profile))) return labClosed();
     if (body.crids.length === 0) return apiOk({ recordings: [] });
     const supabase = await userSupabase(req);
 
