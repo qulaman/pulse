@@ -270,6 +270,8 @@ select throws_ok($$select voice_mark_purged(array['x'])$$, '42501', null, 'authe
 -- 4. voice_mark_purged: the path becomes null in every table, the texts stay
 -- ---------------------------------------------------------------------------
 reset role;
+-- fixtures written as the server, not as the director: his token stays out of these updates
+set local request.jwt.claims = '{}';
 update tasks set source_audio_path = '05100000-0000-0000-0000-00000000000a/05100000-0000-0000-0000-000000000001/everywhere.webm'
  where id = '05100000-0000-0000-0000-0000000000c7';
 update task_messages set file_path = '05100000-0000-0000-0000-00000000000a/05100000-0000-0000-0000-000000000001/everywhere.webm'

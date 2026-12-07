@@ -2287,108 +2287,6 @@ export type Database = {
           },
         ]
       }
-      tv_pair_attempts: {
-        Row: {
-          at: string
-          id: number
-          ok: boolean
-          user_id: string
-        }
-        Insert: {
-          at?: string
-          id?: never
-          ok: boolean
-          user_id: string
-        }
-        Update: {
-          at?: string
-          id?: never
-          ok?: boolean
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "tv_pair_attempts_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      tv_pairings: {
-        Row: {
-          cancelled_at: string | null
-          claimed_at: string | null
-          code_hash: string
-          company_id: string | null
-          confirm_request_id: string | null
-          confirmed_at: string | null
-          confirmed_by: string | null
-          created_at: string
-          device: string | null
-          expires_at: string
-          id: string
-          ip_hash: string
-          secret_hash: string
-          tv_user_id: string | null
-        }
-        Insert: {
-          cancelled_at?: string | null
-          claimed_at?: string | null
-          code_hash: string
-          company_id?: string | null
-          confirm_request_id?: string | null
-          confirmed_at?: string | null
-          confirmed_by?: string | null
-          created_at?: string
-          device?: string | null
-          expires_at: string
-          id?: string
-          ip_hash: string
-          secret_hash: string
-          tv_user_id?: string | null
-        }
-        Update: {
-          cancelled_at?: string | null
-          claimed_at?: string | null
-          code_hash?: string
-          company_id?: string | null
-          confirm_request_id?: string | null
-          confirmed_at?: string | null
-          confirmed_by?: string | null
-          created_at?: string
-          device?: string | null
-          expires_at?: string
-          id?: string
-          ip_hash?: string
-          secret_hash?: string
-          tv_user_id?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "tv_pairings_company_id_fkey"
-            columns: ["company_id"]
-            isOneToOne: false
-            referencedRelation: "companies"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tv_pairings_confirmed_by_fkey"
-            columns: ["confirmed_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tv_pairings_tv_user_id_fkey"
-            columns: ["tv_user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       tv_state: {
         Row: {
           applied_version: number | null
@@ -3541,6 +3439,11 @@ export type Database = {
         Args: { p_hi: number; p_lo: number; p_value: Json }
         Returns: boolean
       }
+      settings_text_ok: {
+        Args: { p_max: number; p_min: number; p_trim?: boolean; p_value: Json }
+        Returns: boolean
+      }
+      settings_trim: { Args: { p_text: string }; Returns: string }
       submit_daily_report: {
         Args: {
           client_request_id?: string
@@ -3769,27 +3672,6 @@ export type Database = {
         Returns: undefined
       }
       tv_overlay: { Args: never; Returns: Json }
-      tv_pair_confirm: {
-        Args: {
-          p_code_hash: string
-          p_request_id: string
-          p_screen_id?: string
-        }
-        Returns: Json
-      }
-      tv_pair_issue: {
-        Args: {
-          p_code_hash: string
-          p_device?: string
-          p_ip_hash: string
-          p_prev_secret_hash?: string
-          p_secret_hash: string
-          p_ttl_seconds?: number
-        }
-        Returns: Json
-      }
-      tv_pair_poll: { Args: { p_secret_hash: string }; Returns: Json }
-      tv_pair_release: { Args: { p_id: string }; Returns: undefined }
       tv_rating: {
         Args: { p_guest?: boolean; p_period?: string }
         Returns: Json

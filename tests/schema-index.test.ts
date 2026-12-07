@@ -29,6 +29,11 @@ describe("supabase/SCHEMA.md (D-162)", () => {
     expect(index.enums.has("task_status")).toBe(true);
   });
 
+  it("does not list a dropped table among the standing ones", () => {
+    expect(index.tables.get("tv_pairings")?.dropped?.file).toMatch(/^20261207110000_/);
+    expect(renderSchemaIndex(index)).not.toMatch(/^\| `tv_pairings` \|/m);
+  });
+
   it("keeps pointing a policy at its expressions when a later file only changes the role", () => {
     // `alter policy … to authenticated` without USING / WITH CHECK leaves the conditions where they were
     const roleOnly = /^\d{14}_rls_policies_to_authenticated\.sql$/;

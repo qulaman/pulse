@@ -100,7 +100,7 @@ select throws_ok(
 );
 select throws_ok(
   $$ update tasks set author_id = 'e5ec0000-0000-0000-0000-000000000011' where id = 'e5ec0000-0000-0000-0000-0000000000f1' $$,
-  '42501', null, 'nor given an author from another company'
+  'P0001', 'forbidden_field_update', 'nor given an author from another company (nor any other author, the director neither)'
 );
 select lives_ok(
   $$ update tasks set title = 'pgtap-sec задача A, правка' where id = 'e5ec0000-0000-0000-0000-0000000000f1' $$,
@@ -308,7 +308,7 @@ select lives_ok(
 );
 select throws_ok(
   $$ update tasks set parent_task_id = 'e5ec0000-0000-0000-0000-0000000000f2' where id = 'e5ec0000-0000-0000-0000-0000000000f1' $$,
-  '42501', null, 'nor be moved under one by an update'
+  'P0001', 'forbidden_field_update', 'nor be moved under one by an update (nor under any other, the director neither)'
 );
 select throws_ok(
   $$ insert into task_reads (task_id, user_id, company_id)

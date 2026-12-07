@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { parseCompanySettings } from "@/lib/settings";
+import { CompanySettingsSchema, parseCompanySettings } from "@/lib/settings";
 
 import { MIGRATIONS_DIR, readSchemaIndex } from "../scripts/schema-index";
 
@@ -53,5 +53,21 @@ describe("update_company_settings — the paid fields' defaults (D-255)", () => 
       "parser,escalate": app.parser.escalate,
     };
     for (const [path, value] of sql) expect(value, `${file}: ${path}`).toEqual(fromApp[path]);
+  });
+});
+
+/**
+ * `company_settings_problems` refuses a top-level key the app does not read (20261207110000_guards_in_sql.sql,
+ * block 5). Its list must name exactly the keys of `CompanySettingsSchema`: a key added to the schema
+ * alone makes every save that carries it fail with `invalid_settings`.
+ */
+describe("company_settings_problems — the top-level keys (D-263)", () => {
+  const { file, body } = definitionInForce("company_settings_problems");
+
+  it("names exactly the keys of CompanySettingsSchema", () => {
+    const list = body.match(/where k not in \(([^)]*)\)/);
+    expect(list, `${file}: the key list was not found`).not.toBeNull();
+    const sql = [...(list?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+    expect(sql, file).toEqual(Object.keys(CompanySettingsSchema.shape).sort());
   });
 });

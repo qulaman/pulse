@@ -4,14 +4,14 @@
 
 Зачем он нужен. Схема базы — результат всех миграций по порядку. Функция при каждой правке записывается целиком заново, поэтому одно имя встречается в нескольких файлах, а действует только последнее определение. Указатель говорит, где оно лежит. Перед правкой функции открой файл из столбца «Действует» и копируй тело оттуда, а не из первого найденного поиском.
 
-Миграций — 112, строк — 44987. Функций — 268, их определений — 533; устаревших тел — 22961 строк (51 % текста миграций).
+Миграций — 117, строк — 48580. Функций — 266, их определений — 564; устаревших тел — 26096 строк (54 % текста миграций).
 
 ## Функции
 
 | Функция | Действует | Определений |
 |---|---|---|
 | `announce_visit` | `20260924180000_visit_messages.sql:129` | 2 |
-| `answer_deadline_request` | `20261129110000_department_tasks.sql:1120` | 2 |
+| `answer_deadline_request` | `20261207120000_task_points_races.sql:459` | 3 |
 | `answer_visit` | `20260924180000_visit_messages.sql:177` | 2 |
 | `auth_company_id` | `20261014180000_login_sessions.sql:36` | 2 |
 | `auth_role` | `20261014180000_login_sessions.sql:40` | 2 |
@@ -27,7 +27,7 @@
 | `claim_deliveries` | `20260924150200_notify_prefs.sql:352` | 2 |
 | `close_time_requests` | `20260926120000_task_lifecycle.sql:201` | 1 |
 | `close_visit` | `20261124180000_tenant_guards_tail.sql:186` | 2 |
-| `company_settings_problems` | `20261130120000_closures.sql:95` | 2 |
+| `company_settings_problems` | `20261207110000_guards_in_sql.sql:503` | 3 |
 | `company_settings_unsafe` | `20261130120000_closures.sql:231` | 1 |
 | `confirm_voice_batch` | `20261207100000_secretary_calendar.sql:1065` | 11 |
 | `create_shop_order` | `20260917170000_shop_fixes.sql:49` | 2 |
@@ -38,14 +38,14 @@
 | `daily_report_json` | `20261125120000_daily_report_checks.sql:72` | 4 |
 | `daily_report_on` | `20261028120000_daily_reports.sql:19` | 1 |
 | `daily_report_refund_early_fines` | `20261118120000_daily_report_remind_excuse.sql:820` | 2 |
-| `daily_report_reminders_due` | `20261125120000_daily_report_checks.sql:567` | 2 |
+| `daily_report_reminders_due` | `20261207130000_alerts_once.sql:429` | 3 |
 | `daily_report_review_json` | `20261125120000_daily_report_checks.sql:100` | 1 |
 | `daily_report_started_on` | `20261028120000_daily_reports.sql:44` | 1 |
 | `daily_report_state` | `20261028120000_daily_reports.sql:167` | 1 |
 | `daily_report_tasks` | `20261201120000_department_reports.sql:224` | 2 |
 | `daily_report_workday` | `20261124172000_daily_report_period_speed.sql:32` | 3 |
 | `daily_reports_due_missed` | `20261103120000_daily_report_soft_start.sql:458` | 2 |
-| `deadline_reminders_due` | `20260926120000_task_lifecycle.sql:885` | 1 |
+| `deadline_reminders_due` | `20261207130000_alerts_once.sql:102` | 2 |
 | `delegate_task` | `20261203100000_department_people_work.sql:148` | 4 |
 | `delete_department` | `20261204100000_head_desk.sql:221` | 4 |
 | `delete_event` | `20261207100000_secretary_calendar.sql:719` | 2 |
@@ -59,15 +59,15 @@
 | `departments_stale_before` | `20261129120000_department_alerts.sql:548` | 1 |
 | `departments_stale_line` | `20261201110000_department_numbers.sql:57` | 2 |
 | `director_busy` | `20261104121000_director_busy.sql:13` | 1 |
-| `director_day_summaries_due` | `20261129120000_department_alerts.sql:731` | 3 |
+| `director_day_summaries_due` | `20261207130000_alerts_once.sql:357` | 4 |
 | `director_digest_slot` | `20260924150200_notify_prefs.sql:206` | 1 |
-| `director_digests_due` | `20261129120000_department_alerts.sql:634` | 3 |
+| `director_digests_due` | `20261207130000_alerts_once.sql:253` | 4 |
 | `director_meeting_until` | `20260924150200_notify_prefs.sql:193` | 1 |
 | `director_quiet_until` | `20260924150200_notify_prefs.sql:143` | 1 |
-| `dispute_points` | `20261118120000_daily_report_remind_excuse.sql:167` | 3 |
+| `dispute_points` | `20261207120000_task_points_races.sql:875` | 4 |
 | `drop_announcement_pushes` | `20260924150000_push_foundation.sql:154` | 1 |
 | `edit_event` | `20261207100000_secretary_calendar.sql:544` | 2 |
-| `edit_task` | `20261129110000_department_tasks.sql:737` | 2 |
+| `edit_task` | `20261207130000_alerts_once.sql:789` | 3 |
 | `employee_morning_briefs_due` | `20261201120000_department_reports.sql:112` | 2 |
 | `errand_answer` | `20260923235000_secretary_link.sql:172` | 1 |
 | `errand_ask` | `20260923235000_secretary_link.sql:126` | 1 |
@@ -90,7 +90,7 @@
 | `events_due_reminders` | `20261207100000_secretary_calendar.sql:1569` | 2 |
 | `events_reset_reminder` | `20260918150000_calendar_events.sql:216` | 1 |
 | `excuse_daily_report` | `20261118120000_daily_report_remind_excuse.sql:74` | 1 |
-| `extend_task_deadline` | `20261129110000_department_tasks.sql:981` | 4 |
+| `extend_task_deadline` | `20261207120000_task_points_races.sql:319` | 5 |
 | `fn_rating` | `20261201110000_department_numbers.sql:399` | 5 |
 | `head_desk_branch_head` | `20261204100000_head_desk.sql:33` | 1 |
 | `ingest_batches_owner` | `20261130120000_closures.sql:323` | 1 |
@@ -121,13 +121,13 @@
 | `notify_outbox_errand` | `20260925200000_push_words.sql:122` | 4 |
 | `notify_outbox_event` | `20261207100000_secretary_calendar.sql:807` | 4 |
 | `notify_outbox_event_participant` | `20261207100000_secretary_calendar.sql:771` | 3 |
-| `notify_outbox_message` | `20261129110000_department_tasks.sql:1500` | 3 |
+| `notify_outbox_message` | `20261207130000_alerts_once.sql:591` | 4 |
 | `notify_outbox_task` | `20261201120000_department_reports.sql:640` | 7 |
 | `notify_outbox_visit` | `20260925200000_push_words.sql:215` | 3 |
 | `notify_prefs_defaults` | `20260924160000_push_followups.sql:21` | 2 |
 | `notify_prefs_of` | `20260924150200_notify_prefs.sql:86` | 1 |
 | `notify_prefs_problems` | `20261130100000_head_rights.sql:1574` | 1 |
-| `nudge_task` | `20261129110000_department_tasks.sql:1237` | 2 |
+| `nudge_task` | `20261207130000_alerts_once.sql:694` | 3 |
 | `ops_add_person` | `20261201110000_department_numbers.sql:1629` | 2 |
 | `ops_adjust_points` | `20261104130000_ops_console.sql:912` | 1 |
 | `ops_audit_list` | `20261104130000_ops_console.sql:604` | 1 |
@@ -171,39 +171,39 @@
 | `ops.table_counts` | `20261104130000_ops_console.sql:229` | 1 |
 | `ops.take` | `20261104130000_ops_console.sql:159` | 1 |
 | `ops.task_json` | `20261104130000_ops_console.sql:312` | 1 |
-| `overdue_alerts_due` | `20261129120000_department_alerts.sql:482` | 3 |
+| `overdue_alerts_due` | `20261207130000_alerts_once.sql:51` | 4 |
 | `pass_task` | `20261204100000_head_desk.sql:317` | 2 |
 | `person_daily_reports` | `20261202120000_head_reports.sql:609` | 2 |
 | `point_transactions_hold_guard` | `20260917160000_shop.sql:80` | 1 |
 | `points_rule` | `20261014120000_points_game.sql:22` | 1 |
 | `profiles_back_to_team` | `20261201110000_department_numbers.sql:1603` | 1 |
 | `profiles_department_fit` | `20261129100000_departments.sql:238` | 1 |
-| `profiles_guard` | `20261201110000_department_numbers.sql:1447` | 9 |
+| `profiles_guard` | `20261207110000_guards_in_sql.sql:45` | 10 |
 | `profiles_head_off` | `20261129100000_departments.sql:216` | 1 |
 | `profiles_left_held_tasks` | `20261201100000_task_pairs.sql:847` | 1 |
 | `profiles_on_deactivate` | `20261014180000_login_sessions.sql:108` | 1 |
 | `publish_due_scheduled` | `20260924150000_push_foundation.sql:23` | 1 |
-| `purge_closed_tasks` | `20261201100000_task_pairs.sql:805` | 2 |
+| `purge_closed_tasks` | `20261207120000_task_points_races.sql:665` | 3 |
 | `push_health` | `20260924150100_push_health.sql:22` | 1 |
 | `push_when` | `20260925200000_push_words.sql:23` | 1 |
-| `react_to_task` | `20261202110000_doer_points.sql:67` | 2 |
+| `react_to_task` | `20261207120000_task_points_races.sql:704` | 3 |
 | `reaction_glyph` | `20261014120000_points_game.sql:42` | 1 |
 | `reaction_points` | `20261014120000_points_game.sql:33` | 1 |
-| `reassign_task` | `20261129110000_department_tasks.sql:650` | 5 |
+| `reassign_task` | `20261207120000_task_points_races.sql:227` | 6 |
 | `recurrence_falls_on` | `20261022120000_recurrence_live.sql:81` | 1 |
 | `recurrence_in_phase` | `20261022120000_recurrence_live.sql:95` | 1 |
 | `recurrence_next_on` | `20261022120000_recurrence_live.sql:112` | 1 |
 | `recurrence_rules_schedule` | `20261022120000_recurrence_live.sql:155` | 1 |
 | `recurrence_run_at` | `20261022120000_recurrence_live.sql:130` | 1 |
 | `recurrence_spawn` | `20261207100000_secretary_calendar.sql:1456` | 2 |
-| `redeem_login_code` | `20261204130000_audit_fixes.sql:156` | 2 |
+| `redeem_login_code` | `20261207110000_guards_in_sql.sql:402` | 3 |
 | `release_login_code` | `20261014150000_login_codes.sql:202` | 1 |
-| `remind_daily_report` | `20261202120000_head_reports.sql:650` | 2 |
-| `request_deadline` | `20260926120000_task_lifecycle.sql:225` | 1 |
-| `resolve_points_dispute` | `20261014120000_points_game.sql:415` | 1 |
+| `remind_daily_report` | `20261207130000_alerts_once.sql:471` | 3 |
+| `request_deadline` | `20261207120000_task_points_races.sql:576` | 2 |
+| `resolve_points_dispute` | `20261207120000_task_points_races.sql:958` | 2 |
 | `respond_event` | `20261207100000_secretary_calendar.sql:2078` | 3 |
 | `revoke_sessions` | `20261124180000_tenant_guards_tail.sql:63` | 2 |
-| `revoke_task` | `20261129110000_department_tasks.sql:495` | 2 |
+| `revoke_task` | `20261207120000_task_points_races.sql:35` | 3 |
 | `ru_plural` | `20260924150300_director_signals.sql:16` | 1 |
 | `save_department` | `20261202100000_acting_head.sql:342` | 3 |
 | `secretary_put_event` | `20261207100000_secretary_calendar.sql:416` | 1 |
@@ -214,12 +214,14 @@
 | `settings_clock_ok` | `20261130100000_head_rights.sql:1410` | 1 |
 | `settings_day_ok` | `20261130120000_closures.sql:62` | 2 |
 | `settings_int_ok` | `20261130100000_head_rights.sql:1391` | 1 |
+| `settings_text_ok` | `20261207110000_guards_in_sql.sql:486` | 1 |
+| `settings_trim` | `20261207110000_guards_in_sql.sql:478` | 1 |
 | `submit_daily_report` | `20261125120000_daily_report_checks.sql:118` | 3 |
 | `subordinates` | `20261129100000_departments.sql:109` | 3 |
 | `task_crossed` | `20261201110000_department_numbers.sql:333` | 1 |
 | `task_echo` | `20261201110000_department_numbers.sql:352` | 3 |
 | `task_follows_parent` | `20261129110000_department_tasks.sql:176` | 1 |
-| `task_handover` | `20261204100000_head_desk.sql:452` | 4 |
+| `task_handover` | `20261207120000_task_points_races.sql:115` | 5 |
 | `task_messages_stamp` | `20261204130000_audit_fixes.sql:82` | 1 |
 | `task_of_my_company` | `20261124180000_tenant_guards_tail.sql:18` | 1 |
 | `task_owner` | `20261202100000_acting_head.sql:35` | 2 |
@@ -231,11 +233,11 @@
 | `task_streak_of` | `20261201110000_department_numbers.sql:372` | 3 |
 | `tasks_board_touch_tv` | `20261021150000_board_live_week.sql:253` | 1 |
 | `tasks_department_stamp` | `20261203100000_department_people_work.sql:286` | 4 |
-| `tasks_field_guard` | `20261203100000_department_people_work.sql:400` | 10 |
+| `tasks_field_guard` | `20261207110000_guards_in_sql.sql:214` | 11 |
 | `tasks_late_fine` | `20261202110000_doer_points.sql:241` | 1 |
 | `tasks_points` | `20261202110000_doer_points.sql:273` | 5 |
-| `tasks_subtasks_follow` | `20261203100000_department_people_work.sql:568` | 2 |
-| `team_channel_alerts_due` | `20260924160000_push_followups.sql:124` | 1 |
+| `tasks_subtasks_follow` | `20261207130000_alerts_once.sql:1037` | 3 |
+| `team_channel_alerts_due` | `20261207130000_alerts_once.sql:201` | 2 |
 | `team_daily_report_day` | `20261202120000_head_reports.sql:76` | 5 |
 | `team_daily_report_period` | `20261202120000_head_reports.sql:204` | 7 |
 | `team_daily_reports_feed` | `20261202120000_head_reports.sql:436` | 2 |
@@ -254,15 +256,11 @@
 | `tv_events_points` | `20261014120000_points_game.sql:578` | 2 |
 | `tv_events_prune` | `20260917190000_tv_events.sql:168` | 1 |
 | `tv_events_task` | `20261201120000_department_reports.sql:599` | 3 |
-| `tv_focus` | `20261201110000_department_numbers.sql:475` | 8 |
+| `tv_focus` | `20261207150000_wall_team_role.sql:8` | 9 |
 | `tv_guest_on` | `20260923230000_tv_wall_v2.sql:59` | 1 |
 | `tv_heartbeat` | `20261118140000_tv_wall_v5.sql:271` | 3 |
 | `tv_overlay` | `20261124180000_tenant_guards_tail.sql:700` | 4 |
-| `tv_pair_confirm` | `20261118140100_tv_pairing.sql:212` | 1 |
-| `tv_pair_issue` | `20261118140100_tv_pairing.sql:91` | 1 |
-| `tv_pair_poll` | `20261118140100_tv_pairing.sql:163` | 1 |
-| `tv_pair_release` | `20261118140100_tv_pairing.sql:199` | 1 |
-| `tv_rating` | `20261201110000_department_numbers.sql:758` | 8 |
+| `tv_rating` | `20261207150000_wall_team_role.sql:291` | 9 |
 | `tv_stage` | `20261021150000_board_live_week.sql:38` | 1 |
 | `tv_state_board_point_reset` | `20260925150000_mind_board_v2.sql:137` | 1 |
 | `tv_summary` | `20261207100000_secretary_calendar.sql:1665` | 12 |
@@ -270,9 +268,9 @@
 | `tv_touch` | `20260923230100_visits.sql:87` | 1 |
 | `tv_week_board` | `20261021150000_board_live_week.sql:60` | 1 |
 | `tv_week_end` | `20261021150000_board_live_week.sql:27` | 1 |
-| `unseen_task_alerts_due` | `20261129120000_department_alerts.sql:429` | 3 |
+| `unseen_task_alerts_due` | `20261207130000_alerts_once.sql:142` | 4 |
 | `update_company_profile` | `20260924100000_secretary_admin.sql:29` | 2 |
-| `update_company_settings` | `20261204130000_audit_fixes.sql:270` | 5 |
+| `update_company_settings` | `20261207110000_guards_in_sql.sql:805` | 6 |
 | `visits_due_expiry` | `20260924180000_visit_messages.sql:220` | 2 |
 | `voice_keep` | `20261103121000_voice_retention.sql:65` | 1 |
 | `voice_mark_purged` | `20261103121000_voice_retention.sql:166` | 1 |
@@ -284,6 +282,10 @@
 - `notify_outbox_question` — удалена в `20260917130000_message_deliveries.sql:20`
 - `notify_outbox_reply` — удалена в `20260917130000_message_deliveries.sql:21`
 - `set_event_participants` — удалена в `20261120120000_drop_set_event_participants.sql:6`
+- `tv_pair_confirm` — удалена в `20261207110000_guards_in_sql.sql:392`
+- `tv_pair_issue` — удалена в `20261207110000_guards_in_sql.sql:393`
+- `tv_pair_poll` — удалена в `20261207110000_guards_in_sql.sql:394`
+- `tv_pair_release` — удалена в `20261207110000_guards_in_sql.sql:395`
 
 ## Таблицы
 
@@ -328,11 +330,14 @@
 | `task_reads` | `20260916140000_task_reads.sql:7` | `20260917120000` |
 | `tasks` | `20260907120100_tasks_and_messages.sql:6` | `20260910100000`, `20260926120000`, `20261022120000`, `20261129110000`, `20261130100000`, `20261202110000` |
 | `tv_events` | `20260917190000_tv_events.sql:16` | — |
-| `tv_pair_attempts` | `20261118140100_tv_pairing.sql:66` | — |
-| `tv_pairings` | `20261118140100_tv_pairing.sql:23` | — |
 | `tv_state` | `20260918100000_tv_state.sql:26` | `20260923230000`, `20260923233000`, `20260924090000`, `20260924095000`, `20260925150000`, `20260925180000`, `20261021150000`, `20261118140000`, `20261124140000` |
 | `visits` | `20260923230100_visits.sql:34` | `20260924180000` |
 | `voice_kept` | `20261103121000_voice_retention.sql:46` | — |
+
+Удалены и больше не существуют:
+
+- `tv_pair_attempts` — удалена в `20261207110000_guards_in_sql.sql:396`
+- `tv_pairings` — удалена в `20261207110000_guards_in_sql.sql:397`
 
 ## Политики RLS
 

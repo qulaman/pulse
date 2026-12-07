@@ -561,9 +561,11 @@ select is(pg_get_indexdef('public.point_transactions_company_user_created_idx'::
 select ok(to_regclass('public.tv_pairings_company') is null and to_regclass('public.tv_pairings_tv_user') is null
           and to_regclass('public.tv_pairings_confirmed_by') is null,
           'the partial twins on tv_pairings are gone');
-select ok(to_regclass('public.tv_pairings_company_idx') is not null and to_regclass('public.tv_pairings_tv_user_idx') is not null
-          and to_regclass('public.tv_pairings_confirmed_by_idx') is not null,
-          'the plain foreign-key indexes stay');
+-- the table itself is gone since 20261207110000 (the wall's pairing by code), its indexes with it
+select ok(to_regclass('public.tv_pairings') is null
+          or (to_regclass('public.tv_pairings_company_idx') is not null and to_regclass('public.tv_pairings_tv_user_idx') is not null
+              and to_regclass('public.tv_pairings_confirmed_by_idx') is not null),
+          'the plain foreign-key indexes stay while their table does');
 select ok(to_regclass('public.login_codes_company_open') is null
           and pg_get_indexdef('public.login_codes_company_id_idx'::regclass)
               = 'CREATE INDEX login_codes_company_id_idx ON public.login_codes USING btree (company_id)',

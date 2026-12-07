@@ -20,7 +20,7 @@ export const INDEX_PATH = join(ROOT, "supabase", "SCHEMA.md");
 
 type Place = { file: string; line: number };
 type FunctionEntry = { defs: (Place & { lines: number })[]; dropped: Place | null };
-type TableEntry = { created: Place; altered: string[] };
+type TableEntry = { created: Place; altered: string[]; dropped: Place | null };
 type PolicyEntry = { table: string; last: Place; changes: number; dropped: boolean };
 type TriggerEntry = { table: string; last: Place; dropped: boolean };
 type EnumEntry = { created: Place; extended: string[] };
@@ -117,7 +117,16 @@ export function readSchemaIndex(dir: string = MIGRATIONS_DIR): SchemaIndex {
 
     on(/create\s+table\s+(?:if\s+not\s+exists\s+)?((?:[a-z_]+)\.)?([a-z_0-9]+)/gi, (m) => {
       const name = qualified(m[1], m[2]);
-      if (!index.tables.has(name)) index.tables.set(name, { created: at(m.index), altered: [] });
+      if (!index.tables.has(name)) index.tables.set(name, { created: at(m.index), altered: [], dropped: null });
+    });
+    on(/drop\s+table\s+(?:if\s+exists\s+)?((?:[a-z_]+)\.)?([a-z_0-9]+)/gi, (m) => {
+      const name = qualified(m[1], m[2]);
+      const entry = index.tables.get(name);
+      if (!entry) return;
+      entry.dropped = at(m.index);
+      // its policies and triggers go with it
+      for (const policy of index.policies.values()) if (policy.table === name) policy.dropped = true;
+      for (const trigger of index.triggers.values()) if (trigger.table === name) trigger.dropped = true;
     });
     on(/alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?((?:[a-z_]+)\.)?([a-z_0-9]+)/gi, (m) => {
       const entry = index.tables.get(qualified(m[1], m[2]));
@@ -214,7 +223,13 @@ export function renderSchemaIndex(index: SchemaIndex = readSchemaIndex()): strin
   }
 
   add("", "## Таблицы", "", "| Таблица | Создана | Менялась в |", "|---|---|---|");
-  for (const [name, t] of byName(index.tables)) add(`| \`${name}\` | ${place(t.created)} | ${t.altered.map(short).join(", ") || "—"} |`);
+  for (const [name, t] of byName(index.tables)) if (!t.dropped) add(`| \`${name}\` | ${place(t.created)} | ${t.altered.map(short).join(", ") || "—"} |`);
+
+  const goneTables = byName(index.tables).filter(([, t]) => t.dropped);
+  if (goneTables.length > 0) {
+    add("", "Удалены и больше не существуют:", "");
+    for (const [name, t] of goneTables) add(`- \`${name}\` — удалена в ${place(t.dropped as Place)}`);
+  }
 
   add("", "## Политики RLS", "", "| Таблица и политика | Действует | Правок |", "|---|---|---|");
   for (const [name, p] of byName(index.policies)) if (!p.dropped) add(`| \`${name}\` | ${place(p.last)} | ${p.changes} |`);
