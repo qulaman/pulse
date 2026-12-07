@@ -14,8 +14,6 @@ import {
 
 import { Mascot, type MascotAct, type MascotState } from "@/components/brand/Mascot";
 import type { GlyphId } from "@/components/brand/mark/glyphs";
-import { PullTrace, useRehearsal } from "@/components/pulse/LeverRehearsal";
-import { markLearned, type Lesson } from "@/lib/pulse/lessons";
 import { TextSheet } from "@/components/voice/TextSheet";
 import { springs } from "@/lib/design/tokens";
 import { haptic, tapHaptic } from "@/lib/haptics";
@@ -52,8 +50,6 @@ const GIVE_SHARE = 0.4;
 const DEAD_GIVE_PX = 7;
 const DEAD_GIVE_SHARE = 0.12;
 const GIVE_SPRING = { stiffness: 700, damping: 40 };
-/** The mark goes with the trace of a finger that rehearses a pull (D-246) as with a real one. */
-const REHEARSAL_GIVE = { share: GIVE_SHARE, max: GIVE_PX };
 
 /** Where the pupil looks while the mark is pulled: the way it is going. */
 const PULL_GAZE: Record<Pull, { x: number; y: number }> = {
@@ -87,10 +83,7 @@ const QuietTextSheet = memo(TextSheet);
  * the finger, its pupil looks where it is pulled, and a way pulled far enough shows on it what letting
  * go will do. Pointer capture and a dead touch-action keep the page still under the finger.
  *
- * No hint line stands on the screen either (D-246): while the screen is at rest (`rehearse`) the
- * mark shows the pulls itself — a pale trace of a finger pulls it one way at a time, it answers as it
- * answers a real pull and says the pull in words over its head (LeverRehearsal.tsx, `onRehearse`),
- * each way until the director has done it.
+ * No hint line stands on the screen either, and the mark does not show its pulls by itself (D-261).
  *
  * Memoised (D-178): a tap on Пульс or Лента renders the page again, and the lever only when its own
  * props changed — the screen keeps `onTap`, `onPullRight`, `onPeek`, `pin`, `gaze`, `carry` and `around` stable.
@@ -113,8 +106,6 @@ export const MascotLever = memo(function MascotLever({
   play,
   thing = null,
   note = null,
-  rehearse = false,
-  onRehearse,
 }: {
   state: MascotState;
   /** the employee's orders in work, held as a stack of cards (D-110) */
@@ -130,13 +121,6 @@ export const MascotLever = memo(function MascotLever({
   thing?: GlyphId | null;
   /** a short word of the mark's own under it, when no stage is said there — «Скажите фразу, потом нажмите» */
   note?: string | null;
-  /**
-   * The waiting screen is quiet: the mark may rehearse its pulls (D-246). Only the screen knows that
-   * nothing is said, asked or picked on it; the lever adds its own — the pulls are on, no phrase runs.
-   */
-  rehearse?: boolean;
-  /** the pull the mark is rehearsing, for the screen to say in words over the mark; null — it is over. Stable. */
-  onRehearse?: (way: Lesson | null) => void;
   onTap: () => void;
   size?: number;
   /** bumped when the face wakes up: a one-shot stretch */
@@ -225,31 +209,6 @@ export const MascotLever = memo(function MascotLever({
   // busy = the phrase is in flight and the face is telling that story; a parsed phrase
   // waiting for the throw is NOT busy — there the face is the send button (D-60, sixth)
   const busy = stage === "uploading" || stage === "transcribing" || stage === "parsing" || stage === "sending";
-
-  // the mark rehearses a pull by itself (D-246): the same give, the same look as under a real finger
-  const rehearsal = useRehearsal({
-    // not under the typed input the pull up has just opened: the screen does not know of that sheet
-    enabled: rehearse && voice && stage === "idle" && !textOpen,
-    right: onPullRight !== undefined,
-    give: REHEARSAL_GIVE,
-    pullX,
-    pullY,
-    onPeek,
-    onSay: onRehearse,
-  });
-  // An idle act that began while a pull was rehearsed is not shown at all: let in when the rehearsal
-  // ends, it would start halfway through its time and be cut short
-  const [mutedAct, setMutedAct] = useState(false);
-  if (rehearsal && act && !mutedAct) setMutedAct(true);
-  if (!act && mutedAct) setMutedAct(false);
-
-  // a pulled phrase that has reached the parser is the pull learned — a slip of the finger is not
-  useEffect(() => {
-    if (!voice) return;
-    return useIngestStore.subscribe((current, previous) => {
-      if (current.stage === "parsing" && previous.stage !== "parsing" && current.source === "voice") markLearned("down");
-    });
-  }, [voice]);
 
   // The voice level goes straight into `--mascot-level` on the face's wrapper, ~20 times a
   // second while the microphone is open. As React state it re-rendered the whole board at that
@@ -397,7 +356,6 @@ export const MascotLever = memo(function MascotLever({
         }
         if (done.dir === "up") {
           tick();
-          markLearned("up");
           // for somebody picked the typed order is theirs too (the sheet opens on the request)
           if (pin) useComposeStore.getState().request("", pin);
           else setTextOpen(true);
@@ -405,7 +363,6 @@ export const MascotLever = memo(function MascotLever({
         }
         if (done.dir === "right") {
           tick();
-          markLearned("right");
           onPullRight?.();
         }
         return;
@@ -446,13 +403,11 @@ export const MascotLever = memo(function MascotLever({
   const pipeline = stage === "recording" && toSecretary ? undefined : STAGE_FACE[stage];
   // a way armed shows what letting go will do, on the mark itself — where the finger does not cover
   // it: pulled down far enough the ring is already open to listen, pulled up the dot is lines of text
-  // — and a rehearsed pull draws the same: the director sees beforehand what their own pull will make
-  const shown: Drag | null = drag ?? (rehearsal && (rehearsal.phase === "pull" || rehearsal.phase === "armed") ? { dir: rehearsal.dir, armed: rehearsal.phase === "armed" } : null);
-  const armed = shown?.armed && !recording ? shown.dir : null;
+  const armed = drag?.armed && !recording ? drag.dir : null;
   const cancelArmed = recording && drag?.armed === true;
   const face: MascotState = pipeline ?? (armed === "down" ? "listening" : state);
   const faceThing = armed === "up" ? "lines" : thing;
-  const faceGaze = shown?.dir && !recording ? PULL_GAZE[shown.dir] : gaze;
+  const faceGaze = drag?.dir && !recording ? PULL_GAZE[drag.dir] : gaze;
   // a recording for a picked person has the pick card as its caption (timer, «Готово»); the
   // face keeps only the red «Отпустите — отменю» of its own gesture
   const stageLine =
@@ -492,8 +447,6 @@ export const MascotLever = memo(function MascotLever({
             data-recording={recording ? "1" : "0"}
             data-pull={drag?.dir ?? undefined}
             data-armed={drag?.armed ? "1" : undefined}
-            data-rehearsal={rehearsal ? rehearsal.dir : undefined}
-            data-rehearsal-phase={rehearsal ? rehearsal.phase : undefined}
             // press answers in the same frame as the finger (DESIGN §2: press = scale only)
             className="relative flex items-center justify-center rounded-full transition-transform duration-[120ms] ease-out active:scale-[0.97] disabled:active:scale-100"
             style={{
@@ -530,7 +483,7 @@ export const MascotLever = memo(function MascotLever({
               <Face
                 state={face}
                 size={BASE}
-                act={pipeline || armed || mutedAct ? null : act}
+                act={pipeline || armed ? null : act}
                 gaze={pipeline ? null : faceGaze}
                 carry={pipeline ? null : carry}
                 season={season}
@@ -539,8 +492,6 @@ export const MascotLever = memo(function MascotLever({
             </span>
           </button>
         </motion.div>
-        {/* the trace of the finger that rehearses a pull: over the mark, in the box that does not give */}
-        {rehearsal ? <PullTrace key={rehearsal.run} dir={rehearsal.dir} /> : null}
         {/* what the assistant is doing, right under its own face and out of the flow — the
             face keeps the middle of the screen while the pipeline runs */}
         {line ? (

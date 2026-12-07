@@ -3,7 +3,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { create } from "zustand";
 
 import { MiniMark } from "@/components/brand/MiniMark";
 import { entitiesSummary } from "@/components/confirm/format";
@@ -19,9 +18,6 @@ import { voiceApi } from "@/lib/voice/api";
 import { dropPhrase, keepPhrase, keptView, listPhrases, patchPhrase, subscribeKept, wasParkedHere, type KeptPhrase } from "@/lib/voice/kept";
 import { replayRound, withPhraseLock } from "@/lib/voice/keptReplay";
 import { pluralRu } from "@/lib/tasks/status-text";
-
-/** Whether the pill is up: Пульс keeps its gesture hint out of the pill's place. */
-export const useKeptPill = create<{ shown: boolean }>(() => ({ shown: false }));
 
 /**
  * The last list read: a shell mounted by another layout draws the pill at once instead of
@@ -133,10 +129,6 @@ export function KeptPhrases() {
   const view = keptView(phrases, live);
   // one pill at a time: while a phrase is on the face (its draft pill, its overlay) this one waits
   const shown = view !== null && (stage === "idle" || stage === "kept" || stage === "question") && pathname !== "/confirm";
-  useEffect(() => {
-    useKeptPill.setState({ shown });
-    return () => useKeptPill.setState({ shown: false });
-  }, [shown]);
   // the bottom toasts stand above the pill, not over it (D-142); on the keyboard while one is out (D-112)
   const pill = useRef<HTMLDivElement>(null);
   useDockSpace(pill, shown);

@@ -46,7 +46,6 @@ import { useMascotActs } from "@/components/pulse/useMascotActs";
 import { useNoPush } from "@/components/pulse/useNoPush";
 import { useSpeech } from "@/components/pulse/useSpeech";
 import { useDirectorControls } from "@/components/tasks/list/useDirectorControls";
-import { useKeptPill } from "@/components/voice/KeptPhrases";
 import { ERROR_THING, ERROR_VIEW, PhraseErrorButtons } from "@/components/voice/phraseErrors";
 import { nextEvent, startsSoon, todayCount } from "@/lib/calendar/agenda";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
@@ -67,7 +66,6 @@ import { usePointsEnabled } from "@/lib/points/queries";
 import { countsOf, emptyLanes, hasMessage, HELD_STATUS, isOnBoard, lanesOf, type Lanes } from "@/lib/pulse/board";
 import { quoteTitle } from "@/lib/pulse/briefing";
 import { markHeard, useHeard } from "@/lib/pulse/heard";
-import { LESSON_WORDS, type Lesson } from "@/lib/pulse/lessons";
 import { alarmOf, unreachableOrders } from "@/lib/pulse/mood";
 import { useLastVisit } from "@/lib/pulse/queries";
 import { directorMascot } from "@/lib/pulse/scene-face";
@@ -163,7 +161,7 @@ const DESK_SLIDE = 48;
  * the screen. Pull it down to speak, up to type, to the right for the secretary; tap it and it
  * wakes: the balls orbit it — tasks, messages, Эфир — each with its count; a tap on a ball opens
  * its panel (the card deck with the gestures, or the announcements).
- * No hint line: at rest the mark rehearses its pulls itself and says each in words (D-246).
+ * No hint line, and the mark does not show its pulls by itself (D-261).
  * Service lines (push, draft) appear only after the tap, under the assistant's line. One screen at every width — a wide window only
  * centres it (owner, 2026-09-17: the board of D-57 stays a reserve for /tv).
  */
@@ -222,8 +220,6 @@ export default function PulsePage() {
   const [deskOpen, setDeskOpen] = useState(false);
   // the mark is being pulled to the right and not let go yet: the secretary looks out (D-212)
   const [deskPeek, setDeskPeek] = useState(false);
-  // the pull the mark is showing by itself right now: it says it in words over its head (D-246)
-  const [lesson, setLesson] = useState<Lesson | null>(null);
   // the card of somebody at work is open on the waiting screen: the face looks at him (D-118)
   const [looking, setLooking] = useState<Pick | null>(null);
   useEffect(
@@ -311,8 +307,6 @@ export default function PulsePage() {
   const eventSoon = startsSoon(nextMeeting, now);
   const [openEvent, setOpenEvent] = useState<CalendarEvent | null>(null);
   const closeEvent = useCallback(() => setOpenEvent(null), []);
-  // the pill of a phrase the phone keeps, at the bottom of the screen (D-130)
-  const keptPill = useKeptPill((state) => state.shown);
 
   // ---- the balls and the panels ------------------------------------------------------------
   const [scene, go] = useReducer(moveScene, AT_REST);
@@ -499,31 +493,6 @@ export default function PulsePage() {
     mascot,
     stage === "idle" && !phraseInHand && !cheering && !exchange && mode !== "panel" && !attending && !reading && !asking && !handoff && !news && !comeback,
   );
-  // The mark rehearses its pulls (D-246) only on a waiting screen where nothing else asks for the eye:
-  // the face is at ease (asleep, calm or pleased — never watchful, never mid-news), nobody is picked or
-  // looked at, the secretary is neither out nor busy, no visitor or message waits, no phrase is kept.
-  // (`asking`, `attending` and `handoff` follow from these). `deskPeek` is not in it: the rehearsed
-  // pull to the right is what makes the secretary look out
-  const rehearse =
-    mode === "idle" &&
-    stage === "idle" &&
-    !phraseInHand &&
-    !cheering &&
-    !exchange &&
-    (mascot === "sleeping" || mascot === "calm" || mascot === "happy") &&
-    !picked &&
-    !reading &&
-    !deskOpen &&
-    !deskBusy &&
-    !visitorsWaiting &&
-    !messagesWaiting &&
-    !keptPill &&
-    !news &&
-    !comeback &&
-    oops === null &&
-    // a sheet over the screen: nobody would see the pull, and it would be counted as shown
-    !thread &&
-    !openEvent;
   // each piece of news plays its act once: a re-render for another reason must not replay it
   const playAct = acts.play;
   const playedNews = useRef<string | null>(null);
@@ -747,10 +716,7 @@ export default function PulsePage() {
           ? [{ id: news.id, text: news.text, tone: news.tone, news: true }]
           : loading && mode !== "idle" && lines.length === 0
             ? [{ id: "loading", text: "Смотрю, что нового…" }]
-            : // the mark shows a pull on a quiet screen: nothing else is said there, so the words are its own
-              lesson && lines.length === 0
-              ? [{ id: `lesson:${lesson}`, text: LESSON_WORDS[lesson] }]
-              : lines;
+            : lines;
   const saying = Boolean(assistantSaid) || assistantLines.length > 0 || exchange !== null || unparsed || failed !== null;
 
   const noTeam = Boolean(peopleRows) && team.length === 0;
@@ -943,8 +909,6 @@ export default function PulsePage() {
               // what the failure is about stays in the ring while its words are up (2026-11-26)
               thing={failedCode ? ERROR_THING[failedCode] : null}
               note={note}
-              rehearse={rehearse}
-              onRehearse={setLesson}
             />
             {/* the ways to give the picked person a task, right over the face that is looking at them */}
             <LocalPresence>
