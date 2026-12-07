@@ -2,7 +2,6 @@
 
 import { useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 
-import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/team.css";
 import "@/app/desk/today.css";
@@ -181,12 +180,10 @@ function Sandbox({ moment: firstMoment, next: firstNext, view, panel: panelOpen,
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.surface = "desk";
-    root.dataset.journal = "";
     root.dataset.graphite = "";
     root.dataset.deskTheme = theme;
     return () => {
       delete root.dataset.surface;
-      delete root.dataset.journal;
       delete root.dataset.graphite;
       delete root.dataset.deskTheme;
     };

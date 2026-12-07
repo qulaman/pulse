@@ -20,6 +20,7 @@
     "db:index": "tsx scripts/schema-index.ts",
     "decisions:index": "tsx scripts/decisions-index.ts",
     "check:desk-scale": "tsx scripts/desk-scale.ts",
+    "check:desk-classes": "tsx scripts/desk-classes.ts",
     "smoke:auth": "tsx scripts/smoke-auth.ts",
     "smoke:voice": "tsx scripts/smoke-voice.ts",
     "smoke:realtime": "tsx scripts/smoke-realtime.ts",

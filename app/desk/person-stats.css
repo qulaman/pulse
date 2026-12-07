@@ -1,15 +1,15 @@
 /* ==========================================================================================
    A person's dashboard on the desk (D-172, components/desk/team/PersonStats.tsx): the tiles, the
    sparkline that draws itself, the ring that sweeps, the days of reports that pop in. Under
-   `html[data-surface="desk"][data-journal]`; «Графит» is the look it is drawn for.
+   `html[data-surface="desk"][data-graphite]`, the desk's root.
    - A tile: a faint wash of the ink over whatever lies under it (the page or the card), a hairline
      ring, the top edge lit; a soft light of the pen follows the pointer over it.
    - Inks only where they mean something: green done / handed in, red late / missed, amber waiting,
      orange points, the pen for the one line and the typical time.
-   - Motion ≤ 900 ms by transform, opacity and stroke; none under «уменьшить движение».
+   - Motion ≤ 900 ms by transform, opacity and stroke.
    ========================================================================================== */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   .ps-tile {
     --ps-pen: var(--pen, var(--accent));
     --ps-ring: var(--rule-soft, var(--border));
@@ -354,4 +354,3 @@ html[data-surface="desk"][data-journal] {
     transform: scale(0.4);
   }
 }
-

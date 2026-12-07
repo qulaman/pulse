@@ -3,7 +3,7 @@
 /* ==========================================================================================
    «Объявления»: a feed of cards, each with its reach filling; the held ones apart, in the sky's ink.
    ========================================================================================== */
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   .ether-day {
     display: flex;
     align-items: center;
@@ -15,7 +15,6 @@ html[data-surface="desk"][data-journal] {
 
     .nums {
       color: var(--text-muted);
-      font-weight: 500;
     }
     &[data-held] {
       color: var(--sky, var(--accent));
@@ -33,7 +32,7 @@ html[data-surface="desk"][data-journal] {
     column-gap: 12px;
     align-items: start;
     cursor: default;
-    animation: errands-rise 340ms var(--ease-snap, ease-out) both
+    animation: errands-rise 340ms var(--ease-snap, ease-out) both;
   }
   .ether-text {
     display: -webkit-box;
@@ -245,7 +244,6 @@ html[data-surface="desk"][data-journal] {
       margin-left: auto;
       color: var(--text-muted);
       font-size: 12px;
-      font-weight: 500;
     }
   }
   .ether-people {
@@ -265,7 +263,14 @@ html[data-surface="desk"][data-journal] {
   }
 }
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
+  .ether-panel-reach {
+    background: var(--surface-2);
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
   .ether-card,
   .ether-news-card {
     padding: 14px 16px;
@@ -316,9 +321,6 @@ html[data-surface="desk"][data-journal] {
   .ether-news-card {
     background: color-mix(in srgb, var(--gold-ink) 4%, var(--raise));
   }
-  .ether-panel-reach {
-    background: var(--surface-2);
-  }
 }
 
 @keyframes ether-ring-draw {
@@ -326,4 +328,3 @@ html[data-surface="desk"][data-journal] {
     stroke-dashoffset: var(--len);
   }
 }
-

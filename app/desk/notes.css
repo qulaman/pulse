@@ -1,5 +1,5 @@
 /* «Заметки» of the desk (D-177): the notebook — capture card, rows, the note as a document. The tokens
-   fall back from «Графит» (graphite.css) to the base inks of journal.css. */
+   fall back from the look's to the base inks (graphite.css, parts 2 and 1). */
 
 html[data-surface="desk"] .nb {
   --nb-page: var(--page, var(--bg));
@@ -212,7 +212,6 @@ html[data-surface="desk"] .nb {
 
     .nums {
       color: var(--nb-ink-2);
-      font-weight: 500;
     }
   }
   .nb-list[data-kind="converted"] .nb-group:first-child,
@@ -690,4 +689,3 @@ html[data-surface="desk"] .nb {
     opacity: 0.35;
   }
 }
-

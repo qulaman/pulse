@@ -2,7 +2,8 @@
    a task as one row with the track of its steps. The day by the hour stands on «Линия дня»
    (today-line.css). Over app/desk/today.css. */
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* the card knows its own width: under 520 px a row keeps the track and drops the stage's word */
   .day-card[data-testid="today-feed"] {
     container: day-feed / inline-size;
@@ -64,12 +65,6 @@
       color: var(--ink-2);
     }
   }
-
-  /* ---- a move of the day ------------------------------------------------------------------- */
-  /* a row that goes is taken out of the flow where it stood (`popLayout`) and fades there */
-  .day-feed-rows {
-    position: relative;
-  }
   .day-move {
     position: relative;
     grid-template-columns: 44px minmax(0, 1fr) auto;
@@ -83,7 +78,7 @@
   :is(a, button).day-move:focus-visible {
     outline-offset: -2px;
   }
-  /* «только что»: the journal's marker over the row, once for every step that comes */
+  /* «только что»: the base's marker over the row, once for every step that comes */
   .day-move-flash {
     position: absolute;
     inset: 0;
@@ -148,10 +143,6 @@
   .day-move[data-moved] .day-track-now {
     animation: day-pop 360ms var(--day-pop) 0.1s both;
   }
-  /* one width for every word: the tracks of all rows stand on one line */
-  .day-track-word {
-    width: 84px;
-  }
   @container day-feed (max-width: 520px) {
     .day-track-word {
       display: none;
@@ -186,5 +177,17 @@
     &[aria-expanded="true"] svg {
       rotate: 180deg;
     }
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  /* ---- a move of the day ------------------------------------------------------------------- */
+  /* a row that goes is taken out of the flow where it stood (`popLayout`) and fades there */
+  .day-feed-rows {
+    position: relative;
+  }
+  /* one width for every word: the tracks of all rows stand on one line */
+  .day-track-word {
+    width: 84px;
   }
 }

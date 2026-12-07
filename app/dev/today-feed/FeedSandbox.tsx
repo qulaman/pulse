@@ -3,7 +3,6 @@
 import { Megaphone } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
-import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/team.css";
 import "@/app/desk/today.css";
@@ -168,12 +167,10 @@ function Sandbox({ air, quietDay, theme, width, at, landMs, ask = true }: Sandbo
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.surface = "desk";
-    root.dataset.journal = "";
     root.dataset.graphite = "";
     root.dataset.deskTheme = theme;
     return () => {
       delete root.dataset.surface;
-      delete root.dataset.journal;
       delete root.dataset.graphite;
       delete root.dataset.deskTheme;
     };

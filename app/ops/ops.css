@@ -8,7 +8,7 @@
  * `data-ops` lands on <html> before the first paint (app/ops/layout.tsx) and comes off with the
  * console. The console shares the desk's primitives (components/desk/ui), so they are tuned here
  * through their hooks and never in their sources: the desk's sheet speaks its own language
- * (app/desk/journal.css). Everything here is unlayered and so outranks Tailwind's utilities.
+ * (app/desk/graphite.css). Everything here is unlayered and so outranks Tailwind's utilities.
  */
 html[data-surface="desk"][data-ops] {
   --ops-mono: var(--font-plex-mono), ui-monospace, "Cascadia Mono", Consolas, monospace;

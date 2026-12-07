@@ -13,7 +13,7 @@
    The first block lays everything out (tokens fall back to the app's own); the second dresses it
    in «Графит». Motion: the chips' rise (cal-rise) is at the end. */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   --cal-win-hatch: 70%;
   --cal-win-hatch-gap: 30%;
 
@@ -273,7 +273,7 @@ html[data-surface="desk"][data-journal] {
 /* ==========================================================================================
    «Графит»
    ========================================================================================== */
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
   /* ---- the month: weeks of seven in one card --------------------------------------------- */
   .cal-month {
     border-top: 0;

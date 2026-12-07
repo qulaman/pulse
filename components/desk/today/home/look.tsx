@@ -9,7 +9,7 @@ import { initialsOf } from "@/lib/idle/people";
  * The right column of «Сегодня» made legible at a glance (D-169): every block wears an icon in its
  * own ink, live things breathe (a meeting on now, a visitor at the door, a request nobody took),
  * shares are drawn as meters that fill, a new row rises into its place. The inks are the sheet's
- * own (journal.css): only the pen, the pencil, green, blue, violet and orange — bright and flat.
+ * own (graphite.css): only the pen, the pencil, green, blue, violet and orange — bright and flat.
  * Everything moves by transform and opacity.
  */
 

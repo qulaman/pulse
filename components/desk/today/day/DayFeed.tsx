@@ -265,7 +265,7 @@ function FeedRows({
 
 /**
  * One move of the day. A task opens in the panel, an announcement in «Эфир»; anything else is told
- * and leads nowhere. A row that has just moved wears the journal's marker once.
+ * and leads nowhere. A row that has just moved wears the base's marker once.
  */
 function MoveRow({
   move,

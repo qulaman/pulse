@@ -5,7 +5,7 @@
    Base rules lay it out; «Графит» gives it a sheet, colour and motion. Words on a tinted plate use the `--*-deep` inks (D-175): 4.5:1 on the light. */
 
 /* ---- the base ------------------------------------------------------------------------------- */
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   .cal-side {
     position: sticky;
     top: 12px;
@@ -135,7 +135,7 @@ html[data-surface="desk"][data-journal] {
 }
 
 /* ---- «Графит» --------------------------------------------------------------------------------- */
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
   .cal-side {
     padding: 16px 18px 14px;
     border-radius: 16px;

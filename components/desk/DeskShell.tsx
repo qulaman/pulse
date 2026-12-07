@@ -44,10 +44,8 @@ function useDeskSurface() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.surface = "desk";
-    root.dataset.journal = "";
     return () => {
       delete root.dataset.surface;
-      delete root.dataset.journal;
     };
   }, []);
   const theme = useDeskTheme();
@@ -58,7 +56,7 @@ function useDeskSurface() {
       delete root.dataset.deskTheme;
     };
   }, [theme]);
-  // «Графит» (D-171) over the journal's rules: graphite.css answers to this attribute alone
+  // the desk's mark (D-171): every rule of the desk's sheets stands under this attribute
   const look = useDeskLook();
   useLayoutEffect(() => {
     const root = document.documentElement;

@@ -7,7 +7,8 @@
    The field, top to bottom (px): bricks 0–33, the axis at 36, meetings in two lanes 40–44 and
    46–50, deadlines centred at 44, the hours 51–65. */
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* the card lays itself out by its own width (2255 px on a wide monitor, down to ~700) */
   .day-card.day-line {
     container: day-line / inline-size;
@@ -48,19 +49,6 @@
       align-items: baseline;
       gap: 8px;
     }
-  }
-
-  .day-line-field {
-    position: relative;
-    height: 65px;
-  }
-
-  /* ---- the axis: a thin rule of the day, the part gone drawn stronger, every hour named ------ */
-  .day-line-axis,
-  .day-line-past {
-    position: absolute;
-    right: 0;
-    left: 0;
   }
   .day-line-axis {
     top: 36px;
@@ -104,15 +92,6 @@
       height: 7px;
       background: var(--line);
     }
-  }
-
-  /* ---- above the axis: the company's events, a column a quarter of an hour, a brick an event -- */
-  .day-line-bricks {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    height: 33px;
   }
   .day-line-col {
     position: absolute;
@@ -241,20 +220,6 @@
     right: 5px;
     left: auto;
   }
-
-  /* ---- the line as a way in (D-251, `Ask`): the part ahead of now answers the hand. One catcher
-     from the stroke to the line's end under the marks of the day (they keep their own clicks); the
-     band of bricks lets the hand through where it has none. The mark: a stem of the pen from the
-     asked hour's label down to a ring on the axis. It comes in, then follows the hand half an hour
-     at a time; it never loops. ---------------------------------------------------------------- */
-  .day-line-field[data-ask] {
-    .day-line-bricks {
-      pointer-events: none;
-    }
-    .day-line-col {
-      pointer-events: auto;
-    }
-  }
   .day-line-ask {
     position: absolute;
     top: 0;
@@ -356,9 +321,6 @@
   .day-line-meet[data-fresh] {
     animation: day-line-draw 320ms var(--ease-snap) backwards;
   }
-  .day-line-due[data-fresh] {
-    animation: day-line-pop 200ms var(--ease-spring) backwards;
-  }
 
   /* ---- the feed's sieve («5 выдано» pressed): the bricks of the other kinds step back ------- */
   [data-only="task_sent"] .day-brick:not([data-kind="task_sent"]),
@@ -387,6 +349,47 @@
   [data-sift] :is([data-cal], [data-task])[data-hot]:not(.day-line *, .day-move) {
     outline: 2px solid color-mix(in srgb, var(--tone, var(--pen)) 60%, transparent);
     outline-offset: 2px;
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  .day-line-field {
+    position: relative;
+    height: 65px;
+  }
+
+  /* ---- the axis: a thin rule of the day, the part gone drawn stronger, every hour named ------ */
+  .day-line-axis,
+  .day-line-past {
+    position: absolute;
+    right: 0;
+    left: 0;
+  }
+
+  /* ---- above the axis: the company's events, a column a quarter of an hour, a brick an event -- */
+  .day-line-bricks {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 33px;
+  }
+
+  /* ---- the line as a way in (D-251, `Ask`): the part ahead of now answers the hand. One catcher
+     from the stroke to the line's end under the marks of the day (they keep their own clicks); the
+     band of bricks lets the hand through where it has none. The mark: a stem of the pen from the
+     asked hour's label down to a ring on the axis. It comes in, then follows the hand half an hour
+     at a time; it never loops. ---------------------------------------------------------------- */
+  .day-line-field[data-ask] {
+    .day-line-bricks {
+      pointer-events: none;
+    }
+    .day-line-col {
+      pointer-events: auto;
+    }
+  }
+  .day-line-due[data-fresh] {
+    animation: day-line-pop 200ms var(--ease-spring) backwards;
   }
 }
 

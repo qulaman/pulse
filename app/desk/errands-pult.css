@@ -9,10 +9,10 @@
    violet — the closed door, sky — fresh, the pen — what is in progress and the chosen, the red
    pencil — the alarm and «не смогли». Motion is news: a quiet board stands still; the one loop is
    the live dot of a request nobody took (frozen after three quiet minutes, `[data-still]`) and the
-   alarm. Every «Графит» token falls back to the base inks of journal.css.
+   alarm. Every token of the look falls back to the base inks (graphite.css, part 1).
    ========================================================================================== */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   .pult-frame {
     --p-raise: var(--raise, var(--sheet));
     --p-ink3: var(--ink-3, var(--ink-2));
@@ -1121,7 +1121,6 @@ html[data-surface="desk"][data-journal] {
 
     .nums {
       color: var(--text);
-      font-weight: 500;
     }
   }
   .pult-month-figures {
@@ -1286,4 +1285,3 @@ html[data-surface="desk"][data-journal] {
     transform: scaleX(0);
   }
 }
-

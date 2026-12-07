@@ -13,7 +13,6 @@ import { useState } from "react";
 
 // the desk's shared sheets in app/desk/layout.tsx's order (the door's lamp is errands-stoika.css),
 // then the calendar's own (app/desk/calendar/layout.tsx)
-import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/team.css";
 import "@/app/desk/tasks.css";

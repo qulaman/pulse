@@ -3,7 +3,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useState } from "react";
 
-import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/team.css";
 import "@/app/desk/structure.css";
@@ -40,12 +39,10 @@ export function StructureSandbox({ initialCase, phone, theme, as = null }: { ini
     const root = document.documentElement;
     if (phone) return;
     root.dataset.surface = "desk";
-    root.dataset.journal = "";
     root.dataset.graphite = "";
     root.dataset.deskTheme = theme;
     return () => {
       delete root.dataset.surface;
-      delete root.dataset.journal;
       delete root.dataset.graphite;
       delete root.dataset.deskTheme;
     };

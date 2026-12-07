@@ -14,7 +14,7 @@
    ========================================================================================== */
 
 /* ---- the base: the frame, and the meeting's state as a colour ------------------ */
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   /* the days glide to their new widths when the focus moves (the data are already drawn) */
   .cal-cols {
     transition: grid-template-columns 200ms var(--ease-snap);
@@ -88,7 +88,7 @@ html[data-surface="desk"][data-journal] {
 /* ==========================================================================================
    «Графит»
    ========================================================================================== */
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
   /* the quietest words of the grid on its faint plates (a row, the rail, a refused meeting): 4.5:1 and more */
   --cal-quiet: color-mix(in srgb, var(--ink-3) 60%, var(--ink-2));
 

@@ -7,10 +7,10 @@
      edge, the misses of each day the bottom.
    - A day is a mark while it has 26 px, colour only below that (a quarter) — never hours, never points.
    - Inks: green handed in, red missed, grey away and excused, teal only for the choice and today;
-     a weekend dimmed, a holiday hatched (DESIGN §8). The graphite-only inks fall back to the base
-     inks of journal.css. Motion: the stale fade only, off under «уменьшить движение». */
+     a weekend dimmed, a holiday hatched (DESIGN §8). The look's own inks fall back to the base
+     inks (graphite.css, part 1). Motion: the stale fade only. */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   .rep-tabel {
     --rt-ink-3: var(--ink-3, var(--ink-2));
     --rt-raise: var(--raise, var(--sheet));
@@ -29,9 +29,6 @@ html[data-surface="desk"][data-journal] {
     min-width: 0;
     flex: none;
     flex-direction: column;
-    border-radius: 12px;
-    background: var(--rt-raise);
-    box-shadow: 0 0 0 1px var(--rule-soft, var(--rule));
   }
   &[data-desk-theme="light"] .rep-tabel {
     --rt-ok-cell: color-mix(in srgb, var(--ok-ink) 12%, transparent);
@@ -107,10 +104,6 @@ html[data-surface="desk"][data-journal] {
     font-size: 13px;
     line-height: 16px;
     scrollbar-width: thin;
-  }
-  /* the sheet closes the card unless the legend stands under it */
-  .rep-tabel-sheet:last-child {
-    border-radius: 0 0 12px 12px;
   }
   .rep-tabel-grid {
     min-width: var(--rep-tabel-least, 0);
@@ -294,7 +287,7 @@ html[data-surface="desk"][data-journal] {
   }
 
   /* ---- the head: stays on top; a day's head opens «День» ---- */
-  /* the desk's tables pad and colour every column head (graphite.css, journal.css): this sheet
+  /* the desk's tables pad and colour every column head (graphite.css): this sheet
      draws its own, so the head cells take nothing from there */
   .rep-tabel-sheet .rep-tabel-head [role="columnheader"] {
     padding: 0;
@@ -666,12 +659,17 @@ html[data-surface="desk"][data-journal] {
 }
 
 /* ---- «Графит»: the card is a raised sheet, as the feed under it ---- */
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   .rep-tabel {
     border-radius: 16px;
     background: var(--raise);
     box-shadow: var(--shadow-card), var(--lift);
   }
+}
+
+html[data-surface="desk"][data-graphite] {
+  /* the sheet closes the card unless the legend stands under it */
   .rep-tabel-sheet:last-child {
     border-radius: 0 0 16px 16px;
   }
@@ -697,11 +695,11 @@ html[data-surface="desk"][data-journal] {
   }
 
   /* the whole document on the табель's page: a named page only on the sheet would break before it */
-  html[data-surface="desk"][data-journal]:has(.desk-print.rep-tabel-print),
-  html[data-surface="desk"][data-journal]:has(.desk-print.rep-tabel-print) body {
+  html[data-surface="desk"][data-graphite]:has(.desk-print.rep-tabel-print),
+  html[data-surface="desk"][data-graphite]:has(.desk-print.rep-tabel-print) body {
     page: tabel;
   }
-  html[data-surface="desk"][data-journal] .desk-print.rep-tabel-print {
+  html[data-surface="desk"][data-graphite] .desk-print.rep-tabel-print {
     page: tabel;
     font-size: 7.5pt;
     line-height: 7.5pt;
@@ -778,11 +776,11 @@ html[data-surface="desk"][data-journal] {
     size: A4 portrait;
     margin: 12mm 12mm 14mm;
   }
-  html[data-surface="desk"][data-journal]:has(.desk-print[data-kind="day"]),
-  html[data-surface="desk"][data-journal]:has(.desk-print[data-kind="day"]) body {
+  html[data-surface="desk"][data-graphite]:has(.desk-print[data-kind="day"]),
+  html[data-surface="desk"][data-graphite]:has(.desk-print[data-kind="day"]) body {
     page: rep-day;
   }
-  html[data-surface="desk"][data-journal] .desk-print[data-kind="day"] {
+  html[data-surface="desk"][data-graphite] .desk-print[data-kind="day"] {
     page: rep-day;
     font-size: 8.5pt;
     line-height: 11pt;
@@ -813,11 +811,11 @@ html[data-surface="desk"][data-journal] {
       font-size: 7.5pt;
     }
   }
-  html[data-surface="desk"][data-journal] .desk-print td[data-tight],
-  html[data-surface="desk"][data-journal] .desk-print th[data-tight] {
+  html[data-surface="desk"][data-graphite] .desk-print td[data-tight],
+  html[data-surface="desk"][data-graphite] .desk-print th[data-tight] {
     white-space: nowrap;
   }
-  html[data-surface="desk"][data-journal] .desk-print .rep-tabel-print-note {
+  html[data-surface="desk"][data-graphite] .desk-print .rep-tabel-print-note {
     margin-top: 6pt;
     color: var(--ink-2);
     font-size: 7pt;

@@ -93,13 +93,13 @@
 
 ### D-186. Уборка кода: одно место для каждого правила, «Журнал» и мёртвые переключатели убраны · ◐ частично
 **Решение.** Уборка кода; поведение не меняется, кроме перечисленного.
-- «Журнал» на компьютере убран как выбор: вид один — «Графит» поверх основы листа `journal.css` (уточняет D-158, D-171)
+- «Журнал» на компьютере убран: вид один — «Графит», основа листа и вид — в одном файле `app/desk/graphite.css`; класс без места в коде ловит `pnpm check:desk-classes` (уточняет D-158, D-171)
 - переключатель `ADMIN_TABS_ON_PHONE` убран: «Настройки» и «Лаб» на телефоне — из «Профиля» (уточняет D-153)
 - `smoke:ui` удалён; браузерные смоуки входят через `scripts/lib/login.ts`, общая обвязка — `scripts/lib/smoke.ts`
 - функция `set_event_participants` удалена миграцией `20261120120000` (её заменила `edit_event`)
 - одно место для общего: время Актобе (`lib/ai/time.ts`, `lib/datetime/calendar.ts`), наборы статусов (`lib/tasks/lifecycle.ts`), поиск людей (`lib/people/search.ts`), запрос к роуту (`lib/api/client.ts`), ошибки RPC (`rpcFailure`), очереди без сети (`lib/offline/idb.ts`)
-**Не построено.** CSS по `data-testid` и утилитам Tailwind → классы (список готов); физическое слияние `graphite.css` и `journal.css`.
-**В коде.** `lib/api/{client,respond}.ts`, `lib/offline/{idb,rounds}.ts`, `components/desk/ui/{Face,Switch}.tsx`, `components/pulse/home/`, `scripts/lib/{login,smoke}.ts`.
+**Не построено.** CSS по `data-testid` и утилитам Tailwind → классы (список готов); удержанные сильные блоки «Графита» (`docs/DESIGN.md` §8).
+**В коде.** `lib/api/{client,respond}.ts`, `lib/offline/{idb,rounds}.ts`, `components/desk/ui/{Face,Switch}.tsx`, `components/pulse/home/`, `scripts/lib/{login,smoke}.ts`, `app/desk/graphite.css`, `scripts/desk-classes.ts`.
 **Подробно.** `docs/DESIGN.md` §8; `docs/SCREENS.md` §7.
 **Связи.** Уточняет D-153, D-158, D-171; принцип 9 (комментарии на английском).
 

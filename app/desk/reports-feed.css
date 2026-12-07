@@ -7,12 +7,8 @@
    root carries `.rep-day` for its inks). Teal (`--pen`) only for the choice and «новый»; green —
    «Проверено»; nothing for «не проверено» (DESIGN §8, D-195). */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   /* ---- the head and the filters ---- */
-  .desk-page-title.rep-feed-title {
-    align-items: center;
-    row-gap: 10px;
-  }
   .rep-feed-filters {
     display: flex;
     flex-wrap: wrap;
@@ -104,9 +100,6 @@ html[data-surface="desk"][data-journal] {
     position: relative;
     min-width: 0;
     padding-bottom: 6px;
-    border-radius: 12px;
-    background: var(--rep-raise);
-    box-shadow: 0 0 0 1px var(--rule-soft, var(--border));
     container: rep-feed / inline-size;
   }
   .rep-feed-day + .rep-feed-day,
@@ -153,16 +146,7 @@ html[data-surface="desk"][data-journal] {
     top: 0;
     z-index: 3;
     border-bottom: 1px solid var(--rule-soft, var(--border));
-    background: color-mix(in srgb, var(--rep-raise) 88%, transparent);
     backdrop-filter: blur(14px);
-
-    &:hover {
-      background: color-mix(in srgb, var(--rep-hover) 60%, var(--rep-raise));
-    }
-  }
-  .rep-feed-list > .rep-feed-day:first-child .rep-feed-head,
-  .rep-feed-list > :first-child.rep-feed-morning {
-    border-radius: 12px 12px 0 0;
   }
   .rep-feed-head-title {
     flex-shrink: 0;
@@ -233,12 +217,6 @@ html[data-surface="desk"][data-journal] {
   /* today's roll call inside today: one line under the head, its people open in place */
   .rep-feed-roll {
     border-bottom: 1px solid var(--rule-soft, var(--border));
-
-    .rep-day-roll {
-      border-radius: 0;
-      background: none;
-      box-shadow: none;
-    }
     .rep-day-strip {
       padding: 2px 12px 2px 26px;
     }
@@ -517,9 +495,6 @@ html[data-surface="desk"][data-journal] {
     &:hover {
       background: var(--rep-hover);
     }
-    &[data-selected] {
-      background: color-mix(in srgb, var(--pen) 8%, transparent);
-    }
     &[data-selected]::after {
       content: "";
       position: absolute;
@@ -668,41 +643,18 @@ html[data-surface="desk"][data-journal] {
 }
 
 /* ---- «Графит» --------------------------------------------------------------------------------- */
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   .rep-feed-list {
     border-radius: 16px;
     background: var(--raise);
     box-shadow: var(--shadow-card), var(--lift);
-  }
-  .rep-feed-day[data-open] > .rep-feed-head {
-    background: color-mix(in srgb, var(--raise) 88%, transparent);
-
-    &:hover {
-      background: color-mix(in srgb, var(--hover) 60%, var(--raise));
-    }
-  }
-  .rep-feed-list > .rep-feed-day:first-child .rep-feed-head,
-  .rep-feed-list > :first-child.rep-feed-morning {
-    border-radius: 16px 16px 0 0;
-  }
-  .rep-feed-head[data-selected]::after {
-    box-shadow: none;
   }
   /* today's roll call is a line of its day, not a sheet of its own */
   .rep-feed-roll .rep-day-roll {
     border-radius: 0;
     background: none;
     box-shadow: none;
-  }
-  .rep-feed-folded[data-selected] {
-    background: var(--selected);
-  }
-  /* a day opens: its reports come in under the head — the data is there at once, the move is over it */
-  .rep-feed-body {
-    animation: rep-feed-open 240ms var(--ease-snap) both;
-  }
-  .rep-feed-head-waits {
-    animation: rep-feed-in 220ms var(--ease-snap) both;
   }
   .rep-day-entry.rep-feed-entry {
     &[data-selected] {
@@ -717,11 +669,6 @@ html[data-surface="desk"][data-journal] {
       opacity: 0;
     }
   }
-
-  /* motion: data first, the effect over it (principle 1a) — nothing here holds a click */
-  .rep-feed-check[data-on] {
-    animation: rep-feed-stamp 260ms var(--ease-spring) both;
-  }
   .rep-feed-folded {
     animation: rep-feed-in 220ms var(--ease-snap) both;
   }
@@ -733,6 +680,38 @@ html[data-surface="desk"][data-journal] {
       opacity: 0;
       scale: 0.4;
     }
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  .rep-feed-day[data-open] > .rep-feed-head {
+    background: color-mix(in srgb, var(--raise) 88%, transparent);
+
+    &:hover {
+      background: color-mix(in srgb, var(--hover) 60%, var(--raise));
+    }
+  }
+  .rep-feed-list > .rep-feed-day:first-child .rep-feed-head,
+  .rep-feed-list > :first-child.rep-feed-morning {
+    border-radius: 16px 16px 0 0;
+  }
+  .rep-feed-head[data-selected]::after {
+    box-shadow: none;
+  }
+  .rep-feed-folded[data-selected] {
+    background: var(--selected);
+  }
+  /* a day opens: its reports come in under the head — the data is there at once, the move is over it */
+  .rep-feed-body {
+    animation: rep-feed-open 240ms var(--ease-snap) both;
+  }
+  .rep-feed-head-waits {
+    animation: rep-feed-in 220ms var(--ease-snap) both;
+  }
+
+  /* motion: data first, the effect over it (principle 1a) — nothing here holds a click */
+  .rep-feed-check[data-on] {
+    animation: rep-feed-stamp 260ms var(--ease-spring) both;
   }
   .rep-feed-head-ok {
     animation: rep-feed-in 220ms var(--ease-snap) both;

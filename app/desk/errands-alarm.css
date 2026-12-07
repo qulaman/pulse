@@ -2,8 +2,8 @@
 
    «Вызови охрану!» on the computer (components/desk/errands/DeskAlarm.tsx): the work area of any
    section turns into a red field — white words on it in both themes, the edges breathing by
-   opacity while nobody has taken the call (the page's only loop), still once it is taken and
-   under «уменьшить движение». Folded, one red strip over the work area. And «Звонит / Не звонит»
+   opacity while nobody has taken the call (the page's only loop), still once it is taken.
+   Folded, one red strip over the work area. And «Звонит / Не звонит»
    (components/desk/errands/Ring.tsx) in the secretary's page head. */
 
 :root[data-surface="desk"] {
@@ -27,7 +27,6 @@
   /* ---- the field ---------------------------------------------------------------------------- */
   .desk-alarm {
     position: absolute;
-    inset: 0;
     z-index: 3;
     isolation: isolate;
     display: flex;
@@ -244,7 +243,6 @@
     flex: none;
     align-items: center;
     gap: 8px;
-    margin: 0;
     padding: 0 14px 0 16px;
     overflow: hidden;
     background: var(--alarm-field);
@@ -299,7 +297,7 @@
   }
 
   /* ---- the keys inside the alarm's buttons and its focus: drawn for a red field ---------------- */
-  &[data-journal] .desk-alarm .desk-alarm-moves kbd {
+  &[data-graphite] .desk-alarm .desk-alarm-moves kbd {
     display: inline-flex;
     height: 20px;
     min-width: 20px;
@@ -314,13 +312,13 @@
     letter-spacing: 0.02em;
     color: #4b4f57;
   }
-  &[data-journal] .desk-alarm .desk-alarm-moves .desk-alarm-fold kbd {
+  &[data-graphite] .desk-alarm .desk-alarm-moves .desk-alarm-fold kbd {
     background: rgb(255 255 255 / 0.1);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
     color: rgb(255 255 255 / 0.88);
   }
-  &[data-journal] .desk-alarm .desk-alarm-body :is(button, a):focus-visible,
-  &[data-journal] .desk-alarm-strip:focus-visible {
+  &[data-graphite] .desk-alarm .desk-alarm-body :is(button, a):focus-visible,
+  &[data-graphite] .desk-alarm-strip:focus-visible {
     outline: 2px solid #ffffff;
     outline-offset: 3px;
   }

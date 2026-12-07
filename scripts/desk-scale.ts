@@ -5,10 +5,9 @@
  *   node node_modules/tsx/dist/cli.mjs scripts/desk-scale.ts     (pnpm check:desk-scale)
  * `tests/desk-scale.test.ts` runs the same check with the unit tests.
  *
- * Not held here: `journal.css` (the base under «Графит», drawn over), `surface.css` (shared with
- * the console /ops) and `transitions.css` (the screen's own moves, D-184: their lengths are tuned
- * to each other). Keyframe animations keep their own lengths — they are choreography; the scale
- * holds `transition`, the answer to the hand.
+ * Not held here: `surface.css` (shared with the console /ops) and `transitions.css` (the screen's
+ * own moves, D-184: their lengths are tuned to each other). Keyframe animations keep their own
+ * lengths — they are choreography; the scale holds `transition`, the answer to the hand.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -19,7 +18,13 @@ export const FONT_SIZES = [11, 12, 13, 14, 16, 20, 24, 28, 32, 36, 44, 64];
 /** A press, a colour, a layer, a sheet, the whole screen. Under 40 — a step of a stagger; from 600 — a breath, not an answer. */
 export const DURATIONS = [0, 80, 140, 200, 320, 480];
 
-const SKIP_CSS = new Set(["journal.css", "surface.css", "transitions.css"]);
+const SKIP_CSS = new Set(["surface.css", "transitions.css"]);
+/**
+ * Off the scale and on the screen since the desk's base was drawn: named here, not hidden. Each
+ * stands for one line: a second line like it is off the scale, and a line that is gone leaves its
+ * entry to be deleted.
+ */
+const KNOWN = ["app/desk/graphite.css: transition: border-color 120ms linear;", "app/desk/graphite.css: animation: desk-tile-in 480ms cubic-bezier(0.34, 1.5, 0.64, 1) both;"];
 
 /** Colour with a blur and no body that stays: the alarm, the ringing lamp, the phone drawn inside the wall's preview. */
 const GLOW_ALLOWED = [/--lamp\b/, /--phone-/, /errands\.css.*--pencil/, /--sos\b/, /--alarm/];
@@ -99,6 +104,12 @@ export function checkDesk(root: string = process.cwd()): Violation[] {
   for (const full of walk(join(root, "components", "desk"))) {
     const file = name(full);
     if (/\.tsx$/.test(file) && !/\.test\./.test(file)) found.push(...checkComponent(file, readFileSync(full, "utf8")));
+  }
+  for (const known of KNOWN) {
+    const hits = found.filter((item) => `${item.file}: ${item.text}` === known);
+    // the first such line is the known one; none at all — the entry is stale
+    if (hits.length > 0) found.splice(found.indexOf(hits[0]), 1);
+    else found.push({ file: "scripts/desk-scale.ts", line: 0, kind: "known value is gone: delete its entry", text: known });
   }
   return found;
 }

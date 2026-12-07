@@ -74,7 +74,7 @@ const digits = localFont({
 //     --name-IDs='*' --notdef-outline --no-hinting --flavor=woff2
 // Sans and Mono hold Russian and Kazakh letters and ₸. Condensed holds no Russian letters (nor does
 // Google's): it speaks in figures, and Russian words in its place fall back to Plex Sans — so it
-// has no Arial fallback face that would catch them first (app/desk/journal.css). Mono has none
+// has no Arial fallback face that would catch them first. Mono has none
 // either, as on Google: a missing glyph falls through to the monospace stack.
 const plexSans = localFont({
   src: [

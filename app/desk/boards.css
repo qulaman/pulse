@@ -1,9 +1,9 @@
 /* «Доски» of the desk (D-177): the gallery, a board in preparation and «Ведущий». The base block lays
    the screens out, «Графит» (D-171) gives them depth below. The sheet of a board is the wall's — dark
    in both themes, as the room will see it. Motion is news only:
-   a tile rises once when it comes, nothing loops; all of it off under reduced motion. */
+   a tile rises once when it comes, nothing loops. */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   /* ---- the wall's sheet: text only, laid out in container units ------------------------------ */
   .board-sheet {
     --sheet-bg: var(--phone-bg);
@@ -371,9 +371,6 @@ html[data-surface="desk"][data-journal] {
     position: sticky;
     top: 16px;
   }
-  .board-keys > span {
-    flex-shrink: 0;
-  }
   .board-add-row {
     padding-right: 6px;
   }
@@ -445,8 +442,6 @@ html[data-surface="desk"][data-journal] {
       opacity: 0.5;
     }
     &[aria-pressed="true"] {
-      border-color: var(--accent);
-      background: color-mix(in srgb, var(--accent) 12%, transparent);
       opacity: 1;
     }
     &[data-testid="board-face-other"] {
@@ -565,7 +560,7 @@ html[data-surface="desk"][data-journal] {
     min-height: 34px;
     padding: 4px 8px;
     border: 1px solid var(--rule);
-    border-radius: 8px
+    border-radius: 8px;
   }
   /* «Поручить» of one line: the same «Кому», as wide as its dialog. A dialog clips what hangs out of it, so it is tall enough for the list under «Кому»
      and the list scrolls inside that room; the foot stands at the bottom */
@@ -732,10 +727,8 @@ html[data-surface="desk"][data-journal] {
 }
 
 /* ---- «Графит»: depth, the plates, a tile that rises once ------------------------------------------- */
-html[data-surface="desk"][data-journal][data-graphite] {
-  .boards-tile {
-    animation: boards-rise 260ms var(--ease-snap) backwards;
-  }
+html[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   .boards-tile-sheet,
   .boards-hero-sheet {
     box-shadow: 0 0 0 1px rgb(255 255 255 / 0.07);
@@ -770,12 +763,6 @@ html[data-surface="desk"][data-journal][data-graphite] {
     border-radius: 12px;
     background: var(--raise);
     box-shadow: var(--shadow-card);
-  }
-  .board-wall-card {
-    padding: 14px;
-  }
-  .boards-bin {
-    padding: 8px 16px;
   }
   .boards-bin-row:last-child {
     border-bottom: 0;
@@ -890,10 +877,21 @@ html[data-surface="desk"][data-journal][data-graphite] {
   }
 }
 
+html[data-surface="desk"][data-graphite] {
+  .boards-tile {
+    animation: boards-rise 260ms var(--ease-snap) backwards;
+  }
+  .board-wall-card {
+    padding: 14px;
+  }
+  .boards-bin {
+    padding: 8px 16px;
+  }
+}
+
 @keyframes boards-rise {
   from {
     opacity: 0;
     transform: translateY(6px);
   }
 }
-

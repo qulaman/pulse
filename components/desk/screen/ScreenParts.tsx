@@ -62,7 +62,7 @@ export function SettingRow({ label, hint, children }: { label: string; hint?: Re
   );
 }
 
-/** An on/off of the wall — the guest in the office: the desk's small ruled box (journal.css). */
+/** An on/off of the wall — the guest in the office: the desk's small ruled box (graphite.css). */
 export function Switch({ on, onToggle, label, testId, disabled }: { on: boolean; onToggle: () => void; label: string; testId?: string; disabled?: boolean }) {
   return (
     <button

@@ -13,8 +13,7 @@ import { isDeskRole } from "@/lib/desk/routes";
 // (`app/desk/<section>/layout.tsx`), so a screen does not carry every other screen's CSS. A
 // section's sheets load after these and win a tie with them: a sheet goes into a section only when
 // nothing it styles is drawn outside that section and it does not restyle what a sheet here does.
-import "./journal.css";
-// «Графит» (D-171) over the journal: after it, so a tie of specificity is its
+// the desk's own sheet: the inks and the shared layout, then the look «Графит» (D-171)
 import "./graphite.css";
 // «Команда» as a grid with a card under the row (D-172); its face is the desk's everywhere
 import "./team.css";

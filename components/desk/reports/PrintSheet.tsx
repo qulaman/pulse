@@ -39,7 +39,7 @@ function Row({ cells, columns, tabel }: { cells: Cell[]; columns: SheetColumn[];
 }
 
 /**
- * «Отчёты» on paper (journal.css and reports-tabel.css, @media print): the company, the period and
+ * «Отчёты» on paper (graphite.css and reports-tabel.css, @media print): the company, the period and
  * the table, nothing of the screen around it. A real table, not the screen's grid: only a `<thead>`
  * repeats on every page. «Сводка» — portrait, the words whole; «Табель» — landscape A4, a narrow
  * column a day with the file's short words and the legend under it. Never drawn on the screen; it

@@ -2,18 +2,12 @@
    dialogs, «Начислить» and a reward. Part of settings.css by its @import. Keyframes `pts-…`. */
 
 /* ---- «Очки и магазин»: the game's office (components/desk/points/*) ------------------ */
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   /* a head of the game's two sections: one card, its parts laid out by the section (D-215) */
   .pts-hero {
     display: flex;
     flex-direction: column;
     gap: 14px;
-  }
-  .pts-hero-main {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 18px 36px;
   }
   .pts-hero-total {
     flex: 0 0 auto;
@@ -29,10 +23,6 @@ html[data-surface="desk"][data-journal] {
     font-size: 44px;
     line-height: 48px;
   }
-  .pts-hero-days {
-    flex: 1 1 260px;
-    min-width: 220px;
-  }
   .pts-chart {
     margin-top: 10px;
   }
@@ -45,13 +35,6 @@ html[data-surface="desk"][data-journal] {
   .pts-chart-bar {
     flex: 1 1 0;
     min-width: 2px;
-
-    &[data-zero] {
-      opacity: 1;
-    }
-    &[data-today] {
-      opacity: 1;
-    }
   }
   .pts-chart-axis {
     display: flex;
@@ -201,7 +184,7 @@ html[data-surface="desk"][data-journal] {
     align-items: center;
     gap: 8px;
     font-size: 13px;
-    line-height: 16px
+    line-height: 16px;
   }
   .pts-wait-icon {
     display: flex;
@@ -397,7 +380,6 @@ html[data-surface="desk"][data-journal] {
 
     .nums {
       font-size: 20px;
-      font-weight: 600;
       line-height: 24px;
     }
   }
@@ -428,20 +410,14 @@ html[data-surface="desk"][data-journal] {
     min-height: 120px;
     font-size: 13px;
     font-weight: 500;
-
-    &:hover {
-      color: var(--text);
-    }
   }
   .pts-item-bone {
     min-height: 180px;
   }
 }
 
-:root[data-surface="desk"][data-journal][data-graphite] {
-  .pts-screen > .pts-view {
-    animation: settings-rise 300ms var(--ease-snap) both;
-  }
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   .pts-rules-link {
     border-radius: 8px;
     transition:
@@ -461,10 +437,6 @@ html[data-surface="desk"][data-journal] {
   }
   .pts-hero-label {
     color: var(--ink-2);
-  }
-  .pts-hero-figure {
-    letter-spacing: -0.035em;
-    animation: settings-rise 420ms var(--ease-snap) both;
   }
   .pts-chart-bar {
     border-radius: 2px 2px 2px 2px;
@@ -524,9 +496,6 @@ html[data-surface="desk"][data-journal] {
     &[data-on]:hover .shop-hero-note {
       color: var(--ink);
     }
-  }
-  .pts-hero-foot {
-    border-top-color: var(--rule-soft);
   }
   .pts-fact {
     border-left-color: var(--rule);
@@ -595,9 +564,6 @@ html[data-surface="desk"][data-journal] {
       background: var(--hover);
     }
   }
-  .pts-ring-arc {
-    animation: pts-ring 640ms var(--ease-snap) 160ms both;
-  }
 
   /* the ledger: the day as a title, the plate of each amount */
   .pts-ledger .desk-grid-group {
@@ -650,11 +616,6 @@ html[data-surface="desk"][data-journal] {
     background: var(--raise);
     box-shadow: var(--shadow-card);
     animation: settings-rise 320ms var(--ease-snap) both;
-  }
-  .pts-dispute-quote {
-    padding: 10px 12px 10px 34px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--ink) 4%, transparent);
   }
   .pts-dispute-mark {
     top: 13px;
@@ -755,9 +716,6 @@ html[data-surface="desk"][data-journal] {
     box-shadow: inset 0 0 0 1px var(--rule-soft);
     transition: scale 200ms var(--ease-spring);
   }
-  .pts-item:hover .pts-item-icon {
-    scale: 1.06;
-  }
   .pts-item-flag {
     height: 20px;
     padding: 0 7px;
@@ -786,7 +744,32 @@ html[data-surface="desk"][data-journal] {
   }
 }
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+html[data-surface="desk"][data-graphite] {
+  .pts-screen > .pts-view {
+    animation: settings-rise 300ms var(--ease-snap) both;
+  }
+  .pts-hero-figure {
+    letter-spacing: -0.035em;
+    animation: settings-rise 420ms var(--ease-snap) both;
+  }
+  .pts-hero-foot {
+    border-top-color: var(--rule-soft);
+  }
+  .pts-ring-arc {
+    animation: pts-ring 640ms var(--ease-snap) 160ms both;
+  }
+  .pts-dispute-quote {
+    padding: 10px 12px 10px 34px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+  .pts-item:hover .pts-item-icon {
+    scale: 1.06;
+  }
+}
+
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* ---- the dialogs of the points: «Начислить» and a reward ---- */
   .award-form .field,
   .item-form .field {
@@ -883,16 +866,6 @@ html[data-surface="desk"][data-journal] {
       font-weight: 500;
     }
   }
-  .award-form .award-chip + .award-chip,
-  .item-form .award-chip + .award-chip {
-    margin-left: 0;
-  }
-  .award-public {
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--ink) 3.5%, transparent);
-    box-shadow: inset 0 0 0 1px var(--rule-soft);
-  }
   .item-icon-choice {
     width: 38px !important;
     height: 38px;
@@ -928,6 +901,19 @@ html[data-surface="desk"][data-journal] {
       border-bottom: 0;
     }
   }
+}
+
+html[data-surface="desk"][data-graphite] {
+  .award-form .award-chip + .award-chip,
+  .item-form .award-chip + .award-chip {
+    margin-left: 0;
+  }
+  .award-public {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+    box-shadow: inset 0 0 0 1px var(--rule-soft);
+  }
   /* the employee's phone is dark in both faces of the desk: its card takes the phone's steps too */
   .item-preview {
     --raise: var(--phone-surface);
@@ -955,4 +941,3 @@ html[data-surface="desk"][data-journal] {
     stroke-dashoffset: var(--pct, 0);
   }
 }
-

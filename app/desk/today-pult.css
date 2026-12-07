@@ -2,7 +2,8 @@
    keypad as tiles as tall as the card, each carrying its own request; the field; the lines no key
    can carry. Shared keyframes live in today.css. */
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* the card fills its cell of the band and lays its parts out by its own width */
   .day-pult {
     height: 100%;
@@ -25,12 +26,6 @@
     font-size: 12px;
     line-height: 16px;
   }
-  .day-pult-who-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   /* the secretary's circle with a still dot on its foot: at the desk, or stepped away */
   .day-pult-face {
     position: relative;
@@ -45,44 +40,6 @@
       height: 7px;
       box-shadow: 0 0 0 2px var(--raise);
     }
-  }
-
-  /* ---- the card's layout (D-250) ------------------------------------------------------------ */
-  /* Up to ~1000 px of card: the head, the keys taking all the height left, the field, the lines.
-     The keys stand in one row of equal tiles; when a tile of that row would be narrower than 88 px,
-     in two rows of equal tiles («Охрана» takes what is left of the last one). Every width is said in
-     the card's own units (cqi); the choice is a clamp used as a switch: `--key-wrap` = (88 px − a
-     tile of one row) × 9999 is far below zero when one row fits and far above when it does not.
-     `--keys` (the tiles), `--keys-half` (half of them, rounded up) and `--key-apart` (the wider gap
-     before «Охрана», 0 without it) come from the component. */
-  .day-pult-body {
-    --key-gap: 8px;
-    /* the largest a tile grows: past it a strip gives the room to the field */
-    --key-max: 128px;
-    /* the room the keys may take, and a tile of one row if they took all of it */
-    --key-room: 100cqi;
-    --key-fit: calc((var(--key-room) - (var(--keys) - 1) * var(--key-gap) - var(--key-apart)) / var(--keys));
-    --key-wrap: calc((88px - var(--key-fit)) * 9999);
-    /* the keypad's own width: all the room in the band */
-    --key-pad: var(--key-room);
-    /* a tile: of one row, or of two; a hair under, so the row never breaks on a rounding. In two
-       rows «Охрана» gives its wider gap out of its own width (it takes what is left of its row) */
-    --key-one: calc((var(--key-pad) - (var(--keys) - 1) * var(--key-gap) - var(--key-apart)) / var(--keys));
-    --key-two: calc((var(--key-pad) - (var(--keys-half) - 1) * var(--key-gap)) / var(--keys-half));
-    --key-w: calc(clamp(var(--key-one), var(--key-wrap), var(--key-two)) - 0.25px);
-    /* the tile's own height before the card stretches it: a square in one row, 96 px in two */
-    --key-h: min(var(--key-w), clamp(96px, calc(var(--key-wrap) * -1), var(--key-max)));
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 8px;
-    padding: 4px 0 2px;
-  }
-  .day-pult-keys {
-    display: flex;
-    min-width: 0;
-    flex: 1 1 auto;
-    flex-direction: column;
   }
   .day-pult-side {
     display: flex;
@@ -306,13 +263,6 @@
       translate 200ms var(--day-snap),
       color 140ms linear;
   }
-  .day-key-words[data-notes="1"] .day-key-word {
-    translate: 0 -14px;
-  }
-  .day-key-words[data-notes="2"] .day-key-word {
-    translate: 0 -28px;
-    -webkit-line-clamp: 1;
-  }
   .day-key-say {
     position: absolute;
     right: 0;
@@ -352,28 +302,6 @@
     .day-key-short {
       display: inline;
     }
-  }
-  /* a request on its way lines the tile in its ink: waiting — the sky, in hand — green, late — the
-     warn ink; a ring of its own under the tile's parts, so the plate keeps its look in both themes */
-  .day-key[data-live] .day-key-tile::before {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 60%, transparent);
-    content: "";
-    pointer-events: none;
-  }
-  .day-key[data-live="going"] {
-    --live: var(--ink-3);
-  }
-  .day-key[data-live="wait"] {
-    --live: var(--sky);
-  }
-  .day-key[data-live="carry"] {
-    --live: var(--ok-ink);
-  }
-  .day-key[data-late] {
-    --live: var(--warn-ink);
   }
   /* two of one key on their way: the count in the tile's corner */
   .day-key-count {
@@ -434,10 +362,6 @@
     pointer-events: auto;
     scale: 1;
   }
-  /* it rides the tile when the tile lifts */
-  .day-key:not([data-state]):hover .day-key-x {
-    translate: 0 -3px;
-  }
   /* strokes along the tile's border: the five seconds of a press running out, the way to the
      promised time filling in, the fuse of «Охрана» */
   .day-key-window,
@@ -475,9 +399,6 @@
       stroke-dashoffset 900ms linear,
       stroke 140ms linear;
     animation: day-pult-eta-in 480ms var(--day-snap) backwards;
-  }
-  .day-key[data-late] .day-key-eta > rect {
-    stroke: var(--warn-ink);
   }
   /* the bones while the catalogue lands: tiles of the same shape */
   .day-key-bone {
@@ -585,25 +506,6 @@
     stroke-width: 3;
     transition: stroke-dashoffset 200ms var(--ease-out);
   }
-
-  /* «Своими словами»: the send sits in the field and wakes when there are words */
-  .day-ask {
-    display: flex;
-    height: 36px;
-    flex-shrink: 0;
-    align-items: center;
-    padding: 0 5px 0 12px;
-    border-radius: 8px;
-    background: var(--surface-2);
-    box-shadow: 0 0 0 1px var(--rule);
-    transition: box-shadow 140ms linear;
-
-    &:focus-within {
-      box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--pen) 60%, transparent),
-        0 0 0 3px color-mix(in srgb, var(--pen) 14%, transparent);
-    }
-  }
   .day-ask-input {
     min-width: 0;
     flex: 1;
@@ -640,12 +542,6 @@
     color: var(--btn-main-ink);
     box-shadow: var(--btn-main-edge);
   }
-
-  /* ---- the lines on their way ---------------------------------------------------------------- */
-  /* a line that leaves is lifted out of the flow at once (popLayout): the list is its frame */
-  .day-pult-lines {
-    position: relative;
-  }
   /* a request on its way: the scene's plate, the words that change in place, the way to the promised time */
   .day-errand-icon {
     display: inline-flex;
@@ -680,6 +576,114 @@
     &:hover {
       color: var(--ink);
     }
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  .day-pult-who-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ---- the card's layout (D-250) ------------------------------------------------------------ */
+  /* Up to ~1000 px of card: the head, the keys taking all the height left, the field, the lines.
+     The keys stand in one row of equal tiles; when a tile of that row would be narrower than 88 px,
+     in two rows of equal tiles («Охрана» takes what is left of the last one). Every width is said in
+     the card's own units (cqi); the choice is a clamp used as a switch: `--key-wrap` = (88 px − a
+     tile of one row) × 9999 is far below zero when one row fits and far above when it does not.
+     `--keys` (the tiles), `--keys-half` (half of them, rounded up) and `--key-apart` (the wider gap
+     before «Охрана», 0 without it) come from the component. */
+  .day-pult-body {
+    --key-gap: 8px;
+    /* the largest a tile grows: past it a strip gives the room to the field */
+    --key-max: 128px;
+    /* the room the keys may take, and a tile of one row if they took all of it */
+    --key-room: 100cqi;
+    --key-fit: calc((var(--key-room) - (var(--keys) - 1) * var(--key-gap) - var(--key-apart)) / var(--keys));
+    --key-wrap: calc((88px - var(--key-fit)) * 9999);
+    /* the keypad's own width: all the room in the band */
+    --key-pad: var(--key-room);
+    /* a tile: of one row, or of two; a hair under, so the row never breaks on a rounding. In two
+       rows «Охрана» gives its wider gap out of its own width (it takes what is left of its row) */
+    --key-one: calc((var(--key-pad) - (var(--keys) - 1) * var(--key-gap) - var(--key-apart)) / var(--keys));
+    --key-two: calc((var(--key-pad) - (var(--keys-half) - 1) * var(--key-gap)) / var(--keys-half));
+    --key-w: calc(clamp(var(--key-one), var(--key-wrap), var(--key-two)) - 0.25px);
+    /* the tile's own height before the card stretches it: a square in one row, 96 px in two */
+    --key-h: min(var(--key-w), clamp(96px, calc(var(--key-wrap) * -1), var(--key-max)));
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 0 2px;
+  }
+  .day-pult-keys {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+  .day-key-words[data-notes="1"] .day-key-word {
+    translate: 0 -14px;
+  }
+  .day-key-words[data-notes="2"] .day-key-word {
+    translate: 0 -28px;
+    -webkit-line-clamp: 1;
+  }
+  /* a request on its way lines the tile in its ink: waiting — the sky, in hand — green, late — the
+     warn ink; a ring of its own under the tile's parts, so the plate keeps its look in both themes */
+  .day-key[data-live] .day-key-tile::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 60%, transparent);
+    content: "";
+    pointer-events: none;
+  }
+  .day-key[data-live="going"] {
+    --live: var(--ink-3);
+  }
+  .day-key[data-live="wait"] {
+    --live: var(--sky);
+  }
+  .day-key[data-live="carry"] {
+    --live: var(--ok-ink);
+  }
+  .day-key[data-late] {
+    --live: var(--warn-ink);
+  }
+  /* it rides the tile when the tile lifts */
+  .day-key:not([data-state]):hover .day-key-x {
+    translate: 0 -3px;
+  }
+  .day-key[data-late] .day-key-eta > rect {
+    stroke: var(--warn-ink);
+  }
+
+  /* «Своими словами»: the send sits in the field and wakes when there are words */
+  .day-ask {
+    display: flex;
+    height: 36px;
+    flex-shrink: 0;
+    align-items: center;
+    padding: 0 5px 0 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    box-shadow: 0 0 0 1px var(--rule);
+    transition: box-shadow 140ms linear;
+
+    &:focus-within {
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--pen) 60%, transparent),
+        0 0 0 3px color-mix(in srgb, var(--pen) 14%, transparent);
+    }
+  }
+
+  /* ---- the lines on their way ---------------------------------------------------------------- */
+  /* a line that leaves is lifted out of the flow at once (popLayout): the list is its frame */
+  .day-pult-lines {
+    position: relative;
   }
 }
 

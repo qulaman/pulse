@@ -10,9 +10,9 @@
      taken one slides into «У вас», a done one's icon flies to «Сегодня». A quiet page is still: the
      only loop is the live dot of a request nobody has taken, and it stops after three minutes.
    The first block lays everything out (tokens fall back to the app's own); the second dresses it in
-   «Графит». Keyframes at the end; still under reduced motion. */
+   «Графит». Keyframes at the end. */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   /* the inks of words on a plate of their own colour: deep enough for the light sheet */
   --stoika-sky-ink: var(--sky, var(--accent));
   --stoika-pen-ink: var(--pen-deep, var(--pen, var(--accent)));
@@ -116,10 +116,6 @@ html[data-surface="desk"][data-journal] {
     line-height: 16px;
     white-space: nowrap;
     transition: background-color 140ms linear;
-
-    &:hover {
-      background: color-mix(in srgb, var(--ink, var(--text)) 8%, var(--surface-2));
-    }
   }
   .stoika-presence-dot {
     width: 8px;
@@ -730,13 +726,6 @@ html[data-surface="desk"][data-journal] {
     background: color-mix(in srgb, var(--pencil, var(--danger)) 16%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pencil, var(--danger)) 45%, transparent);
   }
-  .stoika-ticket[data-alarm] {
-    border-color: color-mix(in srgb, var(--pencil, var(--danger)) 50%, transparent);
-
-    &[data-chosen] {
-      outline-color: var(--pencil, var(--danger));
-    }
-  }
   :is(.stoika-ticket, .stoika-row)[data-alarm][data-chosen] .stoika-main {
     /* the pencil deepened: white words on it read at 4.5:1 and more in both themes */
     background: color-mix(in srgb, var(--pencil, var(--danger)) 74%, #000000);
@@ -856,7 +845,8 @@ html[data-surface="desk"][data-journal] {
 /* ==========================================================================================
    «Графит»: cards with hairline rings and a lit top edge, the lamp's glow, the white button.
    ========================================================================================== */
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   .stoika-calls button.card-in {
     border: 0;
     background: var(--surface-2);
@@ -893,53 +883,9 @@ html[data-surface="desk"][data-journal] {
     border-color: var(--line);
     background: color-mix(in srgb, var(--ink) 3%, var(--raise));
   }
-
-  .stoika-card {
-    padding: 14px 16px;
-    border-top: 0;
-    border-radius: 12px;
-    background: var(--raise);
-    box-shadow: var(--shadow-card);
-  }
   .stoika-rows {
     overflow: clip;
     padding: 0;
-  }
-
-  .stoika-door {
-    --door-ink: var(--ok-ink);
-    border-top: 0;
-    border-radius: 12px;
-    background: var(--raise);
-    box-shadow: var(--shadow-card);
-
-    /* the lamp lights its corner of the card */
-    &::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background: color-mix(in srgb, var(--door-ink) 6%, transparent);
-      transition: opacity 320ms linear;
-    }
-    &[data-state="busy"] {
-      --door-ink: var(--warn-ink);
-    }
-    &[data-state="dnd"] {
-      --door-ink: var(--violet);
-    }
-    &[data-compact]::before {
-      opacity: 0;
-    }
-    &[data-compact][data-state="dnd"] {
-      background: color-mix(in srgb, var(--violet) 7%, var(--raise));
-      box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--violet) 32%, transparent),
-        var(--lift);
-    }
-  }
-  .stoika-door-bone {
-    background: color-mix(in srgb, var(--ink) 3%, var(--raise));
   }
 
   .stoika-ticket {
@@ -995,6 +941,52 @@ html[data-surface="desk"][data-journal] {
   }
   .stoika-journal {
     padding-bottom: 8px;
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  .stoika-card {
+    padding: 14px 16px;
+    border-top: 0;
+    border-radius: 12px;
+    background: var(--raise);
+    box-shadow: var(--shadow-card);
+  }
+
+  .stoika-door {
+    --door-ink: var(--ok-ink);
+    border-top: 0;
+    border-radius: 12px;
+    background: var(--raise);
+    box-shadow: var(--shadow-card);
+
+    /* the lamp lights its corner of the card */
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: color-mix(in srgb, var(--door-ink) 6%, transparent);
+      transition: opacity 320ms linear;
+    }
+    &[data-state="busy"] {
+      --door-ink: var(--warn-ink);
+    }
+    &[data-state="dnd"] {
+      --door-ink: var(--violet);
+    }
+    &[data-compact]::before {
+      opacity: 0;
+    }
+    &[data-compact][data-state="dnd"] {
+      background: color-mix(in srgb, var(--violet) 7%, var(--raise));
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--violet) 32%, transparent),
+        var(--lift);
+    }
+  }
+  .stoika-door-bone {
+    background: color-mix(in srgb, var(--ink) 3%, var(--raise));
   }
 }
 
@@ -1067,4 +1059,3 @@ html[data-surface="desk"][data-journal] {
     transform: scale(1);
   }
 }
-

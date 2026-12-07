@@ -3,7 +3,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
-import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/team.css";
 import "@/app/desk/today.css";
@@ -220,12 +219,10 @@ function Sandbox({ keys, scene, theme, part }: { keys: 5 | 7 | 10; scene: Sandbo
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.surface = "desk";
-    root.dataset.journal = "";
     root.dataset.graphite = "";
     root.dataset.deskTheme = theme;
     return () => {
       delete root.dataset.surface;
-      delete root.dataset.journal;
       delete root.dataset.graphite;
       delete root.dataset.deskTheme;
     };

@@ -12,7 +12,7 @@ import { SketchPad } from "@/components/mindboard/SketchPad";
  *
  * The drawing keeps its own dark paper (D-158): its inks are named «белый, бирюзовый, жёлтый», and on
  * the sheet they would turn black and two blues. `darkPaper` gives <html> the wall's tokens
- * (journal.css) for as long as the pad covers the window.
+ * (graphite.css) for as long as the pad covers the window.
  */
 export function DeskSketch(props: ComponentProps<typeof SketchPad>) {
   useDarkPaper();

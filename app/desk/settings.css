@@ -2,9 +2,8 @@
    «Настройки» on the desk (D-174) — components/desk/settings/**: the settings' own navigation, the
    four tabs as cards of settings with one floating save bar, «Очки и магазин» as the game's
    office, «Словарь» as a data tool, the developers' «Лаборатория» and «Данные».
-   The base (html[data-surface="desk"][data-journal]) lays the markup out; «Графит» (…[data-graphite])
-   draws the cards, the plates and the motion.
-   Keyframes at the top level, `settings-…`; still under «уменьшить движение».
+   The first block lays the markup out; the blocks after it draw the cards, the plates and the
+   motion. Keyframes at the top level, `settings-…`.
    ========================================================================================== */
 
 /* «Очки и магазин» and the data tools are files of their own, loaded as part of this one */
@@ -12,8 +11,7 @@
 @import "./settings-tools.css";
 
 /* ---- the base: the form's layout --------------------------------- */
-html[data-surface="desk"][data-journal] {
-
+html[data-surface="desk"][data-graphite] {
   /* a group: its label over a rule of print, the rows under it */
   .set-card-head {
     display: flex;
@@ -141,11 +139,8 @@ html[data-surface="desk"][data-journal] {
 }
 
 /* ---- «Графит»: cards, plates, motion ------------------------------------------------------ */
-:root[data-surface="desk"][data-journal][data-graphite] {
-  /* the navigation: an icon, a plate under the chosen section that glides to the next one */
-  .set-nav {
-    width: 200px;
-  }
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   .set-nav-label {
     min-height: 24px;
     padding-left: 10px;
@@ -228,14 +223,6 @@ html[data-surface="desk"][data-journal] {
       background: var(--selected);
     }
   }
-
-  /* a group is a card: its title and what it is for on top, the settings under it */
-  .set-card {
-    position: relative;
-    border-radius: 12px;
-    background: var(--raise);
-    box-shadow: var(--shadow-card);
-  }
   .set-panel:not([hidden]) .set-card {
     animation: settings-rise 340ms var(--ease-snap) both;
 
@@ -260,11 +247,6 @@ html[data-surface="desk"][data-journal] {
     padding: 18px 20px 14px;
     border-bottom: 1px solid var(--rule-soft);
   }
-  /* a card with no rows — only where the settings went (D-197): no rule under its head */
-  .set-card[data-bare] .set-card-head {
-    padding-bottom: 18px;
-    border-bottom: 0;
-  }
   .set-card-title {
     font-size: 14px;
     font-weight: 600;
@@ -287,13 +269,6 @@ html[data-surface="desk"][data-journal] {
     > :last-child {
       border-bottom: 0;
     }
-  }
-  .set-row {
-    padding: 14px 20px;
-    transition: opacity 140ms linear;
-  }
-  .set-row[data-muted] {
-    opacity: 0.5;
   }
   .set-row-hint {
     color: var(--ink-2);
@@ -421,9 +396,6 @@ html[data-surface="desk"][data-journal] {
   &[data-desk-theme="dark"] .set-check-box[data-on] {
     color: var(--on-pen);
   }
-  .set-check:active:not(:disabled) .set-check-box {
-    scale: 0.9;
-  }
   .set-check:disabled .set-check-box[data-on] {
     background: var(--surface-2);
     box-shadow: inset 0 0 0 1px var(--rule);
@@ -537,37 +509,12 @@ html[data-surface="desk"][data-journal] {
       scale: 1.04;
     }
   }
-
-  /* how the company looks */
-  .set-brand-preview {
-    border-radius: 12px;
-    box-shadow:
-      0 0 0 1px rgb(255 255 255 / 0.08),
-      0 10px 28px -12px rgb(0 0 0 / 0.6);
-  }
   .set-brand-bar {
     border-bottom: 1px solid rgb(255 255 255 / 0.06);
-  }
-  .set-brand-letter {
-    border-radius: 6px;
   }
   .set-brand-button {
     border-radius: 6px;
     transition: background-color 200ms linear;
-  }
-
-  /* the quiet hours as a day: the hours of delivery lit in the accent, drawn from the left */
-  .set-row-wide {
-    padding-top: 6px;
-    padding-bottom: 18px;
-  }
-  .set-dayline-track {
-    height: 8px;
-    overflow: hidden;
-    border-radius: 9999px;
-    background:
-      repeating-linear-gradient(90deg, transparent 0 calc(100% / 24 - 1px), var(--rule-soft) calc(100% / 24 - 1px) calc(100% / 24)),
-      color-mix(in srgb, var(--ink) 6%, transparent);
   }
   .set-dayline-on {
     border-radius: 9999px;
@@ -578,21 +525,6 @@ html[data-surface="desk"][data-journal] {
   }
   .set-dayline-ticks {
     color: var(--ink-3);
-  }
-
-  /* the secretary's buttons (in «Секретарь», D-197) and the words of deadlines: small tables of fields */
-  .set-actions-head,
-  .set-conventions-head {
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--rule-soft) !important;
-    font-size: 12px !important;
-    font-weight: 500 !important;
-    color: var(--ink-3) !important;
-  }
-  .set-actions-row,
-  .set-conventions-row {
-    padding-block: 5px;
-    border-bottom-color: var(--rule-soft) !important;
   }
   .set-conventions-row .set-row-mark {
     left: -20px;
@@ -617,12 +549,6 @@ html[data-surface="desk"][data-journal] {
     }
   }
 
-  /* what a reaction pays: two columns of rows */
-  .set-price {
-    padding-block: 5px;
-    border-bottom-color: var(--rule-soft) !important;
-  }
-
   /* a way out of the settings (the dictionary, the lab): a button with its icon */
   .set-open {
     border-radius: 8px;
@@ -639,13 +565,6 @@ html[data-surface="desk"][data-journal] {
     svg {
       color: var(--ink-2);
     }
-  }
-
-  /* the one bar of unsaved edits: a glass bar that rises at the foot of the window */
-  .set-savebar-dock {
-    padding: 18px 0 18px;
-    background: transparent;
-    pointer-events: none;
   }
   .set-savebar {
     max-width: 760px;
@@ -677,6 +596,89 @@ html[data-surface="desk"][data-journal] {
       background: var(--warn-ink);
       box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn-ink) 18%, transparent);
     }
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  /* the navigation: an icon, a plate under the chosen section that glides to the next one */
+  .set-nav {
+    width: 200px;
+  }
+
+  /* a group is a card: its title and what it is for on top, the settings under it */
+  .set-card {
+    position: relative;
+    border-radius: 12px;
+    background: var(--raise);
+    box-shadow: var(--shadow-card);
+  }
+  /* a card with no rows — only where the settings went (D-197): no rule under its head */
+  .set-card[data-bare] .set-card-head {
+    padding-bottom: 18px;
+    border-bottom: 0;
+  }
+  .set-row {
+    padding: 14px 20px;
+    transition: opacity 140ms linear;
+  }
+  .set-row[data-muted] {
+    opacity: 0.5;
+  }
+  .set-check:active:not(:disabled) .set-check-box {
+    scale: 0.9;
+  }
+
+  /* how the company looks */
+  .set-brand-preview {
+    border-radius: 12px;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.08),
+      0 10px 28px -12px rgb(0 0 0 / 0.6);
+  }
+  .set-brand-letter {
+    border-radius: 6px;
+  }
+
+  /* the quiet hours as a day: the hours of delivery lit in the accent, drawn from the left */
+  .set-row-wide {
+    padding-top: 6px;
+    padding-bottom: 18px;
+  }
+  .set-dayline-track {
+    height: 8px;
+    overflow: hidden;
+    border-radius: 9999px;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 calc(100% / 24 - 1px), var(--rule-soft) calc(100% / 24 - 1px) calc(100% / 24)),
+      color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+
+  /* the secretary's buttons (in «Секретарь», D-197) and the words of deadlines: small tables of fields */
+  .set-actions-head,
+  .set-conventions-head {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--rule-soft) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    color: var(--ink-3) !important;
+  }
+  .set-actions-row,
+  .set-conventions-row {
+    padding-block: 5px;
+    border-bottom-color: var(--rule-soft) !important;
+  }
+
+  /* what a reaction pays: two columns of rows */
+  .set-price {
+    padding-block: 5px;
+    border-bottom-color: var(--rule-soft) !important;
+  }
+
+  /* the one bar of unsaved edits: a glass bar that rises at the foot of the window */
+  .set-savebar-dock {
+    padding: 18px 0 18px;
+    background: transparent;
+    pointer-events: none;
   }
 }
 
@@ -724,4 +726,3 @@ html[data-surface="desk"][data-journal] {
     opacity: 0.55;
   }
 }
-

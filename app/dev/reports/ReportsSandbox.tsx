@@ -3,7 +3,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/reports.css";
 import "@/app/desk/reports-day.css";

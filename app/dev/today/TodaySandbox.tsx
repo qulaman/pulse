@@ -2,7 +2,6 @@
 
 import { useLayoutEffect, useMemo, useState } from "react";
 
-import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/today.css";
 import "@/app/desk/today-work.css";
@@ -46,12 +45,10 @@ export function TodaySandbox({ initialCase, theme, chosen, state }: { initialCas
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.surface = "desk";
-    root.dataset.journal = "";
     root.dataset.graphite = "";
     root.dataset.deskTheme = theme;
     return () => {
       delete root.dataset.surface;
-      delete root.dataset.journal;
       delete root.dataset.graphite;
       delete root.dataset.deskTheme;
     };

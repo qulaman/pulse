@@ -1,6 +1,6 @@
 /* ==========================================================================================
    «Сегодня» → «Люди» by department (D-239, components/desk/today/PeopleLanes.tsx), over the
-   block's card (graphite.css, «today-team») and the circles' own look (journal.css, .desk-crew-*).
+   block's card (graphite.css, «today-team») and the circles' own look (graphite.css, .desk-crew-*).
    - A lane per department in the order of «Структура»: the head line on the left — the name, the
      head or «Без руководителя», a short line — the circles on the right, on one grid for every lane,
      so the columns of circles stand under each other down the block.
@@ -16,7 +16,8 @@
      wears a still ring; the circle itself keeps what it did.
    ========================================================================================== */
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* the first showing in a tab: the circles come one after another along each row */
   .day-side[data-arrive] .desk-crew-tile {
     animation: day-face-in 320ms var(--ease-spring) backwards;
@@ -28,17 +29,6 @@
     min-width: 0;
     flex-direction: column;
     margin-top: 4px;
-  }
-  .day-crew-dept {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    padding: 4px 0;
-    border-top: 1px solid var(--rule-soft);
-
-    &:last-child {
-      padding-bottom: 0;
-    }
   }
   .day-crew-lane {
     display: grid;
@@ -56,10 +46,6 @@
     gap: 2px;
     padding: 12px 0 8px;
   }
-  .day-crew-lane[data-inner] .day-crew-head {
-    padding-left: 12px;
-    box-shadow: inset 1px 0 0 var(--rule);
-  }
   .day-crew-name {
     display: -webkit-box;
     overflow: hidden;
@@ -70,9 +56,6 @@
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-  }
-  .day-crew-lane[data-inner] .day-crew-name {
-    color: var(--ink-2);
   }
   /* the way to a deeper group: one line that gives way to an ellipsis, the group's own name under it whole */
   .day-crew-trail {
@@ -96,9 +79,6 @@
     font-size: 12px;
     line-height: 16px;
   }
-  .day-crew-fact {
-    white-space: nowrap;
-  }
   .day-crew-facts,
   .day-crew-who[data-vacant] {
     color: var(--ink-3);
@@ -110,32 +90,6 @@
     color: var(--ink-3);
     font-size: 12px;
     line-height: 16px;
-  }
-
-  /* ---- the circles' motion (D-253) ----
-     The circles are the phone's (components/pulse/CrewCircle.tsx, shared): their loops are inline
-     `animation`s, so the desk changes them by `!important`, here and nowhere else.
-     - A lit circle moves as on the phone; `[data-asleep]` pauses it after three minutes with no
-       hand on the page (app/globals.css; the desk's rest is woken by the mouse, the wheel and the
-       keys too — `useDeepRest(ms, "hand")`).
-     - A free person's grey circle stands: neither the shiver (IdleCircle's root) nor the breath
-       (its disc). Under the hand, or with the keyboard's focus on it, both play. They are held,
-       not taken off: the shiver goes on from where it stood and stops where it is — no jump. */
-  .desk-crew .desk-crew-tile:not(:hover):not(:focus-visible) {
-    [data-idle] > .crew-anim,
-    [data-idle] > .crew-anim > .crew-anim {
-      animation-play-state: paused !important;
-    }
-  }
-  /* the light face: a free person is a pale plate with quiet initials — never louder than the
-     tinted circles of those at work (the disc paints with these two tokens) */
-  &[data-desk-theme="light"] .desk-crew .desk-crew-tile [data-idle] > .crew-anim {
-    --text-muted: color-mix(in srgb, var(--ink-3) 13%, var(--raise));
-    --bg: var(--ink-2);
-
-    > .crew-anim {
-      box-shadow: inset 0 0 0 1px var(--rule);
-    }
   }
 
   /* ---- a person's hint (D-251, day/PersonHint.tsx): the facts of the circle under the hand, in
@@ -213,6 +167,56 @@
     .day-crew-empty {
       align-self: start;
       padding: 2px 0 8px;
+    }
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  .day-crew-dept {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    padding: 4px 0;
+    border-top: 1px solid var(--rule-soft);
+
+    &:last-child {
+      padding-bottom: 0;
+    }
+  }
+  .day-crew-lane[data-inner] .day-crew-head {
+    padding-left: 12px;
+    box-shadow: inset 1px 0 0 var(--rule);
+  }
+  .day-crew-lane[data-inner] .day-crew-name {
+    color: var(--ink-2);
+  }
+  .day-crew-fact {
+    white-space: nowrap;
+  }
+
+  /* ---- the circles' motion (D-253) ----
+     The circles are the phone's (components/pulse/CrewCircle.tsx, shared): their loops are inline
+     `animation`s, so the desk changes them by `!important`, here and nowhere else.
+     - A lit circle moves as on the phone; `[data-asleep]` pauses it after three minutes with no
+       hand on the page (app/globals.css; the desk's rest is woken by the mouse, the wheel and the
+       keys too — `useDeepRest(ms, "hand")`).
+     - A free person's grey circle stands: neither the shiver (IdleCircle's root) nor the breath
+       (its disc). Under the hand, or with the keyboard's focus on it, both play. They are held,
+       not taken off: the shiver goes on from where it stood and stops where it is — no jump. */
+  .desk-crew .desk-crew-tile:not(:hover):not(:focus-visible) {
+    [data-idle] > .crew-anim,
+    [data-idle] > .crew-anim > .crew-anim {
+      animation-play-state: paused !important;
+    }
+  }
+  /* the light face: a free person is a pale plate with quiet initials — never louder than the
+     tinted circles of those at work (the disc paints with these two tokens) */
+  &[data-desk-theme="light"] .desk-crew .desk-crew-tile [data-idle] > .crew-anim {
+    --text-muted: color-mix(in srgb, var(--ink-3) 13%, var(--raise));
+    --bg: var(--ink-2);
+
+    > .crew-anim {
+      box-shadow: inset 0 0 0 1px var(--rule);
     }
   }
 }

@@ -1,6 +1,7 @@
 /* «Сегодня» → the director's work as carousels (components/desk/today/TodayParts.tsx, day/DayCarousel.tsx). Keyframes shared with the page live in today.css. */
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* ---- a list of the work: a card with a row of task cards, laid out by its own width ---------- */
   .day-work {
     --tc-w: 288px;
@@ -9,11 +10,6 @@
 
     .day-head {
       margin-bottom: 6px;
-    }
-  }
-  @container (min-width: 700px) {
-    .day-carousel {
-      --tc-w: 300px;
     }
   }
   /* the head's arrows: two square ghosts after the links */
@@ -339,6 +335,14 @@
 
     .day-tc-more-arrow {
       margin-top: 0;
+    }
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  @container (min-width: 700px) {
+    .day-carousel {
+      --tc-w: 300px;
     }
   }
 }

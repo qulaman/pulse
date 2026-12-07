@@ -1,12 +1,8 @@
 /* «Сегодня» → «Отчёты» and «Неделя» (components/desk/today/day/DayFigures.tsx): the day's figures. Keyframes live in today.css. */
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* ---- the day's figures: tiles with one big number --------------------------------------- */
-  .day-figures {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: 16px;
-  }
   .day-figure {
     display: inline-flex;
     align-items: baseline;
@@ -26,14 +22,6 @@
     font-size: 20px;
     font-weight: 500;
     letter-spacing: -0.02em;
-  }
-
-  /* ---- «Отчёты»: «сдали» and «ещё нет», each a labelled row of circles ---------------------- */
-  .day-hands {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-top: 2px;
   }
   .day-hands-row {
     display: grid;
@@ -130,15 +118,6 @@
   .day-side[data-arrive] .day-seg > i {
     animation: day-fill 380ms var(--day-snap) both;
     animation-delay: calc(260ms + var(--i) * 35ms);
-  }
-
-  /* ---- «Неделя»: each racer's circle rides their track at their share of the leader's points -- */
-  /* the rows share their columns: every track starts and ends on one line */
-  .day-race {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 6px 12px;
-    padding: 2px 0 4px;
   }
   .day-racer {
     /* the circle's carrier is as long as the track and rides to its share: past the row's right
@@ -251,6 +230,25 @@
     border-radius: 9999px;
     opacity: 0;
     animation: day-face-ring 1.2s var(--ease-out) 2;
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  /* ---- «Отчёты»: «сдали» and «ещё нет», each a labelled row of circles ---------------------- */
+  .day-hands {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 2px;
+  }
+
+  /* ---- «Неделя»: each racer's circle rides their track at their share of the leader's points -- */
+  /* the rows share their columns: every track starts and ends on one line */
+  .day-race {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    padding: 2px 0 4px;
   }
 }
 

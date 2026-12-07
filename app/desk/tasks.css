@@ -1,10 +1,10 @@
 /* ==========================================================================================
-   «Задачи», «Разобрать», the task's panel and the order's editor (D-174). Drawn for «Графит»
-   (`:root[…][data-graphite]`, one step of specificity over journal.css). Keyframes at top level,
-   `tasks-…`; motion off under «уменьшить движение».
+   «Задачи», «Разобрать», the task's panel and the order's editor (D-174). Keyframes at top level,
+   `tasks-…`.
    ========================================================================================== */
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* ---- a face in a list: no halo of the card's colour around it ------------------------- */
   .tasks-face-name .team-face,
   .tasks-group-face .team-face {
@@ -665,13 +665,6 @@
     margin: 0 3px;
     background: var(--rule);
   }
-
-  /* ====================================================================================== */
-  /* The task as a document: the panel, and the card of «Разобрать»                           */
-  /* ====================================================================================== */
-  [data-testid="desk-task-panel"] {
-    --thread-bg: var(--sheet);
-  }
   .tasks-journal-only {
     display: none;
   }
@@ -690,10 +683,6 @@
         background: var(--hover);
       }
     }
-  }
-  /* the top line (D-203): the stage, «Изменить», the panel's «×» — 32 px, the «×» on its middle */
-  .tasks-topbar {
-    min-height: 32px;
   }
   /* the stage: its dot and its word — a label, not a button, so no body (D-203) */
   .tasks-stage {
@@ -793,13 +782,6 @@
     line-height: 28px;
     letter-spacing: -0.022em;
   }
-  .tasks-head[data-large] .tasks-title {
-    margin-top: 10px;
-    font-size: 28px;
-    font-weight: 600;
-    line-height: 36px;
-    letter-spacing: -0.03em;
-  }
   /* the fields: a property sheet — an icon and a name on the left, the value on the right */
   .tasks-fields {
     grid-template-columns: 104px minmax(0, 1fr);
@@ -828,10 +810,6 @@
   /* the steps: a stepper, the line between two nodes drawing itself in */
   .tasks-path {
     margin-top: 16px;
-  }
-  .tasks-steps {
-    column-gap: 0;
-    container: tasks-steps / inline-size;
   }
   .tasks-step {
     position: relative;
@@ -866,12 +844,6 @@
     animation: tasks-bar-in 460ms var(--ease-snap) both;
     animation-delay: calc(var(--i) * 110ms + 140ms);
   }
-  .tasks-step[data-next="todo"] .tasks-step-bar {
-    background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px);
-  }
-  .tasks-step:last-child .tasks-step-bar {
-    display: none;
-  }
   .tasks-step-dot {
     position: absolute;
     top: 0;
@@ -886,36 +858,6 @@
     box-shadow: inset 0 0 0 1.5px var(--line);
     animation: tasks-dot-in 320ms var(--ease-snap) both;
     animation-delay: calc(var(--i) * 110ms);
-  }
-  .tasks-step[data-state="done"] .tasks-step-dot {
-    background: var(--ink-2);
-    box-shadow: none;
-  }
-  .tasks-step[data-state="bad"] .tasks-step-dot {
-    background: var(--own);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--own) 18%, transparent);
-  }
-  .tasks-step:is([data-state="current"], [data-state="warn"]) .tasks-step-dot {
-    box-shadow:
-      inset 0 0 0 2px var(--own),
-      0 0 0 4px color-mix(in srgb, var(--own) 14%, transparent);
-
-    /* the step the task stands on: its ink at the heart, a calm breath around it */
-    &::after {
-      content: "";
-      width: 8px;
-      height: 8px;
-      border-radius: 9999px;
-      background: var(--own);
-    }
-    &::before {
-      content: "";
-      position: absolute;
-      inset: -1px;
-      border-radius: 9999px;
-      border: 2px solid var(--own);
-      animation: tasks-breath 2.4s var(--ease-out, ease-out) 600ms infinite;
-    }
   }
 
   /* what waits on the task: a tinted card with the icon of what it is */
@@ -1118,22 +1060,6 @@
     padding-top: 6px;
     border-top: 0;
   }
-  .tasks-thread {
-    position: relative;
-
-    &::before {
-      content: "";
-      position: absolute;
-      top: 12px;
-      bottom: 8px;
-      left: 11.5px;
-      width: 1px;
-      background: var(--rule);
-    }
-  }
-  .tasks-line {
-    position: relative;
-  }
   .tasks-msg {
     position: relative;
     padding-left: 36px;
@@ -1205,10 +1131,6 @@
       height: 1px;
       background: var(--rule-soft);
     }
-  }
-  .tasks-line:first-child .tasks-day,
-  .tasks-earlier + .tasks-line .tasks-day {
-    margin-top: 2px;
   }
   .tasks-tag {
     display: inline-flex;
@@ -1288,12 +1210,6 @@
       color: var(--ink-3);
     }
   }
-  /* the answer field's strip: a short fade over the thread, then the sheet itself — the thread never
-     shows through around the field (D-194) */
-  .tasks-dock {
-    padding-top: 14px;
-    background: linear-gradient(180deg, transparent, var(--thread-bg, var(--sheet)) 6px);
-  }
   /* the director's buttons have bodies here: the first one stands inside the sheet, not in its margin */
   .tasks-keys [data-testid="desk-task-keys"] > div > span:first-child {
     margin-left: 0;
@@ -1335,9 +1251,6 @@
   /* the frames while the lists land: the same boxes as what lands */
   .tasks-skel {
     gap: 18px;
-  }
-  .tasks-skel-bar {
-    height: 34px;
   }
   .tasks-skel-grid {
     overflow: clip;
@@ -1482,8 +1395,7 @@
       padding-inline: 26px;
     }
   }
-  .tasks-card + .tasks-inbox-thread,
-  [data-testid="desk-inbox-hint"] {
+  .tasks-card + .tasks-inbox-thread {
     padding-inline: 26px;
   }
 
@@ -1778,11 +1690,6 @@
       box-shadow: inset 0 0 0 1px var(--line);
     }
   }
-  /* the task's form in the panel (D-203): the words in a large well, the rows as the panel's
-     properties, the foot with who learns of it and the two buttons */
-  .tasks-edit {
-    margin-top: 10px;
-  }
   .tasks-edit .tasks-edit-title {
     padding: 7px 10px;
     font-size: 16px;
@@ -1836,9 +1743,6 @@
   }
   .tasks-person[data-tone="danger"] {
     color: var(--danger);
-  }
-  .tasks-person[data-tone="warn"] {
-    color: var(--warn);
   }
   .tasks-heard-chip {
     padding: 2px 8px;
@@ -1920,6 +1824,103 @@
       transform: translateX(2px);
     }
   }
+}
+
+html[data-surface="desk"][data-graphite] {
+  /* ====================================================================================== */
+  /* The task as a document: the panel, and the card of «Разобрать»                           */
+  /* ====================================================================================== */
+  [data-testid="desk-task-panel"] {
+    --thread-bg: var(--sheet);
+  }
+  /* the top line (D-203): the stage, «Изменить», the panel's «×» — 32 px, the «×» on its middle */
+  .tasks-topbar {
+    min-height: 32px;
+  }
+  .tasks-head[data-large] .tasks-title {
+    margin-top: 10px;
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 36px;
+    letter-spacing: -0.03em;
+  }
+  .tasks-steps {
+    column-gap: 0;
+    container: tasks-steps / inline-size;
+  }
+  .tasks-step[data-next="todo"] .tasks-step-bar {
+    background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px);
+  }
+  .tasks-step:last-child .tasks-step-bar {
+    display: none;
+  }
+  .tasks-step[data-state="done"] .tasks-step-dot {
+    background: var(--ink-2);
+    box-shadow: none;
+  }
+  .tasks-step[data-state="bad"] .tasks-step-dot {
+    background: var(--own);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--own) 18%, transparent);
+  }
+  .tasks-step:is([data-state="current"], [data-state="warn"]) .tasks-step-dot {
+    box-shadow:
+      inset 0 0 0 2px var(--own),
+      0 0 0 4px color-mix(in srgb, var(--own) 14%, transparent);
+
+    /* the step the task stands on: its ink at the heart, a calm breath around it */
+    &::after {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 9999px;
+      background: var(--own);
+    }
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border-radius: 9999px;
+      border: 2px solid var(--own);
+      animation: tasks-breath 2.4s var(--ease-out, ease-out) 600ms infinite;
+    }
+  }
+  .tasks-thread {
+    position: relative;
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: 12px;
+      bottom: 8px;
+      left: 11.5px;
+      width: 1px;
+      background: var(--rule);
+    }
+  }
+  .tasks-line {
+    position: relative;
+  }
+  .tasks-line:first-child .tasks-day,
+  .tasks-earlier + .tasks-line .tasks-day {
+    margin-top: 2px;
+  }
+  /* the answer field's strip: a short fade over the thread, then the sheet itself — the thread never
+     shows through around the field (D-194) */
+  .tasks-dock {
+    padding-top: 14px;
+    background: linear-gradient(180deg, transparent, var(--thread-bg, var(--sheet)) 6px);
+  }
+  .tasks-skel-bar {
+    height: 34px;
+  }
+  /* the task's form in the panel (D-203): the words in a large well, the rows as the panel's
+     properties, the foot with who learns of it and the two buttons */
+  .tasks-edit {
+    margin-top: 10px;
+  }
+  .tasks-person[data-tone="warn"] {
+    color: var(--warn);
+  }
   /* sent: the cards lift off as it goes; a failure brings them back down */
   .tasks-confirm[data-sending] {
     .tasks-entity {
@@ -1930,7 +1931,7 @@
 }
 
 /* what the task's panel and «Разобрать» need under «Графит»: the squeezed «Что», the walk's track */
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   /* «Что» squeezed by the panel: the thread's grey word leaves rather than shrink to a sliver */
   .tasks-what {
     container: tasks-what / inline-size;
@@ -1949,14 +1950,6 @@ html[data-surface="desk"][data-journal] {
   /* the walk through «Разобрать»: a hairline a task; the row keeps its height with or without words */
   .tasks-progress {
     min-height: 16px;
-  }
-  .tasks-progress-track {
-    > i[data-s="done"] {
-      background: var(--ink-2);
-    }
-    > i[data-s="now"] {
-      background: var(--pen);
-    }
   }
 }
 
@@ -2091,4 +2084,3 @@ html[data-surface="desk"][data-journal] {
     transform: translateY(-16px) scale(0.98);
   }
 }
-

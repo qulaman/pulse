@@ -38,7 +38,7 @@ export function FormRow({
   align?: "field" | "text";
 }) {
   return (
-    // `desk-form-row` — the hook of the desk's ruled sheet (journal.css); the developers' console keeps this look
+    // `desk-form-row` — the hook of the desk's ruled sheet (graphite.css); the developers' console keeps this look
     <div className={`desk-form-row grid ${LABEL_W} items-start gap-x-6 border-t border-border/60 px-5 py-2.5 first:border-t-0`} data-align={align} data-testid={testId}>
       {htmlFor ? (
         <label htmlFor={htmlFor} className={`text-[13px] font-medium leading-5 text-muted ${align === "field" ? "pt-2" : ""}`}>

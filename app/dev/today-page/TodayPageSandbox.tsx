@@ -5,7 +5,6 @@ import { CalendarClock, Megaphone, MessageSquareText, Trophy } from "lucide-reac
 import { useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 
 // the desk's shared sheets (app/desk/layout.tsx), then the ones of «Сегодня» (app/desk/today/layout.tsx)
-import "@/app/desk/journal.css";
 import "@/app/desk/graphite.css";
 import "@/app/desk/person-stats.css";
 import "@/app/desk/team.css";
@@ -268,12 +267,10 @@ function Sandbox(setup: Setup) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.surface = "desk";
-    root.dataset.journal = "";
     root.dataset.graphite = "";
     root.dataset.deskTheme = setup.theme;
     return () => {
       delete root.dataset.surface;
-      delete root.dataset.journal;
       delete root.dataset.graphite;
       delete root.dataset.deskTheme;
     };

@@ -1,12 +1,11 @@
-/* «Графит» (D-171) per screen: owned by one lead/agent of the desk polish wave (D-174). Classes nested under
-   html[data-surface="desk"][data-journal]; keyframes at top level; motion off under reduced motion. */
+/* Classes nested under the desk's root, html[data-surface="desk"][data-graphite]; keyframes at top level. */
 
 /* ==========================================================================================
    «Отчёты» (D-183): «Сводка», «Табель» and «Дневник» have files of their own —
    app/desk/reports-{day,tabel,diary}.css. Here only the head's day or period, swapping in.
    ========================================================================================== */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   .reports-stepper-title {
     animation: reports-swap 200ms var(--ease-snap, ease-out) both;
   }
@@ -25,7 +24,7 @@ html[data-surface="desk"][data-journal] {
    what it is for, the control, and a foot: a quiet note and the card's action.
    ========================================================================================== */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   .profile {
     max-width: 1080px;
     container-type: inline-size;
@@ -459,7 +458,8 @@ html[data-surface="desk"][data-journal] {
 }
 
 /* «Графит»: the settings' own controls get back their bodies — the switch a pill, the people's field a field */
-:root[data-surface="desk"][data-journal][data-graphite] .profile {
+:root[data-surface="desk"][data-graphite][data-graphite] .profile {
+  /* Held strong: this rule must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   button[role="switch"]:has(> span[aria-hidden]:only-child) {
     width: 36px;
     height: 20px;
@@ -537,7 +537,7 @@ html[data-surface="desk"][data-journal] {
    numbered steps that check themselves, the card being made drawn beside them.
    ========================================================================================== */
 
-html[data-surface="desk"][data-journal] {
+html[data-surface="desk"][data-graphite] {
   .person-crumbs {
     display: flex;
     min-width: 0;
@@ -567,7 +567,6 @@ html[data-surface="desk"][data-journal] {
     gap: 18px;
     padding: 22px 24px 20px;
     border-radius: 16px;
-    background: var(--raise, var(--surface));
     box-shadow: var(--shadow-card, 0 0 0 1px var(--border));
     animation: person-rise 380ms var(--ease-snap, ease-out) both;
 
@@ -1339,13 +1338,14 @@ html[data-surface="desk"][data-journal] {
 }
 
 /* «Графит»: the hero is lit from its corner like the screen's moment */
-:root[data-surface="desk"][data-journal][data-graphite] .person-hero {
+html[data-surface="desk"][data-graphite] .person-hero {
   background: var(--raise);
 }
 
 /* «Графит»: the person's form is a clean form — every field a body with a ring, lit in the pen
-   while it has the caret, red-ringed while it holds something wrong (the journal's lines stay its own) */
-:root[data-surface="desk"][data-journal][data-graphite] [data-testid="desk-person-editor"] .desk-form-row {
+   while it has the caret, red-ringed while it holds something wrong (the base's ruled lines stay its own) */
+:root[data-surface="desk"][data-graphite][data-graphite] [data-testid="desk-person-editor"] .desk-form-row {
+  /* Held strong: this rule must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   column-gap: 20px;
   padding-block: 8px;
 
@@ -1424,4 +1424,3 @@ html[data-surface="desk"][data-journal] {
     opacity: 0.35;
   }
 }
-

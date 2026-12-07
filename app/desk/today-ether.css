@@ -1,7 +1,8 @@
 /* «Сегодня» → «Эфир» (D-235, components/desk/today/day/DayEther.tsx): the announcement of the moment
    with its reach as a ring, the faces of who has not read yet. Over app/desk/today.css. */
 
-:root[data-surface="desk"][data-journal][data-graphite] {
+:root[data-surface="desk"][data-graphite][data-graphite] {
+  /* Held strong: each rule of this block must go on winning over a more specific rule of another sheet or of the base (docs/DESIGN.md §8). */
   /* the announcement is the way to it in «Эфир»: a plate of the pen, a step deeper under the hand */
   .day-air {
     --air: var(--pen);
@@ -109,10 +110,6 @@
       opacity 200ms linear;
 
   }
-  .day-air:hover .day-air-face {
-    filter: none;
-    opacity: 1;
-  }
   .day-air-rest {
     margin-left: 2px;
     color: var(--ink-3);
@@ -149,6 +146,35 @@
       inset: 0;
     }
   }
+  .day-dial-in {
+    position: relative;
+    display: inline-flex;
+    align-items: baseline;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 18px;
+    letter-spacing: -0.01em;
+  }
+  .day-dial-of {
+    color: var(--ink-3);
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .day-dial:is([data-held], [data-all]) .day-dial-in {
+    align-items: center;
+    color: var(--air);
+  }
+  .day-dial-tick {
+    animation: day-pop 360ms var(--day-pop) both;
+  }
+}
+
+html[data-surface="desk"][data-graphite] {
+  .day-air:hover .day-air-face {
+    filter: none;
+    opacity: 1;
+  }
   .day-dial-track {
     fill: none;
     stroke: color-mix(in srgb, var(--air) 18%, transparent);
@@ -174,28 +200,6 @@
     transition:
       stroke-dashoffset 700ms var(--day-snap),
       stroke 320ms linear;
-  }
-  .day-dial-in {
-    position: relative;
-    display: inline-flex;
-    align-items: baseline;
-    color: var(--ink);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 18px;
-    letter-spacing: -0.01em;
-  }
-  .day-dial-of {
-    color: var(--ink-3);
-    font-size: 11px;
-    font-weight: 500;
-  }
-  .day-dial:is([data-held], [data-all]) .day-dial-in {
-    align-items: center;
-    color: var(--air);
-  }
-  .day-dial-tick {
-    animation: day-pop 360ms var(--day-pop) both;
   }
 }
 
