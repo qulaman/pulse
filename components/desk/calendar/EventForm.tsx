@@ -1,21 +1,26 @@
 "use client";
 
+import { TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { Dialog } from "@/components/desk/ui/Dialog";
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { Popover } from "@/components/desk/ui/Popover";
+import { Switch } from "@/components/desk/ui/Switch";
 import { Select } from "@/components/desk/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
 import { Calendar } from "@/components/ui/datetime/Calendar";
 import { defaultStartHm, endIsBeforeStart, noticeOfEdit, REMIND_DESK, remindChoicesWith } from "@/lib/calendar/agenda";
-import { DESK_WORDS, useCreateEvent, useEditEvent, type EventDraft } from "@/lib/calendar/mutations";
+import { DESK_WORDS, isGoneError, useCreateEvent, useEditEvent, useSecretaryPutEvent, type EventDraft } from "@/lib/calendar/mutations";
 import type { CalendarEvent } from "@/lib/calendar/queries";
+import { NO_SECRETARY_HINT, PRIVATE_HINT, privateWord } from "@/lib/calendar/secretary";
 import { aqtobeIsoToYmdHm, humanYmd, minutesOfHm, parseYmd, todayYmd, ymdHmToAqtobeIso, type Hm, type Ymd } from "@/lib/datetime/calendar";
+import { shortName } from "@/lib/people/names";
 import { EVENT_REPEAT_LABEL, EVENT_REPEATS, type EventRepeat } from "@/lib/recurrence/schedule";
 
 import { PeopleField } from "./PeopleField";
 import { endTimes, hmWithinDay, startTimes, withOwn } from "./slots";
+import { useDirectorClash } from "./useDirectorBusy";
 
 /** What a new meeting starts with when the grid or the quick card already knows some of it. */
 export type EventSeed = {
@@ -25,7 +30,16 @@ export type EventSeed = {
   end?: Hm | null;
   ids?: string[];
   everyone?: boolean;
+  /** The secretary's: whose calendar it goes into (D-256). */
+  forId?: string;
 };
+
+/**
+ * The secretary's forms (D-256): the directors whose calendar she may put a meeting in, the first
+ * by name first (`directorsOf`). One — no choice is shown. `secretaries` — never offered among the
+ * people: the server leaves them out of what she adds (`NO_SECRETARY_HINT`).
+ */
+export type SecretaryForm = { directors: readonly { id: string; full_name: string }[]; secretaries: readonly string[] };
 
 const LABEL = "desk-label uppercase";
 const INPUT = "field h-9 w-full px-3 text-[14px] leading-5 outline-none placeholder:text-muted";
@@ -44,7 +58,11 @@ function dayLabel(ymd: Ymd): string {
  * (the end says how long it makes the meeting), the place, the people as chips with a search,
  * the series and the reminder from lists, the agenda. Ctrl+Enter or Enter in the title saves;
  * Esc closes the open list first, then the form. Every write is the phone's own: `useCreateEvent`
- * (idempotent by the id the form was opened with) or `useEditEvent`.
+ * (idempotent by the id the form was opened with) or `useEditEvent`. The director's form has
+ * «Личное» (D-256). The secretary's (`secretary`) puts a new meeting in a director's calendar
+ * (`useSecretaryPutEvent`, «Чей календарь» when there are several), has no series and no «Личное»,
+ * and says before the save when the director is busy then — his meeting among `known` or his
+ * private time; it says, it never stops the save.
  */
 export function EventForm({
   open,
@@ -53,7 +71,10 @@ export function EventForm({
   seed,
   meId,
   now,
+  secretary = null,
+  known = NONE,
   onSaved,
+  onGone,
 }: {
   open: boolean;
   onClose: () => void;
@@ -62,8 +83,14 @@ export function EventForm({
   seed: EventSeed | null;
   meId: string;
   now: Date;
+  /** The secretary's form; null — the director's own. */
+  secretary?: SecretaryForm | null;
+  /** The meetings the screen has — the secretary's form checks the director's time against them. */
+  known?: readonly CalendarEvent[];
   /** The server has it — with its start as saved and, for a new one, its id. */
   onSaved: (startsAt: string, id: string | null) => void;
+  /** The meeting being changed is not there any more (deleted, or made «Личное» under the secretary's hands, D-256). */
+  onGone?: (eventId: string) => void;
 }) {
   const closeList = useRef<(() => boolean) | null>(null);
   const closeDay = useRef<(() => boolean) | null>(null);
@@ -74,18 +101,38 @@ export function EventForm({
   };
   return (
     <Dialog open={open} onClose={close} title={event ? "Изменить встречу" : "Новая встреча"} width="md">
-      {open ? <FormBody key={event?.id ?? "new"} event={event} seed={seed} meId={meId} now={now} onClose={onClose} onSaved={onSaved} closeList={closeList} closeDay={closeDay} /> : null}
+      {open ? (
+        <FormBody
+          key={event?.id ?? "new"}
+          event={event}
+          seed={seed}
+          meId={meId}
+          now={now}
+          secretary={secretary}
+          known={known}
+          onClose={onClose}
+          onSaved={onSaved}
+          onGone={onGone}
+          closeList={closeList}
+          closeDay={closeDay}
+        />
+      ) : null}
     </Dialog>
   );
 }
+
+const NONE: readonly CalendarEvent[] = [];
 
 function FormBody({
   event,
   seed,
   meId,
   now: nowProp,
+  secretary,
+  known,
   onClose,
   onSaved,
+  onGone,
   closeList,
   closeDay,
 }: {
@@ -93,18 +140,30 @@ function FormBody({
   seed: EventSeed | null;
   meId: string;
   now: Date;
+  secretary: SecretaryForm | null;
+  known: readonly CalendarEvent[];
   onClose: () => void;
   onSaved: (startsAt: string, id: string | null) => void;
+  onGone?: (eventId: string) => void;
   closeList: RefObject<(() => boolean) | null>;
   closeDay: RefObject<(() => boolean) | null>;
 }) {
   const create = useCreateEvent(DESK_WORDS);
+  const put = useSecretaryPutEvent(DESK_WORDS);
   const edit = useEditEvent(DESK_WORDS);
   const [now] = useState(nowProp);
   const startsAt = event ? aqtobeIsoToYmdHm(event.starts_at) : null;
   const endsAt = event?.ends_at ? aqtobeIsoToYmdHm(event.ends_at) : null;
   const firstDay = startsAt?.ymd ?? seed?.day ?? todayYmd(now);
-  const authorId = event?.author_id ?? meId;
+  // whose calendar: a meeting being changed stays its author's; a new one of the secretary's goes to
+  // the director the quick card had, else the first by name (D-256)
+  const [forId, setForId] = useState<string | null>(() => {
+    if (event) return event.author_id;
+    if (!secretary) return meId;
+    return secretary.directors.find((person) => person.id === seed?.forId)?.id ?? secretary.directors[0]?.id ?? null;
+  });
+  const authorId = forId ?? "";
+  const director = secretary ? (secretary.directors.find((person) => person.id === authorId) ?? null) : null;
 
   // opened once, sent once: a double press or a retry is the same meeting (confirm_voice_batch)
   const [requestId] = useState(() => crypto.randomUUID());
@@ -121,12 +180,18 @@ function FormBody({
     everyone: event?.everyone ?? seed?.everyone ?? false,
   }));
   const [tried, setTried] = useState(false);
+  // «Личное» is the director's own word: the secretary's form never sends it (the server refuses it from her)
+  const [personal, setPersonal] = useState(event?.private ?? false);
 
-  const busy = create.isPending || edit.isPending;
+  const busy = create.isPending || put.isPending || edit.isPending;
   const name = title.trim();
   const badEnd = endIsBeforeStart(start, end);
   const reminders = remindChoicesWith(REMIND_DESK, remind);
   const past = !event && ymd < todayYmd(now);
+  const fromIso = ymdHmToAqtobeIso(ymd, start);
+  // no end lasts an hour, as `director_busy` counts it
+  const toIso = end ? ymdHmToAqtobeIso(ymd, end) : fromIso ? new Date(Date.parse(fromIso) + 60 * 60_000).toISOString() : null;
+  const busyWords = useDirectorClash({ enabled: Boolean(secretary), ymd, from: fromIso, to: badEnd ? null : toIso, directorId: forId, exceptId: event?.id ?? null, known });
 
   const pickStart = (next: Hm) => {
     // a moved start takes the end along: the meeting keeps its length while it fits the day
@@ -140,7 +205,7 @@ function FormBody({
 
   const save = () => {
     setTried(true);
-    if (!name || badEnd || busy || past) return;
+    if (!name || badEnd || busy || past || !forId) return;
     const draft: EventDraft = {
       title: name,
       starts_at: ymdHmToAqtobeIso(ymd, start)!,
@@ -149,8 +214,11 @@ function FormBody({
       body: body.trim() || null,
       remind_before_min: remind,
       everyone: people.everyone,
-      participant_ids: people.everyone ? [] : people.ids,
-      repeat: event ? "none" : repeat,
+      // the author is in by himself: a director picked before «Чей календарь» changed is not sent twice
+      participant_ids: people.everyone ? [] : people.ids.filter((id) => id !== forId),
+      // a series is the director's only (D-256): the secretary's form has no «Повторять»
+      repeat: event || secretary ? "none" : repeat,
+      ...(secretary ? {} : privateWord(event, personal)),
     };
     // the form stays up until the server has it: a failure leaves every word in place
     const done = (id: string | null) => {
@@ -160,7 +228,27 @@ function FormBody({
     // a new start or place goes out to the people: the toast says so (principle 8)
     const notice = event ? noticeOfEdit(event, draft, new Date()) : null;
     const toast = notice ? `Сохранил. Участникам уйдёт «${notice}»` : undefined;
-    if (event) edit.mutate({ eventId: event.id, draft, toast }, { onSuccess: () => done(event.id) });
+    if (event) {
+      edit.mutate(
+        { eventId: event.id, draft, toast },
+        {
+          onSuccess: () => done(event.id),
+          // nothing left to change: the form and the meeting's window close, the toast has said «уже нет»
+          onError: (error) => {
+            if (!isGoneError(error)) return;
+            onClose();
+            onGone?.(event.id);
+          },
+        },
+      );
+    }
+    else if (secretary) {
+      put.mutate(
+        { requestId, directorId: forId, draft },
+        // a spent key (her meeting deleted since): the toast has said «уже нет», a press again would only hear it again
+        { onSuccess: (id) => done(id), onError: (error) => (isGoneError(error) ? onClose() : undefined) },
+      );
+    }
     else create.mutate({ requestId, draft }, { onSuccess: (id) => done(id) });
   };
 
@@ -194,6 +282,19 @@ function FormBody({
         {tried && !name ? <span className="text-[12px] leading-4 text-danger">Без названия не сохранить</span> : null}
       </div>
 
+      {secretary && !event && secretary.directors.length > 1 ? (
+        <label className="flex flex-col gap-1.5">
+          <span className={LABEL}>Чей календарь</span>
+          <Select value={forId ?? ""} onChange={(change) => setForId(change.target.value)} aria-label="Чей календарь" className="w-full" data-testid="desk-event-for">
+            {secretary.directors.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.full_name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      ) : null}
+
       <div className="grid grid-cols-[minmax(0,1fr)_112px_minmax(0,176px)] items-end gap-2">
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className={LABEL}>Когда</span>
@@ -225,6 +326,12 @@ function FormBody({
       </div>
       {badEnd ? <span className="-mt-2 text-[12px] leading-4 text-danger">Конец раньше начала</span> : null}
       {past ? <span className="-mt-2 text-[12px] leading-4 text-danger">Новая встреча — на сегодня или позже</span> : null}
+      {busyWords ? (
+        <p className="cal-clash -mt-1 flex items-start gap-1.5 text-[12px] leading-4" data-testid="desk-event-busy">
+          <TriangleAlert aria-hidden size={14} className="mt-px shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{busyWords}</span>
+        </p>
+      ) : null}
 
       <label className="flex flex-col gap-1.5">
         <span className={LABEL}>Где</span>
@@ -233,12 +340,28 @@ function FormBody({
 
       <div className="flex flex-col gap-1.5">
         <span className={LABEL}>Кто</span>
-        <PeopleField ids={people.ids} everyone={people.everyone} onChange={setPeople} hideIds={[authorId]} closeRef={closeList} testId="desk-event-people" />
-        {people.ids.length === 0 && !people.everyone ? <span className="text-[12px] leading-4 text-muted">Пока только вы — пригласите людей, им придёт уведомление</span> : null}
+        <PeopleField
+          ids={people.ids}
+          everyone={people.everyone}
+          onChange={setPeople}
+          hideIds={secretary ? [authorId, ...secretary.secretaries] : [authorId]}
+          closeRef={closeList}
+          testId="desk-event-people"
+        />
+        {people.ids.filter((id) => id !== authorId).length === 0 && !people.everyone ? (
+          <span className="text-[12px] leading-4 text-muted">
+            {secretary ? `Пока только ${director ? shortName(director.full_name) : "директор"} — пригласите людей, им придёт уведомление` : "Пока только вы — пригласите людей, им придёт уведомление"}
+          </span>
+        ) : null}
+        {secretary && secretary.secretaries.length > 0 ? (
+          <span className="text-[12px] leading-4 text-muted" data-testid="desk-event-no-secretary">
+            {NO_SECRETARY_HINT}
+          </span>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        {event ? null : (
+        {event || secretary ? null : (
           <label className="flex flex-col gap-1.5">
             <span className={LABEL}>Повторять</span>
             <Select value={repeat} onChange={(change) => setRepeat(change.target.value as EventRepeat)} aria-label="Повторять" className="w-full">
@@ -273,6 +396,16 @@ function FormBody({
           className="field w-full resize-none px-3 py-2 text-[14px] leading-5 outline-none placeholder:text-muted"
         />
       </label>
+
+      {secretary ? null : (
+        <div className="flex items-start gap-3">
+          <Switch id="desk-event-private" checked={personal} onChange={setPersonal} label="Личное" testId="desk-event-private" />
+          <label htmlFor="desk-event-private" className="flex min-w-0 cursor-pointer flex-col">
+            <span className="text-[14px] leading-5">Личное</span>
+            <span className="text-[12px] leading-4 text-muted">{PRIVATE_HINT}</span>
+          </label>
+        </div>
+      )}
 
       <div className="flex items-center gap-2 pt-2">
         <span className="flex items-center gap-1 text-[12px] leading-4 text-muted">

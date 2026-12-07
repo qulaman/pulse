@@ -14,7 +14,12 @@ export function moveDraft(event: CalendarEvent, start: Date, end: Date): EventDr
   return { ...draftOf(event), starts_at: start.toISOString(), ends_at: event.ends_at ? end.toISOString() : null };
 }
 
-/** The meeting may be dragged: the author's own and not over yet. */
-export function canMove(event: Pick<CalendarEvent, "author_id" | "starts_at" | "ends_at">, meId: string, now: Date): boolean {
-  return Boolean(meId) && event.author_id === meId && endMs(event) > now.getTime();
+/**
+ * The meeting may be dragged: not over yet, and this person's to change — the author's own; for a
+ * secretary, who runs the directors' calendars, any meeting but a private one (D-256: the server
+ * answers her «not found» for it).
+ */
+export function canMove(event: Pick<CalendarEvent, "author_id" | "starts_at" | "ends_at"> & { private?: boolean }, meId: string, now: Date, secretary = false): boolean {
+  if (!meId || endMs(event) <= now.getTime()) return false;
+  return secretary ? !event.private : event.author_id === meId;
 }

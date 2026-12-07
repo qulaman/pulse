@@ -1,5 +1,6 @@
 "use client";
 
+import { Lock } from "lucide-react";
 import Link from "next/link";
 import { flushSync } from "react-dom";
 import {
@@ -21,6 +22,7 @@ import { When } from "@/components/desk/ui/When";
 import { hhmm, ymdOfEvent } from "@/lib/calendar/agenda";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import { humanYmd, isoWeekday, parseYmd, weekdayOf, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
+import type { BusyBlock } from "@/lib/desk/busy";
 import { shortName } from "@/lib/people/names";
 import { pluralRu } from "@/lib/tasks/status-text";
 
@@ -114,6 +116,16 @@ type Props = {
   ghost: { slot: Slot; title: string } | null;
   /** The director drags his own meeting ahead to another time: its new start and end; null — no drag. */
   onMove: ((event: CalendarEvent, start: Date, end: Date) => void) | null;
+  /**
+   * Which meetings the hand may drag; left out — this person's own (the author's). The secretary's:
+   * any director's meeting but a private one (D-256).
+   */
+  canDrag?: (event: CalendarEvent) => boolean;
+  /**
+   * The secretary's: the director's private time by day (D-256) — busy spans no meeting she sees
+   * covers, drawn hatched «Занят» under the meetings; no title, nothing to open. Null — none.
+   */
+  hidden?: Map<Ymd, BusyBlock[]> | null;
   /** The meeting whose window is up: its block stands raised over the grid and has given its title to the window. */
   openId: string | null;
 };
@@ -174,9 +186,11 @@ function widthOf(item: Placed, area: number): number {
  * (`meetingState`); two at once stand side by side, three and more cascade (`layoutDay`). The
  * author's block says who refused. Deadlines (`D`) are a rail of ◆ on each day's right edge —
  * the meetings give it its width, nothing lies over a block. The director's mouse makes a meeting
- * by a click or a drag on an empty stretch and moves his own meeting ahead by dragging its block.
+ * by a click or a drag on an empty stretch and moves his own meeting ahead by dragging its block;
+ * the secretary's does the same in the directors' calendars, his private time hatched «Занят» under
+ * the meetings (`hidden`, D-256) — a press there still makes a meeting, the form says he is busy.
  */
-export function WeekHours({ days, byDay, today, now, meId, focusDay, workdays, onFocusDay, onOpen, deadlines, onSlot, ghost, onMove, openId }: Props) {
+export function WeekHours({ days, byDay, today, now, meId, focusDay, workdays, onFocusDay, onOpen, deadlines, onSlot, ghost, onMove, canDrag, hidden = null, openId }: Props) {
   const body = useRef<HTMLDivElement>(null);
   const { hourPx, width } = useGridBox(body);
   const height = (DAY_TO - DAY_FROM) * hourPx;
@@ -345,8 +359,8 @@ export function WeekHours({ days, byDay, today, now, meId, focusDay, workdays, o
     if (hover?.ymd !== ymd || hover.minutes !== minutes) setHover({ ymd, minutes });
   };
 
-  /** The director's own meeting still ahead moves by a drag of its block. */
-  const movable = (event: CalendarEvent) => onMove !== null && event.author_id === meId && new Date(event.starts_at).getTime() > now.getTime();
+  /** A meeting of this hand's still ahead moves by a drag of its block: the director's own, the secretary's any but a private one. */
+  const movable = (event: CalendarEvent) => onMove !== null && (canDrag ? canDrag(event) : event.author_id === meId) && new Date(event.starts_at).getTime() > now.getTime();
   const pressBlock = (event: CalendarEvent) => (mouse: ReactMouseEvent<HTMLElement>) => {
     dragged.current = false;
     if (mouse.button !== 0 || !movable(event)) return;
@@ -439,6 +453,8 @@ export function WeekHours({ days, byDay, today, now, meId, focusDay, workdays, o
             hourPx={hourPx}
             height={height}
             events={part.bands.day}
+            hidden={hidden?.get(part.ymd) ?? null}
+            nowMinute={part.ymd === clock.ymd ? clock.minutes : part.ymd < clock.ymd ? 24 * 60 : -1}
             marks={deadlines ? part.marks.day : null}
             rail={part.rail}
             nowY={part.ymd === clock.ymd ? nowY : null}
@@ -540,6 +556,8 @@ function DayColumn({
   hourPx,
   height,
   events,
+  hidden,
+  nowMinute,
   marks,
   rail,
   nowY,
@@ -567,6 +585,10 @@ function DayColumn({
   hourPx: number;
   height: number;
   events: CalendarEvent[];
+  /** The director's private time of the day (the secretary's, D-256); null — none drawn. */
+  hidden: BusyBlock[] | null;
+  /** Now, in minutes of this day: the whole day for one gone by, -1 for one ahead — a block before it is grey. */
+  nowMinute: number;
   /** The deadlines inside the hours while the layer is on; null — off. */
   marks: DeadlineMark[] | null;
   /** The rail's width the meetings give up (0 — no layer). */
@@ -624,6 +646,24 @@ function DayColumn({
         </span>
       ) : null}
       <div className="absolute inset-y-0 left-0" style={{ right: rail }}>
+        {hidden?.map((block) => {
+          // inside the working hours: what lies before 08:00 or after 20:00 the thin rows do not draw
+          const start = Math.max(block.start, DAY_FROM * 60);
+          const end = Math.min(block.end, DAY_TO * 60);
+          if (end <= start) return null;
+          const top = yOf(start, DAY_FROM, hourPx) + 1;
+          const tall = Math.max(6, ((end - start) * hourPx) / 60 - 2);
+          return (
+            <div key={block.start} className="absolute inset-x-[2px] z-[2]" style={{ top, height: tall }}>
+              <Tooltip label="Занят · личное время" className="flex h-full w-full">
+                <span className="cal-private flex h-full w-full items-start overflow-hidden px-1 pt-0.5 text-[11px] leading-4" data-gone={block.end <= nowMinute ? "" : undefined} data-testid="desk-private">
+                  {/* the word on a plate of the sheet: the hatch under it never eats a letter */}
+                  {tall >= 18 ? <span className="cal-private-word px-1">Занят</span> : null}
+                </span>
+              </Tooltip>
+            </div>
+          );
+        })}
         {placed.map((item) => (
           <HourEvent
             key={item.event.id}
@@ -754,7 +794,9 @@ function HourEvent({
   const needed = linesOf(event.title, widthPx - 17);
   const titleOnly = tier === "two" && needed >= 2 && height >= 38;
   const titleLines = tier === "full" ? Math.max(1, Math.min(4, Math.floor((height - 6 - 14 - (foot ? 24 : 0)) / 16))) : titleOnly ? 2 : 1;
-  const said = [clock, event.title, event.location, words, refusals].filter(Boolean).join(" · ");
+  const said = [clock, event.title, event.location, words, refusals, event.private ? "личное" : null].filter(Boolean).join(" · ");
+  // «Личное» (D-256): a small lock before the title — no colour of its own
+  const lock = event.private ? <Lock aria-hidden size={10} strokeWidth={2.4} className="cal-event-lock mr-1 inline-block shrink-0 align-[-1px]" data-testid="desk-event-private" /> : null;
 
   return (
     <div
@@ -787,7 +829,10 @@ function HourEvent({
             <span className="flex h-4 w-full flex-wrap items-baseline gap-x-1.5 overflow-hidden">
               {/* the title keeps its own name while the week changes under it (D-184); with the meeting's window up it has none — the window is one picture (D-252) */}
               <Morph part="event" id={event.id} off={open}>
-                <span className="cal-event-title max-w-full truncate text-[12px] font-semibold leading-4">{event.title}</span>
+                <span className="cal-event-title max-w-full truncate text-[12px] font-semibold leading-4">
+                  {lock}
+                  {event.title}
+                </span>
               </Morph>
               <When className="cal-event-time shrink-0 text-[11px] leading-4">{hhmm(event.starts_at)}</When>
             </span>
@@ -795,6 +840,7 @@ function HourEvent({
             <>
               <Morph part="event" id={event.id} off={open}>
                 <span className="cal-event-title w-full text-[12px] font-semibold leading-4" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: titleLines, overflow: "hidden" }}>
+                  {lock}
                   {event.title}
                 </span>
               </Morph>
@@ -912,7 +958,7 @@ function OffChip({ event, now, meId, onOpen, open, narrow }: { event: CalendarEv
   const clock = spanClock(event);
   const overnight = spanOf(event).overnight;
   // the hour leads (the row does not say it); a narrow day keeps only the start, «23:00→» for a night
-  const said = [clock, event.title, event.location, STATE_WORDS[state], refusalsOf(event, meId)].filter(Boolean).join(" · ");
+  const said = [clock, event.title, event.location, STATE_WORDS[state], refusalsOf(event, meId), event.private ? "личное" : null].filter(Boolean).join(" · ");
   return (
     <Tooltip label={said} className="flex min-w-0 flex-1">
       <button
@@ -929,7 +975,12 @@ function OffChip({ event, now, meId, onOpen, open, narrow }: { event: CalendarEv
         className="cal-event cal-event-chip flex h-[22px] min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left text-[11px] leading-4"
       >
         <When className="cal-event-time shrink-0">{narrow ? `${hhmm(event.starts_at)}${overnight ? "→" : ""}` : overnight ? clock : hhmm(event.starts_at)}</When>
-        {narrow ? null : <span className="cal-event-title min-w-0 truncate font-semibold">{event.title}</span>}
+        {narrow ? null : (
+          <span className="cal-event-title min-w-0 truncate font-semibold">
+            {event.private ? <Lock aria-hidden size={10} strokeWidth={2.4} className="cal-event-lock mr-1 inline-block align-[-1px]" /> : null}
+            {event.title}
+          </span>
+        )}
       </button>
     </Tooltip>
   );

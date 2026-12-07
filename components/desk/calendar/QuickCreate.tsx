@@ -8,15 +8,18 @@ import { Kbd } from "@/components/desk/ui/Kbd";
 import { Popover } from "@/components/desk/ui/Popover";
 import { Button } from "@/components/ui/Button";
 import { clashesWith, spanOf } from "@/lib/calendar/agenda";
-import { DESK_WORDS, useCreateEvent } from "@/lib/calendar/mutations";
+import { DESK_WORDS, isGoneError, useCreateEvent, useSecretaryPutEvent, type EventDraft } from "@/lib/calendar/mutations";
 import { calendarKeys, type CalendarEvent } from "@/lib/calendar/queries";
+import { NO_SECRETARY_HINT } from "@/lib/calendar/secretary";
 import { humanYmd } from "@/lib/datetime/calendar";
 import { lengthWords } from "@/lib/desk/busy";
+import { shortName } from "@/lib/people/names";
 import { capitalize } from "@/lib/text/normalize";
 
-import type { EventSeed } from "./EventForm";
+import type { EventSeed, SecretaryForm } from "./EventForm";
 import { PeopleField } from "./PeopleField";
 import { hmWithinDay, slotIso, type Slot } from "./slots";
+import { useDirectorClash } from "./useDirectorBusy";
 
 const WIDTH = 360;
 /** Between the block and the card. */
@@ -57,7 +60,9 @@ function beside(rect: DOMRect, height: number): { x: number; y: number } {
  * Enter creates it (the phone's `useCreateEvent`, idempotent by the id the card was opened with);
  * «Подробнее» carries what is typed into the full form; Esc or a click away lets it go. `anchor` is
  * the block itself: the card follows it through the scroll of the page (D-180). When the stretch
- * shares time with one of this person's meetings, the card says which before Enter.
+ * shares time with one of this person's meetings, the card says which before Enter. The secretary's
+ * card (`secretary`, D-256) puts the meeting in a director's calendar — «Чей календарь» when there
+ * are several — and says when he is busy then: his meeting or his private time.
  */
 export function QuickCreate({
   slot,
@@ -65,6 +70,7 @@ export function QuickCreate({
   meId,
   now,
   events,
+  secretary = null,
   onClose,
   onTitle,
   onMore,
@@ -80,6 +86,8 @@ export function QuickCreate({
    * (the query cache: no read of its own).
    */
   events?: readonly CalendarEvent[];
+  /** The secretary's card: the directors to put it for; null — the director's own. */
+  secretary?: SecretaryForm | null;
   onClose: () => void;
   /** The title as it is typed — the block on the grid shows it. */
   onTitle: (title: string) => void;
@@ -141,6 +149,7 @@ export function QuickCreate({
           meId={meId}
           now={now}
           events={events ?? null}
+          secretary={secretary}
           onClose={onClose}
           onTitle={onTitle}
           onMore={onMore}
@@ -158,6 +167,7 @@ function QuickBody({
   meId,
   now,
   events,
+  secretary,
   onClose,
   onTitle,
   onMore,
@@ -169,6 +179,7 @@ function QuickBody({
   meId: string;
   now: Date;
   events: readonly CalendarEvent[] | null;
+  secretary: SecretaryForm | null;
   onClose: () => void;
   onTitle: (title: string) => void;
   onMore: (seed: EventSeed) => void;
@@ -177,6 +188,7 @@ function QuickBody({
   onHeight: (height: number) => void;
 }) {
   const create = useCreateEvent(DESK_WORDS);
+  const put = useSecretaryPutEvent(DESK_WORDS);
   const queryClient = useQueryClient();
   // read once for the slot the card was opened on: the card lives seconds, the cache does not move under it
   const [known] = useState(() => events ?? cachedMeetings(queryClient.getQueriesData({ queryKey: calendarKeys.root }).map(([, data]) => data)));
@@ -184,6 +196,9 @@ function QuickBody({
   const [title, setTitle] = useState("");
   const [people, setPeople] = useState<{ ids: string[]; everyone: boolean }>({ ids: [], everyone: false });
   const [tried, setTried] = useState(false);
+  // the secretary's: whose calendar — the first director by name until she picks another (D-256)
+  const [forId, setForId] = useState<string | null>(() => secretary?.directors[0]?.id ?? null);
+  const pending = create.isPending || put.isPending;
   const field = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
 
@@ -206,35 +221,37 @@ function QuickBody({
   }, [onHeight]);
 
   const { starts_at, ends_at } = slotIso(slot);
-  const clashes = useMemo(() => clashesWith(known, starts_at, ends_at, meId), [known, starts_at, ends_at, meId]);
+  // the director's card: his own meetings at that time; the secretary's says the director's busy time instead
+  const clashes = useMemo(() => (secretary ? [] : clashesWith(known, starts_at, ends_at, meId)), [secretary, known, starts_at, ends_at, meId]);
+  const busyWords = useDirectorClash({ enabled: Boolean(secretary), ymd: slot.ymd, from: starts_at, to: ends_at, directorId: forId, known });
   const name = title.trim();
-  const seed = (): EventSeed => ({ title, day: slot.ymd, start: hmWithinDay(slot.start), end: hmWithinDay(slot.end), ids: people.ids, everyone: people.everyone });
+  const seed = (): EventSeed => ({ title, day: slot.ymd, start: hmWithinDay(slot.start), end: hmWithinDay(slot.end), ids: people.ids, everyone: people.everyone, forId: forId ?? undefined });
 
   const save = () => {
     setTried(true);
-    if (!name || create.isPending) return;
-    create.mutate(
-      {
-        requestId,
-        draft: {
-          title: name,
-          starts_at,
-          ends_at,
-          location: null,
-          body: null,
-          remind_before_min: 30,
-          everyone: people.everyone,
-          participant_ids: people.everyone ? [] : people.ids,
-          repeat: "none",
-        },
+    if (!name || pending) return;
+    const draft: EventDraft = {
+      title: name,
+      starts_at,
+      ends_at,
+      location: null,
+      body: null,
+      remind_before_min: 30,
+      everyone: people.everyone,
+      // the author is in by himself: a director picked before «Чей календарь» changed is not sent twice
+      participant_ids: people.everyone ? [] : people.ids.filter((id) => id !== forId),
+      repeat: "none",
+    };
+    const done = {
+      onSuccess: (id: string | null) => {
+        onCreated(starts_at, id);
+        onClose();
       },
-      {
-        onSuccess: (id) => {
-          onCreated(starts_at, id);
-          onClose();
-        },
-      },
-    );
+    };
+    if (secretary) {
+      // a spent key (her meeting deleted since): the toast has said «уже нет», a press again would only hear it again
+      if (forId) put.mutate({ requestId, directorId: forId, draft }, { ...done, onError: (error) => (isGoneError(error) ? onClose() : undefined) });
+    } else create.mutate({ requestId, draft }, done);
   };
 
   return (
@@ -262,7 +279,33 @@ function QuickBody({
             </span>
           </p>
         ) : null}
+        {busyWords ? (
+          <p className="cal-clash mt-1.5 flex items-start gap-1.5 text-[12px] leading-4" data-testid="desk-quick-busy">
+            <TriangleAlert aria-hidden size={14} className="mt-px shrink-0" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{busyWords}</span>
+          </p>
+        ) : null}
       </div>
+      {/* whose calendar, as pills: a drop-down's list is a panel of its own, and a press outside the
+          card closes the card */}
+      {secretary && secretary.directors.length > 1 ? (
+        <div role="radiogroup" aria-label="Чей календарь" className="flex flex-wrap items-center gap-1.5" data-testid="desk-quick-for">
+          <span className="desk-label mr-1 shrink-0 uppercase">Чей календарь</span>
+          {secretary.directors.map((person) => (
+            <button
+              key={person.id}
+              type="button"
+              role="radio"
+              aria-checked={person.id === forId}
+              title={person.full_name}
+              onClick={() => setForId(person.id)}
+              className="cal-for desk-focus h-7 max-w-full truncate rounded-[9999px] px-2.5 text-[13px] leading-4"
+            >
+              {shortName(person.full_name)}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="flex flex-col gap-1">
         <input
           ref={field}
@@ -280,7 +323,24 @@ function QuickBody({
         />
         {tried && !name ? <span className="text-[12px] leading-4 text-danger">Без названия не создать</span> : null}
       </div>
-      <PeopleField ids={people.ids} everyone={people.everyone} onChange={setPeople} hideIds={[meId]} closeRef={closeList} placeholder="Пригласить — имя или должность" shown={4} />
+      {/* the author is always in: the director whose calendar it is, or this person's own; a secretary
+          is never offered in hers — the server leaves every secretary out of what she adds (D-256) */}
+      <div className="flex flex-col gap-1">
+        <PeopleField
+          ids={people.ids}
+          everyone={people.everyone}
+          onChange={setPeople}
+          hideIds={secretary ? [forId ?? "", ...secretary.secretaries] : [meId]}
+          closeRef={closeList}
+          placeholder="Пригласить — имя или должность"
+          shown={4}
+        />
+        {secretary && secretary.secretaries.length > 0 ? (
+          <span className="text-[12px] leading-4 text-muted" data-testid="desk-quick-no-secretary">
+            {NO_SECRETARY_HINT}
+          </span>
+        ) : null}
+      </div>
       <div className="flex items-center gap-2 pt-1">
         <Button type="button" size="sm" variant="ghost" className="-ml-2" onClick={() => onMore(seed())} data-testid="desk-quick-more">
           Подробнее…
@@ -288,7 +348,7 @@ function QuickBody({
         <span className="ml-auto flex items-center gap-1 text-[12px] text-muted">
           <Kbd>Enter</Kbd>
         </span>
-        <Button type="submit" size="sm" loading={create.isPending} disabled={create.isPending} data-testid="desk-quick-save">
+        <Button type="submit" size="sm" loading={pending} disabled={pending} data-testid="desk-quick-save">
           Создать
         </Button>
       </div>

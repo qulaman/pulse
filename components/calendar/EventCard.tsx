@@ -1,5 +1,7 @@
 "use client";
 
+import { Lock } from "lucide-react";
+
 import { EventDetails, PinIcon } from "@/components/calendar/EventDetails";
 import { CardShell, Face } from "@/components/tasks/list/TaskList";
 import { hhmm, isOver, myStatus } from "@/lib/calendar/agenda";
@@ -48,7 +50,7 @@ export function EventCard({ event, now, meId, isDirector, open, onToggle, onSave
  * The line of a meeting: the time as a column (the start, the end under it), a rail in the
  * colour of the moment, what and where at full width, then who is coming as faces and —
  * in place of the count — the one word that matters now: «идёт», «через 12 мин», or the
- * answer this person owes.
+ * answer this person owes. A private meeting carries a lock before its title.
  */
 export function EventHead({
   event,
@@ -104,6 +106,8 @@ export function EventHead({
         <span
           className={`block font-display text-[16px] font-semibold leading-[21px] tracking-[-0.01em] ${open ? "" : "line-clamp-2"} ${over ? "text-muted" : ""}`}
         >
+          {/* «Личное» (D-256): a small lock in the title's own ink, no colour of its own */}
+          {event.private ? <Lock size={13} strokeWidth={2.4} aria-label="Личное" className="mr-1 inline-block align-[-1px] opacity-80" data-testid="event-private" /> : null}
           {event.title}
         </span>
         {event.location ? (

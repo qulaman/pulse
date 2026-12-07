@@ -8,6 +8,7 @@ import type { EventRepeat } from "@/lib/recurrence/schedule";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { voiceApi, VoiceApiError } from "@/lib/voice/api";
 import { calendarKeys, type CalendarEvent } from "./queries";
+import { DIRECTOR_BUSY_ROOT, secretaryRefusal, SPENT_KEY } from "./secretary";
 
 /**
  * What a meeting can be told (D-78, D-94). Every command here is absolute — the answer of
@@ -47,6 +48,15 @@ export const DESK_WORDS: CalendarWords = {
 
 /** Every calendar the screen may hold — Пульс's ribbon, the months of /calendar, one event. */
 type Snapshot = [QueryKey, unknown][];
+
+/**
+ * After a write the calendar is read again — and the director's busy spans the secretary's desk
+ * draws (`director_busy`, components/desk/calendar/useDirectorBusy.ts): a meeting moved or deleted
+ * must not stand on as «Занят · личное время» at its old place until the next minute's poll.
+ */
+function settle(queryClient: QueryClient): Promise<unknown> {
+  return Promise.all([queryClient.invalidateQueries({ queryKey: calendarKeys.root }), queryClient.invalidateQueries({ queryKey: [DIRECTOR_BUSY_ROOT] })]);
+}
 
 function patchEverywhere(
   queryClient: QueryClient,
@@ -129,15 +139,44 @@ export type EventDraft = {
   participant_ids: string[];
   /** A new meeting may become a series (D-148); an edit never changes it. */
   repeat?: EventRepeat;
+  /**
+   * «Личное» (D-256): the director's form says it; a secretary's never does. Left out of an edit —
+   * kept as it is (a move, «+15 мин», a secretary's change).
+   */
+  private?: boolean;
 };
 
 /** What the server says no to, in words — the form stays open with the text still in it. */
 function editError(message: string, words: CalendarWords): string {
   if (message.includes("event_end_before_start")) return "Конец раньше начала";
   if (message.includes("event_title_required")) return "Без названия не сохранить";
-  if (message.includes("event_not_found")) return words.gone;
+  if (message.includes("event_time_required")) return "Без времени не сохранить";
+  if (message.includes("event_bad_reminder")) return "Такого напоминания нет — выберите другое";
+  if (message.includes("not_a_director")) return "Этот человек не директор";
+  if (message.includes("event_not_found") || message.includes(SPENT_KEY)) return words.gone;
+  const limit = secretaryRefusal(message);
+  if (limit) return limit;
   if (message.includes("forbidden")) return "Нет доступа";
   return words.error;
+}
+
+/** The answer of the secretary's put: its own word for a wrong «Чей календарь», the form's codes, the rest — the generic one. */
+function putError(message: string, words: CalendarWords): string {
+  if (message.includes("not_a_director")) return "Этот человек не директор";
+  for (const code of ["event_end_before_start", "event_title_required", "event_time_required", "event_bad_reminder", "event_not_found", SPENT_KEY]) {
+    if (message.includes(code)) return editError(message, words);
+  }
+  return secretaryRefusal(message) ?? words.error;
+}
+
+/**
+ * The meeting is not there for this person: deleted — or, for the secretary, just made «Личное» by
+ * the director (D-256: the server answers her `event_not_found`, as if absent), or her put repeated
+ * after its meeting was deleted (a spent key). Either way it leaves every calendar the screen holds;
+ * the caller closes what it had open on it — a press again would only hear the same.
+ */
+export function isGoneError(error: unknown): boolean {
+  return error instanceof Error && (error.message.includes("event_not_found") || error.message.includes(SPENT_KEY));
 }
 
 /**
@@ -162,6 +201,9 @@ export function useEditEvent(words: CalendarWords = PHONE_WORDS) {
         p_remind_before_min: draft.remind_before_min,
         p_everyone: draft.everyone,
         p_participant_ids: draft.participant_ids,
+        // left out (undefined — not even false) unless the director's form says it: absent keeps it,
+        // and any value at all from a secretary is `forbidden` (D-256)
+        p_private: draft.private,
       });
       if (error) throw new Error(error.message);
       kickPush();
@@ -176,14 +218,18 @@ export function useEditEvent(words: CalendarWords = PHONE_WORDS) {
         body: draft.body,
         remind_before_min: draft.remind_before_min,
         everyone: draft.everyone,
+        private: draft.private ?? event.private,
       })),
     }),
     onSuccess: (_data, vars) => toast(vars.toast ?? words.saved),
-    onError: (error, _vars, context) => {
+    onError: (error, vars, context) => {
       restore(queryClient, context?.snapshot);
+      // gone for this person (deleted, or made «Личное» under the secretary's hands): out of every list,
+      // its own read says «none» — the next read agrees
+      if (isGoneError(error)) patchEverywhere(queryClient, vars.eventId, () => null);
       toast(editError(error.message, words));
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: calendarKeys.root }),
+    onSettled: () => settle(queryClient),
   });
 }
 
@@ -202,7 +248,7 @@ export function useDeleteEvent(words: CalendarWords = PHONE_WORDS) {
     // no «Вернуть» on this toast: the notices of the cancellation are already queued
     onSuccess: () => toast(words.deleted),
     onError: (_error, _vars, context) => fail(queryClient, context?.snapshot, words),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: calendarKeys.root }),
+    onSettled: () => settle(queryClient),
   });
 }
 
@@ -239,6 +285,8 @@ export function useCreateEvent(words: CalendarWords = PHONE_WORDS) {
             everyone: draft.everyone,
             remind_before_min: draft.remind_before_min,
             repeat: draft.repeat ?? "none",
+            // «Личное» (D-256): written into `events.private` by confirm_voice_batch, absent = false
+            private: draft.private ?? false,
             source_span: draft.title,
           },
         ],
@@ -252,6 +300,40 @@ export function useCreateEvent(words: CalendarWords = PHONE_WORDS) {
       const body = error instanceof VoiceApiError ? (error.body as { error?: { message_ru?: string } } | null) : null;
       toast(body?.error?.message_ru ?? words.error);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: calendarKeys.root }),
+    onSettled: () => settle(queryClient),
+  });
+}
+
+/**
+ * A meeting the secretary puts in a director's calendar (D-256): `secretary_put_event` writes it
+ * in his name (`author_id` = him, `set_by` = her) with his invitations and one quiet notice to him.
+ * Idempotent by the `requestId` the form or the quick card was opened with: a double press or a
+ * retry is the same meeting, one notice. Never a series, never «Личное» — the director's alone.
+ */
+export function useSecretaryPutEvent(words: CalendarWords = DESK_WORDS) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ requestId, directorId, draft }: { requestId: string; directorId: string; draft: EventDraft }): Promise<string | null> => {
+      const supabase = createBrowserSupabase();
+      const { data, error } = await supabase.rpc("secretary_put_event", {
+        p_request_id: requestId,
+        p_for: directorId,
+        p_title: draft.title,
+        p_starts_at: draft.starts_at,
+        p_ends_at: draft.ends_at ?? undefined,
+        p_location: draft.location ?? undefined,
+        p_body: draft.body ?? undefined,
+        p_remind_before_min: draft.remind_before_min,
+        p_everyone: draft.everyone,
+        p_participant_ids: draft.everyone ? [] : draft.participant_ids,
+      });
+      if (error) throw new Error(error.message);
+      kickPush();
+      return data?.id ?? null;
+    },
+    onSuccess: () => toast(words.created),
+    onError: (error) => toast(putError(error.message, words)),
+    onSettled: () => settle(queryClient),
   });
 }

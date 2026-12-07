@@ -1,7 +1,7 @@
 /* «Календарь» of the desk (D-180): cal-side.
    The column beside the week, the day (CalendarSide.tsx); the open meeting in its window in the
    middle of the page (MeetingPanel there, D-252); the quick card of a new meeting (QuickCreate.tsx),
-   the people field of both forms (PeopleField.tsx).
+   the people field of both forms (PeopleField.tsx); the secretary's «Чей календарь» pills (D-256).
    Base rules lay it out; «Графит» gives it a sheet, colour and motion. Words on a tinted plate use the `--*-deep` inks (D-175): 4.5:1 on the light. */
 
 /* ---- the base ------------------------------------------------------------------------------- */
@@ -113,6 +113,24 @@ html[data-surface="desk"][data-journal] {
   .cal-quick input[aria-invalid="true"],
   .cal-form input[aria-invalid="true"] {
     border-color: var(--danger);
+  }
+
+  /* the secretary's quick card: whose calendar, as pills (D-256) */
+  .cal-for {
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-muted);
+    transition:
+      background-color 140ms linear,
+      color 140ms linear;
+
+    &:hover {
+      color: var(--text);
+    }
+    &[aria-checked="true"] {
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+      color: var(--text);
+    }
   }
 }
 

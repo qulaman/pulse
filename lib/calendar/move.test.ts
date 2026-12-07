@@ -56,4 +56,9 @@ describe("canMove", () => {
     expect(canMove(event, "p1", now)).toBe(false);
     expect(canMove({ ...event, ends_at: null }, "me", new Date("2026-11-19T06:01:00Z"))).toBe(false);
   });
+  it("a secretary's: any director's meeting not over, never a private one (D-256)", () => {
+    expect(canMove(event, "saule", now, true)).toBe(true);
+    expect(canMove({ ...event, private: true }, "saule", now, true)).toBe(false);
+    expect(canMove(event, "saule", new Date("2026-11-19T06:01:00Z"), true)).toBe(false);
+  });
 });

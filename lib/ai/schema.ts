@@ -78,6 +78,10 @@ export const EventEntitySchema = z.strictObject({
   remind_before_min: z.number().nullable(),
   // D-148: a series — the next meeting is made as this one begins; a draft kept before it is "none"
   repeat: z.enum(EVENT_REPEATS).default("none"),
+  // D-256: «Личное» — the secretary sees only «занят», the wall never shows it. Set by the form only:
+  // the model never says it, so it stays optional (absent = false in confirm_voice_batch) and the
+  // parser's own output (postprocess) carries no such field
+  private: z.boolean().optional(),
   source_span: z.string(),
 });
 

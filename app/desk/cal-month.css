@@ -1,14 +1,17 @@
 /* «Календарь» of the desk (D-180): cal-month.
 
-   The month (both roles) and the secretary's «Окна директора» with its side
-   (components/desk/calendar/{CalendarGrids,Windows}.tsx).
+   The month (both roles), the director's private time on the secretary's week and month, and the
+   head of her side column (components/desk/calendar/{CalendarGrids,WeekHours,Windows}.tsx).
    - The month: equal rows sized to the screen, as many meetings in a cell as fit, the hour short in
      a narrow cell («10 Планёрка»), «ещё N» a button to the day; the neighbours' days readable.
-   - The director's busy time is one look everywhere the secretary meets it: the amber hatch of
-     «Стойка» (errands-stoika.css `.stoika-dayline-busy`), grey once it has passed; free windows
-     in the ok ink, the next one outlined; «не беспокоить» violet; her own meetings sky pills.
+   - The director's time she cannot read («Личное», D-256) is one look wherever she meets it: the
+     amber hatch of «Стойка» (errands-stoika.css `.stoika-dayline-busy`), grey once it has passed —
+     a block «Занят» on the week, a strip of the working hours on the month. A private meeting the
+     director sees carries a small lock, in the ink of its words.
+   - Her column's head (D-256, from D-180's «Окна директора»): the door now, then the free windows
+     of the day she looks at in the ok ink, the next one tinted; «не беспокоить» violet.
    The first block lays everything out (tokens fall back to the app's own); the second dresses it
-   in «Графит». Motion: the chips' rise (cal-rise) and its stop under reduced motion are at the end. */
+   in «Графит». Motion: the chips' rise (cal-rise) is at the end. */
 
 html[data-surface="desk"][data-journal] {
   --cal-win-hatch: 70%;
@@ -66,14 +69,7 @@ html[data-surface="desk"][data-journal] {
       text-underline-offset: 2px;
     }
   }
-  .cal-cell-load {
-    color: var(--ink-3, var(--text-muted));
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 16px;
-    white-space: nowrap;
-  }
-  /* the director's busy hours of a day, for the secretary: a strip of the working hours */
+  /* the director's private time of a day, for the secretary (D-256): a strip of the working hours */
   .cal-cell-busy {
     position: relative;
     display: block;
@@ -96,156 +92,17 @@ html[data-surface="desk"][data-journal] {
     }
   }
 
-  /* ---- «Окна директора»: a row a day, his time on a line ---------------------------------- */
-  .cal-win {
-    --cal-win-label: 150px;
-    display: flex;
-    height: calc(100dvh - 210px);
-    min-height: 420px;
-    min-width: 0;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .cal-win-axis {
-    display: flex;
-    flex: none;
-    height: 30px;
-    border-bottom: 1px solid var(--rule, var(--border));
-  }
-  .cal-win-corner {
-    flex: none;
-    width: var(--cal-win-label);
-    border-right: 1px solid var(--rule-soft, var(--border));
-  }
-  .cal-win-hours {
-    position: relative;
-    flex: 1;
-    margin: 0 20px 0 16px;
-
-    > span {
-      position: absolute;
-      top: 8px;
-      color: var(--ink-3, var(--text-muted));
-      font-size: 11px;
-      line-height: 14px;
-      transform: translateX(-50%);
-    }
-  }
-  .cal-win-rows {
-    display: flex;
-    min-height: 0;
-    flex: 1;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  .cal-win-row {
-    display: grid;
-    flex: 1 1 0;
-    min-height: 80px;
-    max-height: 200px;
-    grid-template-columns: var(--cal-win-label) minmax(0, 1fr);
-    border-bottom: 1px solid var(--rule-soft, var(--border));
-
-    &:last-child {
-      border-bottom: 0;
-    }
-    &[data-lines="2"] {
-      min-height: 102px;
-    }
-    /* a day gone by is a short line: what he had, nothing to offer */
-    &[data-kind="past"] {
-      flex: 0 0 44px;
-      min-height: 44px;
-
-      .cal-win-label,
-      .cal-win-lane {
-        opacity: 0.6;
-      }
-      .cal-win-say {
-        display: none;
-      }
-    }
-    &[data-kind="off"] {
-      flex: 0 0 60px;
-      min-height: 60px;
-    }
-    &[data-kind="off"][data-lines="1"],
-    &[data-kind="off"][data-lines="2"] {
-      flex-basis: 84px;
-    }
-  }
-  .cal-win-label {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    padding: 6px 12px;
-    border-right: 1px solid var(--rule-soft, var(--border));
-  }
-  .cal-win-date {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    line-height: 20px;
-
-    > span {
-      color: var(--ink-2, var(--text-muted));
-      font-size: 12px;
-      font-weight: 500;
-    }
-    > b {
-      font-size: 16px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-    }
-    > .cal-win-today {
-      color: var(--pen-deep, var(--accent));
-    }
-  }
-  .cal-win-say {
-    display: -webkit-box;
-    overflow: hidden;
-    color: var(--ink-3, var(--text-muted));
-    font-size: 12px;
-    line-height: 16px;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-
-    &[data-tone="ok"] {
-      color: var(--ok-deep, var(--ok));
-    }
-    &[data-tone="dnd"] {
-      color: var(--violet, var(--accent));
-      font-weight: 500;
-    }
-  }
-  .cal-win-lane {
-    --cal-win-pills: 38px;
-    position: relative;
-    min-width: 0;
-    margin: 0 20px 0 16px;
-  }
-  .cal-win-busy,
-  .cal-win-dnd,
-  .cal-win-slot,
-  .cal-win-bone {
-    position: absolute;
-    top: 9px;
-    height: 22px;
-  }
-  .cal-win-bone {
-    left: 0;
-    right: 0;
-  }
-  .cal-win-busy {
-    z-index: 1;
+  /* ---- «Личное» (D-256) ------------------------------------------------------------------- */
+  /* the director's private time on the secretary's week: no title, no press of its own */
+  .cal-private {
     border-radius: 6px;
     background: repeating-linear-gradient(
       135deg,
       color-mix(in srgb, var(--warn-ink, var(--warn)) var(--cal-win-hatch), transparent) 0 4px,
       color-mix(in srgb, var(--warn-ink, var(--warn)) var(--cal-win-hatch-gap), transparent) 4px 8px
     );
+    color: var(--warn-deep, var(--text));
+    font-weight: 500;
 
     &[data-gone] {
       background: repeating-linear-gradient(
@@ -253,169 +110,38 @@ html[data-surface="desk"][data-journal] {
         color-mix(in srgb, var(--ink, var(--text)) 24%, transparent) 0 4px,
         color-mix(in srgb, var(--ink, var(--text)) 9%, transparent) 4px 8px
       );
-    }
-  }
-  .cal-win-dnd {
-    z-index: 1;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--violet, var(--accent)) 62%, transparent);
-  }
-  .cal-win-slot {
-    z-index: 2;
-  }
-  .cal-win-free {
-    display: flex;
-    width: 100%;
-    height: 100%;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    padding: 0 4px;
-    border-radius: 6px;
-    color: var(--ok-deep, var(--ok));
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 14px;
-    white-space: nowrap;
-    cursor: copy;
-    transition:
-      background-color 140ms linear,
-      box-shadow 140ms linear;
-
-    &:hover {
-      background: color-mix(in srgb, var(--ok-ink, var(--ok)) 9%, transparent);
-      box-shadow: inset 0 0 0 1.5px var(--ok-ink, var(--ok));
-    }
-    &[data-next] {
-      background: color-mix(in srgb, var(--ok-ink, var(--ok)) 12%, transparent);
-    }
-  }
-  /* busy time before or after the hours: words at the row's ends, on the lane's own ground */
-  .cal-win-edge {
-    position: absolute;
-    bottom: 5px;
-    z-index: 3;
-    max-width: 48%;
-    overflow: hidden;
-    padding: 0 4px;
-    border-radius: 4px;
-    background: var(--raise, var(--surface));
-    color: var(--warn-deep, var(--text-muted));
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 14px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-
-    &[data-side="start"] {
-      left: -6px;
-    }
-    &[data-side="end"] {
-      right: -6px;
-    }
-  }
-  .cal-win-pill-slot {
-    position: absolute;
-    z-index: 2;
-    display: flex;
-    height: 20px;
-  }
-  .cal-win-pill {
-    --tone: var(--sky, var(--accent));
-    display: flex;
-    width: 100%;
-    min-width: 0;
-    height: 20px;
-    align-items: center;
-    gap: 6px;
-    padding: 0 8px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--tone) 16%, var(--raise, var(--surface)));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 45%, transparent);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 16px;
-    text-align: left;
-    white-space: nowrap;
-
-    > .nums {
-      flex: none;
       color: var(--ink-2, var(--text-muted));
     }
-    &[data-state="running"] {
-      --tone: var(--pen, var(--accent));
-    }
-    &[data-state="owes"] {
-      --tone: var(--warn-ink, var(--warn));
-      box-shadow: none;
-      outline: 1px dashed color-mix(in srgb, var(--warn-ink, var(--warn)) 75%, transparent);
-      outline-offset: -1px;
-    }
-    &[data-state="declined"],
-    &[data-state="over"] {
-      --tone: var(--ink-3, var(--text-muted));
-      color: var(--ink-3, var(--text-muted));
-    }
-    &[data-state="declined"] > span:last-child {
-      text-decoration: line-through;
-    }
-    &:focus-visible {
-      outline: 2px solid var(--pen, var(--accent));
-      outline-offset: 2px;
-    }
   }
-  .cal-win-now {
-    position: absolute;
-    top: 3px;
-    bottom: 3px;
-    z-index: 4;
-    width: 2px;
-    margin-left: -1px;
-    border-radius: 2px;
-    background: var(--pencil, var(--danger));
-    pointer-events: none;
-
-    > b {
-      position: absolute;
-      top: 0;
-      left: 50%;
-      padding: 0 4px;
-      border-radius: 4px;
-      background: var(--pencil, var(--danger));
-      color: var(--raise, #fff);
-      font-size: 11px;
-      font-weight: 500;
-      line-height: 14px;
-      transform: translateX(-50%);
-      white-space: nowrap;
-    }
+  .cal-private-word {
+    border-radius: 4px;
+    background: var(--raise, var(--surface));
   }
-  .cal-win-error {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 28px 24px;
-  }
-  .cal-win-error-title {
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 22px;
-  }
-  .cal-win-error-words {
-    max-width: 520px;
+  /* her grid when his busy time did not come: said over it, the meetings stay */
+  .cal-busy-unknown {
+    margin-bottom: 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--warn-ink, var(--warn)) 8%, var(--raise, var(--surface)));
     color: var(--ink-2, var(--text-muted));
-    font-size: 14px;
-    line-height: 20px;
+    font-size: 13px;
+    line-height: 18px;
+  }
+  /* a private meeting, where the director sees it: a lock in the ink of its words */
+  .cal-event-lock {
+    opacity: 0.8;
   }
 
-  /* ---- her side: the door now, the nearest windows, her meetings -------------------------- */
+  /* ---- the head of her side column: the door now, the free windows of the day --------------- */
+  /* inside the column's own card (cal-side.css): a part of it, ruled off from the day under it */
   .cal-wside {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 18px;
-    padding: 16px;
+    gap: 14px;
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--rule-soft, var(--border));
   }
   .cal-wside-door {
     display: flex;
@@ -471,10 +197,17 @@ html[data-surface="desk"][data-journal] {
     font-weight: 600;
     line-height: 18px;
   }
-  .cal-wside-count {
-    margin-left: 4px;
+  /* the day in words after the title: free time in the ok ink, «не беспокоить» violet */
+  .cal-wside-say {
     color: var(--ink-3, var(--text-muted));
     font-weight: 500;
+
+    &[data-tone="ok"] {
+      color: var(--ok-deep, var(--ok));
+    }
+    &[data-tone="dnd"] {
+      color: var(--violet, var(--accent));
+    }
   }
   .cal-wside-lines {
     display: flex;
@@ -501,12 +234,6 @@ html[data-surface="desk"][data-journal] {
     &[data-next] {
       background: color-mix(in srgb, var(--ok-ink, var(--ok)) 8%, transparent);
     }
-    &[data-state="owes"] .cal-wside-dot {
-      background: var(--warn-ink, var(--warn));
-    }
-    &[data-state="running"] .cal-wside-dot {
-      background: var(--pen, var(--accent));
-    }
   }
   .cal-wside-time {
     flex: none;
@@ -525,25 +252,6 @@ html[data-surface="desk"][data-journal] {
     margin-left: auto;
     color: var(--ink-3, var(--text-muted));
   }
-  .cal-wside-when {
-    flex: none;
-    min-width: 64px;
-    color: var(--ink-2, var(--text-muted));
-    white-space: nowrap;
-  }
-  .cal-wside-dot {
-    width: 6px;
-    height: 6px;
-    flex: none;
-    border-radius: 9999px;
-    background: var(--sky, var(--accent));
-  }
-  .cal-wside-owes {
-    flex: none;
-    color: var(--warn-deep, var(--warn));
-    font-size: 12px;
-    font-weight: 500;
-  }
   .cal-wside-empty {
     color: var(--ink-3, var(--text-muted));
     font-size: 13px;
@@ -554,46 +262,6 @@ html[data-surface="desk"][data-journal] {
     font-weight: 500;
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-  .cal-wside-foot {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: auto;
-  }
-  .cal-wside-legend {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 14px;
-    color: var(--ink-2, var(--text-muted));
-    font-size: 12px;
-    line-height: 16px;
-
-    > span {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    i {
-      display: inline-block;
-      width: 18px;
-      height: 8px;
-      border-radius: 2px;
-    }
-    i[data-kind="busy"] {
-      background: repeating-linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--warn-ink, var(--warn)) var(--cal-win-hatch), transparent) 0 3px,
-        color-mix(in srgb, var(--warn-ink, var(--warn)) var(--cal-win-hatch-gap), transparent) 3px 6px
-      );
-    }
-    i[data-kind="free"] {
-      box-shadow: inset 0 0 0 1px var(--ok-ink, var(--ok));
-    }
-    i[data-kind="mine"] {
-      background: color-mix(in srgb, var(--sky, var(--accent)) 35%, transparent);
-    }
   }
   .cal-wside-hint {
     color: var(--ink-3, var(--text-muted));
@@ -730,53 +398,6 @@ html[data-surface="desk"][data-journal] {
     color: var(--ink-2);
     font-size: 12px;
     font-weight: 500;
-  }
-
-  /* ---- «Окна директора» -------------------------------------------------------------------- */
-  .cal-win,
-  .cal-wside {
-    border: 0;
-    border-radius: 12px;
-    background: var(--raise);
-    box-shadow: var(--shadow-card);
-  }
-  .cal-win-axis {
-    border-bottom-color: var(--rule);
-    background: color-mix(in srgb, var(--ink) 2%, transparent);
-  }
-  .cal-win-row[data-today] {
-    background: color-mix(in srgb, var(--pen) 4%, transparent);
-  }
-  .cal-win-row[data-kind="off"] {
-    background: var(--cal-weekend);
-  }
-  .cal-win-row[data-kind="past"] {
-    background: color-mix(in srgb, var(--cal-gone) 60%, transparent);
-  }
-  /* the hours as faint lines down the lane */
-  .cal-win-lane {
-    background-image: linear-gradient(90deg, var(--rule-soft) 1px, transparent 1px);
-    background-size: calc(100% / var(--cal-win-n, 12)) 100%;
-  }
-  .cal-win-free[data-next] {
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--ok-ink) 45%, transparent);
-  }
-  .cal-win-pill {
-    transition:
-      background-color 140ms linear,
-      transform 200ms var(--ease-snap);
-
-    &:hover {
-      background: color-mix(in srgb, var(--tone) 24%, var(--raise));
-      transform: translateY(-1px);
-    }
-  }
-  .cal-win-now {
-    box-shadow: none;
-  }
-  &[data-desk-theme] .cal-win-now > b {
-    color: var(--on-pencil);
   }
 }
 

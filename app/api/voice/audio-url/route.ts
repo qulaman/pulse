@@ -92,7 +92,22 @@ export const GET = withAuth("any", async ({ req, profile }) => {
     () => supabase.from("tasks").select("author:author_id").eq("source_audio_path", path).eq("author_id", owner).limit(1).maybeSingle(),
     () => supabase.from("announcements").select("author:author_id").eq("audio_path", path).eq("author_id", owner).limit(1).maybeSingle(),
     () => supabase.from("notes").select("author:user_id").eq("audio_path", path).eq("user_id", owner).limit(1).maybeSingle(),
-    () => supabase.from("events").select("author:author_id").eq("audio_path", path).eq("author_id", owner).limit(1).maybeSingle(),
+    // a meeting's recording is the whole phrase its director said — other orders and notes too. It
+    // goes to whoever said it, to a director, and to a person the director put on the meeting
+    // himself: a seat a secretary gave (`added_by`, D-256) opens the meeting, never his voice — and
+    // she reads his meetings without a seat at all
+    () =>
+      profile.userId === owner || profile.role === "director"
+        ? supabase.from("events").select("author:author_id").eq("audio_path", path).eq("author_id", owner).limit(1).maybeSingle()
+        : supabase
+            .from("events")
+            .select("author:author_id, event_participants!inner(user_id)")
+            .eq("audio_path", path)
+            .eq("author_id", owner)
+            .eq("event_participants.user_id", profile.userId)
+            .is("event_participants.added_by", null)
+            .limit(1)
+            .maybeSingle(),
   ];
   let seen = false;
   for (const lookup of lookups) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { Lock } from "lucide-react";
 import { useState } from "react";
 
 import { PeoplePicker } from "@/components/people/PeoplePicker";
@@ -15,6 +16,7 @@ import { Sheet } from "@/components/ui/Sheet";
 import { defaultStartHm, endIsBeforeStart, REMIND_PHONE, remindChoicesWith, shiftEnd } from "@/lib/calendar/agenda";
 import { useCreateEvent, useEditEvent, type EventDraft } from "@/lib/calendar/mutations";
 import type { CalendarEvent } from "@/lib/calendar/queries";
+import { PRIVATE_HINT, privateWord } from "@/lib/calendar/secretary";
 import { aqtobeIsoToYmdHm, todayYmd, ymdHmToAqtobeIso, type Hm, type Ymd } from "@/lib/datetime/calendar";
 import { EVENT_REPEAT_LABEL, EVENT_REPEATS, type EventRepeat } from "@/lib/recurrence/schedule";
 
@@ -37,7 +39,8 @@ const FIELD = "min-h-[44px] w-full field px-3 text-[16px] leading-[22px]";
 /**
  * The one form of a meeting (D-94): «+» opens it empty on the chosen day, «Изменить»
  * opens it filled. Everything a meeting has is here — what, when, where, who, the
- * reminder and the agenda — and «Сохранить» sends it whole, as one command.
+ * reminder, the agenda and «Личное» (D-256) — and «Сохранить» sends it whole, as one
+ * command. The director's form: the phone opens it for him only.
  */
 export function EventEditor({ open, onClose, event, day, meId, now, onSaved }: Props) {
   return (
@@ -76,6 +79,11 @@ function EditorBody({ event, day, meId, now: nowProp, onClose, onSaved }: Omit<P
   );
   const [whoOpen, setWhoOpen] = useState(false);
   const [tried, setTried] = useState(false);
+  // «Личное»: the secretary sees only «занят», the wall never shows it (D-256)
+  const [personal, setPersonal] = useState(event?.private ?? false);
+  // the meeting as the form opened on it: `event` stays live under the form, and a «Личное» set
+  // elsewhere meanwhile must not read as a switch moved here
+  const [opened] = useState(() => (event ? { private: event.private } : null));
 
   const busy = create.isPending || edit.isPending;
   const name = title.trim();
@@ -106,6 +114,7 @@ function EditorBody({ event, day, meId, now: nowProp, onClose, onSaved }: Omit<P
       everyone,
       participant_ids: everyone ? [] : ids,
       repeat: event ? "none" : repeat,
+      ...privateWord(opened, personal),
     };
     // the form stays up until the server has it: a failure leaves every word in place
     const done = (id?: string | null) => {
@@ -214,6 +223,13 @@ function EditorBody({ event, day, meId, now: nowProp, onClose, onSaved }: Omit<P
           placeholder="Повестка, что взять с собой"
         />
       </label>
+
+      <div className="flex flex-col gap-1.5">
+        <RowGroup>
+          <Row icon={<Lock size={18} strokeWidth={1.8} aria-hidden />} tone="muted" title="Личное" toggle={{ on: personal, onChange: setPersonal }} />
+        </RowGroup>
+        <span className="px-1 text-[13px] leading-4 text-muted">{PRIVATE_HINT}</span>
+      </div>
 
       {/* the button rides the bottom of the sheet: a long form never hides where it ends — and
           never the field being typed in either (`data-keyboard-cover`, lib/ui/keyboard.ts) */}

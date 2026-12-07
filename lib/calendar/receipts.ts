@@ -17,7 +17,10 @@ import type { CalendarEvent } from "./queries";
  * anybody else would read their own receipt and take it for the others'.
  */
 
-/** The kinds of the outbox that tell a person about a meeting. */
+/**
+ * The kinds of the outbox that tell a person about a meeting. Never `event_by_secretary` (D-256): that
+ * is the director's own notice of the secretary's change, no participant's receipt.
+ */
 const KINDS = ["event_invite", "event_moved"] as const;
 
 /** What the receipt of one person says, and about which notice. */

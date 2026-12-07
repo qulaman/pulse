@@ -23,12 +23,15 @@ import { toast } from "@/components/ui/Toast";
 import { PICK_SWAP, stepType, SWITCH_OR_STEP } from "@/lib/desk/motion";
 import { noticeOfEdit, ymdOfEvent } from "@/lib/calendar/agenda";
 import { canMove, MOVE_HOLD_MS, moveDraft } from "@/lib/calendar/move";
-import { DESK_WORDS, useEditEvent } from "@/lib/calendar/mutations";
+import { DESK_WORDS, isGoneError, useEditEvent } from "@/lib/calendar/mutations";
 import { calendarScreen, isRunning, type CalendarScreen } from "@/lib/calendar/overview";
 import { useCalendar, useCalendarMonth, useEvent, warmCalendarMonth, type CalendarEvent } from "@/lib/calendar/queries";
+import { DIRECTOR_BUSY_ROOT, directorsOf, ownMeetings, privateSpans, secretaryIdsOf, secretaryMayChange } from "@/lib/calendar/secretary";
 import { addDays, addMonths, compareYmd, monthOf, parseYmd, todayYmd, ymdOf, type Ymd } from "@/lib/datetime/calendar";
 import { useReportSettings } from "@/lib/daily-report/queries";
+import { busyByDay } from "@/lib/desk/busy";
 import { useNamesKey } from "@/lib/people/names";
+import { useRoster } from "@/lib/people/roster";
 import { usePointsEnabled } from "@/lib/points/queries";
 import { useMe, useSentTasks } from "@/lib/tasks/queries";
 import { useTvControl } from "@/lib/tv/mutations";
@@ -40,7 +43,7 @@ import { useOnline } from "@/lib/useOnline";
 import { MonthGrid } from "./CalendarGrids";
 import { CalendarSide, MeetingPanel } from "./CalendarSide";
 import { deadlineMarks, loudest, markCount } from "./deadlines";
-import { EventForm, type EventSeed } from "./EventForm";
+import { EventForm, type EventSeed, type SecretaryForm } from "./EventForm";
 import { QuickCreate } from "./QuickCreate";
 import { daysOf, monthTitle, weekTitle, type CalendarView } from "./range";
 import type { Slot } from "./slots";
@@ -49,7 +52,7 @@ import { useDirectorBusy } from "./useDirectorBusy";
 import { useHeadDeadlines } from "./useHeadDeadlines";
 import { eventsByDay } from "./week";
 import { WeekHours } from "./WeekHours";
-import { DirectorWindows, WindowsSide } from "./Windows";
+import { DirectorDay, type BusyFeed } from "./Windows";
 
 const EMPTY: CalendarEvent[] = [];
 /** Monday to Friday, until the company's own working days have come (`settings.daily_report.workdays`). */
@@ -95,7 +98,11 @@ function stateLine(screen: CalendarScreen, running: boolean): { text: string; to
  * week (`?e=<id>`, kept in the address: reload and links keep it).
  * A click or a drag over an empty stretch makes a meeting with the quick card beside its ghost;
  * a drag of his own meeting moves it after 5 s that «Отменить» can stop (everyone gets «Перенос»).
- * The secretary's week is «Окна директора»: when he is busy and free, never what with (D-158 §5).
+ * The secretary runs the directors' calendars (D-256): the same week and month with every meeting
+ * RLS gives her — all but the private ones, which stand hatched «Занят» (`privateSpans`); she makes,
+ * changes, moves and deletes them in the director's name, «Чей календарь» when there are several.
+ * What stays the director's on the server is not shown to her: the wall, a series, the receipts,
+ * «Сроки задач». Her column opens with the director's door and the free windows of the day.
  * A head of a department reads the director's week and month (D-245): his own meetings — the ones he
  * is in, as RLS gives them — with «Буду / Не смогу» on an invitation, and «Сроки задач» of the work he
  * answers for (`useHeadDeadlines`); nothing is made, moved, changed or put on the wall.
@@ -110,6 +117,17 @@ export function DeskCalendar() {
   // of his branch — nothing made, moved or put on the wall from here
   const isHead = role === "manager";
   const reads = isDirector || isHead;
+  // the secretary runs the directors' calendars (D-256): she writes while there is a director to write for
+  const isSecretary = role === "secretary";
+  const roster = useRoster();
+  const directors = useMemo(() => (isSecretary ? directorsOf(roster.data ?? []) : []), [isSecretary, roster.data]);
+  const secretaryForm: SecretaryForm | null = useMemo(
+    () => (isSecretary && directors.length > 0 ? { directors, secretaries: secretaryIdsOf(roster.data ?? []) } : null),
+    [isSecretary, directors, roster.data],
+  );
+  const writes = isDirector || secretaryForm !== null;
+  /** What the server lets this person change: the director — any meeting, the secretary — any but a private one. */
+  const mayChange = (event: CalendarEvent) => isDirector || (secretaryForm !== null && secretaryMayChange(event));
   const me = useMe();
   const meId = me.data?.userId ?? "";
   const now = useNow();
@@ -164,9 +182,11 @@ export function DeskCalendar() {
   const days = daysOf(view, anchor, month);
   const first = days[0];
   const last = days[days.length - 1];
-  const head = useCalendarMonth(monthOf(first));
-  const tail = useCalendarMonth(monthOf(last));
-  const upcoming = useCalendar();
+  // the company's calendar as RLS gives it: a director — every meeting, the secretary — every one but
+  // the private ones (D-256), a head — his own
+  const head = useCalendarMonth(monthOf(first), "company");
+  const tail = useCalendarMonth(monthOf(last), "company");
+  const upcoming = useCalendar(true, "company");
 
   // the day the week is looking at: chosen, else today when it is on screen, else none (all equal)
   const chosenDay = params.get("day");
@@ -201,20 +221,50 @@ export function DeskCalendar() {
   const marksShown = markCount(marks);
   const marksTone = loudest([...marks.values()].flat());
 
-  // the secretary sees the director's time, and only that (owner, 2026-11-04; D-158 §5)
-  const isSecretary = role === "secretary";
-  const busy = useDirectorBusy(first, addDays(last, 1), isSecretary);
-  // already laid by day and cut to the days on screen; `to` is exclusive, long ranges are read in parts
-  const busyState = { status: busy.status, blocks: busy.blocks, onRetry: () => void busy.refetch() };
+  // the secretary: the directors' busy time of the days on screen and the night after the last
+  // (`to` is exclusive, long ranges are read in parts) — his private time on the grid, his free
+  // windows in her column; a day of the column off the screen (a link's `?day`) is read by itself
+  const busy = useDirectorBusy(first, addDays(last, 2), isSecretary);
+  const sideOnScreen = compareYmd(sideDay, first) >= 0 && compareYmd(sideDay, last) <= 0;
+  const sideRead = useDirectorBusy(sideDay, addDays(sideDay, 2), isSecretary && !sideOnScreen);
+  const sideBusy = sideOnScreen ? busy : sideRead;
+  const busyFeed: BusyFeed = { status: sideBusy.status, blocks: sideBusy.blocks, onRetry: () => void sideBusy.refetch() };
+  // his time she cannot read: busy, and under none of the meetings she sees — the hatched «Занят».
+  // Against the rows as read (a dragged one waiting for «Отменить» still covers its old time), and
+  // never against the previous month still standing in while the new one loads. Only from spans
+  // whose last read answered: rows read with no session come back as none, and the old spans over
+  // them would paint the whole week «Занят» — then the grid says it does not know (`busyUnknown`)
+  const rowsRead = !head.isPlaceholderData && !tail.isPlaceholderData;
+  const headData = rowsRead ? head.data : undefined;
+  const tailData = rowsRead ? tail.data : undefined;
+  const busySpans = busy.refused ? null : busy.spans;
+  const busyUnknown = isSecretary && (busy.status === "error" || busy.refused);
+  const hidden = useMemo(
+    () => (isSecretary && busySpans && headData && tailData ? busyByDay(privateSpans(busySpans, [...headData, ...tailData]), days) : null),
+    // `days` is a fresh array each draw: its first and last say it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isSecretary, busySpans, headData, tailData, first, last],
+  );
+  // a meeting of his changed under her eyes (the same days on screen, new rows): the spans are asked again,
+  // a moved one leaves no «Занят» behind; a step to other days reads its own spans anyway
+  const seenData = useRef<{ range: string; head: unknown; tail: unknown } | null>(null);
+  const range = `${first}|${last}`;
+  useEffect(() => {
+    if (!isSecretary || !headData || !tailData) return;
+    const before = seenData.current;
+    seenData.current = { range, head: headData, tail: tailData };
+    if (before && before.range === range && (before.head !== headData || before.tail !== tailData)) void queryClient.invalidateQueries({ queryKey: [DIRECTOR_BUSY_ROOT] });
+  }, [isSecretary, range, headData, tailData, queryClient]);
 
-  // the moment in a line under the title
+  // the moment in a line under the title — this person's own: the secretary's invitations, not his day
   const ahead = upcoming.data ?? EMPTY;
-  const screen = calendarScreen(ahead, meId, now);
-  const running = ahead.some((event) => isRunning(event, now) && ymdOfEvent(event) === today);
+  const ownAhead = useMemo(() => (isSecretary ? ownMeetings(ahead, meId) : ahead), [isSecretary, ahead, meId]);
+  const screen = calendarScreen(ownAhead, meId, now);
+  const running = ownAhead.some((event) => isRunning(event, now) && ymdOfEvent(event) === today);
 
   // the open meeting, by id from the address: it stays open (and live) when an edit carries it off
   const known = openId ? (events.find((event) => event.id === openId) ?? upcoming.data?.find((event) => event.id === openId) ?? null) : null;
-  const opened = useEvent(openId, known);
+  const opened = useEvent(openId, known, "company");
   const missing = Boolean(openId) && opened.isFetched && !opened.isError && !opened.data;
   const [form, setForm] = useState<FormState | null>(null);
   const [quick, setQuick] = useState<QuickState | null>(null);
@@ -244,6 +294,13 @@ export function DeskCalendar() {
    * flies on its own: the window is one picture (`Morph` carries no name inside it).
    */
   const shownId = openId && isMeetingKey(panel.openKey) ? openId : null;
+  /**
+   * A meeting gone under a write — deleted, or made «Личное» while the secretary held it (D-256: the
+   * server answers her «not found»): the write's toast has said «Этой встречи уже нет», its window closes.
+   */
+  const dropOpen = (id: string) => {
+    if (new URLSearchParams(window.location.search).get("e") === id) panel.close();
+  };
   const follow = (startsAt: string) => go({ d: ymdOfEvent({ starts_at: startsAt }), day: null });
   // a new meeting is made for a day ahead: from a past day the form starts at today
   const newDay = compareYmd(sideDay, today) < 0 ? today : sideDay;
@@ -286,7 +343,7 @@ export function DeskCalendar() {
     setMoved(id, null);
   };
   const onMove = (event: CalendarEvent, start: Date, end: Date) => {
-    if (!canMove(event, meId, now) || start.getTime() < now.getTime()) {
+    if (!canMove(event, meId, now, isSecretary) || start.getTime() < now.getTime()) {
       toast("В прошлое встречу не перенести");
       return;
     }
@@ -300,7 +357,7 @@ export function DeskCalendar() {
         { eventId: event.id, draft, toast: `Перенёс «${event.title}» на ${AQTOBE_WHEN.format(start)}` },
         {
           onSettled: () => setMoved(event.id, null),
-          onError: (error) => toast(error instanceof Error && error.message ? error.message : "Не получилось перенести — встреча на прежнем месте"),
+          onError: (error) => (isGoneError(error) ? dropOpen(event.id) : toast(error instanceof Error && error.message ? error.message : "Не получилось перенести — встреча на прежнем месте")),
         },
       );
     const token = ++tokens.current;
@@ -344,14 +401,14 @@ export function DeskCalendar() {
   };
 
   // the keys of the screen, by the physical key so a Russian layout works. The secretary's M stays
-  // «Сообщение» of the top bar (D-175): her W turns «Окна директора» and the month in turn. Esc is
-  // the shell's: it closes the meeting's window as any window (MeetingPanel takes it first while
-  // «Удалить?» is asked).
+  // «Сообщение» of the top bar (D-175): her W turns the week and the month in turn, and «Сроки
+  // задач» (D) are not hers. Esc is the shell's: it closes the meeting's window as any window
+  // (MeetingPanel takes it first while «Удалить?» is asked).
   useScreenKeys((event) => {
     const code = event.code;
     const arrow = code === "ArrowLeft" || code === "ArrowRight";
     if (event.shiftKey) {
-      if (arrow && reads) {
+      if (arrow) {
         stepDay(code === "ArrowLeft" ? -1 : 1);
         return true;
       }
@@ -362,25 +419,25 @@ export function DeskCalendar() {
     else if (code === "KeyW") setView(isSecretary && view === "week" ? "month" : "week");
     else if (code === "KeyM" && reads) setView("month");
     else if (code === "KeyD" && reads) toggleDeadlines();
-    else if (code === "KeyN" && isDirector) newMeeting();
-    else if (code === "KeyE" && isDirector && shownId && opened.data) editOpen();
+    else if (code === "KeyN" && writes) newMeeting();
+    else if (code === "KeyE" && shownId && opened.data && mayChange(opened.data)) editOpen();
     else return false;
     return true;
   });
 
   useShortcuts("Календарь", [
     { keys: ["←", "→"], label: view === "week" ? "Прошлая и следующая неделя" : "Прошлый и следующий месяц" },
-    ...(reads && view === "week" ? [{ keys: ["Shift", "←", "→"], label: "День крупно — соседний" }] : []),
+    ...(view === "week" ? [{ keys: ["Shift", "←", "→"], label: "День крупно — соседний" }] : []),
     { keys: ["T"], label: "Сегодня" },
     ...(reads
       ? [
           { keys: ["W"], label: "Неделя" },
           { keys: ["M"], label: "Месяц" },
-          ...(isDirector ? [{ keys: ["N"], label: "Новая встреча" }] : []),
-          { keys: ["D"], label: "Сроки задач на календаре" },
-          ...(isDirector ? [{ keys: ["E"], label: "Изменить открытую встречу" }] : []),
         ]
-      : [{ keys: ["W"], label: "Окна директора · месяц" }]),
+      : [{ keys: ["W"], label: "Неделя · месяц" }]),
+    ...(writes ? [{ keys: ["N"], label: "Новая встреча" }] : []),
+    ...(reads ? [{ keys: ["D"], label: "Сроки задач на календаре" }] : []),
+    ...(writes ? [{ keys: ["E"], label: "Изменить открытую встречу" }] : []),
     { keys: ["Tab", "Enter"], label: "К встрече и открыть её" },
     { keys: ["Esc"], label: "Закрыть встречу" },
   ]);
@@ -432,14 +489,12 @@ export function DeskCalendar() {
         openId={shownId}
         month={month}
         onDay={(ymd) => go({ d: ymd, view: "week", day: ymd }, true)}
-        onNew={isDirector ? (ymd) => newMeeting({ day: ymd }) : null}
+        onNew={writes ? (ymd) => newMeeting({ day: ymd }) : null}
         deadlines={showDeadlines ? marks : null}
-        busy={isSecretary && busy.status === "ready" ? busy.blocks : null}
+        busy={hidden}
         workdays={workdays}
       />
     );
-  } else if (isSecretary) {
-    grid = <DirectorWindows days={days} today={today} now={now} workdays={workdays} busy={busyState} mine={byDay} meId={meId} onOpen={open} />;
   } else {
     grid = (
       <WeekHours
@@ -454,14 +509,17 @@ export function DeskCalendar() {
         onOpen={open}
         deadlines={showDeadlines ? marks : null}
         onSlot={
-          isDirector
+          writes
             ? (slot, element) => {
                 setQuick({ slot, anchor: element, title: "" });
               }
             : null
         }
         ghost={quick ? { slot: quick.slot, title: quick.title } : null}
-        onMove={isDirector ? onMove : null}
+        onMove={writes ? onMove : null}
+        // the secretary drags any meeting she may change; the director — his own (canMove)
+        canDrag={secretaryForm ? (event) => canMove(event, meId, now, true) : undefined}
+        hidden={hidden}
         openId={shownId}
       />
     );
@@ -491,27 +549,20 @@ export function DeskCalendar() {
               aria-label="Вид календаря"
               value={view}
               onChange={setView}
-              items={
-                reads
-                  ? [
-                      { value: "week", label: <KeyLabel label="Неделя" hint="W" /> },
-                      { value: "month", label: <KeyLabel label="Месяц" hint="M" /> },
-                    ]
-                  : [
-                      { value: "week", label: <KeyLabel label="Окна директора" hint="W" /> },
-                      { value: "month", label: "Месяц" },
-                    ]
-              }
+              items={[
+                { value: "week", label: <KeyLabel label="Неделя" hint="W" /> },
+                // the secretary's M is «Сообщение» of the top bar: her W turns both
+                { value: "month", label: reads ? <KeyLabel label="Месяц" hint="M" /> : <KeyLabel label="Месяц" hint="W" /> },
+              ]}
             />
-            {isDirector ? (
-              <>
-                <CalendarOnWallButton view={view} />
-                <Tooltip label="Новая встреча" keys={["N"]} side="bottom">
-                  <Button size="sm" icon={<Plus size={16} aria-hidden />} onClick={() => newMeeting()} data-testid="desk-event-new">
-                    Новая встреча
-                  </Button>
-                </Tooltip>
-              </>
+            {/* the wall is the director's (tv_control): never offered to the secretary */}
+            {isDirector ? <CalendarOnWallButton view={view} /> : null}
+            {writes ? (
+              <Tooltip label="Новая встреча" keys={["N"]} side="bottom">
+                <Button size="sm" icon={<Plus size={16} aria-hidden />} onClick={() => newMeeting()} data-testid="desk-event-new">
+                  Новая встреча
+                </Button>
+              </Tooltip>
             ) : null}
           </>
         }
@@ -520,28 +571,35 @@ export function DeskCalendar() {
       {/* the grid and, beside it, the day; the shell's own right panel takes the side's place */}
       <div className="cal-layout grid items-start gap-6">
         <div className="min-w-0">
+          {/* her grid without his busy time is never a week that looks free (D-158) */}
+          {busyUnknown && !failed && !loading && !unreachable ? (
+            <p className="cal-busy-unknown" role="status" data-testid="desk-busy-unknown">
+              Не удалось узнать, когда директор занят — пустые часы на сетке могут быть заняты.{" "}
+              <button type="button" className="cal-wside-link desk-focus" onClick={busy.refetch}>
+                Повторить
+              </button>
+            </p>
+          ) : null}
           {/* the week and the month swap as two pictures, a step slides the way it goes (D-184) */}
           <ViewTransition update={SWITCH_OR_STEP} default="none">
             {grid}
           </ViewTransition>
         </div>
-        {/* the day — the secretary's: the director's door and windows; the side stays, another day changes in place */}
+        {/* the day — the secretary's opens with the director's door and windows; the side stays, another day changes in place */}
         <ViewTransition update={PICK_SWAP} default="none">
           <div className="cal-side-slot min-w-0">
-            {isSecretary ? (
-              <WindowsSide now={now} busy={busyState} mine={ahead} meId={meId} onOpen={open} />
-            ) : (
-              <CalendarSide
-                day={sideDay}
-                upcoming={sideEvents}
-                status={sideStatus}
-                onRetry={() => void upcoming.refetch()}
-                now={now}
-                meId={meId}
-                deadlines={showDeadlines ? (marks.get(sideDay) ?? []) : null}
-                onOpen={open}
-              />
-            )}
+            <CalendarSide
+              day={sideDay}
+              upcoming={sideEvents}
+              status={sideStatus}
+              onRetry={() => void upcoming.refetch()}
+              now={now}
+              meId={meId}
+              deadlines={showDeadlines ? (marks.get(sideDay) ?? []) : null}
+              onOpen={open}
+              lead={isSecretary ? <DirectorDay day={sideDay} now={now} busy={busyFeed} workdays={workdays} meId={meId} directors={directors.length} /> : null}
+              wholeDay={isSecretary}
+            />
           </div>
         </ViewTransition>
       </div>
@@ -549,24 +607,36 @@ export function DeskCalendar() {
       {/* the open meeting: a window in the middle of the page, out of the place clicked and back (D-252) */}
       {openId ? (
         <InPanel panelKey={meetingKey(openId)} onClose={close} size="card">
-          <MeetingPanel open={{ id: openId, event: opened.data ?? null, missing }} now={now} meId={meId} isDirector={isDirector} onClose={panel.close} onEdit={editOpen} />
+          <MeetingPanel open={{ id: openId, event: opened.data ?? null, missing }} now={now} meId={meId} isDirector={isDirector} mayChange={mayChange} onClose={panel.close} onEdit={editOpen} />
         </InPanel>
       ) : null}
 
-      {isDirector ? (
+      {writes ? (
         <>
           <QuickCreate
             slot={quick?.slot ?? null}
             anchor={quick?.anchor ?? null}
             meId={meId}
             now={now}
+            secretary={secretaryForm}
             onClose={() => setQuick(null)}
             onTitle={(text) => setQuick((current) => (current ? { ...current, title: text } : current))}
             onMore={(seed) => newMeeting(seed)}
             onCreated={follow}
             events={events}
           />
-          <EventForm open={form !== null} onClose={() => setForm(null)} event={form?.event ?? null} seed={form?.seed ?? null} meId={meId} now={now} onSaved={follow} />
+          <EventForm
+            open={form !== null}
+            onClose={() => setForm(null)}
+            event={form?.event ?? null}
+            seed={form?.seed ?? null}
+            meId={meId}
+            now={now}
+            secretary={secretaryForm}
+            known={sideEvents}
+            onSaved={follow}
+            onGone={dropOpen}
+          />
         </>
       ) : null}
     </DeskPage>

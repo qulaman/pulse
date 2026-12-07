@@ -20,6 +20,8 @@ describe("transportFor — the fixed policy (D-114)", () => {
     expect(transportFor({ event_kind: "task_nudge", meta: {} })).toMatchObject({ silent: false, urgency: "high" });
     expect(transportFor({ event_kind: "deadline_soon", meta: {} })).toMatchObject({ ttl: 3600, urgency: "high" });
     expect(transportFor({ event_kind: "shop_ready", meta: {} })).toMatchObject({ silent: true });
+    // D-256: «Секретарь: встреча перенесена» tells the director, asks nothing — one quiet line for the day
+    expect(transportFor({ event_kind: "event_by_secretary", meta: {} })).toEqual({ ttl: 86_400, urgency: "normal", silent: true });
   });
 
   it("lets a push die with its moment", () => {

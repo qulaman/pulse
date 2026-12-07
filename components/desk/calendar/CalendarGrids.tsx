@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Lock, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { Tooltip } from "@/components/desk/ui/Tooltip";
@@ -8,7 +8,7 @@ import { When } from "@/components/desk/ui/When";
 import { hhmm, timeRange } from "@/lib/calendar/agenda";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import { isoWeekday, parseYmd, WEEKDAYS_SHORT_RU, type Month, type Ymd } from "@/lib/datetime/calendar";
-import { lengthWords, minuteHm, type BusyBlock } from "@/lib/desk/busy";
+import { minuteHm, type BusyBlock } from "@/lib/desk/busy";
 import { shortName } from "@/lib/people/names";
 import { pluralRu } from "@/lib/tasks/status-text";
 
@@ -81,14 +81,14 @@ type Props = {
   month: Month;
   /** A day's date or «ещё N»: that day, focused in its week. */
   onDay: (ymd: Ymd) => void;
-  /** «+» of a day — a new meeting on it (the director's, today and later); null — none. */
+  /** «+» of a day — a new meeting on it (the director's and the secretary's, today and later); null — none. */
   onNew: ((ymd: Ymd) => void) | null;
   /** «Сроки задач» while the layer is on; null — off. */
   deadlines: Map<Ymd, DeadlineMark[]> | null;
   /**
-   * The secretary's: when the director is busy, a hatched strip under each day's date (D-180) —
-   * only once the read has answered; null — no strip (the director's month, or no answer yet:
-   * nothing is drawn as free).
+   * The secretary's: the director's private time (D-256) — busy spans no meeting she sees covers —
+   * a hatched strip under the date of a day that has some; null — no strip (the director's month,
+   * a head's, or no answer yet).
    */
   busy: Map<Ymd, BusyBlock[]> | null;
   /** The company's working days (1 = Monday … 7 = Sunday, `settings.workdays`): the others are shaded. */
@@ -123,14 +123,14 @@ function shortHour(iso: string): string {
 }
 
 /**
- * The director's busy time on a day as the secretary sees it: a hatched strip over the working
- * hours, and how long he is busy in them. Nothing about the meetings (D-158 §5).
+ * The director's private time on a day as the secretary sees it (D-256): a hatched strip over the
+ * working hours, when — never what. The meetings she may read stand in the cell as chips.
  */
 function BusyStrip({ blocks, hours }: { blocks: readonly BusyBlock[]; hours: { from: number; to: number } }) {
   const span = hours.to - hours.from;
   const shown = blocks.filter((block) => block.end > hours.from && block.start < hours.to);
   const at = (minute: number) => ((Math.max(hours.from, Math.min(hours.to, minute)) - hours.from) / span) * 100;
-  const words = blocks.length ? `Директор занят ${blocks.map((block) => `${minuteHm(block.start)}–${minuteHm(block.end)}`).join(", ")}` : "Встреч директора нет";
+  const words = `Занят · личное время · ${blocks.map((block) => `${minuteHm(block.start)}–${minuteHm(block.end)}`).join(", ")}`;
   return (
     <Tooltip label={words} side="bottom" className="flex">
       <span className="cal-cell-busy" role="img" aria-label={words} data-testid="desk-month-busy">
@@ -142,18 +142,14 @@ function BusyStrip({ blocks, hours }: { blocks: readonly BusyBlock[]; hours: { f
   );
 }
 
-/** How long the director is busy within the hours, for the date's row: «3 ч 30 мин». */
-function busyLength(blocks: readonly BusyBlock[], hours: { from: number; to: number }): number {
-  return blocks.reduce((sum, block) => sum + Math.max(0, Math.min(hours.to, block.end) - Math.max(hours.from, block.start)), 0);
-}
-
 /**
  * The month as weeks of seven (D-174, D-180): equal rows sized to the screen, the neighbours'
  * days readable, the days off shaded, today's cell lit and its date stamped. A cell holds as many
  * meetings as fit — the hour short in a narrow cell («10 Планёрка») — and «ещё N», a button to
  * that day in its week, as the date is. «+» of a day is reached by Tab too. A chip is a line of
  * text with a dot in the colour of what the meeting is to this person (`meetingState`); what waits
- * for an answer is outlined. The secretary's cells carry the director's busy strip.
+ * for an answer is outlined, a private one carries a lock. The secretary's cells carry the
+ * director's private time as a hatched strip (D-256).
  */
 export function MonthGrid({ days, byDay, today, now, meId, onOpen, openId, month, onDay, onNew, deadlines, busy, workdays = [1, 2, 3, 4, 5] }: Props) {
   const box = useRef<HTMLDivElement>(null);
@@ -193,12 +189,11 @@ export function MonthGrid({ days, byDay, today, now, meId, onOpen, openId, month
           const off = !workdays.includes(isoWeekday(ymd));
           const events = byDay.get(ymd) ?? [];
           const blocks = busy?.get(ymd) ?? [];
-          // a day gone by keeps no strip; a day off only when he was busy on it
-          const strip = busy !== null && !past && (!off || blocks.length > 0);
+          // a day gone by keeps no strip; a day ahead only when he has private time on it
+          const strip = busy !== null && !past && blocks.some((block) => block.end > hours.from && block.start < hours.to);
           const shown = events.slice(0, shownOf(events.length, strip));
           const more = events.length - shown.length;
           const marks = deadlines?.get(ymd) ?? [];
-          const load = strip ? busyLength(blocks, hours) : 0;
           const label = DAY_NAME.format(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)));
           return (
             <div
@@ -230,11 +225,6 @@ export function MonthGrid({ days, byDay, today, now, meId, onOpen, openId, month
                 >
                   {parts.day}
                 </button>
-                {load > 0 ? (
-                  <span className="cal-cell-load nums" data-testid="desk-month-load">
-                    {lengthWords(load)}
-                  </span>
-                ) : null}
                 <span className="ml-auto flex items-center gap-1">
                   {deadlines ? <MarkDots marks={marks} /> : null}
                   {onNew && ymd >= today ? (
@@ -260,7 +250,7 @@ export function MonthGrid({ days, byDay, today, now, meId, onOpen, openId, month
                 const state = meetingState(event, meId, now);
                 const over = state === "over";
                 return (
-                  <Tooltip key={event.id} label={`${timeRange(event)} · ${event.title}`} side="bottom" className="flex min-w-0">
+                  <Tooltip key={event.id} label={`${timeRange(event)} · ${event.title}${event.private ? " · личное" : ""}`} side="bottom" className="flex min-w-0">
                     <button
                       type="button"
                       data-testid="desk-event"
@@ -281,6 +271,7 @@ export function MonthGrid({ days, byDay, today, now, meId, onOpen, openId, month
                       <span aria-hidden className="cal-chip-h nums shrink-0 text-muted">
                         {shortHour(event.starts_at)}
                       </span>
+                      {event.private ? <Lock aria-hidden size={10} strokeWidth={2.4} className="cal-event-lock shrink-0" data-testid="desk-event-private" /> : null}
                       <span className={`min-w-0 truncate ${over ? "" : "font-medium"}`}>{event.title}</span>
                     </button>
                   </Tooltip>

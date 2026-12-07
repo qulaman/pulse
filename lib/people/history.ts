@@ -59,6 +59,9 @@ export const HISTORY_SOURCES: readonly HistorySource[] = [
   { table: "orders", column: "user_id", label: SHOP },
   // the day around the work
   { table: "events", column: "author_id", label: MEETINGS },
+  // the secretary who put a meeting into the director's calendar (D-256): her work stays under her name
+  { table: "events", column: "set_by", label: MEETINGS },
+  { table: "event_participants", column: "added_by", label: MEETINGS },
   { table: "event_participants", column: "user_id", label: MEETINGS }, // the key cascades: counted, or a delete would take it along
   { table: "errands", column: "author_id", label: ERRANDS },
   { table: "errands", column: "claimed_by", label: ERRANDS },

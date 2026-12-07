@@ -1,5 +1,5 @@
--- director_busy (owner, 2026-11-04): the secretary sees when the director is busy and nothing else.
--- Only the director and the secretary of the company call it; a NULL role (nobody signed in, a
+-- director_busy (owner, 2026-11-04): the secretary learns when the director is busy; the function
+-- gives the spans and nothing else (the meetings she may read come through RLS, D-256). Only the director and the secretary of the company call it; a NULL role (nobody signed in, a
 -- dismissed person) does not pass; spans overlap into one, cancelled and refused meetings do not
 -- count, no end = one hour, several directors are one calendar; no word of a meeting comes back.
 -- Fixtures are this file's own (two companies): dev data never leans in.
@@ -157,10 +157,12 @@ select is(
   'nothing but the two instants'
 );
 
+-- D-256: the secretary runs the directors' calendar — the meeting itself (not private) is hers to
+-- read through RLS; director_busy above still carries the spans alone (085 covers «Личное»)
 select is(
   (select count(*)::int from events where title = 'pgtap-052 сделка века'),
-  0,
-  'and her calendar under RLS still does not hold the meeting itself'
+  1,
+  'her calendar under RLS holds the director''s meeting that is not private (D-256)'
 );
 
 -- ---------------------------------------------------------------------------

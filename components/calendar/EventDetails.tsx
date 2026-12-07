@@ -12,6 +12,7 @@ import { isOver, myStatus, rsvpSummary, timeRange, ymdOfEvent } from "@/lib/cale
 import { useDeleteEvent, useRespondEvent } from "@/lib/calendar/mutations";
 import { toneAhead, whenAhead } from "@/lib/calendar/overview";
 import type { CalendarEvent } from "@/lib/calendar/queries";
+import { hearsRecording } from "@/lib/calendar/secretary";
 import { humanYmd } from "@/lib/datetime/calendar";
 import { useRecurrenceRules, useUpdateRule } from "@/lib/recurrence/queries";
 import { TONE_VAR } from "@/lib/tasks/tone";
@@ -94,7 +95,8 @@ export function EventDetails({ event, meId, isDirector, now, onSaved, onDeleted,
       ) : null}
 
       {event.body ? <p className="whitespace-pre-line text-[15px] leading-[21px]">{event.body}</p> : null}
-      {event.audio_path ? <AudioOriginal path={event.audio_path} /> : null}
+      {/* the recording is the director's whole phrase: not for a seat a secretary gave (D-256) */}
+      {event.audio_path && hearsRecording(event, { userId: meId, isDirector }) ? <AudioOriginal path={event.audio_path} /> : null}
 
       {rule ? (
         <div className="flex items-start gap-2.5 text-[15px] leading-[21px]" data-testid="event-repeat">

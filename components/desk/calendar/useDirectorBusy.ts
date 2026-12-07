@@ -4,7 +4,9 @@ import { DAY_FROM as WEEK_FROM, DAY_TO as WEEK_TO } from "./week";
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
-import { ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
+import type { CalendarEvent } from "@/lib/calendar/queries";
+import { clashWords, directorClash, DIRECTOR_BUSY_ROOT } from "@/lib/calendar/secretary";
+import { addDays, ymdHmToAqtobeIso, type Ymd } from "@/lib/datetime/calendar";
 import { useReportSettings } from "@/lib/daily-report/queries";
 import { busyByDay, busyChunks, daysFromTo, mergeSpans, type BusyBlock, type BusySpan } from "@/lib/desk/busy";
 import { createBrowserSupabase } from "@/lib/supabase/client";
@@ -14,7 +16,7 @@ const POLL_MS = 60_000;
 /** A read that failed is asked again this seldom by itself; «Повторить» asks at once. */
 const REFUSED_POLL_MS = 10 * 60_000;
 
-const ROOT = "director-busy";
+const ROOT = DIRECTOR_BUSY_ROOT;
 
 /** The hours his free windows are counted in: 08–20, as the week draws them (D-180). */
 // the grid's own working day (week.ts, in hours) — in minutes here
@@ -46,17 +48,24 @@ export type DirectorBusy = {
   status: "loading" | "error" | "ready";
   spans: BusySpan[] | null;
   blocks: Map<Ymd, BusyBlock[]>;
+  /**
+   * The latest read of some part failed, an earlier answer may still stand: good for his windows, not
+   * for the week's hatch — a session gone in another tab reads every meeting as none, and that answer
+   * against the old spans would paint his whole week «Занят».
+   */
+  refused: boolean;
   refetch: () => void;
 };
 
-type Combined = { failed: boolean; spans: BusySpan[] | null };
+type Combined = { failed: boolean; refused: boolean; spans: BusySpan[] | null };
 
 /**
  * The director's busy spans of the days `from` up to, not including, `to` (owner, 2026-11-04;
  * D-180). The RPC answers at most 31 days, so a month on screen is two reads, merged. A poll, not
- * Realtime: `events` reaches a socket only under RLS, and the secretary's RLS leaves her own
- * meetings, so a change of the director's calendar would never arrive. Never a wrong «свободен»:
- * while a read is out or failed there are no spans — `enabled` false is `loading` too.
+ * Realtime: a private meeting (D-256) reaches the secretary's socket never, so the spans are asked
+ * again every minute, after every write of hers (`settle` in lib/calendar/mutations.ts) and when
+ * the calendar on her screen changes. Never a wrong «свободен»: while a read is out or failed there
+ * are no spans — `enabled` false is `loading` too.
  */
 export function useDirectorBusy(from: Ymd, to: Ymd, enabled = true): DirectorBusy {
   const queryClient = useQueryClient();
@@ -65,6 +74,7 @@ export function useDirectorBusy(from: Ymd, to: Ymd, enabled = true): DirectorBus
     (results: UseQueryResult<BusySpan[]>[]): Combined => ({
       // a failed refresh over an answer already here keeps the answer: a minute old, not a lie
       failed: results.some((result) => result.data === undefined && result.isError),
+      refused: results.some((result) => result.isError),
       spans: results.every((result) => result.data !== undefined) ? mergeSpans(results.flatMap((result) => result.data ?? [])) : null,
     }),
     [],
@@ -96,5 +106,37 @@ export function useDirectorBusy(from: Ymd, to: Ymd, enabled = true): DirectorBus
     for (const [a, b] of chunks) void queryClient.refetchQueries({ queryKey: [ROOT, a, b], exact: true });
   }, [chunks, queryClient]);
   const status: DirectorBusy["status"] = !enabled ? "loading" : combined.failed ? "error" : spans ? "ready" : "loading";
-  return { status, spans, blocks, refetch };
+  return { status, spans, blocks, refused: enabled && combined.refused, refetch };
+}
+
+/**
+ * What the secretary's form says before she saves (D-256): «Директор в это время занят · 15:00–16:00»
+ * when the stretch `from`–`to` of the day `ymd` runs into the chosen director's meetings or his
+ * private time; null — free, or not her form (`enabled` false). It reads that day's spans itself —
+ * the form's day may be off the screen — and the meetings the screen has (`known`); the meeting
+ * being changed (`exceptId`) never runs into itself. It says, it never stops the save.
+ */
+export function useDirectorClash({
+  enabled,
+  ymd,
+  from,
+  to,
+  directorId,
+  exceptId = null,
+  known,
+}: {
+  enabled: boolean;
+  ymd: Ymd;
+  from: string | null;
+  to: string | null;
+  directorId: string | null;
+  exceptId?: string | null;
+  known: readonly CalendarEvent[];
+}): string | null {
+  const busy = useDirectorBusy(ymd, addDays(ymd, 1), enabled);
+  const spans = busy.spans;
+  return useMemo(() => {
+    if (!enabled || !directorId || !from || !to) return null;
+    return clashWords(directorClash({ spans, known, directorId, exceptId, from, to }));
+  }, [enabled, directorId, from, to, spans, known, exceptId]);
 }

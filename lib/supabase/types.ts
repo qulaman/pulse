@@ -577,6 +577,7 @@ export type Database = {
       }
       event_participants: {
         Row: {
+          added_by: string | null
           created_at: string
           event_id: string
           reason: string | null
@@ -585,6 +586,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          added_by?: string | null
           created_at?: string
           event_id: string
           reason?: string | null
@@ -593,6 +595,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          added_by?: string | null
           created_at?: string
           event_id?: string
           reason?: string | null
@@ -601,6 +604,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "event_participants_added_by_fkey"
+            columns: ["added_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "event_participants_event_id_fkey"
             columns: ["event_id"]
@@ -630,10 +640,13 @@ export type Database = {
           id: string
           inbox_item_id: string | null
           location: string | null
+          private: boolean
           recurrence_on: string | null
           recurrence_rule_id: string | null
           remind_before_min: number
           reminded_at: string | null
+          request_id: string | null
+          set_by: string | null
           source_transcript: string | null
           starts_at: string
           title: string
@@ -651,10 +664,13 @@ export type Database = {
           id?: string
           inbox_item_id?: string | null
           location?: string | null
+          private?: boolean
           recurrence_on?: string | null
           recurrence_rule_id?: string | null
           remind_before_min?: number
           reminded_at?: string | null
+          request_id?: string | null
+          set_by?: string | null
           source_transcript?: string | null
           starts_at: string
           title: string
@@ -672,10 +688,13 @@ export type Database = {
           id?: string
           inbox_item_id?: string | null
           location?: string | null
+          private?: boolean
           recurrence_on?: string | null
           recurrence_rule_id?: string | null
           remind_before_min?: number
           reminded_at?: string | null
+          request_id?: string | null
+          set_by?: string | null
           source_transcript?: string | null
           starts_at?: string
           title?: string
@@ -708,6 +727,13 @@ export type Database = {
             columns: ["recurrence_rule_id"]
             isOneToOne: false
             referencedRelation: "recurrence_rules"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "events_set_by_fkey"
+            columns: ["set_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -1659,6 +1685,7 @@ export type Database = {
           next_run_at: string | null
           participant_ids: string[]
           priority: Database["public"]["Enums"]["task_priority"]
+          private: boolean
           remind_before_min: number
           rrule: string | null
           source_audio_path: string | null
@@ -1690,6 +1717,7 @@ export type Database = {
           next_run_at?: string | null
           participant_ids?: string[]
           priority?: Database["public"]["Enums"]["task_priority"]
+          private?: boolean
           remind_before_min?: number
           rrule?: string | null
           source_audio_path?: string | null
@@ -1721,6 +1749,7 @@ export type Database = {
           next_run_at?: string | null
           participant_ids?: string[]
           priority?: Database["public"]["Enums"]["task_priority"]
+          private?: boolean
           remind_before_min?: number
           rrule?: string | null
           source_audio_path?: string | null
@@ -2943,6 +2972,21 @@ export type Database = {
         }
         Returns: Json
       }
+      secretary_put_event: {
+        Args: {
+          p_body?: string
+          p_ends_at?: string
+          p_everyone?: boolean
+          p_for: string
+          p_location?: string
+          p_participant_ids?: string[]
+          p_remind_before_min?: number
+          p_request_id: string
+          p_starts_at: string
+          p_title: string
+        }
+        Returns: Database["public"]["Tables"]["events"]["Row"]
+      }
       edit_event: {
         Args: {
           p_body?: string
@@ -2951,6 +2995,7 @@ export type Database = {
           p_everyone?: boolean
           p_location?: string
           p_participant_ids?: string[]
+          p_private?: boolean
           p_remind_before_min?: number
           p_starts_at: string
           p_title: string
@@ -2967,10 +3012,13 @@ export type Database = {
           id: string
           inbox_item_id: string | null
           location: string | null
+          private: boolean
           recurrence_on: string | null
           recurrence_rule_id: string | null
           remind_before_min: number
           reminded_at: string | null
+          request_id: string | null
+          set_by: string | null
           source_transcript: string | null
           starts_at: string
           title: string
@@ -3064,6 +3112,10 @@ export type Database = {
       }
       head_desk_branch_head: { Args: never; Returns: string }
       is_event_participant: { Args: { p_event: string }; Returns: boolean }
+      is_event_participant_by_director: {
+        Args: { p_event: string }
+        Returns: boolean
+      }
       issue_login_code: {
         Args: {
           p_code_hash: string

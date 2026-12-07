@@ -260,6 +260,7 @@ export function rules(): Rule[] {
     author_id: DIRECTOR.id,
     body: null,
     priority: "normal" as const,
+    private: false,
     rrule: null,
     interval_n: 1,
     month_day: 0,

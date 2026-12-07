@@ -63,6 +63,9 @@ const RULES: Record<string, Rule> = {
   event_cancelled: { ttl: 24 * HOUR, urgency: "normal" },
   event_declined: { ttl: 12 * HOUR, urgency: "normal" },
   event_reminder: { ttl: 1 * HOUR, urgency: "high" },
+  // D-256: the secretary put, changed, moved or deleted the director's meeting — he is told, nothing
+  // to answer: quiet, and worth it for the day
+  event_by_secretary: { ttl: 24 * HOUR, urgency: "normal", silent: true },
   note_reminder: { ttl: 12 * HOUR, urgency: "high" },
   shop_order: { ttl: 48 * HOUR, urgency: "normal" },
   shop_approved: { ttl: 48 * HOUR, urgency: "normal", silent: true },

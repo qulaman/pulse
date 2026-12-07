@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlignLeft, CalendarClock, Diamond, MapPin, Pencil, Repeat, Trash2 } from "lucide-react";
+import { AlignLeft, CalendarClock, Diamond, Lock, MapPin, Pencil, Repeat, Trash2, UserPen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { PanelHeader } from "@/components/desk/ui/DeskPanel";
@@ -17,14 +17,16 @@ import { Button } from "@/components/ui/Button";
 import { Bone } from "@/components/ui/Skeleton";
 import { draftOf, endMs, extendedEnd, hhmm, isOver, myStatus, RSVP_DESK, rsvpSummary, runningEvent, timeRange, ymdOfEvent } from "@/lib/calendar/agenda";
 import { pendingInvites } from "@/lib/calendar/invites";
-import { DESK_WORDS, useDeleteEvent, useEditEvent, useRespondEvent } from "@/lib/calendar/mutations";
+import { DESK_WORDS, isGoneError, useDeleteEvent, useEditEvent, useRespondEvent } from "@/lib/calendar/mutations";
 import type { CalendarEvent } from "@/lib/calendar/queries";
 import { meetingReceipts, useMeetingReceipts, type MeetingReceipt } from "@/lib/calendar/receipts";
+import { hearsRecording } from "@/lib/calendar/secretary";
 import { daysBetween, humanYmd, todayYmd, ymdLineRu, type Ymd } from "@/lib/datetime/calendar";
 import { lengthWords } from "@/lib/desk/busy";
 import { isPlainKey, isTypingTarget } from "@/lib/desk/keys";
 import { wallOf } from "@/lib/desk/when";
 import { shortName } from "@/lib/people/names";
+import { useRoster } from "@/lib/people/roster";
 import { useRecurrenceRules, useUpdateRule } from "@/lib/recurrence/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
 import { capitalize } from "@/lib/text/normalize";
@@ -58,6 +60,14 @@ type Props = {
   /** The deadlines of `day` while the layer is on; null — the layer is off. */
   deadlines: DeadlineMark[] | null;
   onOpen: (event: CalendarEvent) => void;
+  /** What stands over the day — the secretary's: the director's door and his windows of the day (D-256). */
+  lead?: ReactNode;
+  /**
+   * The day is the directors' calendar, not this person's (the secretary's, D-256): every meeting of
+   * the day is the day's — «Идёт» is his meeting on now — and the «занято» line under the count is
+   * not said: the windows over it say his free time.
+   */
+  wholeDay?: boolean;
 };
 
 /**
@@ -67,12 +77,14 @@ type Props = {
  * waiting for this person's answer, «Ответы» to the director's own invitations, what is left of
  * the day, the deadlines of the day while their layer is on. Every line of a meeting names it
  * (`data-pop-origin`): its window grows out of the line pressed and goes back into it. Hidden while
- * the desk's right panel is open (`html[data-desk-panel]`, cal-side.css).
+ * the desk's right panel is open (`html[data-desk-panel]`, cal-side.css). The secretary's column
+ * opens with the director's door and windows (`lead`) over the same day.
  */
-export function CalendarSide({ day, upcoming, status, onRetry, now, meId, deadlines, onOpen }: Props) {
+export function CalendarSide({ day, upcoming, status, onRetry, now, meId, deadlines, onOpen, lead, wholeDay = false }: Props) {
   return (
     <aside className="cal-side no-bar flex min-w-0 flex-col" aria-label="День" data-testid="cal-side">
-      <DayPanel day={day} upcoming={upcoming} status={status} onRetry={onRetry} now={now} meId={meId} deadlines={deadlines} onOpen={onOpen} />
+      {lead}
+      <DayPanel day={day} upcoming={upcoming} status={status} onRetry={onRetry} now={now} meId={meId} deadlines={deadlines} onOpen={onOpen} wholeDay={wholeDay} />
     </aside>
   );
 }
@@ -120,6 +132,7 @@ function DayPanel({
   meId,
   deadlines,
   onOpen,
+  wholeDay,
 }: {
   day: Ymd;
   upcoming: readonly CalendarEvent[];
@@ -129,12 +142,13 @@ function DayPanel({
   meId: string;
   deadlines: DeadlineMark[] | null;
   onOpen: (event: CalendarEvent) => void;
+  wholeDay: boolean;
 }) {
   const today = todayYmd(now);
   const isToday = day === today;
   const past = daysBetween(today, day) < 0;
   const dayEvents = useMemo(() => upcoming.filter((event) => ymdOfEvent(event) === day).sort((a, b) => a.starts_at.localeCompare(b.starts_at)), [upcoming, day]);
-  const mine = dayEvents.filter((event) => isMine(event, meId));
+  const mine = wholeDay ? dayEvents : dayEvents.filter((event) => isMine(event, meId));
   const running = isToday ? runningEvent(mine, now) : null;
   const owed = pendingInvites(upcoming, meId, now);
   const owedIds = new Set(owed.map((event) => event.id));
@@ -195,7 +209,7 @@ function DayPanel({
                 {pluralRu(dayEvents.length, ["встреча", "встречи", "встреч"])}
                 {isToday ? " сегодня" : ""}
               </span>
-              {busy > 0 ? (
+              {busy > 0 && !wholeDay ? (
                 <span className="text-[12px] leading-4 text-muted">
                   занято {lengthWords(busy)}
                   {lastEnd !== null && (!isToday || lastEnd > now.getTime()) ? ` · свободно с ${hhmm(new Date(lastEnd).toISOString())}` : ""}
@@ -359,7 +373,10 @@ function Row({ event, now, meId, onOpen }: { event: CalendarEvent; now: Date; me
     >
       <When className="nums w-10 shrink-0 text-[13px] leading-[18px] text-muted">{hhmm(event.starts_at)}</When>
       <span aria-hidden className="cal-side-dot" />
-      <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-[18px]">{event.title}</span>
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-[18px]">
+        {event.private ? <Lock aria-hidden size={11} strokeWidth={2.4} className="cal-event-lock mr-1 inline-block align-[-1px]" data-testid="cal-side-private" /> : null}
+        {event.title}
+      </span>
       <span className="nums shrink-0 text-[12px] leading-4 text-muted">{soon && new Date(event.starts_at).getTime() - now.getTime() < 60 * 60_000 ? soon : count > 1 ? `${count} чел.` : ""}</span>
     </button>
   );
@@ -462,12 +479,31 @@ const STATE_CHIP: Partial<Record<MeetingState, string>> = {
  * and — here only — whether the notice reached them; «+15 / +30 мин» for one that runs over,
  * «Изменить» (E), «Удалить» (Del, asked here), the series, the voice it was set with. The window's
  * own ×, Esc and a click beside it close it; `onClose` — the window's close, for a meeting deleted
- * from here.
+ * from here. `isDirector` — the director's own parts (the series' switch, the receipts); `mayChange`
+ * — whether this person changes the meeting at all (the director any, the secretary any but a
+ * private one — D-256; nobody else): «Изменить», «Удалить», «+15 / +30 мин».
  */
-export function MeetingPanel({ open, now, meId, isDirector, onClose, onEdit }: { open: OpenMeeting; now: Date; meId: string; isDirector: boolean; onClose: () => void; onEdit: () => void }) {
+export function MeetingPanel({
+  open,
+  now,
+  meId,
+  isDirector,
+  mayChange,
+  onClose,
+  onEdit,
+}: {
+  open: OpenMeeting;
+  now: Date;
+  meId: string;
+  isDirector: boolean;
+  mayChange: (event: CalendarEvent) => boolean;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
   const [confirming, setConfirming] = useState(false);
   const event = open.event && !open.event.cancelled_at ? open.event : null;
   const gone = open.missing || Boolean(open.event?.cancelled_at);
+  const changes = event ? mayChange(event) : false;
 
   // Esc steps out of the question «Удалить?» (else it is the shell's: the window closes); Delete —
   // the question. In the capture phase, so the shell's and the screen's keys see it handled; never
@@ -479,7 +515,7 @@ export function MeetingPanel({ open, now, meId, isDirector, onClose, onEdit }: {
         setConfirming(false);
         return true;
       }
-      if ((key.code === "Delete" || key.code === "Backspace") && isDirector && event && !confirming) {
+      if ((key.code === "Delete" || key.code === "Backspace") && changes && event && !confirming) {
         setConfirming(true);
         return true;
       }
@@ -517,7 +553,7 @@ export function MeetingPanel({ open, now, meId, isDirector, onClose, onEdit }: {
     );
   }
 
-  return <Meeting event={event} now={now} meId={meId} isDirector={isDirector} onClose={onClose} onEdit={onEdit} confirming={confirming} onConfirming={setConfirming} />;
+  return <Meeting event={event} now={now} meId={meId} isDirector={isDirector} changes={changes} onClose={onClose} onEdit={onEdit} confirming={confirming} onConfirming={setConfirming} />;
 }
 
 function Meeting({
@@ -525,6 +561,7 @@ function Meeting({
   now,
   meId,
   isDirector,
+  changes,
   onClose,
   onEdit,
   confirming,
@@ -534,11 +571,16 @@ function Meeting({
   now: Date;
   meId: string;
   isDirector: boolean;
+  /** This person changes the meeting: «Изменить», «Удалить», «+15 / +30 мин». */
+  changes: boolean;
   onClose: () => void;
   onEdit: () => void;
   confirming: boolean;
   onConfirming: (on: boolean) => void;
 }) {
+  const roster = useRoster();
+  // who put the meeting when it was not its author (D-256): the secretary, by name when she still works here
+  const setBy = event.set_by ? (roster.data?.find((person) => person.id === event.set_by)?.full_name ?? null) : null;
   const respond = useRespondEvent(meId, DESK_WORDS);
   const remove = useDeleteEvent(DESK_WORDS);
   const extend = useEditEvent(DESK_WORDS);
@@ -578,7 +620,8 @@ function Meeting({
   };
   const longer = (minutes: number) => {
     const ends_at = extendedEnd(event, minutes);
-    extend.mutate({ eventId: event.id, draft: { ...draftOf(event), ends_at }, toast: `Продлил до ${hhmm(ends_at)}` });
+    // gone under the press (deleted, or made «Личное» while the secretary held it): the window closes
+    extend.mutate({ eventId: event.id, draft: { ...draftOf(event), ends_at }, toast: `Продлил до ${hhmm(ends_at)}` }, { onError: (error) => (isGoneError(error) ? onClose() : undefined) });
   };
 
   const left = countdown(event.starts_at, now);
@@ -590,7 +633,7 @@ function Meeting({
     <article className="flex flex-col" data-testid="desk-event-card" data-event-id={event.id} data-state={state}>
       {/* the head stays at the top while the people scroll; the window's × stands beside the tools */}
       <PanelHeader>
-        {chip || isDirector ? (
+        {chip || changes ? (
           <div className="mb-2 flex min-h-8 items-center gap-2">
             <div className="min-w-0 flex-1">
               {chip ? (
@@ -599,7 +642,7 @@ function Meeting({
                 </span>
               ) : null}
             </div>
-            {isDirector ? (
+            {changes ? (
               // up to the window's ×: one row of three keys — «Изменить», «Удалить», «Закрыть»
               <div className="-mr-3 flex shrink-0 items-center">
                 <IconButton label="Изменить" keys={["E"]} icon={<Pencil aria-hidden size={16} />} onClick={onEdit} testId="desk-event-edit" />
@@ -622,7 +665,7 @@ function Meeting({
         </p>
       </PanelHeader>
 
-      {isDirector && running ? (
+      {changes && running ? (
         <div className="mt-3 flex items-center gap-2" data-testid="desk-event-extend">
           <span className="mr-auto text-[12px] leading-4 text-muted">Затянулась?</span>
           <Button size="sm" variant="secondary" onClick={() => longer(15)} disabled={extend.isPending} data-testid="desk-event-extend-15">
@@ -668,8 +711,24 @@ function Meeting({
             <span className="whitespace-pre-line [overflow-wrap:anywhere]">{event.body}</span>
           </Fact>
         ) : null}
+        {event.private ? (
+          <Fact icon={<Lock aria-hidden size={14} />} word="Личное">
+            <span className="text-muted" data-testid="desk-event-private-fact">
+              Секретарь видит только «занят», на стене встречи нет
+            </span>
+          </Fact>
+        ) : null}
+        {event.set_by ? (
+          <Fact icon={<UserPen aria-hidden size={14} />} word="Кем поставлено">
+            <span className="text-muted" data-testid="desk-event-set-by">
+              Поставлено секретарём{setBy ? ` · ${shortName(setBy)}` : ""}
+            </span>
+          </Fact>
+        ) : null}
       </div>
-      {event.audio_path ? (
+      {/* the recording is the director's whole phrase: heard by him and by the people he put on the
+          meeting himself — not through a seat a secretary gave (the server's rule, D-256) */}
+      {event.audio_path && hearsRecording(event, { userId: meId, isDirector }) ? (
         <div className="mt-3">
           <AudioOriginal path={event.audio_path} />
         </div>
