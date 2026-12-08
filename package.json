@@ -34,6 +34,7 @@
     "smoke:notes": "tsx scripts/smoke-notes.ts",
     "smoke:tasks": "tsx scripts/smoke-tasks.ts",
     "smoke:feed": "tsx scripts/smoke-feed.ts",
+    "smoke:home-head": "tsx scripts/smoke-home-head.ts",
     "smoke:desk": "tsx scripts/smoke-desk.ts",
     "smoke:pick": "tsx scripts/smoke-pick.ts",
     "smoke:lever": "tsx scripts/smoke-lever.ts",

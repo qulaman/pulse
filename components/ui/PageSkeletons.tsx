@@ -11,6 +11,7 @@
 import { DataTable } from "@/components/admin/DataTable";
 import { TableChips } from "@/components/admin/tables";
 import { Mascot } from "@/components/brand/Mascot";
+import { HomeSkeleton } from "@/components/home/HomeSkeleton";
 import { PeriodChips } from "@/components/rating/PeriodChips";
 import { ShopRow } from "@/components/rating/ShopRow";
 import { Tabs } from "@/components/tasks/list/Tabs";
@@ -285,11 +286,14 @@ export function AdminSkeleton() {
 /* ---- employee ---------------------------------------------------------------- */
 
 /**
- * Лента (D-62): the face alone in the middle, as on Пульс — the home screen has no title. Awake and
- * neutral, as the page draws it until the board is read: work may be waiting (D-178).
+ * The home tab of the team (D-264): one address, a screen per role — and the bones of that very
+ * screen (`HomeSkeleton` picks by the profile the layout has put into the cache): the employee's
+ * dashboard (the room of the words on top, the boxes of the main deed, the numbers and the week —
+ * the page draws the same bones while its orders are read, `WorkBones` inside `MyWork`), the
+ * head's dashboard of the department, the secretary's desk with its face.
  */
 export function FeedSkeleton() {
-  return <PulseSkeleton face="calm" />;
+  return <HomeSkeleton desk={<PulseSkeleton face="calm" />} />;
 }
 
 /** A line of the head that loads (a position, a count): a no-break space keeps its room. */

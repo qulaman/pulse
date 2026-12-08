@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { PeoplePicker } from "@/components/people/PeoplePicker";
+import { PeoplePicker, type PeoplePickerProps } from "@/components/people/PeoplePicker";
 import { Icon } from "@/components/tasks/icons";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
@@ -15,6 +15,12 @@ import { canGive, emptyGive, GIVE_LIMITS, GIVE_PROBLEM_WORDS, givePresets, giveP
 import { useGiveTask } from "@/lib/tasks/mutations";
 import { TEXT } from "@/lib/tasks/status-text";
 import { useQuietHours } from "@/lib/voice/quietHours";
+
+/**
+ * What the screen that opens the form knows about the people of «Кому» (the picker's own optional
+ * props): a set checked in one tap («Весь отдел»), a fact under each name, who stands first.
+ */
+export type GiveWho = Pick<Extract<PeoplePickerProps, { mode: "many" }>, "group" | "notes" | "firstIds">;
 
 /**
  * «Новая задача» of a head on the phone (D-227): the form of `lib/tasks/give.ts` in a sheet — «Кому»
@@ -31,6 +37,7 @@ export function GiveSheet({
   departmentId,
   companyId,
   preset = null,
+  who,
 }: {
   open: boolean;
   onClose: () => void;
@@ -41,11 +48,13 @@ export function GiveSheet({
   companyId: string;
   /** opened from a person: they stand in «Кому» already */
   preset?: string | null;
+  /** what the caller's screen knows about the people of «Кому»; absent — the plain list */
+  who?: GiveWho;
 }) {
   return (
     <Sheet open={open} onClose={onClose} title="Новая задача">
       {/* born with every opening: an empty form, or the person it was opened from */}
-      {open ? <GiveForm onDone={onClose} branch={branch} head={head} departmentId={departmentId} companyId={companyId} preset={preset} /> : null}
+      {open ? <GiveForm onDone={onClose} branch={branch} head={head} departmentId={departmentId} companyId={companyId} preset={preset} who={who} /> : null}
     </Sheet>
   );
 }
@@ -57,6 +66,7 @@ function GiveForm({
   departmentId,
   companyId,
   preset,
+  who,
 }: {
   onDone: () => void;
   branch: ReadonlySet<string>;
@@ -64,6 +74,7 @@ function GiveForm({
   departmentId: string | null;
   companyId: string;
   preset: string | null;
+  who?: GiveWho;
 }) {
   const [draft, setDraft] = useState<GiveDraft>(() => emptyGive(preset ? [preset] : []));
   const [picking, setPicking] = useState(false);
@@ -216,6 +227,9 @@ function GiveForm({
         hideIds={[head.id]}
         selectedIds={draft.assigneeIds}
         onDone={({ ids }) => set({ assigneeIds: ids })}
+        group={who?.group}
+        notes={who?.notes}
+        firstIds={who?.firstIds}
       />
     </div>
   );

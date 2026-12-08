@@ -1,0 +1,284 @@
+/**
+ * The made-up days of the employee's home sandbox (D-264, CONTRACT «Песочница») — in the shapes the
+ * screen's own reads get from the network (the rows of PostgREST, the answer of `my_daily_report`),
+ * so the real hooks of `lib/` read them through the sandbox's fetch (`shim.ts`). Nothing here is a
+ * real person or a real company.
+ */
+export const HOME_CASES = ["empty", "new", "work", "soon", "overdue", "rework", "review", "mix", "loading", "offline", "failed"] as const;
+export type HomeCase = (typeof HOME_CASES)[number];
+
+export const CASE_CAPTION: Record<HomeCase, string> = {
+  empty: "дел нет",
+  new: "новая ждёт",
+  work: "в работе",
+  soon: "срок близко",
+  overdue: "просрочено",
+  rework: "доработка",
+  review: "всё сдано",
+  mix: "всего понемногу",
+  loading: "загрузка",
+  offline: "нет связи",
+  failed: "дела не прочитались",
+};
+
+export type Row = Record<string, unknown>;
+
+export const ME_ID = "5e000000-0000-0000-0000-0000000000e1";
+export const COMPANY_ID = "5e000000-0000-0000-0000-0000000000c0";
+export const BOSS_ID = "5e000000-0000-0000-0000-00000000b055";
+const MATE_ID = "5e000000-0000-0000-0000-0000000000a2";
+const DEPARTMENT_ID = "5e000000-0000-0000-0000-0000000000d1";
+
+const BOSS = { full_name: "Тимур Сапаров" };
+const ME_NAME = { full_name: "Ерлан Бекетов" };
+const MATE = { full_name: "Айгуль Нурланова" };
+
+/** Aqtobe is UTC+5 all year: «today» is read on that wall clock. */
+const AQTOBE_MS = 5 * 3_600_000;
+
+export type HomeDay = {
+  at: number;
+  me: { userId: string; companyId: string; role: "employee" | "manager"; isActive: boolean; fullName: string };
+  /** every order of the person, the closed ones too — the board read filters them by status */
+  tasks: Row[];
+  /** the subtasks a head passed down (role=manager) */
+  subtasks: Row[];
+  threads: Row[];
+  announcements: Row[];
+  events: Row[];
+  report: Row & { report: Row | null; tasks: Row[]; date: string };
+  settings: Row;
+  balance: number;
+  people: Row[];
+  departments: Row[];
+};
+
+export function homeDay(which: HomeCase, role: "employee" | "manager", at: number = Date.now()): HomeDay {
+  const iso = (minutesFromNow: number) => new Date(at + minutesFromNow * 60_000).toISOString();
+  const ymd = new Date(at + AQTOBE_MS).toISOString().slice(0, 10);
+  const task = (n: number, title: string, status: string, extra: Row = {}): Row => ({
+    id: `5e000000-0000-0000-0000-00000000000${n}`,
+    company_id: COMPANY_ID,
+    author_id: BOSS_ID,
+    assignee_id: ME_ID,
+    parent_task_id: null,
+    group_id: null,
+    department_id: null,
+    delegated_from: null,
+    title,
+    body: null,
+    deadline: null,
+    priority: "normal",
+    status,
+    source: "voice",
+    source_audio_path: null,
+    source_transcript: null,
+    scheduled_send_at: null,
+    recurrence_rule_id: null,
+    accepted_at: null,
+    completed_at: null,
+    closed_at: null,
+    created_at: iso(-180),
+    updated_at: iso(-30),
+    passed_to: null,
+    recurrence_on: null,
+    notes: [],
+    last: [],
+    reads: [],
+    assignee: ME_NAME,
+    author: BOSS,
+    passed: null,
+    ...extra,
+  });
+
+  // the orders the cases are made of
+  const fresh = task(1, "Проверить счета от «Казхрома» и отдать в бухгалтерию", "sent", {
+    body: "Три счёта за ноябрь. Сверь суммы с договором.",
+    deadline: iso(240),
+    created_at: iso(-12),
+    updated_at: iso(-12),
+    priority: "high",
+  });
+  const returned = task(2, "Смета по складу №2 — добавить доставку", "rework", {
+    deadline: iso(60 * 26),
+    created_at: iso(-60 * 30),
+    accepted_at: iso(-60 * 26),
+    notes: [{ id: "5e0000n2", content: "Нет доставки и разгрузки. Добавь и пришли до обеда.", meta: { rework_comment: true }, created_at: iso(-40), sender_id: BOSS_ID }],
+  });
+  const late = task(3, "Акт сверки с «Актобе-Энерго»", "accepted", { deadline: iso(-95), created_at: iso(-60 * 32), accepted_at: iso(-60 * 30) });
+  const worded = task(4, "Пропуска для проверяющих на пятницу", "accepted", {
+    deadline: iso(60 * 50),
+    created_at: iso(-60 * 8),
+    accepted_at: iso(-300),
+    last: [{ id: "5e0000m3", content: "Сколько человек будет? Нужны паспорта всех", type: "text", sender_id: BOSS_ID, seq: 3, created_at: iso(-25), sender: BOSS }],
+    reads: [{ last_seq: 2 }],
+  });
+  const calm = task(5, "Заказать каски и жилеты на объект", "accepted", { deadline: iso(60 * 72), created_at: iso(-60 * 22), accepted_at: iso(-60 * 20) });
+  const undated = task(7, "Обновить список подрядчиков", "accepted", { created_at: iso(-60 * 50), accepted_at: iso(-60 * 48) });
+  const close = task(8, "Отправить заявку на кран в «СпецТех»", "accepted", { deadline: iso(134), created_at: iso(-60 * 5), accepted_at: iso(-60 * 4) });
+  const handed = task(6, "Фото фасада после покраски", "pending_review", { deadline: iso(180), created_at: iso(-60 * 9), accepted_at: iso(-480), completed_at: iso(-50) });
+  const handedToo = task(9, "Табель за ноябрь", "pending_review", { deadline: iso(60 * 20), created_at: iso(-60 * 28), accepted_at: iso(-60 * 26), completed_at: iso(-130) });
+  // closed orders: the ring of the day and the run of «в срок» read them from «Мои дела»
+  const closed = [
+    task(0, "Заявка на пропуск для подрядчика", "done", { deadline: iso(-60 * 2), created_at: iso(-60 * 9), accepted_at: iso(-60 * 8), completed_at: iso(-60 * 3), closed_at: iso(-60 * 2) }),
+    { ...task(0, "Сверка остатков по складу", "done", { deadline: iso(-60 * 20), created_at: iso(-60 * 50), accepted_at: iso(-60 * 48), completed_at: iso(-60 * 26), closed_at: iso(-60 * 25) }), id: "5e000000-0000-0000-0000-0000000000f1" },
+    { ...task(0, "Отчёт по ГСМ за неделю", "done", { deadline: iso(-60 * 44), created_at: iso(-60 * 80), accepted_at: iso(-60 * 78), completed_at: iso(-60 * 50), closed_at: iso(-60 * 49) }), id: "5e000000-0000-0000-0000-0000000000f2" },
+  ];
+
+  const byCase: Record<HomeCase, Row[]> = {
+    empty: [],
+    new: [fresh],
+    work: [calm, undated],
+    soon: [close, calm],
+    overdue: [late, calm],
+    rework: [returned, calm],
+    review: [handed, handedToo],
+    mix: [fresh, returned, late, worded, calm, handed],
+    loading: [calm],
+    offline: [fresh, late, calm, handed],
+    failed: [fresh, calm],
+  };
+  const tasks = [...byCase[which], ...(which === "empty" ? [] : closed)];
+
+  const message = (seq: number, from: string, content: string, minutes: number): Row => ({
+    id: `5e0000m${seq}`,
+    task_id: worded.id,
+    company_id: COMPANY_ID,
+    sender_id: from,
+    type: "text",
+    content,
+    meta: {},
+    seq,
+    file_path: null,
+    created_at: iso(minutes),
+    sender: from === BOSS_ID ? BOSS : ME_NAME,
+  });
+  const threads = [
+    message(1, BOSS_ID, "Сделай пропуска для проверяющих к пятнице", -300),
+    message(2, ME_ID, "Принял, сегодня закажу", -240),
+    message(3, BOSS_ID, "Сколько человек будет? Нужны паспорта всех", -25),
+  ];
+
+  const rich = which === "mix" || which === "offline";
+  const announcements: Row[] = rich
+    ? [{ id: "5e0000a1", company_id: COMPANY_ID, author_id: BOSS_ID, audio_path: null, created_at: iso(-70), transcript: "Всем: завтра в 9:00 планёрка в большом зале, без опозданий.", author: BOSS, acks: [] }]
+    : [];
+  const event = (id: string, title: string, startsIn: number, status: string, location: string | null): Row => ({
+    id,
+    company_id: COMPANY_ID,
+    author_id: BOSS_ID,
+    title,
+    body: null,
+    location,
+    starts_at: iso(startsIn),
+    ends_at: iso(startsIn + 60),
+    remind_before_min: 30,
+    everyone: false,
+    private: false,
+    reminded_at: null,
+    cancelled_at: null,
+    audio_path: null,
+    source_transcript: null,
+    inbox_item_id: null,
+    created_at: iso(-600),
+    updated_at: iso(-600),
+    recurrence_rule_id: null,
+    recurrence_on: null,
+    participants: [
+      { person: BOSS, reason: null, status: "going", user_id: BOSS_ID, event_id: id, created_at: iso(-600), responded_at: iso(-600) },
+      { person: ME_NAME, reason: null, status, user_id: ME_ID, event_id: id, created_at: iso(-600), responded_at: status === "invited" ? null : iso(-500) },
+    ],
+  });
+  const events: Row[] = rich
+    ? [event("5e0000c1", "Планёрка по объекту «Береке»", 40, "invited", "Кабинет директора")]
+    : which === "work" || which === "soon"
+      ? [event("5e0000c2", "Приёмка бетона на объекте", 150, "going", "Склад №2")]
+      : [];
+
+  // today's report as `my_daily_report` hands it; `mix` is the evening with the report not in
+  const handedToday = tasks.filter((row) => (row.status === "pending_review" || row.status === "done") && String(row.completed_at ?? "") > iso(-60 * 12));
+  const report = {
+    date: ymd,
+    today: true,
+    workday: true,
+    holiday: false,
+    enabled: true,
+    report: null as Row | null,
+    tasks: handedToday.map((row) => ({ id: row.id, title: row.title, status: row.status, completed_at: row.completed_at, closed_at: row.closed_at, on_time: true })) as Row[],
+    suggest: { arrived_at: `${ymd}T09:00:00+05:00`, left_at: new Date(at).toISOString() },
+    points: { enabled: true, reward: 1, penalty: 0 },
+  };
+
+  const settings: Row = {
+    points_enabled: true,
+    // `mix` is «вечер с несданным отчётом» whatever the clock says: the company asks from midnight
+    daily_report: { enabled: true, ask_from: which === "mix" ? "00:00" : "23:59" },
+  };
+
+  const people: Row[] = [
+    { id: ME_ID, full_name: ME_NAME.full_name, position: role === "manager" ? "Начальник склада" : "Снабженец", avatar_url: null, role, aliases: [], is_active: true, department_id: DEPARTMENT_ID, availability: "present", company_id: COMPANY_ID },
+    { id: MATE_ID, full_name: MATE.full_name, position: "Кладовщик", avatar_url: null, role: "employee", aliases: [], is_active: true, department_id: DEPARTMENT_ID, availability: "present", company_id: COMPANY_ID },
+    { id: BOSS_ID, full_name: BOSS.full_name, position: "Директор", avatar_url: null, role: "director", aliases: [], is_active: true, department_id: null, availability: "present", company_id: COMPANY_ID },
+  ];
+  const departments: Row[] = role === "manager" ? [{ id: DEPARTMENT_ID, company_id: COMPANY_ID, name: "Склад", head_id: ME_ID, parent_id: null, created_at: iso(-60 * 24 * 30) }] : [];
+  // a head: the calm order is passed down — «делает Айгуль · в работе»
+  const subtasks: Row[] =
+    role === "manager" && tasks.includes(calm)
+      ? [{ ...task(0, String(calm.title), "accepted", { deadline: calm.deadline, accepted_at: iso(-60 * 3) }), id: "5e000000-0000-0000-0000-0000000000b1", author_id: ME_ID, assignee_id: MATE_ID, assignee: MATE, author: ME_NAME, delegated_from: calm.id, department_id: DEPARTMENT_ID }]
+      : [];
+
+  return {
+    at,
+    me: { userId: ME_ID, companyId: COMPANY_ID, role, isActive: true, fullName: ME_NAME.full_name },
+    tasks,
+    subtasks,
+    threads,
+    announcements,
+    events,
+    report,
+    settings,
+    balance: which === "empty" ? 0 : 42,
+    people,
+    departments,
+  };
+}
+
+/** What the sandbox's «события директора» send in: a new order, as it would come from the director's phone. */
+export function incomingTask(day: HomeDay, n: number): Row {
+  const now = Date.now();
+  const base = day.tasks[0] ?? {};
+  return {
+    ...base,
+    id: `5e000000-0000-0000-0000-0000000001${String(n).padStart(2, "0")}`,
+    company_id: COMPANY_ID,
+    author_id: BOSS_ID,
+    assignee_id: ME_ID,
+    parent_task_id: null,
+    group_id: null,
+    department_id: null,
+    delegated_from: null,
+    title: n % 2 ? "Встретить машину с цементом у ворот" : "Сфотографировать пломбы на складе №2",
+    body: null,
+    deadline: new Date(now + 90 * 60_000).toISOString(),
+    priority: "normal",
+    status: "sent",
+    source: "voice",
+    source_audio_path: null,
+    source_transcript: null,
+    scheduled_send_at: null,
+    recurrence_rule_id: null,
+    accepted_at: null,
+    completed_at: null,
+    closed_at: null,
+    created_at: new Date(now).toISOString(),
+    updated_at: new Date(now).toISOString(),
+    passed_to: null,
+    recurrence_on: null,
+    notes: [],
+    last: [],
+    reads: [],
+    assignee: ME_NAME,
+    author: BOSS,
+    passed: null,
+  };
+}

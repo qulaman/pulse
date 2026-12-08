@@ -47,6 +47,13 @@ type Base = {
   currentId?: string | null;
   /** Under the list: the quiet-hours promise or anything else the caller needs said. */
   footer?: ReactNode;
+  /**
+   * A fact under a person's name in place of the position, by id — «2 в работе», «дел нет», «в отпуске»:
+   * what the caller's screen knows about each. Absent — the position, as always.
+   */
+  notes?: ReadonlyMap<string, string>;
+  /** Who stands first in the list, in this order (the free before the busy); everybody else follows by name, as always. */
+  firstIds?: readonly string[];
 };
 
 type One = Base & { mode?: "one"; onPick: (person: PickedPerson) => void };
@@ -57,6 +64,12 @@ type Many = Base & {
   everyone?: boolean;
   /** «Все сотрудники» above the list — a meeting for the whole company. */
   allowEveryone?: boolean;
+  /**
+   * A row above the list that checks a set of people in one tap — «Весь отдел» of a head's «Новая
+   * задача»; a second tap takes the checks back. The people stay in the list and can be unchecked one
+   * by one. Absent — no such row.
+   */
+  group?: { label: string; ids: readonly string[] };
   onDone: (next: { everyone: boolean; ids: string[] }) => void;
 };
 
@@ -118,10 +131,24 @@ function PickerBody(props: PeoplePickerProps) {
     const byId = new Map(people.map((person) => [person.id, person]));
     return (props.suggestedIds ?? []).map((id) => byId.get(id)).filter((person): person is RosterEntry => Boolean(person));
   }, [people, props.suggestedIds, query]);
+  const firstIds = props.firstIds;
   const rest = useMemo(() => {
     const top = new Set(suggested.map((person) => person.id));
-    return found.filter((person) => !top.has(person.id));
-  }, [found, suggested]);
+    const left = found.filter((person) => !top.has(person.id));
+    // a typed word orders the list by itself
+    if (!firstIds || query.trim()) return left;
+    const place = new Map(firstIds.map((id, index) => [id, index]));
+    const at = (person: RosterEntry) => place.get(person.id) ?? firstIds.length;
+    return left.map((person, index) => ({ person, index })).sort((a, b) => at(a.person) - at(b.person) || a.index - b.index).map((one) => one.person);
+  }, [found, suggested, firstIds, query]);
+  // the caller's set, as far as the list holds its people
+  const group = props.mode === "many" ? props.group : undefined;
+  const groupIds = useMemo(() => {
+    if (!group) return [];
+    const listed = new Set(people.map((person) => person.id));
+    return group.ids.filter((id) => listed.has(id));
+  }, [group, people]);
+  const groupOn = groupIds.length > 0 && groupIds.every((id) => ids.includes(id));
 
   const pick = (person: RosterEntry) => {
     if (props.mode === "many") {
@@ -143,6 +170,7 @@ function PickerBody(props: PeoplePickerProps) {
       checked={all || ids.includes(person.id)}
       inert={many && all}
       current={props.currentId === person.id}
+      note={props.notes?.get(person.id)}
       onClick={() => pick(person)}
     />
   );
@@ -201,6 +229,30 @@ function PickerBody(props: PeoplePickerProps) {
         </button>
       ) : null}
 
+      {group && groupIds.length > 0 && !all && !query.trim() ? (
+        <button
+          type="button"
+          onClick={() => {
+            haptic(8);
+            setIds((was) => (groupOn ? was.filter((id) => !groupIds.includes(id)) : [...was, ...groupIds.filter((id) => !was.includes(id))]));
+          }}
+          aria-pressed={groupOn}
+          data-testid="people-picker-group"
+          className="mb-1 flex min-h-[52px] w-full items-center gap-3 rounded-[14px] px-2 text-left transition-colors duration-[120ms] active:bg-surface-2"
+        >
+          <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
+            <TeamIcon />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[16px] font-semibold leading-[22px]">{group.label}</span>
+            <span className="nums block truncate text-[13px] leading-[18px] text-muted">
+              {groupIds.length} {pluralRu(groupIds.length, ["человек", "человека", "человек"])}
+            </span>
+          </span>
+          <Check on={groupOn} />
+        </button>
+      ) : null}
+
       <div ref={list} className="no-bar -mx-1 max-h-[52vh] overflow-y-auto px-1" style={held === null ? undefined : { minHeight: held }}>
         {roster.isLoading ? <p className="px-2 py-3 text-[14px] text-muted"><MiniMark state="busy" tone="var(--accent)" className="mr-2" />Загружаю людей…</p> : null}
         {roster.isError ? <p className="px-2 py-3 text-[14px] text-danger">Не смог загрузить список — проверьте связь</p> : null}
@@ -252,6 +304,7 @@ function PersonRow({
   checked,
   inert,
   current,
+  note,
   onClick,
 }: {
   person: RosterEntry;
@@ -259,6 +312,8 @@ function PersonRow({
   checked: boolean;
   inert: boolean;
   current: boolean;
+  /** the caller's fact about the person, in the position's place */
+  note?: string;
   onClick: () => void;
 }) {
   return (
@@ -275,7 +330,13 @@ function PersonRow({
       <PersonFace person={person} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[16px] font-semibold leading-[21px]">{person.full_name}</span>
-        {person.position ? <span className="block truncate text-[13px] leading-[18px] text-muted">{person.position}</span> : null}
+        {note ? (
+          <span className="nums block truncate text-[13px] leading-[18px] text-muted" data-testid="people-picker-note">
+            {note}
+          </span>
+        ) : person.position ? (
+          <span className="block truncate text-[13px] leading-[18px] text-muted">{person.position}</span>
+        ) : null}
       </span>
       {current ? <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[12px] leading-4 text-muted">сейчас</span> : null}
       {many ? <Check on={checked} /> : null}

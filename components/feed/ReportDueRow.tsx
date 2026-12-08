@@ -36,6 +36,11 @@ const BOX: Record<Look, { className: string; style?: CSSProperties }> = {
   submitted: { className: PLAIN },
 };
 
+/** Inside a card that is the surface already: no edge, no fill, no padding. */
+const BARE: { className: string; style?: CSSProperties } = { className: "!p-0" };
+/** The main key of the «Главное сейчас» card. */
+const BIG_KEY = "!min-h-[60px] !rounded-[16px] !text-[18px] !leading-[22px] !font-bold";
+
 const TILE: Record<Look, CSSProperties> = {
   quiet: { background: "var(--surface-2)", color: "var(--text-muted)" },
   asking: { background: "color-mix(in srgb, var(--accent) 16%, transparent)", color: "var(--accent)" },
@@ -65,7 +70,7 @@ const SWAP = {
  * Not there on a day off, a holiday, with reports off or for a person on leave (`reportDue`).
  * `now` — the screen's minute clock.
  */
-export function ReportDueRow({ now }: { now: Date }) {
+export function ReportDueRow({ now, big = false }: { now: Date; big?: boolean }) {
   const day = useMyDailyReport();
   const due = useReportDue(now);
   const submit = useSubmitDailyReport();
@@ -104,7 +109,7 @@ export function ReportDueRow({ now }: { now: Date }) {
     });
   };
 
-  return <ReportDueRowView due={due} waiting={waiting} pop={pop} onSubmit={send} sentFrom={sentFrom} />;
+  return <ReportDueRowView due={due} waiting={waiting} pop={pop} onSubmit={send} sentFrom={sentFrom} big={big} />;
 }
 
 /** The look the row had when «Сдать» was tapped on it. */
@@ -117,6 +122,7 @@ export function ReportDueRowView({
   pop = null,
   onSubmit,
   sentFrom = null,
+  big = false,
 }: {
   due: ReportDue;
   /** Handed in on the phone, the outbox delivers it when the network comes. */
@@ -127,10 +133,15 @@ export function ReportDueRowView({
   onSubmit?: () => void;
   /** «Сдать» was tapped here, from this look: the handed-in row keeps its shape, «Сдан» where «Сдать» was. */
   sentFrom?: SentFrom | null;
+  /**
+   * The row as the one deed of the home dashboard's «Главное сейчас» card (D-264): no box of its own
+   * (the card is the surface) and the evening's main key 60 px high. The same row, the same send.
+   */
+  big?: boolean;
 }) {
   if (!due.show) return null;
   const look: Look = due.submitted ? "submitted" : due.asking ? "asking" : "quiet";
-  const box = BOX[look];
+  const box = big ? BARE : BOX[look];
   const asking = look === "asking";
   const justSent = due.submitted ? sentFrom : null;
   // the evening card has a line of its own for the actions — and keeps it right after «Сдать»
@@ -221,7 +232,9 @@ export function ReportDueRowView({
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1, transition: springs.object }}
             exit={{ height: 0, opacity: 0, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
-            className="overflow-hidden"
+            // the clip follows the padding of the card around it out (its own, or the 16 px of the card
+            // `big` stands in), so the main key's glow is not cut into a box
+            className={`overflow-hidden ${big ? "-mx-4 -mb-4 px-4 pb-4" : "-mb-2 -ml-3 -mr-2 pb-2 pl-3 pr-2"}`}
           >
             <div className="flex items-center gap-2 pb-0.5 pt-2">
               {due.oneTap || justSent ? (
@@ -234,13 +247,13 @@ export function ReportDueRowView({
                   <span className="relative flex flex-1">
                     <AnimatePresence initial={false} mode="popLayout">
                       {justSent ? (
-                        <motion.span key="done" {...SWAP} className={`${DONE_PILL} flex-1`} data-testid="report-due-sent">
+                        <motion.span key="done" {...SWAP} className={`${DONE_PILL} flex-1 ${big ? BIG_KEY : ""}`} data-testid="report-due-sent">
                           <Icon name="check" size={16} />
                           Сдан
                         </motion.span>
                       ) : (
                         <motion.span key="send" {...SWAP} className="flex flex-1">
-                          <Button block onClick={onSubmit} data-testid="report-due-send">
+                          <Button block onClick={onSubmit} className={big ? BIG_KEY : ""} data-testid="report-due-send">
                             Сдать
                           </Button>
                         </motion.span>
@@ -249,7 +262,7 @@ export function ReportDueRowView({
                   </span>
                 </>
               ) : (
-                <Link href="/report" className={`${LINK_BUTTON} btn-primary flex-1 text-bg`} data-testid="report-due-write">
+                <Link href="/report" className={`${LINK_BUTTON} btn-primary flex-1 text-bg ${big ? BIG_KEY : ""}`} data-testid="report-due-write">
                   Написать отчёт ›
                   <HapticSwitch />
                 </Link>

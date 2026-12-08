@@ -198,6 +198,7 @@ export function DirectorKeys({
   reach = null,
   onlyIds = null,
   ceiling = null,
+  size,
 }: {
   keys: DeskAction[];
   reason: DeskReason | null;
@@ -212,6 +213,8 @@ export function DirectorKeys({
   onlyIds?: ReadonlySet<string> | null;
   /** A subtask's bound: no later than its order's date, and whose the order is (D-242); null — none. */
   ceiling?: { at: string; owner: BoundOwner } | null;
+  /** The home dashboard's keys (D-264): the leading key 52 px high, the rest 48, in the dashboard's radii — the size of the employee's keys there. */
+  size?: "lg";
 }) {
   const call = reach?.kind === "call" ? reach : null;
   const keys = call ? keysBesideCall(given) : given;
@@ -231,7 +234,7 @@ export function DirectorKeys({
         key={key}
         data-testid={`task-action-${key}`}
         variant={primary ? "primary" : danger ? "ghost" : "secondary"}
-        className={`!px-2 whitespace-nowrap !text-[14px] ${danger ? "!text-danger/85" : ""}`}
+        className={`!px-2 whitespace-nowrap ${size === "lg" ? (index === 0 ? "!min-h-[52px] !rounded-[16px] !text-[16px] !leading-[22px]" : "!min-h-[48px] !rounded-[14px] !text-[14px]") : "!text-[14px]"} ${danger ? "!text-danger/85" : ""}`}
         icon={cols < 3 && (cols === 1 || label.length <= 12) && ICON[key] ? <Icon name={ICON[key] as IconName} size={16} /> : undefined}
         onClick={() => onPress(key)}
       >
@@ -247,7 +250,7 @@ export function DirectorKeys({
           key="call"
           data-testid="task-action-call"
           variant="secondary"
-          className="!px-2 whitespace-nowrap !text-[14px]"
+          className={`!px-2 whitespace-nowrap !text-[14px] ${size === "lg" ? "!min-h-[48px] !rounded-[14px]" : ""}`}
           icon={cols < 3 ? <Icon name="phone" size={16} /> : undefined}
           onClick={() => {
             window.location.href = `tel:${call.tel}`;
@@ -260,7 +263,7 @@ export function DirectorKeys({
     </div>
   );
   return (
-    <div className="mt-4 flex flex-col gap-2">
+    <div className={`${size === "lg" ? "mt-3" : "mt-4"} flex flex-col gap-2`}>
       {wide ? <div className="grid">{button(keys[0]!, 0, wide, 1)}</div> : null}
       {rest.length > 0 || call ? grid(rest, (wide ? 1 : 0) + (call ? 1 : 0)) : null}
       {asked ? (

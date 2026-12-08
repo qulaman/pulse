@@ -1,0 +1,536 @@
+/* The home dashboard's kit (D-264): one language for the employee's and the head's home.
+   Motion is transform and opacity only (a colour may cross-fade — DESIGN §1.5); every loop here runs
+   on the compositor (no script reads an iteration — lib/design/quiet-loops.ts) and rests while its
+   block is far from the screen: such a block sets `--loops: paused` (kit/motion.tsx) and every
+   endless animation of a card reads it. Colours of state come from the `--state-*` tokens through
+   `--tone`; the brand accent never says a state.
+
+   The scale both homes keep (KIT.md §6): radius 24 a card · 22 a tile · 16 a block inside a card and a
+   button; 16 px of padding in a card, 12 px in a tile and between blocks; a headline 26/31, a card's
+   title 17/22, a stage 15/20, a note 13/18, a kicker 12/16 in capitals. */
+
+/* ---- tone: an element with data-tone carries its colour in --tone ---------------------------- */
+.tone { --tone: var(--state-wait); }
+.tone[data-tone="ok"] { --tone: var(--state-done); }
+.tone[data-tone="warn"] { --tone: var(--state-attention); }
+.tone[data-tone="danger"] { --tone: var(--state-bad); }
+.tone[data-tone="gold"] { --tone: var(--state-reward); }
+.tone[data-tone="muted"] { --tone: var(--state-wait); }
+.tone[data-tone="accent"] { --tone: var(--accent); }
+
+/* words in the colour of their state; the colour itself crosses over when the state changes */
+.toneText { color: var(--tone); transition: color var(--t-effect) var(--ease-out); }
+
+/* ---- the entrance: one cascade for both homes -------------------------------------------------
+   A block rises 14 px into place, 380 ms on the entrance curve, 40 ms after the one above it. The
+   cascade is the first screen's: from the fifth block on everything comes with the fifth, so the
+   last block of the first screen stands by ~540 ms and nothing below it is still arriving. */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.rise {
+  animation: rise 380ms var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 4) * 40ms);
+}
+
+/* ---- the card of a state --------------------------------------------------------------------- */
+.card {
+  position: relative;
+  isolation: isolate;
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+/* the colour of the state is a layer of its own: a change of state fades the new one in over the
+   old (opacity), the card itself never repaints its box */
+@keyframes tint-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.tint {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(130% 100% at 100% 0%, color-mix(in oklab, var(--tone) 22%, transparent), transparent 62%),
+    linear-gradient(180deg, color-mix(in oklab, var(--tone) 9%, transparent), color-mix(in oklab, var(--tone) 3%, transparent));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--tone) 34%, var(--border)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.tintIn { animation: tint-in var(--t-effect) var(--ease-out) both; }
+.card[data-weight="loud"] .tint {
+  background:
+    radial-gradient(140% 110% at 100% 0%, color-mix(in oklab, var(--tone) 34%, transparent), transparent 64%),
+    linear-gradient(180deg, color-mix(in oklab, var(--tone) 15%, transparent), color-mix(in oklab, var(--tone) 5%, transparent));
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in oklab, var(--tone) 62%, var(--border)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.card[data-weight="quiet"] .tint {
+  background: none;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 22%, var(--border));
+}
+/* a light that crosses a loud card now and then: it calls without shaking anything */
+@keyframes sweep {
+  0%, 62% { transform: translateX(-130%) skewX(-18deg); opacity: 0; }
+  66% { opacity: 1; }
+  88% { opacity: 1; }
+  92%, 100% { transform: translateX(330%) skewX(-18deg); opacity: 0; }
+}
+.sweep {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.sweep::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--tone) 22%, transparent), transparent);
+  animation: sweep 5.2s linear infinite;
+  animation-play-state: var(--loops, running);
+}
+
+/* ---- the badge: a large sign of the state ---------------------------------------------------- */
+.badge {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 30%;
+  background-color: var(--tone);
+  color: var(--bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 14px color-mix(in oklab, var(--tone) 26%, transparent);
+  /* the stage changed: the sign's colour crosses over with the card's */
+  transition: background-color var(--t-effect) var(--ease-out), color var(--t-effect) var(--ease-out);
+}
+.badge[data-look="hollow"] {
+  background-color: color-mix(in oklab, var(--tone) 12%, transparent);
+  color: var(--tone);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--tone) 55%, transparent);
+}
+.badge[data-look="still"] {
+  background-color: var(--surface-2);
+  color: var(--text-muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+/* a sign with no box: the mark of a tile that holds nothing */
+.badge[data-look="bare"] {
+  background-color: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+}
+/* the sign changes: the new one pops in on the living spring's curve */
+@keyframes badge-pop {
+  0% { transform: scale(0.4) rotate(-14deg); opacity: 0; }
+  55% { transform: scale(1.14) rotate(3deg); opacity: 1; }
+  78% { transform: scale(0.96); }
+  100% { transform: none; }
+}
+.badgeGlyph { display: flex; animation: badge-pop 520ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+/* a ring leaves the badge of something that calls */
+@keyframes ping {
+  0% { transform: scale(1); opacity: 0.55; }
+  70%, 100% { transform: scale(1.75); opacity: 0; }
+}
+.ping {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--tone);
+  animation: ping 2.2s cubic-bezier(0.2, 0, 0, 1) infinite;
+  animation-play-state: var(--loops, running);
+  pointer-events: none;
+}
+
+/* ---- small words ------------------------------------------------------------------------------ */
+/* the kicker: what a block is, in small capitals — «Главное сейчас», «Эфир · всем», «Неделя отдела» */
+.kicker {
+  font-family: var(--font-display);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.kicker[data-tone]:not([data-tone="muted"]) { color: var(--tone); }
+/* a small dot that breathes beside a kicker: this is live */
+@keyframes now-dot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.55); opacity: 0.45; }
+}
+.nowDot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--tone);
+  animation: now-dot 1.8s var(--ease-in-out) infinite;
+  animation-play-state: var(--loops, running);
+}
+/* somebody's own words inside a card: a tinted block with the state's rule on its left */
+.quote {
+  position: relative;
+  border-radius: 16px;
+  padding: 10px 12px;
+  background: color-mix(in oklab, var(--tone) 9%, var(--surface-2));
+  box-shadow: inset 2px 0 0 0 var(--tone);
+}
+/* anything pressed: it sinks under the thumb */
+.press { transition: transform var(--t-instant) var(--ease-out); }
+.press:active { transform: scale(0.97); }
+.chev { transition: transform var(--t-instant) var(--ease-out); }
+.chev[data-open] { transform: rotate(90deg); }
+
+/* ---- the answer to a tap ---------------------------------------------------------------------- */
+/* the receipt: what the tap did, standing where the key was — «Принято · в работе», «Напомнил» */
+@keyframes receipt-in {
+  0% { opacity: 0; transform: scale(0.9); }
+  60% { opacity: 1; transform: scale(1.03); }
+  100% { opacity: 1; transform: none; }
+}
+.receipt { animation: receipt-in var(--t-effect) cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+.receipt[data-look="plate"] {
+  border-radius: 16px;
+  color: var(--tone);
+  background: color-mix(in oklab, var(--tone) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--tone) 45%, transparent);
+}
+/* the stamp: the sign of what was done pops where the card stood, a ring and sparks leave it, and
+   it lifts away — over data already written */
+@keyframes stamp {
+  0% { transform: translate(-50%, -50%) scale(0.3) rotate(-18deg); opacity: 0; }
+  22% { transform: translate(-50%, -50%) scale(1.18) rotate(4deg); opacity: 1; }
+  36% { transform: translate(-50%, -50%) scale(0.96) rotate(0deg); opacity: 1; }
+  48%, 70% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, calc(-50% - 26px)) scale(0.9); opacity: 0; }
+}
+.stamp {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  animation: stamp 900ms var(--ease-out) both;
+}
+
+/* ---- the bar of time ------------------------------------------------------------------------- */
+.bar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--tone) 14%, var(--surface-2));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 18%, transparent);
+}
+/* a meter of a share fills from nothing to its share as its block comes in */
+@keyframes bar-enter {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.barEnter {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  animation: bar-enter 700ms var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 4) * 40ms + 140ms);
+}
+/* the bar of a deadline is the time left: full when the order is handed out, nothing at the
+   deadline. It is tied to its right end — the deadline — and shortens towards it: one animation as
+   long as the whole way from handing out to the deadline, started as long ago as the order was
+   handed out (a negative delay). The compositor draws every frame; no script ticks. */
+@keyframes bar-run {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.barFill {
+  position: absolute;
+  inset: 0;
+  transform-origin: right center;
+  border-radius: inherit;
+  /* a flat colour under a fixed shade, so «далеко → близко → просрочено» crosses over as a colour */
+  background-color: var(--tone);
+  background-image: linear-gradient(90deg, rgba(4, 8, 12, 0.3), rgba(4, 8, 12, 0));
+  transition: background-color var(--t-effect) var(--ease-out);
+  animation: bar-run var(--bar-total, 1s) linear var(--bar-delay, 0s) both;
+}
+.barFill[data-fixed] { transform-origin: left center; animation: none; transform: scaleX(var(--bar-share, 0)); transition: transform 700ms var(--ease-out), background-color var(--t-effect) var(--ease-out); }
+/* on entering the bar pours from full down to where the clock is: its wrapper starts as many times
+   wider as the bar is short of full (`--bar-from`) and settles at one */
+@keyframes bar-pour {
+  from { transform: scaleX(var(--bar-from, 1)); }
+  to { transform: scaleX(1); }
+}
+.barPour {
+  position: absolute;
+  inset: 0;
+  transform-origin: right center;
+  animation: bar-pour 700ms var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 4) * 40ms + 140ms);
+}
+/* past the deadline the bar is full again and hatched, and the hatch drifts */
+.barFill[data-late] { animation: none; transform: none; }
+@keyframes hatch {
+  from { transform: translateX(-28px); }
+  to { transform: translateX(0); }
+}
+.barHatch {
+  position: absolute;
+  inset: 0 -28px 0 0;
+  background: repeating-linear-gradient(115deg, transparent 0 9px, rgba(0, 0, 0, 0.26) 9px 14px);
+  animation: hatch 1.4s linear infinite;
+  animation-play-state: var(--loops, running);
+}
+
+/* ---- the deadline card's figures ------------------------------------------------------------- */
+.clock {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+/* the seconds beat: the colon of time passing, on opacity only */
+@keyframes beat {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.seconds { animation: beat 2s var(--ease-in-out) infinite; animation-play-state: var(--loops, running); }
+/* something changed on the card (the deadline moved, news came): one soft flash of its colour */
+@keyframes flash {
+  0% { opacity: 0; }
+  18% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.flash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(120% 120% at 50% 0%, color-mix(in oklab, var(--tone) 46%, transparent), transparent 70%);
+  animation: flash 900ms var(--ease-out) both;
+}
+
+/* ---- a small celebration: a ring and sparks from a point ------------------------------------- */
+@keyframes burst-ring {
+  0% { transform: scale(0.3); opacity: 0.9; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+@keyframes spark {
+  0% { transform: rotate(var(--a)) translateY(0) scale(1); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: rotate(var(--a)) translateY(calc(var(--d) * -1)) scale(0.2); opacity: 0; }
+}
+.burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.burstRing {
+  position: absolute;
+  left: -22px;
+  top: -22px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px var(--tone);
+  animation: burst-ring 620ms var(--ease-out) both;
+}
+.spark {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--tone);
+  animation: spark 700ms cubic-bezier(0.15, 0.7, 0.3, 1) both;
+}
+.spark:nth-child(odd) { border-radius: 50%; }
+
+/* ---- a tile with a large number --------------------------------------------------------------- */
+.tile {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  border-radius: 22px;
+  padding: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+  transition: transform var(--t-instant) var(--ease-out);
+}
+.tile:is(a, button):active { transform: scale(0.97); }
+/* a tile at zero steps back: no surface, a hairline — the eye goes to the tiles that hold something */
+.tile[data-zero] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 70%, transparent);
+}
+/* a number has just changed: the tile answers with one beat. Two names for one beat — the next
+   change swaps the name, which restarts the animation without remounting the number inside (a
+   remounted number would not roll) */
+@keyframes bump-a {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+@keyframes bump-b {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+.bump[data-beat="a"] { animation: bump-a 420ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+.bump[data-beat="b"] { animation: bump-b 420ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+
+/* ---- the ring --------------------------------------------------------------------------------
+   Two halves, each a half-arc turning inside its own clip — the arc closes by `transform` alone
+   (the script hands the compositor one animation a half and steps aside). */
+.ringTrack { stroke: color-mix(in oklab, var(--tone) 16%, var(--surface-2)); }
+.ringHalf {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  overflow: hidden;
+}
+.ringHalf[data-side="right"] { right: 0; }
+.ringHalf[data-side="left"] { left: 0; }
+.ringArc {
+  position: absolute;
+  top: 0;
+  width: 200%;
+  height: 100%;
+  stroke: var(--tone);
+  transition: stroke var(--t-effect) var(--ease-out);
+  /* out of its clip until the script says where the share is */
+  transform: rotate(-14deg);
+}
+.ringHalf[data-side="right"] .ringArc { right: 0; }
+.ringHalf[data-side="left"] .ringArc { left: 0; }
+@keyframes ring-closed-a {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+.ringClosed { animation: ring-closed-a 600ms cubic-bezier(0.2, 0.9, 0.25, 1) 620ms both; }
+
+/* ---- the week --------------------------------------------------------------------------------- */
+.dayCell { transition: transform var(--t-instant) var(--ease-out); }
+.dayCell:is(a, button):active { transform: scale(0.94); }
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.dot[data-tone="muted"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tone); }
+@keyframes today-ring {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.todayRing { animation: today-ring 3.2s var(--ease-in-out) infinite; animation-play-state: var(--loops, running); }
+
+/* ---- the large button ------------------------------------------------------------------------- */
+.action { border-radius: 16px !important; }
+.action[data-home-size="xl"] { min-height: 60px !important; font-size: 18px !important; line-height: 22px !important; font-weight: 700; }
+.action[data-home-size="lg"] { min-height: 52px !important; font-size: 16px !important; line-height: 22px !important; }
+.action[data-home-size="md"] { min-height: 48px !important; font-size: 15px !important; line-height: 20px !important; }
+
+/* ---- how strong a key is --------------------------------------------------------------------------
+   A screen has one key in the brand's accent — the main deed's. Every other main key of a card is
+   drawn in its card's own colour (`--tone`): `tonal` — a tinted plate with the words in the tone,
+   it is there but does not call across the screen; `strong` — filled with the tone, for the one
+   card whose deadline burns. The look is laid on the kit's own button (`.action[data-key]`) or, for
+   the product's shared keys, on a wrapper round them (`.keys[data-key]`) that reaches their main key
+   («Принял», «Выполнено», «Сдать», «Написать отчёт»). */
+.action.action[data-key="tonal"],
+.keys[data-key="tonal"] :global(.btn-primary) {
+  background-color: color-mix(in oklab, var(--tone) 15%, var(--surface-2));
+  background-image: none;
+  border-color: transparent;
+  color: var(--tone);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--tone) 48%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.action.action[data-key="strong"],
+.keys[data-key="strong"] :global(.btn-primary),
+.keys[data-key="strong"] [data-testid="task-action-complete"],
+.keys[data-key="strong"] [data-testid="task-action-accept"] {
+  background-color: var(--tone);
+  background-image: none;
+  border-color: transparent;
+  color: var(--bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -10px 16px rgba(4, 8, 12, 0.14), 0 8px 20px color-mix(in oklab, var(--tone) 26%, transparent);
+}
+
+/* ---- the words on top: the verdict ------------------------------------------------------------- */
+/* the air over the screen wears the colour of the day: a soft light behind the line, slowly breathing */
+@keyframes glow {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+.verdict { position: relative; isolation: isolate; }
+.glow {
+  position: absolute;
+  z-index: -1;
+  left: -40px;
+  top: -70px;
+  width: 300px;
+  height: 200px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--tone) 22%, transparent), transparent);
+  animation: glow 6.5s var(--ease-in-out) infinite;
+  animation-play-state: var(--loops, running);
+}
+.glow[data-tone="muted"] { display: none; }
+.headline {
+  font-family: var(--font-display);
+  font-size: 26px;
+  line-height: 31px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+/* a piece never breaks inside: «1 не принята давно» goes to the next line whole */
+.part { color: var(--tone); white-space: nowrap; }
+/* …but a line said in one piece wraps as any sentence does */
+.part[data-solo] { white-space: normal; }
+.part[data-tone="muted"] { color: var(--text); }
+/* the light beside the line: breathes while something asks for the person, still when calm */
+@keyframes lamp {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.62); opacity: 0.55; }
+}
+.lamp {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 14px 2px color-mix(in oklab, var(--tone) 55%, transparent);
+}
+.lamp[data-live] { animation: lamp 1.9s var(--ease-in-out) infinite; animation-play-state: var(--loops, running); }
+.lamp[data-tone="muted"] { box-shadow: none; }
+/* a line of words that has just come: the verdict, or news in its place */
+@keyframes words-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.wordsIn { animation: words-in 320ms var(--ease-out) both; }

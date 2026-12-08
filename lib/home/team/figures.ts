@@ -1,0 +1,340 @@
+import { headReasons } from "@/lib/desk/head";
+import { stageOf, type HomeStage } from "@/lib/home/stage";
+import type { BoardTask } from "@/lib/pulse/board";
+import { delegatesByParent, doerStatus, type HeadTree, type Reach } from "@/lib/tasks/department";
+import { awayNotice, decisionsOf, departmentLane, headScreen, headWaitingCount, oneCardPerWork } from "@/lib/tasks/head-view";
+import { awaitsMyMove } from "@/lib/tasks/my-move";
+import { directorScreen, yoursSections, type StatusScreen } from "@/lib/tasks/overview";
+import type { Me } from "@/lib/tasks/queries";
+import type { DeskItem, DeskReason } from "@/lib/tasks/reasons";
+import { pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
+import type { Tone } from "@/lib/tasks/tone";
+
+/**
+ * A head's home (D-264): the department's work as his dashboard reads it. Nothing is decided here —
+ * the rows go through the very rules of his «Отдел» (`departmentLane`, the reasons of «Ждут меня»,
+ * `oneCardPerWork`, `directorScreen` in the head's words), so a number on the home, on the «Дела»
+ * tab and in «Отдел» is one number. Pure: the screen reads the queries, this folds them.
+ */
+
+type Who = Pick<Me, "userId" | "role">;
+
+/** The head's own order as the home needs it: does it wait for his move. */
+type OwnTask = { id: string; status: TaskStatus; deadline: string | null };
+
+/** The stages of his own order that call him, in the order they stand on top of the home. */
+const OWN_CALLS: readonly HomeStage[] = ["waiting", "rework", "overdue", "soon"];
+
+const dueAt = (task: { deadline: string | null }) => (task.deadline ? new Date(task.deadline).getTime() : Number.POSITIVE_INFINITY);
+
+/**
+ * The head's own orders that call him (D-264): a new one waits for «Принял», one came back for
+ * rework, one is late, one has its deadline within a day — the cards that stand on top of his home,
+ * in their order. An order he passed down is somebody else's deed while it goes in time
+ * (`delegated`, D-223): it calls him again only when it comes back or runs late.
+ */
+export function ownCalling<T extends OwnTask>(own: readonly T[], now: Date, delegated: (id: string) => boolean = () => false): { task: T; stage: HomeStage }[] {
+  const calling: { task: T; stage: HomeStage; index: number }[] = [];
+  own.forEach((task, index) => {
+    const stage = stageOf(task, now);
+    if (!stage || !OWN_CALLS.includes(stage)) return;
+    if (stage === "soon" && delegated(task.id)) return;
+    calling.push({ task, stage, index });
+  });
+  return calling
+    .sort((a, b) => OWN_CALLS.indexOf(a.stage) - OWN_CALLS.indexOf(b.stage) || dueAt(a.task) - dueAt(b.task) || a.index - b.index)
+    .map(({ task, stage }) => ({ task, stage }));
+}
+
+/** The numbers of the tiles — each the same as a segment of «Отдел»'s status bar, or a pile of its tabs. */
+export type TeamFigures = {
+  /** «Ждут меня» of «Отдел»: decisions and late tasks — the status screen's big number */
+  yours: number;
+  /** handed in, refused, a question, a request for time — the number of the «Отдел» chip (`decisionsOf`) */
+  decisions: number;
+  /** by reason, for the words under the number */
+  review: number;
+  time: number;
+  question: number;
+  declined: number;
+  /** late tasks he runs — «просрочена» of the bar */
+  late: number;
+  /** taken and in hand — «в работе» of the bar */
+  working: number;
+  /** given and not taken — «не приняты» of the bar */
+  untaken: number;
+  /** of the untaken: waiting past the grace, or their holder's pushes do not reach — they need him */
+  untakenStale: number;
+  /** of the work in hand: a deadline within the hour — it needs him before it is late */
+  soon: number;
+  /** held for the morning */
+  scheduled: number;
+  /** handed in or refused where somebody else decides (a group's own head) */
+  aside: number;
+  /** everything open on the screen */
+  open: number;
+  /** accepted today and in the last seven days */
+  closedToday: number;
+  closedWeek: number;
+  /** his own orders waiting for his move — the «Мои дела» chip */
+  own: number;
+  /** his own orders that call him on the home (`ownCalling`): the cards on top, the verdict's piece about himself */
+  ownCalls: number;
+  /** of them: late */
+  ownLate: number;
+  /** the «Дела» tab's and the app icon's number: his own moves and the department's decisions */
+  badge: number;
+};
+
+export type TeamDesk<T extends BoardTask> = {
+  /** every row of «Отдел»: the department's tasks and whatever else his people hold */
+  all: T[];
+  /** the same, one card per work — the list of «Отдел» */
+  listed: T[];
+  quiet: ReadonlySet<string>;
+  far: ReadonlySet<string>;
+  /** why a task waits for him, by id («Ждут меня») */
+  reasons: ReadonlyMap<string, DeskReason>;
+  /** the live subtask of each task passed down */
+  delegates: ReadonlyMap<string, T>;
+  /** «Ждут меня» in the queue's order: what only he can move first, the late ones last */
+  queue: DeskItem[];
+  /** the orders he runs that nobody has taken for long, or whose holder pushes do not reach — «Напомнить» is for these */
+  stale: ReadonlySet<string>;
+  /** the tasks behind each tile, counted the way the tile is: a tile's number is the length of its list */
+  slices: TeamSlices<T>;
+  /** the status screen of «Отдел», in the head's words */
+  screen: StatusScreen;
+  figures: TeamFigures;
+  /** he is away himself (D-236): who decides meanwhile, in words; null — at work */
+  away: string | null;
+};
+
+/** The tasks a tile of the home counts — what a tap on the tile lists. */
+export type TeamSlices<T> = {
+  /** «Просрочено»: late tasks he runs */
+  late: T[];
+  /** «Не приняты»: given and not taken, by the one who does the work */
+  untaken: T[];
+  /** «В работе»: taken and in hand */
+  working: T[];
+  /** «На проверке»: handed in, waiting for his «Принять» */
+  review: T[];
+};
+
+const segment = (screen: StatusScreen, key: string) => screen.segments.find((one) => one.key === key)?.count ?? 0;
+
+const byDeadline = (a: { deadline: string | null }, b: { deadline: string | null }) => dueAt(a) - dueAt(b);
+
+/**
+ * The department's work folded for the home. `rows` — `useHeadTasks`; `own` — the head's own orders
+ * (`useMyTasks`); `noPush` — whose pushes do not reach them (`useBranchPushReach`): an order to them
+ * needs him at once, as on «Отдел» of the director.
+ */
+export function teamDesk<T extends BoardTask>(
+  rows: readonly T[],
+  own: readonly OwnTask[],
+  me: Who,
+  reach: Reach,
+  tree: HeadTree | null | undefined,
+  now: Date,
+  { noPush }: { noPush?: ReadonlySet<string> } = {},
+): TeamDesk<T> {
+  const lane = departmentLane(rows, me, reach, tree);
+  // the reasons of «Ждут меня»: only what he runs and is the nearest head of (D-224)
+  const reasons = headReasons(lane.all, me, reach, now, tree);
+  const listed = oneCardPerWork(lane.all, (id) => reasons.has(id));
+  const delegates = delegatesByParent(rows);
+  const away = awayNotice(me, tree);
+  // what he is called by is counted loudly, what he only sees — calmly (the screen of «Отдел»)
+  const isHeard = (task: T) => !lane.quiet.has(task.id) && (Boolean(away) || !lane.far.has(task.id));
+  const split = lane.quiet.size > 0 || lane.far.size > 0;
+  const heard = split ? listed.filter(isHeard) : listed;
+  const seen = split ? listed.filter((task) => !isHeard(task)) : [];
+  const screen = headScreen(directorScreen(heard, reasons, now, { noPush, doers: delegates, seen }));
+
+  const items: DeskItem[] = [];
+  for (const task of listed) {
+    const reason = reasons.get(task.id);
+    if (reason) items.push({ task, reason });
+  }
+  const queue = yoursSections(items).flatMap((section) => section.tasks.map((task) => ({ task, reason: reasons.get(task.id) as DeskReason })));
+
+  // the tiles' own lists, by the very split the status screen counts with (`directorScreen`): a task
+  // with a reason is late or a decision; the rest stand at the stage of whoever does the work
+  const slices: TeamSlices<T> = { late: [], untaken: [], working: [], review: [] };
+  for (const task of [...heard, ...seen]) {
+    const reason = isHeard(task) ? (reasons.get(task.id) ?? null) : null;
+    if (reason === "overdue") slices.late.push(task);
+    else if (reason === "review") slices.review.push(task);
+    else if (!reason) {
+      const status = doerStatus(task, delegates.get(task.id));
+      if (status === "sent") slices.untaken.push(task);
+      else if (status === "accepted" || status === "in_progress" || status === "rework") slices.working.push(task);
+    }
+  }
+  slices.late.sort(byDeadline);
+  slices.working.sort(byDeadline);
+  slices.review.sort(byDeadline);
+  slices.untaken.sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+  const by = (reason: DeskReason) => queue.filter((item) => item.reason === reason).length;
+  const late = segment(screen, "overdue");
+  const waiting = segment(screen, "waiting");
+  const ownMoves = own.filter((task) => awaitsMyMove(task, now)).length;
+  // away himself, nothing calls him — his own orders included (D-236)
+  const calling = away ? [] : ownCalling(own, now, (id) => delegates.has(id));
+  const attention = screen.attention?.counts;
+  const figures: TeamFigures = {
+    yours: late + waiting,
+    decisions: decisionsOf(lane.all, me, reach, tree).length,
+    review: by("review"),
+    time: by("time"),
+    question: by("question"),
+    declined: by("declined"),
+    late,
+    working: segment(screen, "working"),
+    untaken: segment(screen, "unseen"),
+    untakenStale: (attention?.unaccepted ?? 0) + (attention?.no_push ?? 0),
+    soon: attention?.soon ?? 0,
+    scheduled: segment(screen, "scheduled"),
+    aside: segment(screen, "aside"),
+    open: screen.open,
+    closedToday: screen.closedToday,
+    closedWeek: screen.closedWeek,
+    own: ownMoves,
+    ownCalls: calling.length,
+    ownLate: calling.filter((one) => one.stage === "overdue").length,
+    badge: headWaitingCount(own, lane.all, me, reach, now, tree),
+  };
+  const stale = new Set((screen.attention?.items ?? []).filter((item) => item.reason === "unaccepted" || item.reason === "no_push").map((item) => item.id));
+  return { all: lane.all, listed, quiet: lane.quiet, far: lane.far, reasons, delegates, queue, stale, slices, screen, figures, away };
+}
+
+/** A group of «Ждут меня» on the home: the late, or what waits for his decision. */
+export type MoveGroup = { key: "late" | "decisions"; items: DeskItem[] };
+
+/**
+ * «Ждут меня» as the home lays it out (D-264): the late in a group of their own, then what waits for
+ * his decision — the order the verdict names them in, so the first red words of the line are the
+ * first red cards under it. Each group's length is its tile's number and the verdict's. Inside a
+ * group — the queue's own order. An empty group is not there.
+ */
+export function moveGroups(queue: readonly DeskItem[]): MoveGroup[] {
+  const late = queue.filter((item) => item.reason === "overdue");
+  const decisions = queue.filter((item) => item.reason !== "overdue");
+  const groups: MoveGroup[] = [
+    { key: "late", items: late },
+    { key: "decisions", items: decisions },
+  ];
+  return groups.filter((group) => group.items.length > 0);
+}
+
+/**
+ * The card that stands open by itself: the first decision — it is settled in one tap («Принять») —
+ * and, with no decision waiting, the first late task. Null — nothing waits.
+ */
+export function openByItself(groups: readonly MoveGroup[]): string | null {
+  const first = groups.find((group) => group.key === "decisions") ?? groups[0];
+  return first?.items[0]?.task.id ?? null;
+}
+
+/** A piece of the home's one line: its words, the colour of what it says, and what it counts. */
+export type VerdictPart = { text: string; tone: Tone; key?: "own" | "late" | "decisions" | "untaken" | "soon" };
+
+/** How the home's top reads at a glance: the tone of its light, one number, a phrase, a quiet line. */
+export type TeamVerdict = {
+  kind: "away" | "move" | "attention" | "calm" | "waiting" | "empty";
+  tone: Tone;
+  /** the big number; null — a calm check instead */
+  value: number | null;
+  /**
+   * The home in one line — its main word: «Отдел в порядке», «2 просрочки, 1 ждёт решения», «1 ждёт
+   * вас лично». Its numbers are the numbers of the cards and the tiles under it.
+   */
+  headline: string;
+  /** the same line by its pieces, each in the colour of what it says: the late red, his move amber, calm green */
+  parts: VerdictPart[];
+  /** what did not fit the line, said quietly under it: the line holds two things */
+  rest: VerdictPart[];
+  /** the upper line, in the tone */
+  eyebrow: string;
+  label: string;
+  detail: string;
+  /**
+   * The quiet line under the state: what the calm consists of, who decides while he is away, how the
+   * department is while only his own work calls him. Empty — the pieces have said everything.
+   */
+  under: string;
+};
+
+const one = (text: string, tone: Tone): { headline: string; parts: VerdictPart[]; rest: VerdictPart[] } => ({ headline: text, parts: [{ text, tone }], rest: [] });
+
+/** How many things the one line says: a third makes it a paragraph. */
+const LOUD = 2;
+
+/**
+ * The verdict over the head's home: the status screen of his «Отдел» as it is (one number on both),
+ * named by what it asks of him — and his own orders with it: a head is somebody's employee too, and
+ * while the director waits for his «Принял» the line is not green, whatever the department does.
+ * Away himself (D-236) — nothing calls him: the screen is calm and says who decides meanwhile.
+ */
+export function teamVerdict(desk: Pick<TeamDesk<BoardTask>, "screen" | "figures" | "away">): TeamVerdict {
+  const { screen, figures, away } = desk;
+  if (away) {
+    return { kind: "away", tone: "muted", value: figures.open > 0 ? figures.open : null, ...one("Вас замещают", "muted"), eyebrow: "Вас замещают", label: screen.label, detail: away, under: away };
+  }
+  const said = { tone: screen.tone, value: screen.value, eyebrow: screen.eyebrow, label: screen.label, detail: screen.detail };
+  // the department by itself, as the line would read with nothing of his own calling
+  const calm: Pick<TeamVerdict, "kind" | "tone" | "headline" | "parts" | "rest" | "eyebrow" | "label" | "detail" | "under"> =
+    figures.open === 0
+      ? // nothing to be glad or worried about: the light is grey with its words
+        { kind: "empty", ...said, tone: "muted", ...one("Открытых задач нет", "muted"), eyebrow: "", label: "У отдела нет открытых задач", detail: "", under: "" }
+      : figures.working > 0
+        ? { kind: "calm", ...said, ...one("Отдел в порядке", "ok"), under: `${said.value} ${said.label} · ${said.detail}` }
+        : // the word of «Отдел»'s own status screen for the same state
+          { kind: "waiting", ...said, tone: "muted", ...one("Ждём ответа", "muted"), under: `${said.value} ${said.label} · ${said.detail}` };
+  const troubled = figures.yours > 0 || Boolean(screen.attention && !screen.attention.ok);
+  const own = ownPart(figures);
+  if (!troubled && !own) return { ...said, ...calm };
+
+  const department = troubled ? troubleParts(figures) : [];
+  const all = [...(own ? [own] : []), ...(troubled && department.length === 0 ? [{ text: `${said.value} ${said.label}`, tone: said.tone }] : department)];
+  const parts = all.slice(0, LOUD);
+  return {
+    kind: figures.yours > 0 || own ? "move" : "attention",
+    ...said,
+    tone: figures.late > 0 || figures.ownLate > 0 ? "danger" : troubled ? said.tone : "warn",
+    headline: parts.map((part) => part.text).join(", "),
+    parts,
+    rest: all.slice(LOUD),
+    // only his own work calls: how the department is, said quietly under it
+    under: troubled ? "" : calm.kind === "calm" ? `${calm.headline} · ${said.value} ${said.label}` : calm.kind === "waiting" ? `${said.value} ${said.label} · ответа пока нет` : "",
+  };
+}
+
+const LATE: [string, string, string] = ["просрочка", "просрочки", "просрочек"];
+// the words of the «ждут решения» segment of «Отдел»: what waits for him as the head
+const DECIDE: [string, string, string] = ["ждёт решения", "ждут решения", "ждут решения"];
+// …and what waits for him as somebody's employee
+const OWN: [string, string, string] = ["ждёт вас лично", "ждут вас лично", "ждут вас лично"];
+// «давно», as the overview of «Отдел» says it: the tile «Не приняты» counts the fresh ones too
+const UNTAKEN: [string, string, string] = ["не принята давно", "не приняты давно", "не приняты давно"];
+const SOON: [string, string, string] = ["срок близко", "срока близко", "сроков близко"];
+
+const part = (key: NonNullable<VerdictPart["key"]>, count: number, forms: [string, string, string], tone: Tone): VerdictPart[] => (count > 0 ? [{ text: `${count} ${pluralRu(count, forms)}`, tone, key }] : []);
+
+/** His own orders that call him — the cards on top of the home: red while one of them is late. */
+function ownPart(figures: TeamFigures): VerdictPart | null {
+  return part("own", figures.ownCalls, OWN, figures.ownLate > 0 ? "danger" : "warn")[0] ?? null;
+}
+
+/**
+ * What of the department asks for the head, in the order its cards stand under the line: the late,
+ * what waits for his decision, the orders nobody has taken for long (or whose holder pushes do not
+ * reach), a deadline within the hour. Each number is a tile's.
+ */
+function troubleParts(figures: TeamFigures): VerdictPart[] {
+  const waiting = figures.yours - figures.late;
+  return [...part("late", figures.late, LATE, "danger"), ...part("decisions", waiting, DECIDE, "warn"), ...part("untaken", figures.untakenStale, UNTAKEN, "warn"), ...part("soon", figures.soon, SOON, "warn")];
+}

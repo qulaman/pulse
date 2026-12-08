@@ -1,0 +1,80 @@
+"use client";
+
+import Link from "next/link";
+
+import { HapticSwitch } from "@/components/ui/HapticSwitch";
+import { dayCaption, isWeekend, type DayProgress, type WeekDay } from "@/lib/home/day";
+
+import styles from "./kit.module.css";
+import { Ring, RollNumber } from "./parts";
+
+/**
+ * The ring of the day (D-264): «3 из 5» — it closes as the day's orders are handed in, and gives
+ * one beat when it is full. Green from the first one handed in (handed in is done, D-194); with
+ * nothing asked of the day it stands grey and empty. Under it — what the figures count
+ * (`dayCaption`: «сдано на сегодня»; «всё сдано» only with nothing left in hand);
+ * `caption` says it in the caller's own words instead. `i` — its place in the entrance cascade.
+ */
+export function DayRing({ progress, size = 96, caption, i = 0 }: { progress: DayProgress; size?: number; caption?: string; i?: number }) {
+  const { done, total, share, closed } = progress;
+  const words = caption ?? dayCaption(progress);
+  return (
+    <span className="flex flex-col items-center gap-1.5" data-testid="home-day-ring" data-done={done} data-total={total} data-closed={closed ? "" : undefined}>
+      <Ring share={share} tone={done > 0 ? "ok" : "muted"} size={size} stroke={Math.round(size * 0.1)} label={`Сдано сегодня: ${done} из ${total}`} i={i}>
+        <span className="text-[34px] font-bold leading-[34px] tracking-[-0.03em]" style={{ color: total > 0 ? "var(--text)" : "var(--text-muted)" }}>
+          <RollNumber value={done} />
+        </span>
+        {/* nothing was asked of the day: «0 из 0» is not a count */}
+        {total > 0 ? <span className="nums mt-0.5 text-[12px] font-medium leading-4 text-muted">из {total}</span> : null}
+      </Ring>
+      {/* two lines of room whatever the words: the tile does not change its height with them */}
+      <span className="flex min-h-8 items-center text-balance text-center text-[13px] font-medium leading-4 text-muted" data-testid="home-day-caption">
+        {words}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The week from Monday (D-264): seven days with the deadlines on them as dots in the deadline's own
+ * colour (red past it, amber inside a day, a grey ring further out, green for handed-in work);
+ * today is ringed. A day with a deadline is a way to it: `hrefOf` says where its tap leads
+ * (null — the day is not pressed).
+ */
+export function WeekStrip({ days, hrefOf }: { days: readonly WeekDay[]; hrefOf?: (day: WeekDay) => string | null }) {
+  return (
+    <div className="grid grid-cols-7" data-testid="home-week">
+      {days.map((day) => {
+        const href = day.dots.length > 0 ? (hrefOf?.(day) ?? null) : null;
+        const dim = day.past || (isWeekend(day.ymd) && !day.today && day.dots.length === 0);
+        const cell = (
+          <>
+            <span className={`text-[11px] font-semibold uppercase leading-[14px] tracking-[0.06em] ${day.today ? "text-text" : "text-muted"}`}>{day.label}</span>
+            <span className="relative mt-1 flex h-9 w-9 items-center justify-center">
+              {day.today ? <span aria-hidden className={`${styles.todayRing} absolute inset-0 rounded-full`} style={{ boxShadow: "inset 0 0 0 2px var(--text)" }} /> : null}
+              <span className={`nums text-[16px] leading-5 ${day.today ? "font-bold text-text" : dim ? "font-medium text-muted/60" : "font-semibold text-text/85"}`}>{day.day}</span>
+            </span>
+            {/* the dots keep their row whether the day has any: nothing jumps when one comes */}
+            <span className="mt-1 flex h-[7px] items-center justify-center gap-[3px]">
+              {day.dots.slice(0, 3).map((dot) => (
+                <span key={dot.id} className={`${styles.tone} ${styles.dot}`} data-tone={dot.tone} />
+              ))}
+            </span>
+            {href ? <HapticSwitch /> : null}
+          </>
+        );
+        const label = `${day.label} ${day.day}${day.today ? ", сегодня" : ""}${day.dots.length > 0 ? `, сроков: ${day.dots.length}` : ""}`;
+        const className = `${styles.dayCell} relative flex min-h-[66px] flex-col items-center justify-center rounded-[16px]`;
+        return href ? (
+          <Link key={day.ymd} href={href} prefetch={false} className={className} aria-label={label} data-day={day.ymd} data-dots={day.dots.length}>
+            {cell}
+          </Link>
+        ) : (
+          <div key={day.ymd} className={className} aria-label={label} data-day={day.ymd} data-dots={day.dots.length} data-today={day.today ? "" : undefined}>
+            {cell}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

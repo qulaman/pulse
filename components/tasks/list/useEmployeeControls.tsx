@@ -185,7 +185,7 @@ export function useEmployeeControls({
             </>
           }
           onPick={(person) => {
-            haptic(12);
+            // the tap on the name has ticked already — the picker's own answer (`PeoplePicker`);
             // the date field keeps only a date within the order's (D-242, `DueField`), so a tap on a name
             // always delegates — the picker closes on it and nothing typed is lost. The order's own date is not
             // sent: the subtask takes it anyway, and a database without the rule answers as before; a date
@@ -208,7 +208,6 @@ export function useEmployeeControls({
           hideIds={notTeam}
           footer={<NoteField value={handNote} onChange={setHandNote} label="Слова тому, кому передаёте" testId="pass-note" />}
           onPick={(person) => {
-            haptic(12);
             actions.pass?.({ taskId: sheetTask.id, assigneeId: person.id, assigneeName: person.full_name, note: handNote.trim() || undefined });
             setHandNote("");
           }}

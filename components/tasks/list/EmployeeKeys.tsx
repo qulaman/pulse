@@ -17,6 +17,20 @@ export type EmployeeAction = "accept" | "ask" | "decline" | "complete" | "time" 
 /** «Делегировать» — the head's second key, in the place of «Уточнить» (CONTRACT2 §1). */
 export const DELEGATE_KEY = "Делегировать";
 
+/**
+ * The keys of the home dashboard (D-264): the one main key a full row high under the thumb — 60 px on
+ * the «Главное сейчас» card (`xl`), 52 px on a card that calls for a tap (`lg`) — and the two others
+ * side by side under it. `md` — a card of work going in time: one quiet row 48 px high, «Выполнено»
+ * without the accent and the two others as words, so a screen of such cards does not shout with
+ * buttons. The same keys, the same presses; only their size and place.
+ */
+export type KeysSize = "md" | "lg" | "xl";
+const MAIN_KEY: Record<Exclude<KeysSize, "md">, string> = {
+  xl: "col-span-2 whitespace-nowrap !min-h-[60px] !rounded-[16px] !text-[18px] !leading-[22px] !font-bold",
+  lg: "col-span-2 whitespace-nowrap !min-h-[52px] !rounded-[16px] !text-[16px] !leading-[22px]",
+};
+const SIDE_KEY = "!min-h-[48px] !rounded-[14px] !px-2 whitespace-nowrap";
+
 /** A key of a new order's row: its words' width plus an equal share, as on Лента's card (D-173). */
 const KEY = "min-w-0 flex-auto !px-2 whitespace-nowrap [&>span]:gap-1";
 
@@ -33,6 +47,7 @@ export function EmployeeKeys({
   onPress,
   className = "",
   delegable = false,
+  size,
 }: {
   status: TaskStatus;
   onPress: (action: EmployeeAction) => void;
@@ -42,7 +57,52 @@ export function EmployeeKeys({
    * (principle 2); «Уточнить» lives a step away, in «⋯» of the task's screen.
    */
   delegable?: boolean;
+  /** The home dashboard's large keys (D-264): the main one on a row of its own, the two others under it. */
+  size?: KeysSize;
 }) {
+  if (size === "md" && isWorking(status) && status !== "sent" && !delegable) {
+    return (
+      <div className={`mt-3 flex items-center gap-1 ${className}`} data-keys-size="md">
+        <Button data-testid="task-action-complete" variant="secondary" className="min-w-0 flex-auto !min-h-[48px] !rounded-[14px] !px-3 whitespace-nowrap" icon={<Icon name="check" />} onClick={() => onPress("complete")}>
+          {BUTTON.complete}
+        </Button>
+        <Button data-testid="task-action-ask" variant="ghost" className="!min-h-[48px] !px-2.5 whitespace-nowrap !text-muted" onClick={() => onPress("ask")}>
+          {BUTTON.ask}
+        </Button>
+        <Button data-testid="task-action-cant" variant="ghost" className="!min-h-[48px] !px-2.5 whitespace-nowrap !text-muted" onClick={() => onPress("decline")}>
+          {BUTTON.cant}
+        </Button>
+      </div>
+    );
+  }
+  if (size && (status === "sent" || isWorking(status))) {
+    const fresh = status === "sent";
+    const big = size === "xl" ? "xl" : "lg";
+    return (
+      <div className={`mt-4 grid grid-cols-2 gap-2 ${className}`} data-keys-size={big}>
+        <Button
+          data-testid={fresh ? "task-action-accept" : "task-action-complete"}
+          className={MAIN_KEY[big]}
+          icon={<Icon name="check" size={big === "xl" ? 22 : 20} />}
+          onClick={() => onPress(fresh ? "accept" : "complete")}
+        >
+          {fresh ? BUTTON.accept : BUTTON.complete}
+        </Button>
+        {delegable ? (
+          <Button data-testid="task-action-delegate" variant="secondary" className={SIDE_KEY} icon={<Icon name="swap" />} onClick={() => onPress("delegate")}>
+            {DELEGATE_KEY}
+          </Button>
+        ) : (
+          <Button data-testid="task-action-ask" variant="secondary" className={SIDE_KEY} icon={<Icon name="question" />} onClick={() => onPress("ask")}>
+            {BUTTON.ask}
+          </Button>
+        )}
+        <Button data-testid="task-action-cant" variant={fresh ? "danger" : "secondary"} className={SIDE_KEY} icon={<Icon name={fresh ? "x" : "clock"} />} onClick={() => onPress("decline")}>
+          {BUTTON.cant}
+        </Button>
+      </div>
+    );
+  }
   const second = delegable ? (
     <Button data-testid="task-action-delegate" variant="secondary" className={KEY} icon={<Icon name="swap" />} onClick={() => onPress("delegate")}>
       {DELEGATE_KEY}

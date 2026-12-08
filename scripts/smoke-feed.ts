@@ -1,608 +1,829 @@
 /**
- * Лента of an employee (D-62, D-110, D-167) in a real browser (system Chrome via Playwright) against
- * the dev server — with NOTHING written to the database: every write the screen would make (receipts
- * «увидел», reads, accepts, answers, the daily report) is answered in the browser before it leaves,
- * and the reads of the board, Эфир and the calendar are replaced by one working day. So it runs any
- * time, next to live people on dev, and sees the same day every time.
+ * The home dashboard of an employee (D-264, D-173, D-167) in a real browser (system Chrome via
+ * Playwright) against the dev server — with NOTHING read from the database or written to it. It
+ * drives `/dev/home?case=…`: the very `EmployeeHome` of `/feed` on made-up days, where the sandbox
+ * answers every network call of the screen in the browser (`app/dev/home/shim.ts`) and keeps a list
+ * of the writes the screen tried to make (`window.__homeCalls`). No sign-in, no account, nobody's
+ * phone wakes; the smoke also watches the wire and fails if a request does reach the API.
  *
- * The day: a new order, a rework, an overdue one, a director's unread word, one in work, one on
- * review; an announcement not yet acknowledged; a meeting in 40 minutes the person is invited to.
- * It runs at 11:00 by the screen's own clock, so the evening report never adds to the counts. With
- * orders waiting Лента opens with «Дела» up; put away, the card stays down at rest, the face speaks,
- * nothing to press stands under it and a line at the bottom says what a tap brings (D-208); a touch
- * on the card over the face opens «Дела» for good (D-173).
+ * The days (`app/dev/home/fixtures.ts`): no orders · one new · in work · due in two hours · overdue ·
+ * back for rework · all handed in · a bit of everything in the evening with the report not in ·
+ * loading · no network. The clock of every page is set to 15:00 of today (Asia/Aqtobe), so the run
+ * sees the same day at any hour.
+ *
+ * What it holds the screen to: «Принял» is on the first screen above the tab bar and takes one tap
+ * (D-173, principle 1); a second tap sends nothing (principle 7); a card has three keys at most
+ * (principle 2); «Нужно больше времени» opens the deadline's own sheet; «Эфир» stands first only
+ * while unread; the ring and the tiles count; the director's side — a new order, a return,
+ * «принял», a recall, a moved deadline — is played on the screen; the skeleton has the page's boxes
+ * (D-122); without the network a tap is kept, not lost; and what the phone is asked to play
+ * (`scripts/lib/feel.ts` counts instead of playing): a key answers with one vibration and one sound,
+ * the screen is silent when it opens and while it rests, what comes from the other side is one touch
+ * and no sound — three orders at once too (D-204, D-147). And what the screen says is what its
+ * cards say: a deadline inside a day is in the words on top, in amber; the first piece of those words
+ * is the main deed's; a tile counts the cards of its part and brings that part up on the same page;
+ * the figures of a deadline carry their units, its bar is the time left with both ends named; one key
+ * of the first screen wears the accent; a phone no push reaches says so right under the words; a tap
+ * moves nothing under the thumb; work handed in is answered where the key was.
+ *
+ * The phone of a page is the one of the first day — no push reaches it — unless the page is opened
+ * with `push=on`.
  *   pnpm smoke:feed            (against http://localhost:3000, APP_URL to override)
- *   EMPLOYEE=erlan.b@demo.local (default) — any demo employee with the demo password
  * Screenshots land in SHOTS_DIR (default ./.smoke-ui/feed).
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, type BrowserContext, type Route } from "playwright";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
 
 import { DRAFT_KEY } from "../lib/daily-report/draft";
 
-import { IPHONE_UA, signIn, demoPassword } from "./lib/login";
-import { APP_URL, finish, record } from "./lib/smoke";
+import { felt, feltDuring, sayFelt, spyFeel, type Felt } from "./lib/feel";
+import { IPHONE_UA } from "./lib/login";
+import { APP_URL, finish, record, recordError } from "./lib/smoke";
 
 const SHOTS = process.env.SHOTS_DIR ?? join(process.cwd(), ".smoke-ui", "feed");
-const EMPLOYEE = process.env.EMPLOYEE ?? "erlan.b@demo.local";
-const PASSWORD = process.env.PASSWORD ?? demoPassword();
-/** RPCs that only read; every other RPC writes and is answered here. */
-const READ_RPC = new Set(["fn_rating", "push_health", "my_daily_report", "my_daily_report_history"]);
+/** The phones the screen is made for (D-136): iPhone 16 and a flagship Android. */
+const IPHONE = { width: 393, height: 852 };
+const ANDROID = { width: 412, height: 915 };
+/** Aqtobe is UTC+5 all year. */
+const AQTOBE_MS = 5 * 3_600_000;
+const TODAY = new Date(Date.now() + AQTOBE_MS).toISOString().slice(0, 10);
+const AT_15 = new Date(`${TODAY}T15:00:00+05:00`).getTime();
 
 mkdirSync(SHOTS, { recursive: true });
 
-// ---- one working day, in the shapes the screen reads -----------------------------------------
+type Call = { method: string; path: string; body: unknown };
+type Opened = { page: Page; errors: string[]; leaks: string[]; close: () => Promise<void> };
 
-type Row = Record<string, unknown>;
-/** Aqtobe is UTC+5 all year: «today» and «17:30» are read on that wall clock. */
-const AQTOBE_MS = 5 * 3_600_000;
+/** Every request that left the browser for the API or the database: the sandbox answers them all before the wire. */
+const leaked: string[] = [];
+const pageErrors: string[] = [];
 
-function day(meId: string, companyId: string, { at = Date.now(), evening = false }: { at?: number; evening?: boolean } = {}) {
-  const iso = (minutesFromNow: number) => new Date(at + minutesFromNow * 60_000).toISOString();
-  const ymd = new Date(at + AQTOBE_MS).toISOString().slice(0, 10);
-  const boss = "00000000-0000-0000-0000-00000000b055";
-  const bossName = { full_name: "Тимур Сапаров" };
-  const meName = { full_name: "Сотрудник Смоук" };
-  const task = (n: number, title: string, status: string, extra: Row = {}): Row => ({
-    id: `5e000000-0000-0000-0000-00000000000${n}`,
-    company_id: companyId,
-    author_id: boss,
-    assignee_id: meId,
-    parent_task_id: null,
-    group_id: null,
-    title,
-    body: null,
-    deadline: null,
-    priority: "normal",
-    status,
-    source: "voice",
-    source_audio_path: null,
-    source_transcript: null,
-    scheduled_send_at: null,
-    recurrence_rule_id: null,
-    accepted_at: null,
-    completed_at: null,
-    closed_at: null,
-    created_at: iso(-180),
-    updated_at: iso(-30),
-    passed_to: null,
-    recurrence_on: null,
-    notes: [],
-    last: [],
-    reads: [],
-    assignee: meName,
-    author: bossName,
-    passed: null,
-    ...extra,
-  });
-  const word = task(4, "Пропуска для проверяющих на пятницу", "accepted", {
-    deadline: iso(60 * 50),
-    accepted_at: iso(-300),
-    last: [{ id: "5e0000m3", content: "Сколько человек будет? Нужны паспорта всех", type: "text", sender_id: boss, seq: 3, created_at: iso(-25) }],
-    reads: [{ last_seq: 2 }],
-  });
-  // the evening: nothing new, nothing burning, nothing unread — only orders in work and the report
-  const tasks = evening
-    ? [
-        task(5, "Заказать каски и жилеты на объект", "accepted", { deadline: iso(60 * 72), accepted_at: iso(-60 * 20) }),
-        task(6, "Фото фасада после покраски", "pending_review", { deadline: iso(180), accepted_at: iso(-480), completed_at: iso(-50) }),
-      ]
-    : [
-        task(1, "Проверить счета от «Казхрома» и отдать в бухгалтерию", "sent", { deadline: iso(240), created_at: iso(-12), updated_at: iso(-12), priority: "high" }),
-        task(2, "Смета по складу №2 — добавить доставку", "rework", { deadline: iso(60 * 26), accepted_at: iso(-60 * 26) }),
-        task(3, "Акт сверки с «Актобе-Энерго»", "accepted", { deadline: iso(-95), accepted_at: iso(-60 * 30) }),
-        word,
-        task(5, "Заказать каски и жилеты на объект", "accepted", { deadline: iso(60 * 72), accepted_at: iso(-60 * 20) }),
-        task(6, "Фото фасада после покраски", "pending_review", { deadline: iso(180), accepted_at: iso(-480), completed_at: iso(-50) }),
-      ];
-  const message = (seq: number, from: string, content: string, minutes: number): Row => ({
-    id: `5e0000m${seq}`,
-    task_id: word.id,
-    company_id: companyId,
-    sender_id: from,
-    type: "text",
-    content,
-    meta: {},
-    seq,
-    file_path: null,
-    created_at: iso(minutes),
-    sender: from === boss ? bossName : meName,
-  });
-  const thread = [
-    message(1, boss, "Сделай пропуска для проверяющих к пятнице", -300),
-    message(2, meId, "Принял, сегодня закажу", -240),
-    message(3, boss, "Сколько человек будет? Нужны паспорта всех", -25),
-  ];
-  const announcements = [
-    { id: "5e0000a1", company_id: companyId, author_id: boss, audio_path: null, created_at: iso(-70), transcript: "Всем: завтра в 9:00 планёрка в большом зале, без опозданий.", author: bossName, acks: [] },
-  ];
-  const events = [
-    {
-      id: "5e0000c1",
-      company_id: companyId,
-      author_id: boss,
-      title: "Планёрка по объекту «Береке»",
-      body: null,
-      location: "Кабинет директора",
-      starts_at: iso(40),
-      ends_at: iso(100),
-      remind_before_min: 30,
-      everyone: false,
-      reminded_at: null,
-      cancelled_at: null,
-      audio_path: null,
-      source_transcript: null,
-      inbox_item_id: null,
-      created_at: iso(-600),
-      updated_at: iso(-600),
-      recurrence_rule_id: null,
-      recurrence_on: null,
-      participants: [
-        { person: bossName, reason: null as string | null, status: "going", user_id: boss, event_id: "5e0000c1", created_at: iso(-600), responded_at: iso(-600) as string | null },
-        { person: meName, reason: null as string | null, status: "invited", user_id: meId, event_id: "5e0000c1", created_at: iso(-600), responded_at: null as string | null },
-      ],
-    },
-  ];
-  // today's report as `my_daily_report` hands it: a working day, one task handed in, not submitted
-  const report = {
-    date: ymd,
-    today: true,
-    workday: true,
-    holiday: false,
-    enabled: true,
-    report: null as Row | null,
-    tasks: [{ id: "5e000000-0000-0000-0000-000000000006", title: "Фото фасада после покраски", status: "pending_review", completed_at: iso(-50), closed_at: null, on_time: true }],
-    suggest: { arrived_at: `${ymd}T09:00:00+05:00`, left_at: new Date(at).toISOString() },
-    points: { enabled: true, reward: 1, penalty: 0 },
-  };
-  return {
-    at,
-    meId,
-    tasks,
-    thread,
-    announcements: evening ? [] : announcements,
-    events: evening ? [] : events,
-    report,
-  };
-}
-
-// ---- the browser: writes answered locally, reads replaced by the day -------------------------
-
-/** The bodies of `POST /api/daily-report` the screen tried to send (answered here, never sent). */
-const sentReports: { arrived_at?: string | null; left_at?: string | null; date?: string; summary?: string }[] = [];
-
-async function guard(context: BrowserContext, blocked: string[], data: () => ReturnType<typeof day> | null) {
-  await context.route("**/*", async (route: Route) => {
-    const request = route.request();
+async function open(
+  browser: Browser,
+  query: string,
+  { size = IPHONE, draft = false }: { size?: { width: number; height: number }; draft?: boolean } = {},
+): Promise<Opened> {
+  const context = await browser.newContext({ viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: IPHONE_UA, locale: "ru-RU", colorScheme: "dark" });
+  // the phone's motor and speaker are counters here: every page of the run says what it would have played
+  await spyFeel(context);
+  // the words of today's report typed on /report and not handed in: «Сдать» is then one tap (D-183).
+  // The profile is this run's own: nobody's real draft is touched.
+  if (draft) {
+    await context.addInitScript(
+      ([key, date]) => {
+        window.localStorage.setItem(key, JSON.stringify({ date, summary: "Сверил счета, заказал каски." }));
+      },
+      [DRAFT_KEY, TODAY] as const,
+    );
+  }
+  const page = await context.newPage();
+  const errors: string[] = [];
+  const leaks: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message.slice(0, 200)));
+  page.on("request", (request) => {
     const url = new URL(request.url());
-    const method = request.method();
-    const path = url.pathname;
-    const app = url.origin === new URL(APP_URL).origin;
-    if (app && path.startsWith("/api/") && !path.startsWith("/api/auth/") && (method !== "GET" || /^\/api\/push\/(seen|kick|badge|subscribe)/.test(path))) {
-      blocked.push(`${method} ${path}`);
-      const today = data();
-      // an order's move stays in the day: the next read of the board sees it, as after a real send
-      const moved = /^\/api\/tasks\/([^/]+)\/transition$/.exec(path);
-      if (moved && today) {
-        const args = (request.postDataJSON() ?? {}) as { to_status?: string };
-        const row = today.tasks.find((task) => task.id === moved[1]);
-        if (row && args.to_status) Object.assign(row, { status: args.to_status, updated_at: new Date().toISOString() });
-      }
-      // the report handed in: what `submit_daily_report` would answer
-      if (path === "/api/daily-report" && today) {
-        const args = (request.postDataJSON() ?? {}) as { arrived_at?: string | null; left_at?: string | null; date?: string; summary?: string };
-        sentReports.push(args);
-        // D-198: no «Ушёл» to take the moment from — the server stamps the hand-in itself
-        const now = new Date(today.at).toISOString();
-        today.report.report = {
-          id: "5e0000r1",
-          user_id: today.meId,
-          report_date: today.report.date,
-          status: "submitted",
-          arrived_at: args.arrived_at ?? null,
-          left_at: args.left_at ?? null,
-          summary: args.summary ?? "",
-          tasks: today.report.tasks,
-          submitted_at: now,
-          updated_at: now,
-          points: 1,
-        };
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ report: today.report.report, points_awarded: 1 }) });
-      }
-      return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    // the root layout's own GETs (`/api/me`, the push badge) answer 401 without a session and read nothing
+    if (url.pathname.startsWith("/rest/v1/") || url.pathname.startsWith("/storage/v1/") || (url.pathname.startsWith("/api/") && request.method() !== "GET")) {
+      leaks.push(`${request.method()} ${url.pathname}`);
     }
-    if (path === "/rest/v1/rpc/my_daily_report" && data()) {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(data()!.report) });
-    }
-    if (path.startsWith("/rest/v1/rpc/") && !READ_RPC.has(path.split("/").pop() ?? "")) {
-      const name = path.split("/").pop();
-      blocked.push(`rpc ${name}`);
-      // the answer stays in the day as the server would keep it: the next read of the calendar sees it
-      const today = data();
-      if (name === "respond_event" && today) {
-        const args = (request.postDataJSON() ?? {}) as { p_event?: string; p_status?: string; p_reason?: string };
-        const event = today.events.find((row) => row.id === args.p_event);
-        const mine = event?.participants.find((person) => person.user_id === today.meId);
-        if (mine) Object.assign(mine, { status: args.p_status, reason: args.p_reason ?? null, responded_at: new Date().toISOString() });
-      }
-      return route.fulfill({ status: 200, contentType: "application/json", body: "null" });
-    }
-    if (path.startsWith("/rest/v1/") && !path.startsWith("/rest/v1/rpc/") && method !== "GET" && method !== "HEAD") {
-      blocked.push(`${method} ${path}`);
-      return route.fulfill({ status: 201, contentType: "application/json", body: "[]" });
-    }
-    if (path.startsWith("/auth/v1/") && method !== "GET" && !path.includes("/token")) {
-      blocked.push(`${method} ${path}`);
-      return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
-    }
-    const today = data();
-    const single = (request.headers()["accept"] ?? "").includes("vnd.pgrst.object");
-    if (today && method === "GET" && path.startsWith("/rest/v1/") && !single) {
-      const table = path.split("/").pop();
-      const replaced =
-        table === "tasks"
-          ? today.tasks
-          : table === "task_messages"
-            ? today.thread
-                .filter((m) => `eq.${m.task_id}` === url.searchParams.get("task_id"))
-                .sort((a, b) => ((url.searchParams.get("order") ?? "").includes("desc") ? Number(b.seq) - Number(a.seq) : Number(a.seq) - Number(b.seq)))
-            : table === "announcements"
-              ? today.announcements
-              : table === "events"
-                ? today.events
-                : undefined;
-      if (replaced !== undefined) {
-        const response = await route.fetch();
-        return route.fulfill({ response, body: JSON.stringify(replaced), headers: { ...response.headers(), "content-type": "application/json" } });
-      }
-    }
-    return route.fallback();
   });
-}
-
-/**
- * 17:30 on a working day, by the screen's own clock: nothing new, only orders in work, the report
- * not in. The face calls for it, a tap opens «Дела» with the report on top, «Сдать» hands it in.
- */
-async function evening(context: BrowserContext, me: { userId: string; companyId: string }, blocked: string[]) {
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  const shot = (name: string) => page.screenshot({ path: join(SHOTS, `${name}.png`) });
-  const wall = new Date(Date.now() + AQTOBE_MS).toISOString().slice(0, 10);
-  const at = new Date(`${wall}T17:30:00+05:00`).getTime();
-  await page.clock.install({ time: at });
-  evening.today = day(me.userId, me.companyId, { at, evening: true });
-  // D-183: one tap hands the report in only with the person's words — typed on /report earlier today
-  await page.addInitScript(
-    ([key, value]) => {
-      if (!window.sessionStorage.getItem("smoke-draft")) {
-        window.localStorage.setItem(key, value);
-        window.sessionStorage.setItem("smoke-draft", "1");
-      }
+  await page.clock.install({ time: AT_15 });
+  // a full load: the sandbox takes the network over before the app's first read
+  await page.goto(`${APP_URL}/dev/home?${query}`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+  await page.getByTestId("home-sandbox").waitFor({ state: "visible", timeout: 60_000 });
+  return {
+    page,
+    errors,
+    leaks,
+    close: async () => {
+      pageErrors.push(...errors.map((text) => `${query}: ${text}`));
+      leaked.push(...leaks.map((text) => `${query}: ${text}`));
+      await context.close();
     },
-    [DRAFT_KEY, JSON.stringify({ date: wall, summary: "Склад, приёмка цемента" })] as const,
-  );
-  await page.goto(`${APP_URL}/feed`, { waitUntil: "networkidle" });
-  const face = page.locator('[data-testid="mascot-lever"]').first();
-  await face.waitFor({ timeout: 20_000 });
-  await page.waitForTimeout(1200);
-  await shot("06-evening-rest");
-  const faceCalls = (await page.locator('[data-testid="mascot-lever"] .mascot').first().getAttribute("data-state")) === "calling";
-  record("вечером несданный отчёт — лицо зовёт", faceCalls);
-  await face.click();
-  await page.waitForTimeout(1300);
-  await shot("07-evening-tap");
-  const card = page.locator('[data-testid="panel-card"]');
-  record("с делами в руках тап по лицу открывает «Дела»", (await card.getAttribute("data-panel")) === "tasks");
-  // in work in time is not the person's move, and the report adds nothing to the number the tab's badge
-  // shows too — it lights the ball instead (D-173)
-  const tasksBall = page.locator('[data-testid="orbit-ball"][data-ball="tasks"]').first();
-  const ball = await tasksBall.getAttribute("aria-label");
-  const quiet = await tasksBall.getAttribute("data-quiet");
-  record("вечером шарик «Дела» без числа, но не серый — зовёт к отчёту", ball === "Дела: 0" && quiet === "0", `${ball}, quiet ${quiet}`);
-  const saysNotIn = (await page.locator('[data-testid="assistant-line"]').allInnerTexts()).some((text) => text.includes("Отчёт за день ещё не сдан"));
-  record("слова говорят, что отчёт не сдан", saysNotIn);
-  const submit = card.getByRole("button", { name: "Сдать" }).first();
-  record("в «Делах» первым — отчёт со «Сдать»", await submit.isVisible());
-  const row = card.locator('[data-testid="report-due-row"], [data-testid^="report-due"]').first();
-  const before = await row.boundingBox();
-  // two taps in a row, as a thumb in a hurry does: the report goes once (principle 7)
-  await submit.dblclick();
-  await page.waitForTimeout(1200);
-  record("двойной тап по «Сдать» — одна отправка", blocked.filter((call) => call === "POST /api/daily-report").length === 1);
-  const after = await row.boundingBox();
-  const rowStays = Boolean(before && after && Math.abs(before.y - after.y) < 4);
-  record("после «Сдать» строка отчёта не уезжает из-под пальца", rowStays, `${Math.round(before?.y ?? -1)} → ${Math.round(after?.y ?? -1)}`);
-  await shot("08-evening-submitted");
-  record("отчёт сдан одной кнопкой", (await card.innerText()).includes("Сдан в 17:3"));
-  const sentWords = String(evening.today?.report.report?.summary ?? "");
-  record("одной кнопкой ушли слова из черновика (D-183)", sentWords === "Склад, приёмка цемента", sentWords);
-  const sent = sentReports.at(-1);
-  const noTimes = Boolean(sent) && (sent?.arrived_at ?? null) === null && (sent?.left_at ?? null) === null;
-  record("отчёт ушёл без «Пришёл / Ушёл» (D-198)", noTimes, JSON.stringify(sent ?? null));
-  record("с отчётом ушёл день нажатия (D-198)", sent?.date === wall, String(sent?.date));
-  // the director checks it (D-198): the next read of the day carries the mark — «Сдан · проверен», nothing more
-  if (evening.today?.report.report) {
-    Object.assign(evening.today.report.report, { seen_at: new Date(at + 10 * 60_000).toISOString(), checked_at: new Date(at + 12 * 60_000).toISOString() });
-  }
-  await page.reload({ waitUntil: "networkidle" });
-  await face.waitFor({ timeout: 20_000 });
-  await page.waitForTimeout(1200);
-  const done = page.locator('[data-testid="report-due-done"]').first();
-  // the open section is remembered for a while (D-167); closed — the face opens «Дела»
-  if (!(await done.isVisible().catch(() => false))) {
-    await face.click();
-    await page.waitForTimeout(1300);
-  }
-  const doneText = (await done.innerText().catch(() => "")) ?? "";
-  record("проверенный отчёт в «Делах» — «Сдан · проверен»", doneText.includes("Сдан · проверен"), doneText);
-  await shot("08b-evening-checked");
-  record("вечер без ошибок страницы", errors.length === 0, errors.slice(0, 3).join(" | "));
-  await page.close();
+  };
 }
-evening.today = null as ReturnType<typeof day> | null;
 
-/**
- * 17:30 again, on the small phone (360×780), with one new order (D-173): Лента opens with «Дела» up,
- * the report row stays under the order, «Принял» is above the tab bar; after «Принял» on the last
- * order the row does not jump to the top — its place was decided when the card opened.
- */
-async function eveningOrder(context: BrowserContext, me: { userId: string; companyId: string }) {
-  const page = await context.newPage();
-  await page.setViewportSize({ width: 360, height: 780 });
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  const shot = (name: string) => page.screenshot({ path: join(SHOTS, `${name}.png`) });
-  const wall = new Date(Date.now() + AQTOBE_MS).toISOString().slice(0, 10);
-  const at = new Date(`${wall}T17:30:00+05:00`).getTime();
-  await page.clock.install({ time: at });
-  const today = day(me.userId, me.companyId, { at, evening: true });
-  today.tasks.unshift(day(me.userId, me.companyId, { at }).tasks[0]!);
-  evening.today = today;
-  await page.goto(`${APP_URL}/feed`, { waitUntil: "networkidle" });
-  await page.locator('[data-testid="mascot-lever"]').first().waitFor({ timeout: 20_000 });
-  const card = page.locator('[data-testid="panel-card"]');
-  await card.waitFor({ timeout: 10_000 }).catch(() => {});
-  await page.waitForTimeout(1500);
-  await shot("09-evening-order-360");
-  record("вечером с новым поручением «Дела» подняты сами", (await card.getAttribute("data-panel").catch(() => null)) === "tasks");
-  const order = card.locator("article").filter({ hasText: "Казхрома" }).first();
-  const row = card.locator('[data-testid^="report-due"]').first();
-  const accept = order.getByRole("button", { name: "Принял" });
-  const nav = await page.getByRole("navigation", { name: "Основная навигация" }).boundingBox();
-  const [orderBox, rowBox, acceptBox] = [await order.boundingBox(), await row.boundingBox(), await accept.boundingBox()];
-  const reportBelow = Boolean(orderBox && rowBox && rowBox.y > orderBox.y);
-  record("отчёт за день — под поручением, не над ним", reportBelow, `поручение y${Math.round(orderBox?.y ?? -1)}, отчёт y${Math.round(rowBox?.y ?? -1)}`);
-  record(
-    "«Принял» на 360×780 — над таб-баром",
-    Boolean(acceptBox && nav && acceptBox.y + acceptBox.height <= nav.y),
-    `«Принял» ${Math.round(acceptBox?.y ?? -1)}–${Math.round((acceptBox?.y ?? 0) + (acceptBox?.height ?? 0))}, таб-бар с ${Math.round(nav?.y ?? -1)}`,
+const calls = (page: Page) => page.evaluate(() => (window.__homeCalls ?? []) as Call[]);
+const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS, `${name}.png`) });
+const settle = (page: Page, ms = 900) => page.waitForTimeout(ms);
+const attr = async (locator: Locator, name: string) => (await locator.count()) > 0 ? locator.first().getAttribute(name) : null;
+const tile = (page: Page, name: "mine" | "work" | "review") => attr(page.getByTestId(`home-tile-${name}`), "data-value");
+
+/** Polls until the check holds: the screen's answers are animated, not instant. */
+async function until(check: () => Promise<boolean>, ms = 6_000): Promise<boolean> {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await check().catch(() => false)) return true;
+    if (Date.now() > end) return false;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  }
+}
+
+/** Puts a sheet away: Escape, and a tap on its dim only while the dim is still there (a tap on the page would open a card). */
+async function closeSheet(page: Page, sheet: Locator) {
+  await page.keyboard.press("Escape");
+  if (!(await until(async () => !(await sheet.isVisible()), 1_500))) {
+    await page.mouse.click(196, 24);
+    await until(async () => !(await sheet.isVisible()), 3_000);
+  }
+  // the dim leaves a moment after the sheet
+  await page.waitForTimeout(350);
+}
+
+/** Where a block stands on the page (not on the screen: a scroll does not move it). */
+const place = (page: Page, id: string) =>
+  page.evaluate((name) => {
+    const rect = document.querySelector(`[data-testid="${name}"]`)?.getBoundingClientRect();
+    return rect ? { top: Math.round(rect.top + window.scrollY), bottom: Math.round(rect.bottom + window.scrollY), height: Math.round(rect.height) } : null;
+  }, id);
+
+/** The cards of each part of the screen, as the tiles count them: an order stands on the screen once. */
+const cardsBySlice = (page: Page) =>
+  page.evaluate(() => {
+    const slice: Record<string, "mine" | "work" | "review"> = { waiting: "mine", rework: "mine", overdue: "mine", working: "work", soon: "work", review: "review" };
+    const count = { mine: 0, work: 0, review: 0, twice: 0 };
+    const seen = new Set<string>();
+    for (const card of document.querySelectorAll("[data-testid='home-my-work'] [data-task][data-stage]")) {
+      const id = card.getAttribute("data-task") ?? "";
+      if (seen.has(id)) count.twice += 1;
+      seen.add(id);
+      count[slice[card.getAttribute("data-stage") ?? ""] ?? "work"] += 1;
+    }
+    return count;
+  });
+
+/** The keys of the first screen that wear the brand's accent — a gradient of it, as the product draws its main key. */
+const accentKeys = (page: Page, floor: number) =>
+  page.evaluate((bottom) => {
+    const out: string[] = [];
+    for (const key of document.querySelectorAll("button, a")) {
+      const rect = key.getBoundingClientRect();
+      if (rect.height < 40 || rect.bottom <= 0 || rect.top >= bottom) continue;
+      const style = getComputedStyle(key);
+      if (!key.classList.contains("btn-primary") || !style.backgroundImage.includes("gradient")) continue;
+      out.push(key.getAttribute("data-testid") ?? (key.textContent ?? "").trim().slice(0, 20));
+    }
+    return out;
+  }, floor);
+
+/** No card carries more than three keys (principle 2). */
+async function maxKeys(page: Page): Promise<number> {
+  return page.evaluate(() =>
+    Math.max(0, ...[...document.querySelectorAll('[data-testid="home-focus"], [data-testid="home-order"], [data-testid="home-deadline"]')].map((card) => card.querySelectorAll('[data-testid^="task-action-"]').length)),
   );
-  await accept.click();
-  await page.waitForTimeout(1500);
-  await shot("10-evening-order-accepted");
-  const [firstBox, rowAfter] = [await card.locator("article").first().boundingBox(), await row.boundingBox()];
-  const reportStaysBelow = Boolean(firstBox && rowAfter && rowAfter.y > firstBox.y);
-  const where = `первая карточка y${Math.round(firstBox?.y ?? -1)}, отчёт y${Math.round(rowAfter?.y ?? -1)}`;
-  record("после «Принял» на последнем поручении отчёт не прыгает наверх", reportStaysBelow, where);
-  record("вечер с поручением без ошибок страницы", errors.length === 0, errors.slice(0, 3).join(" | "));
-  await page.close();
+}
+
+async function run(name: string, body: () => Promise<void>) {
+  try {
+    await body();
+  } catch (error) {
+    recordError(name, error);
+  }
 }
 
 async function main() {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
-  const context = await browser.newContext({
-    viewport: { width: 393, height: 852 },
-    deviceScaleFactor: 2,
-    isMobile: true,
-    hasTouch: true,
-    locale: "ru-RU",
-    userAgent: IPHONE_UA,
-    serviceWorkers: "block",
-  });
-  const blocked: string[] = [];
-  let today: ReturnType<typeof day> | null = null;
-  let who: { userId: string; companyId: string } | null = null;
-  await guard(context, blocked, () => evening.today ?? today);
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    // Chrome's notice that a vibration came before the page's first touch (a face's act right after a
-    // reload, D-119): the phone simply stays still — the browser's rule, not a fault of the page
-    if (message.type() === "error" && !/401|Failed to load resource|Blocked call to navigator\.vibrate/.test(message.text())) errors.push(message.text().slice(0, 300));
-  });
-  const shot = (name: string) => page.screenshot({ path: join(SHOTS, `${name}.png`) });
-  // 11:00 of a working day by the screen's own clock: the evening report (from 17:00) adds nothing
-  const morning = new Date(`${new Date(Date.now() + AQTOBE_MS).toISOString().slice(0, 10)}T11:00:00+05:00`).getTime();
-  await page.clock.install({ time: morning });
-  const mode = () => page.locator("main[data-board]").getAttribute("data-mode");
 
-  try {
-    await signIn(page, APP_URL, { email: EMPLOYEE, password: PASSWORD });
-    // who the screen belongs to, read from the screen's own session
-    const me = await page.evaluate(async () => {
-      const response = await fetch("/api/me");
-      if (!response.ok) return null;
-      const body = (await response.json()) as { profile?: { userId?: string; companyId?: string } };
-      return body.profile ?? null;
-    });
-    record("вход сотрудником", Boolean(me?.userId && me?.companyId), EMPLOYEE);
-    if (!me?.userId || !me.companyId) throw new Error("no session");
-    who = { userId: me.userId, companyId: me.companyId };
-    today = day(me.userId, me.companyId, { at: morning });
-    // «Подключение» opens by itself on a person's first visit on a phone (D-190) and would take the
-    // place of the screen under test: this phone has shown it already
-    await context.addInitScript((key) => {
-      if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, JSON.stringify({ seen: new Date().toISOString() }));
-    }, `pulse.setup.v1.${me.userId}`);
-
-    await page.goto(`${APP_URL}/feed`, { waitUntil: "networkidle" });
-    const face = page.locator('[data-testid="mascot-lever"]').first();
-    await face.waitFor({ timeout: 20_000 });
-    await page.waitForTimeout(1300);
-    await shot("01-load");
-    record("экран не упал", (await page.getByText("Что-то пошло не так").count()) === 0);
-
-    // orders wait for the person's move: Лента opens with «Дела» up, no tap (D-173), the newest on top
-    const card = page.locator('[data-testid="panel-card"]');
-    record("новые поручения ждут — «Дела» подняты без тапа", (await mode()) === "panel" && (await card.getAttribute("data-panel")) === "tasks");
-    const tasksBall = page.locator('[data-testid="orbit-ball"][data-ball="tasks"]').first();
-    // one number for «Дела» (D-173): new + rework + overdue — the tab's badge counts the same
-    const ballLabel = await tasksBall.getAttribute("aria-label");
-    record("шарик «Дела» — 3: новая, доработка, просроченная", ballLabel === "Дела: 3", ballLabel ?? "");
-    const box = await card.boundingBox();
-    record("карточка занимает больше половины экрана", Boolean(box && box.height > 852 / 2), box ? `${Math.round(box.height)} px` : "");
-    record("первая — новая задача", (await card.locator("article").first().innerText()).includes("Казхрома"));
-    const words = await page.locator('[data-testid="assistant-line"]').allInnerTexts();
-    record("над открытой карточкой — не больше двух строк слов", words.length <= 2, words.join(" / "));
-    record("слова называют то, что ждёт", words.some((text) => text.startsWith("Ждут вас:")));
-
-    // «Принял»: the card's copy flies into the face's hands, the card itself is already in work
-    const accept = card.getByRole("button", { name: "Принял" }).first();
-    await accept.click();
-    const flew = await page
-      .locator("[data-fly-layer]")
-      .first()
-      .waitFor({ state: "attached", timeout: 400 })
-      .then(() => true)
-      .catch(() => false);
-    record("«Принял» — копия карточки летит в лицо", flew);
-    await page.waitForTimeout(900);
-    record("сама карточка уже «В работе»", (await card.locator("article").filter({ hasText: "Казхрома" }).first().innerText()).includes("Выполнено"));
-    record("переход ушёл одним вызовом (перехвачен)", blocked.filter((call) => call.endsWith("/transition")).length === 1);
-    await shot("02b-accepted");
-
-    // into a task and back: the same card is open, not the face at rest
-    await card.locator("a[href^='/tasks/5e']").first().click();
-    await page.waitForURL((url) => url.pathname.startsWith("/tasks/"), { timeout: 15_000 });
-    await page.goBack();
-    await page.locator('[data-testid="panel-card"]').waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(800);
-    record("после задачи и назад — «Дела» снова открыты", (await card.getAttribute("data-panel")) === "tasks");
-
-    // scroll «Дела», then «Сообщения»: the word of the director is at the top, not scrolled away
-    await card.locator(".overflow-y-auto").first().evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
-    await page.waitForTimeout(300);
-    await page.locator('[data-testid="orbit-ball"][data-ball="messages"]').first().click({ force: true });
-    await page.waitForTimeout(1100);
-    await shot("03-messages");
-    const scrolled = await card.locator(".overflow-y-auto").first().evaluate((node) => node.scrollTop);
-    record("другой шарик открывает раздел с начала", scrolled === 0, `scrollTop ${scrolled}`);
-    record("слово директора видно", await page.getByText("Сколько человек будет?").first().isVisible());
-
-    // the grip sends the card down, the balls orbit again
-    const grip = page.locator('[data-testid="panel-grip"]');
-    const g = await grip.boundingBox();
-    if (g) {
-      await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
-      await page.mouse.down();
-      for (let i = 1; i <= 12; i++) {
-        await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + i * 18);
-        await page.waitForTimeout(16);
-      }
-      await page.mouse.up();
-      await page.waitForTimeout(900);
-    }
-    // the card slides down under the screen's own clock (installed above): give the exit its time
-    await card.waitFor({ state: "detached", timeout: 3_000 }).catch(() => {});
-    // the grip puts the card away to rest, not to the balls (D-173)
-    await page.waitForTimeout(1600);
-    const putAway = (await card.count()) === 0 && (await mode()) === "idle";
-    const restState = `${await mode()}, карточек ${await card.count()}`;
-    record("рывок за ручку убирает карточку — в покой", putAway, restState);
-    await shot("04-grip-rest");
-
-    // at rest (D-173): the card put away stays down, the face says the greeting and the line that
-    // matters most; nothing to press stands under it, a line at the bottom names what a tap brings (D-208)
-    await page.waitForTimeout(1000);
-    await shot("04b-rest");
-    record("убранная карточка сама не поднимается", (await mode()) === "idle" && (await card.count()) === 0, (await mode()) ?? "");
-    const restWords = await page.locator('[data-testid="assistant-line"]').allInnerTexts();
-    const greetsWithMain = restWords.length >= 1 && restWords.length <= 2 && restWords[0].includes("на доработке");
-    record("в покое лицо говорит: приветствие и главное", greetsWithMain, restWords.join(" / "));
-    const hint = await page.locator('[data-testid="face-hint"]').innerText().catch(() => "");
+  // ---- nothing in hand --------------------------------------------------------------------------
+  await run("дел нет", async () => {
+    const { page, close } = await open(browser, "case=empty&bare");
+    const empty = page.getByTestId("home-empty");
+    await empty.waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    record("дел нет: спокойное слово на месте главного дела", (await empty.innerText()).includes("Дел нет"), (await empty.innerText()).replace(/\s+/g, " "));
+    record("дел нет: «Главного сейчас» и карточки «Эфира» нет", (await page.getByTestId("home-focus").count()) === 0 && (await page.getByTestId("home-ether").count()) === 0);
+    // a day with nothing in it shows no sheet of zeros: the calm card stands alone, in the colour of «всё в порядке»
     record(
-      "под лицом кнопок нет, внизу строка «нажмите — …»",
-      (await page.locator('[data-testid="face-go"]').count()) === 0 && hint.includes("нажмите"),
-      hint || "нет строки",
+      "дел нет: ни пустого кольца, ни плиток с нулями — одно спокойное слово",
+      (await page.getByTestId("home-day-ring").count()) === 0 && (await page.getByTestId("home-numbers").count()) === 0 && (await page.getByTestId("home-tile-mine").count()) === 0 && (await empty.locator("[data-tone='ok']").count()) > 0,
+      `колец ${await page.getByTestId("home-day-ring").count()}, плиток дел ${await page.getByTestId("home-tile-mine").count()}`,
     );
-    // a reload is the same visit: the orders put away do not raise the card again
-    await page.reload({ waitUntil: "networkidle" });
-    await face.waitFor({ timeout: 20_000 });
-    await page.waitForTimeout(2000);
-    record("после перезагрузки убранные дела карточку не поднимают", (await mode()) === "idle" && (await card.count()) === 0, (await mode()) ?? "");
+    // no push reaches this phone: the screen does not promise to call, and says how to turn the calls on right under its words
+    const promise = ((await page.getByTestId("home-empty-promise").innerText()) ?? "").trim();
+    const verdict = await place(page, "home-verdict");
+    const setup = await place(page, "home-setup-top");
+    const calm = await place(page, "home-empty");
+    record("дел нет, уведомления не включены: экран не обещает «позову»", !promise.includes("позову") && promise.length > 0, promise);
+    record(
+      "уведомления не включены: строка «Настроить телефон» стоит сразу под словами сверху, над делами",
+      Boolean(verdict && setup && calm && (await page.getByTestId("home-setup-top").getByTestId("setup-entry").count()) === 1 && setup.top >= verdict.bottom && setup.top - verdict.bottom <= 16 && setup.bottom <= calm.top),
+      `слова до ${verdict?.bottom}, строка ${setup?.top}–${setup?.bottom}, дела с ${calm?.top}`,
+    );
+    record("уведомления не включены: строка о телефоне на экране одна", (await page.getByTestId("setup-entry").count()) === 1, `строк ${await page.getByTestId("setup-entry").count()}`);
+    await shot(page, "empty");
+    await close();
 
-    // a touch on the card the face holds up over its head opens «Дела» and leaves it open: no click
-    // after the touch lands on the ball that slid under the finger (D-173)
-    const prop = await page.locator('.mascot [data-glyph="card-bang"]').first().boundingBox();
-    if (prop) await page.touchscreen.tap(prop.x + prop.width / 2, prop.y + prop.height / 2);
-    await page.waitForTimeout(1600);
-    await shot("04c-prop-touch");
-    const openedByProp = Boolean(prop) && (await mode()) === "panel" && (await card.getAttribute("data-panel")) === "tasks";
-    record("тап по карточке над лицом открыл «Дела», и они открыты", openedByProp, prop ? ((await mode()) ?? "") : "нет карточки над лицом");
-    // and at the very top edge of the face's button, where the ball's row slides in under the finger
-    await face.click();
-    await page.waitForTimeout(900);
-    await face.click();
-    await page.waitForTimeout(1500);
-    const edge = await face.boundingBox();
-    if (edge) await page.touchscreen.tap(edge.x + edge.width / 2 + 10, edge.y + 2);
-    await page.waitForTimeout(1600);
-    const openedByFace = (await mode()) === "panel" && (await card.getAttribute("data-panel")) === "tasks";
-    record("тап по верхнему краю лица открыл «Дела», и они открыты", openedByFace, (await mode()) ?? "");
+    // the phone gets pushes: «я позову» is true, and no line stands over the work
+    const on = await open(browser, "case=empty&bare&push=on");
+    await on.page.getByTestId("home-empty").waitFor({ state: "visible", timeout: 20_000 });
+    const called = await until(async () => ((await on.page.getByTestId("home-empty-promise").innerText()) ?? "").includes("позову"), 10_000);
+    record("уведомления включены: «Придёт задача — я позову», строки о телефоне под словами нет", called && (await on.page.getByTestId("home-setup-top").count()) === 0, ((await on.page.getByTestId("home-empty-promise").innerText()) ?? "").trim());
+    await shot(on.page, "empty-push-on");
+    await on.close();
+  });
 
-    // the invitation is answered in its row: «Буду» in one tap, the row says so quietly
-    const calendarBall = page.locator('[data-testid="orbit-ball"][data-ball="calendar"]').first();
-    record("шарик «Календарь» считает приглашение", ((await calendarBall.getAttribute("aria-label")) ?? "").endsWith(": 1"));
-    await calendarBall.click({ force: true });
-    await page.waitForTimeout(1100);
-    const going = page.locator('[data-testid="invite-going"]').first();
-    const bothAnswers = (await going.isVisible()) && (await page.locator('[data-testid="invite-declined"]').first().isVisible());
-    record("у приглашения «Буду / Не смогу» прямо в строке", bothAnswers);
+  // ---- one new order: «Принял» in one tap, on the first screen (D-173) ---------------------------
+  for (const [label, size] of [
+    ["iPhone 16", IPHONE],
+    ["Android", ANDROID],
+  ] as const) {
+    await run(`новая задача · ${label}`, async () => {
+      const { page, close } = await open(browser, "case=new&bare", { size });
+      const focus = page.getByTestId("home-focus");
+      await focus.waitFor({ state: "visible", timeout: 20_000 });
+      await settle(page);
+      record(`${label}: новая задача стоит «Главным сейчас»`, (await focus.getAttribute("data-stage")) === "waiting", `стадия ${await focus.getAttribute("data-stage")}`);
+      const accept = focus.getByTestId("task-action-accept");
+      const key = await accept.boundingBox();
+      const bar = await page.locator("nav").last().boundingBox();
+      const visible = Boolean(key && bar && key.y > 0 && key.y + key.height <= bar.y);
+      record(`${label}: «Принял» на первом экране над панелью вкладок, без прокрутки`, visible, key && bar ? `низ кнопки ${Math.round(key.y + key.height)}, панель с ${Math.round(bar.y)}` : "нет кнопки");
+      record(`${label}: «Принял» — крупная кнопка`, Boolean(key && key.height >= 52 && key.width >= 240), key ? `${Math.round(key.width)}×${Math.round(key.height)}` : "");
+      record(`${label}: на карточке не больше трёх кнопок`, (await maxKeys(page)) <= 3, `кнопок ${await maxKeys(page)}`);
+      await shot(page, `new-${size.width}`);
+      if (label !== "iPhone 16") return close();
+
+      // the words on top are about the card under them, and the line about the phone stands between them
+      const headline = ((await page.getByTestId("home-headline").innerText()) ?? "").replace(/\s+/g, " ").trim();
+      record("новая задача: слова сверху начинаются с неё", headline.startsWith("1 новая"), headline);
+      const wordsBox = await place(page, "home-verdict");
+      const setupBox = await place(page, "home-setup-top");
+      const focusBox = await place(page, "home-focus");
+      record("уведомления не включены: строка о телефоне — между словами и главным делом", Boolean(wordsBox && setupBox && focusBox && setupBox.top >= wordsBox.bottom && setupBox.bottom <= focusBox.top), `слова до ${wordsBox?.bottom}, строка ${setupBox?.top}–${setupBox?.bottom}, дело с ${focusBox?.top}`);
+      record("новая задача: бирюзовая главная кнопка на первом экране одна — «Принял»", (await accentKeys(page, bar?.y ?? size.height)).join(" ") === "task-action-accept", (await accentKeys(page, bar?.y ?? size.height)).join(" "));
+      const underWords = focusBox?.top ?? -1;
+      const underCard = (await place(page, "home-numbers"))?.top ?? -1;
+
+      // one tap: written at once, the card says so where the key was, the numbers follow
+      const before = (await calls(page)).length;
+      const taskId = await focus.getAttribute("data-task");
+      await accept.click();
+      // a second tap on the same spot lands on nothing
+      if (key) await page.mouse.click(key.x + key.width / 2, key.y + key.height / 2);
+      const said = await until(async () => (await page.getByTestId("order-settled").count()) > 0, 1_200);
+      record("«Принял»: ответ «Принято · в работе» встал на место кнопки сразу", said && (await page.getByTestId("order-settled").innerText()).includes("Принято"), said ? (await page.getByTestId("order-settled").innerText()).trim() : "нет");
+      // nothing moves under the thumb: the card is as tall with the answer as it was with the keys, the words keep their room
+      const held = { words: (await place(page, "home-focus"))?.top ?? -99, card: (await place(page, "home-numbers"))?.top ?? -99 };
+      record("«Принял»: карточка и блок под ней не сдвинулись, пока стоит ответ", Math.abs(held.words - underWords) <= 2 && Math.abs(held.card - underCard) <= 2, `дело ${underWords} → ${held.words}, блок под карточкой ${underCard} → ${held.card}`);
+      await shot(page, "new-accepted");
+      const sent = (await calls(page)).slice(before).filter((call) => call.path.includes("/transition") || call.path.includes("transition_task"));
+      record("«Принял»: один вызов, и он про эту задачу", sent.length === 1 && JSON.stringify(sent[0]).includes("accepted"), `вызовов ${sent.length}${sent[0] ? ` · ${sent[0].path}` : ""}`);
+      const moved = await until(async () => (await tile(page, "work")) === "1" && (await tile(page, "mine")) === "0");
+      record("«Принял»: плитки пересчитались — «Ждут вас» 0, «В работе» 1", moved, `ждут ${await tile(page, "mine")}, в работе ${await tile(page, "work")}`);
+      const after = await until(async () => (await page.getByTestId("order-settled").count()) === 0 && (await page.locator(`[data-task="${taskId}"]`).first().getAttribute("data-stage")) !== "waiting", 5_000);
+      record("«Принял»: карточка сменила стадию и снова с кнопками", after, `стадия ${await attr(page.locator(`[data-task="${taskId}"]`), "data-stage")}`);
+      await settle(page, 900);
+      const rested = { words: (await place(page, "home-focus"))?.top ?? -99, card: (await place(page, "home-numbers"))?.top ?? -99 };
+      record("«Принял»: и когда кнопки вернулись — карточка и блок под ней там же (≤ 2 px)", Math.abs(rested.words - underWords) <= 2 && Math.abs(rested.card - underCard) <= 2, `дело ${underWords} → ${rested.words}, блок под карточкой ${underCard} → ${rested.card}`);
+      await shot(page, "new-after");
+      await close();
+    });
+  }
+
+  // ---- in work: «Выполнено» and «Нужно больше времени» -------------------------------------------
+  await run("в работе", async () => {
+    const { page, close } = await open(browser, "case=work&bare");
+    const focus = page.getByTestId("home-focus");
+    await focus.waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    record("в работе: главным стоит задача в работе с ближайшим сроком", (await focus.getAttribute("data-stage")) === "working", `стадия ${await focus.getAttribute("data-stage")}`);
+    record("в работе: на карточках не больше трёх кнопок", (await maxKeys(page)) <= 3, `кнопок ${await maxKeys(page)}`);
+    // the ring says what it counts, and does not say the closed day's «всё сдано» while something is in hand
+    const caption = ((await page.getByTestId("home-day-caption").innerText()) ?? "").replace(/\s+/g, " ").trim();
+    record("в работе: подпись кольца называет, что оно считает; «всё сдано» не сказано", caption.length > 0 && caption !== "всё сдано" && (await page.getByTestId("home-day-ring").getAttribute("data-closed")) === null, caption);
+    // a tap on the ring brings up what is still to do — on this page
+    await page.getByTestId("home-ring-go").click();
+    await settle(page, 700);
+    record("в работе: тап по кольцу остаётся на этой странице", new URL(page.url()).pathname === "/dev/home", new URL(page.url()).pathname);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page, 300);
+    await shot(page, "work");
+
+    // «Нужно больше времени»: the deadline's own sheet, time only (D-187)
+    await focus.getByTestId("order-more-time").click();
+    const sheet = page.getByTestId("cant-sheet");
+    const opened = await until(async () => sheet.isVisible(), 4_000);
+    record("«Нужно больше времени» открывает лист просьбы о сроке", opened);
+    await settle(page, 500);
+    await shot(page, "work-more-time");
+    await closeSheet(page, sheet);
+
+    // «Выполнено»: the report sheet, then the order goes to review and the ring counts it
+    const taskId = await focus.getAttribute("data-task");
+    const ringBefore = Number(await attr(page.getByTestId("home-day-ring"), "data-done"));
+    const before = (await calls(page)).length;
+    await focus.getByTestId("task-action-complete").click();
+    const send = page.locator('button:not([data-testid="task-action-complete"])', { hasText: "Выполнено" }).last();
+    await send.waitFor({ state: "visible", timeout: 5_000 });
+    await settle(page, 500);
+    await shot(page, "work-report-sheet");
+    await send.click();
+    const handedIn = await until(async () => (await attr(page.locator(`[data-task="${taskId}"]`), "data-stage")) === "review");
+    record("«Выполнено»: задача ушла на проверку", handedIn, `стадия ${await attr(page.locator(`[data-task="${taskId}"]`), "data-stage")}`);
+    // the hand-in is answered where the key was — the family of «Принял»: the card stays for a moment and says so
+    const receipt = page.locator(`[data-testid="home-focus"][data-task="${taskId}"]`).getByTestId("order-settled");
+    const answered = await until(async () => (await receipt.count()) === 1, 1_500);
+    record("«Выполнено»: на месте кнопки — «Сдано · ждёт…», карточка осталась под пальцем", answered && (await receipt.innerText()).includes("Сдано · ждёт"), answered ? (await receipt.innerText()).trim() : "нет ответа");
+    await shot(page, "work-handed-answer");
+    record("«Выполнено»: ответ постоял и ушёл, карточка встала к сданным", await until(async () => (await page.getByTestId("order-settled").count()) === 0 && (await page.locator(`[data-testid="home-order"][data-task="${taskId}"]`).count()) === 1, 5_000));
+    const sent = (await calls(page)).slice(before).filter((call) => JSON.stringify(call).includes("pending_review"));
+    record("«Выполнено»: один вызов сдачи", sent.length === 1, `вызовов ${sent.length}`);
+    const counted = await until(async () => (await tile(page, "review")) === "1");
+    record("«Выполнено»: плитка «На проверке» — 1", counted, `на проверке ${await tile(page, "review")}`);
+    // read at once, before any re-read of the day: the ring adds on the tap itself (principle 1a)
+    const ring = Number(await attr(page.getByTestId("home-day-ring"), "data-done"));
+    record("«Выполнено»: кольцо дня прибавило сданное сразу", ring === ringBefore + 1, `было ${ringBefore}, стало ${ring}`);
+    await settle(page, 900);
+    await shot(page, "work-handed-in");
+    await close();
+  });
+
+  // ---- the stages by their look ------------------------------------------------------------------
+  for (const [which, stage, words] of [
+    ["soon", "soon", "Срок близко"],
+    ["overdue", "overdue", "Просрочено"],
+    ["rework", "rework", "Доработка"],
+  ] as const) {
+    await run(which, async () => {
+      const { page, close } = await open(browser, `case=${which}&bare`);
+      const focus = page.getByTestId("home-focus");
+      await focus.waitFor({ state: "visible", timeout: 20_000 });
+      await settle(page);
+      const label = (await focus.getByTestId("order-stage").innerText()).trim();
+      record(`${which}: «Главное сейчас» в стадии «${words}»`, (await focus.getAttribute("data-stage")) === stage && label === words, `стадия ${await focus.getAttribute("data-stage")} · «${label}»`);
+      record(`${which}: на карточках не больше трёх кнопок`, (await maxKeys(page)) <= 3, `кнопок ${await maxKeys(page)}`);
+      if (which !== "rework") {
+        // the figures carry their units: «2 ч 13 мин» cannot be read as minutes and seconds
+        const clock = focus.getByTestId("home-countdown");
+        const said = async () => (await clock.innerText()).replace(/\s+/g, " ").trim();
+        const first = await said();
+        record(`${which}: отсчёт с единицами — часы и минуты`, /^\d+ ч \d{2} мин$/.test(first), first);
+        const deadline = focus.getByTestId("focus-deadline");
+        const words = ((await deadline.getByTestId("home-time-words").innerText()) ?? "").trim();
+        record(`${which}: рядом с числом сказано, что оно значит`, words === (which === "overdue" ? "просрочено" : "до срока"), words);
+        const ends = ((await deadline.getByTestId("home-time-ends").innerText()) ?? "").replace(/\s+/g, " ").trim();
+        record(`${which}: оба конца полосы подписаны — когда выдана и когда срок`, /выдана .+ срок .+\d{2}:\d{2}/.test(ends), ends);
+        const bar = await deadline.getByTestId("home-timebar").evaluate((track) => {
+          const fill = track.querySelector(":scope > span > span") ?? track.querySelector(":scope > span");
+          const box = track.getBoundingClientRect();
+          const part = fill?.getBoundingClientRect();
+          const run = fill?.getAnimations().flatMap((animation) => (animation.effect as KeyframeEffect).getKeyframes().map((frame) => String(frame.transform))) ?? [];
+          return { share: part ? part.width / box.width : -1, atEnd: part ? Math.abs(part.right - box.right) < 1.5 : false, marks: track.querySelectorAll("i, [class*='Tick']").length, run: run.join(" → "), late: track.querySelector("[data-late]") !== null };
+        });
+        if (which === "soon") {
+          // 2 h 13 min left of some 9 h: the bar is what is left, it stands at the deadline's end and runs out to nothing
+          record("soon: полоса — оставшееся время, тает к сроку, без делений", bar.share > 0.1 && bar.share < 0.45 && bar.atEnd && bar.marks === 0 && bar.run.includes("scaleX(0)"), `доля ${bar.share.toFixed(2)}, у конца ${bar.atEnd}, делений ${bar.marks}, ход ${bar.run}`);
+        } else {
+          record("overdue: полоса срока вышла — заштрихована целиком, не тает", bar.late && bar.share > 0.98 && bar.marks === 0, `доля ${bar.share.toFixed(2)}`);
+        }
+        // the count goes: a minute on, the figures are other
+        await page.clock.fastForward(61_000);
+        await settle(page, 300);
+        record(`${which}: отсчёт идёт`, first !== (await said()), `${first} → ${await said()}`);
+      } else {
+        record("rework: слова директора на карточке", (await focus.innerText()).includes("вернул"));
+      }
+      if (which === "overdue") {
+        record("overdue: плитка «Ждут вас» говорит о просрочке", ((await page.getByTestId("home-tile-mine").innerText()) ?? "").includes("просроч"));
+      }
+      if (which === "soon") {
+        // a deadline inside a day is said on top, in amber — and the tile does not answer it with a green tick
+        const line = ((await page.getByTestId("home-headline").innerText()) ?? "").trim();
+        const mine = page.getByTestId("home-tile-mine");
+        record("soon: слова сверху — про срок, янтарём", /^Срок /.test(line) && (await page.getByTestId("home-verdict").getAttribute("data-tone")) === "warn", `«${line}» · ${await page.getByTestId("home-verdict").getAttribute("data-tone")}`);
+        record("soon: плитка «Ждут вас» без зелёной галочки и без «ничего не ждёт»", (await mine.getByTestId("tile-calm").count()) === 0 && !((await mine.innerText()) ?? "").includes("ничего не ждёт"), ((await mine.innerText()) ?? "").replace(/\s+/g, " "));
+      }
+      // every order is counted in one tile, and a tile's number is the cards of its part
+      const parts = await cardsBySlice(page);
+      record(
+        `${which}: плитки считают карточки своей части экрана, задача стоит один раз`,
+        parts.twice === 0 && Number(await tile(page, "mine")) === parts.mine && Number(await tile(page, "work")) === parts.work && Number(await tile(page, "review")) === parts.review,
+        `плитки ${await tile(page, "mine")}/${await tile(page, "work")}/${await tile(page, "review")}, карточек ${parts.mine}/${parts.work}/${parts.review}`,
+      );
+      if (which === "soon") {
+        // the deadline passes under the eyes: the card, its words and its figures turn together, with no reload
+        await shot(page, "soon");
+        const taskId = (await focus.getAttribute("data-task")) ?? "";
+        const dueIso = await page.evaluate((id) => String(window.__homeDay?.tasks.find((row) => row.id === id)?.deadline ?? ""), taskId);
+        const leftMs = new Date(dueIso).getTime() - (await page.evaluate(() => Date.now()));
+        await page.clock.fastForward(leftMs - 5_000);
+        await settle(page, 400);
+        const before = { stage: await focus.getAttribute("data-stage"), figures: await focus.getByTestId("home-countdown").innerText() };
+        record("soon: за секунды до срока карточка ещё «Срок близко», отсчёт в секундах", before.stage === "soon" && /^\d с$/.test(before.figures.replace(/\s+/g, " ").trim()), `${before.stage} · ${before.figures.replace(/\s+/g, " ")}`);
+        // the real seconds go by: the page's own timers bring the deadline, nothing is pushed from here
+        await page.waitForTimeout(6_500);
+        const turned = {
+          stage: await focus.getAttribute("data-stage"),
+          label: (await focus.getByTestId("order-stage").innerText()).trim(),
+          late: (await focus.getByTestId("home-countdown").getAttribute("data-late")) !== null,
+          words: ((await focus.getByTestId("home-time-words").innerText()) ?? "").trim(),
+          hatched: (await focus.locator("[data-testid='home-timebar'] [data-late]").count()) === 1,
+        };
+        record(
+          "soon: срок прошёл на глазах — карточка, слова, отсчёт и полоса стали «просрочено» разом, без перезагрузки",
+          turned.stage === "overdue" && turned.label === "Просрочено" && turned.late && turned.words === "просрочено" && turned.hatched,
+          JSON.stringify(turned),
+        );
+        record("soon → просрочено: слова сверху и плитка «Ждут вас» сказали то же", await until(async () => /просроч/.test((await page.getByTestId("home-headline").innerText()) ?? "") && (await tile(page, "mine")) === "1", 3_000), `«${((await page.getByTestId("home-headline").innerText()) ?? "").trim()}», ждут ${await tile(page, "mine")}`);
+      }
+      const dots = await page.locator('[data-testid="home-week"] [data-dots]:not([data-dots="0"])').count();
+      record(`${which}: срок стоит точкой на неделе`, dots > 0, `дней с точками ${dots}`);
+      await shot(page, which === "soon" ? "soon-passed" : which);
+      await close();
+    });
+  }
+
+  // ---- all handed in -----------------------------------------------------------------------------
+  await run("всё сдано", async () => {
+    const { page, close } = await open(browser, "case=review&bare");
+    await page.getByTestId("home-order").first().waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    record("всё сдано: главного дела нет, кнопок на карточках нет", (await page.getByTestId("home-focus").count()) === 0 && (await maxKeys(page)) === 0);
+    const ring = page.getByTestId("home-day-ring");
+    record("всё сдано: кольцо дня закрыто", (await ring.getAttribute("data-closed")) !== null, `${await ring.getAttribute("data-done")} из ${await ring.getAttribute("data-total")}`);
+    record("всё сдано: плитка «На проверке» считает сданное", Number(await tile(page, "review")) === (await page.getByTestId("home-order").count()), `на проверке ${await tile(page, "review")}`);
+    // the tile brings its part up on this very page
+    await page.getByTestId("home-tile-review").click();
+    await settle(page, 700);
+    record("всё сдано: тап по плитке «На проверке» остаётся на этой странице", new URL(page.url()).pathname === "/dev/home", new URL(page.url()).pathname);
+    await shot(page, "review");
+    await close();
+  });
+
+  // ---- a bit of everything, the evening, the report not in ---------------------------------------
+  await run("всего понемногу", async () => {
+    const { page, close } = await open(browser, "case=mix&bare", { draft: true });
+    const ether = page.getByTestId("home-ether");
+    await ether.waitFor({ state: "visible", timeout: 20_000 });
+    await page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    // no named helper inside `evaluate`: the runner's wrapper for it does not exist in the page
+    const tops = await page.evaluate(
+      (ids) => ids.map((id) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().top ?? -1),
+      ["home-ether", "home-verdict", "home-focus", "home-day-ring", "home-words", "home-meetings", "home-week", "home-my-day"],
+    );
+    const order = { ether: tops[0], verdict: tops[1], focus: tops[2], ring: tops[3], words: tops[4], meetings: tops[5], week: tops[6], day: tops[7] };
+    record(
+      "порядок: «Эфир» → слова → «Главное сейчас» → числа → что ещё ждёт ответа (слово директора, приглашение) → неделя → день",
+      order.ether >= 0 &&
+        order.ether < order.verdict &&
+        order.verdict < order.focus &&
+        order.focus < order.ring &&
+        order.ring < order.words &&
+        order.words < order.meetings &&
+        order.meetings < order.week &&
+        order.week < order.day,
+      JSON.stringify(Object.fromEntries(Object.entries(order).map(([key, value]) => [key, Math.round(value)]))),
+    );
+    const key = await page.getByTestId("home-focus").getByTestId("task-action-accept").boundingBox();
+    const bar = await page.locator("nav").last().boundingBox();
+    // the compact card of «Эфир» leaves the main key real room over the tab bar, not a hair of it
+    record("с карточкой «Эфира» сверху «Принял» всё равно на первом экране, с запасом", Boolean(key && bar && key.y + key.height + 40 <= bar.y), key && bar ? `низ кнопки ${Math.round(key.y + key.height)}, панель с ${Math.round(bar.y)}` : "нет кнопки");
+    record("на карточках не больше трёх кнопок", (await maxKeys(page)) <= 3, `кнопок ${await maxKeys(page)}`);
+    // the words on top are said in the order of the cards: the main deed's piece first, the late one red beside it
+    const line = ((await page.getByTestId("home-headline").innerText()) ?? "").replace(/\s+/g, " ").trim();
+    const tones = await page.getByTestId("home-headline").evaluate((node) => [...node.querySelectorAll("[data-tone]")].map((piece) => piece.getAttribute("data-tone")).join(" "));
+    record("слова сверху — в порядке карточек: новая задача первой, просрочка красным рядом", (await page.getByTestId("home-focus").getAttribute("data-stage")) === "waiting" && /^1 новая задача, 1 просрочена$/.test(line), `«${line}» · ${tones}`);
+    // one key of the first screen wears the accent: the main deed's
+    const teal = await accentKeys(page, bar?.y ?? IPHONE.height);
+    record("на первом экране бирюзовая главная кнопка одна — у главного дела", teal.join(" ") === "task-action-accept", teal.join(" ") || "нет");
+    // every order is counted in one tile, and a tile's number is the cards of its part
+    const parts = await cardsBySlice(page);
+    record(
+      "плитки считают карточки своей части экрана, каждая задача стоит один раз",
+      parts.twice === 0 && Number(await tile(page, "mine")) === parts.mine && Number(await tile(page, "work")) === parts.work && Number(await tile(page, "review")) === parts.review,
+      `плитки ${await tile(page, "mine")}/${await tile(page, "work")}/${await tile(page, "review")}, карточек ${parts.mine}/${parts.work}/${parts.review}`,
+    );
+    // the row that only said «встреч нет» is not there
+    record("строки «Календарь · встреч нет» на экране нет", !((await page.getByTestId("home-my-day").innerText()) ?? "").includes("встреч нет") && (await page.getByTestId("home-link-calendar").count()) === 0);
+    await shot(page, "mix");
+
+    // a tile brings up its part of this page: no other screen, the part stands under the app's bar
+    for (const [name, label] of [
+      ["work", "В работе"],
+      ["review", "На проверке"],
+      ["mine", "Ждут вас"],
+    ] as const) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await settle(page, 250);
+      await page.getByTestId(`home-tile-${name}`).scrollIntoViewIfNeeded();
+      const from = await page.evaluate(() => window.scrollY);
+      await page.getByTestId(`home-tile-${name}`).click();
+      // under the app's bar — or, for a part at the page's very end, as high as the page goes
+      const there = await until(async () => {
+        const at = await page.evaluate((slice) => {
+          const top = document.querySelector(`[data-slice-head="${slice}"]`)?.getBoundingClientRect().top ?? -1;
+          return { top, end: window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2 };
+        }, name);
+        return at.top >= 40 && (at.top <= 140 || (at.end && at.top < (bar?.y ?? IPHONE.height) - 120));
+      }, 3_000);
+      const top = await page.evaluate((slice) => document.querySelector(`[data-slice-head="${slice}"]`)?.getBoundingClientRect().top ?? -1, name);
+      record(`плитка «${label}»: тап прокручивает к её делам на этой же странице`, there && new URL(page.url()).pathname === "/dev/home", `прокрутка ${Math.round(from)} → ${Math.round(await page.evaluate(() => window.scrollY))}, заголовок части на ${Math.round(top)} px`);
+    }
+    // the main key of every other card is drawn in its card's colour, not in the accent
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page, 400);
+    const others = await page.evaluate(() => {
+      const keys = [...document.querySelectorAll("[data-testid='home-order'] .btn-primary, [data-testid='home-deadline-order'] .btn-primary, [data-testid='home-report-evening'] .btn-primary, [data-testid='home-ether'] .btn-primary")];
+      return { count: keys.length, teal: keys.filter((key) => getComputedStyle(key).backgroundImage.includes("gradient")).length };
+    });
+    record("главные кнопки остальных карточек — в цвете своей карточки, не бирюзовые", others.count >= 2 && others.teal === 0, `кнопок ${others.count}, бирюзовых ${others.teal}`);
+
+    // «Ознакомился» right on the card: one write, the card leaves, nothing else is asked
+    let before = (await calls(page)).length;
+    await page.getByTestId("home-ether-ack").click();
+    const gone = await until(async () => (await ether.count()) === 0);
+    const acks = (await calls(page)).slice(before).filter((call) => call.path.includes("announcement_acks"));
+    record("«Ознакомился»: карточка «Эфира» ушла, запись одна", gone && acks.length === 1, `записей ${acks.length}`);
+
+    // the nearest deadline that is not the main deed: its own card with the way to more time
+    const more = page.getByTestId("home-more-time");
+    record("ближайший срок — своей карточкой с «Нужно больше времени»", (await more.count()) === 1);
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    const sheet = page.getByTestId("cant-sheet");
+    record("«Нужно больше времени» на карточке срока открывает тот же лист", await until(async () => sheet.isVisible(), 4_000));
+    await closeSheet(page, sheet);
+
+    // the evening's report with the words typed: «Сдать» in one tap
+    const evening = page.getByTestId("home-report-evening");
+    await evening.scrollIntoViewIfNeeded();
+    await settle(page, 400);
+    await shot(page, "mix-report");
+    before = (await calls(page)).length;
+    const send = evening.getByTestId("report-due-send");
+    record("вечер: отчёт не сдан — строка с «Сдать» под неделей", (await send.count()) === 1);
+    await send.click();
+    const sentReport = await until(async () => (await evening.getByTestId("report-due-sent").count()) > 0 || (await evening.getByTestId("report-due-done").count()) > 0);
+    // the day is re-read through an RPC (a POST that writes nothing): only the hand-in itself is counted
+    const reports = (await calls(page)).slice(before).filter((call) => call.path.endsWith("/api/daily-report"));
+    record("«Сдать»: отчёт ушёл одним вызовом", sentReport && reports.length === 1, `вызовов ${reports.length}`);
+
+    // what else waits for an answer stands with the work that calls, over the week — once on the screen
+    const day = page.getByTestId("home-my-day");
+    const words = page.getByTestId("home-words");
+    const meetings = page.getByTestId("home-meetings");
+    record("ждёт ответа: непрочитанное слово директора — одно на экране, не в «дне» внизу", (await words.count()) === 1 && (await words.getByTestId("message-row").count()) >= 1 && (await day.getByTestId("message-row").count()) === 0);
+    record("ждёт ответа: встреча с приглашением — одна на экране, не в «дне» внизу", (await meetings.count()) === 1 && (await meetings.getByTestId("event-row").count()) >= 1 && (await day.getByTestId("event-row").count()) === 0);
+    await day.scrollIntoViewIfNeeded();
+    record("день: очки и серия", (await day.getByTestId("home-tile-points").count()) === 1 && (await day.getByTestId("home-tile-streak").count()) === 1);
+    before = (await calls(page)).length;
+    const going = meetings.getByTestId("event-row").getByRole("button", { name: "Буду", exact: true }).first();
+    await going.scrollIntoViewIfNeeded();
+    const place = (await meetings.boundingBox())?.y ?? -1;
+    const scrolled = await page.evaluate(() => window.scrollY);
     await going.click();
-    await page.waitForTimeout(700);
-    await shot("05-invite");
-    const said = (await page.locator('[data-testid="invite-said"]').first().innerText().catch(() => "")) ?? "";
-    record("после «Буду» строка тихо говорит ответ", said.includes("Буду"));
-    record("ответ ушёл одним вызовом (перехвачен)", blocked.filter((call) => call === "rpc respond_event").length === 1);
+    const answered = await until(async () => (await calls(page)).slice(before).some((call) => call.path.includes("respond_event")), 4_000);
+    record("«Буду» на приглашении: один ответ", answered && (await calls(page)).slice(before).filter((call) => call.path.includes("respond_event")).length === 1);
+    await settle(page, 500);
+    // answered, the row stays where the thumb is: the block does not jump down into the quiet part
+    const after = (await meetings.count()) === 1 ? ((await meetings.boundingBox())?.y ?? -1) + (await page.evaluate(() => window.scrollY)) - scrolled : -1;
+    record("«Буду»: встреча осталась на месте под пальцем", after >= 0 && Math.abs(after - place) < 4 && (await day.getByTestId("event-row").count()) === 0, `было ${Math.round(place)}, стало ${Math.round(after)}`);
+    await shot(page, "mix-day");
 
-    // a new order raises the card again (D-173): it arrives, the screen reads the day anew
-    const fresh = day(me.userId, me.companyId, { at: morning }).tasks[0]!;
-    today.tasks.push({ ...fresh, id: "5e000000-0000-0000-0000-000000000007", title: "Забрать накладные со склада" });
-    await page.reload({ waitUntil: "networkidle" });
-    await face.waitFor({ timeout: 20_000 });
-    await page.waitForTimeout(2000);
-    await shot("05b-new-order");
-    const raisedAgain = (await mode()) === "panel" && (await card.getAttribute("data-panel")) === "tasks" && (await card.innerText()).includes("Забрать накладные");
-    record("новое поручение снова поднимает «Дела»", raisedAgain, (await mode()) ?? "");
+    // work handed in from a card of the list: the card leaves for «На проверке», a stamp stands where it was
+    const listKey = page.locator("[data-testid='home-order'][data-stage='working'] [data-testid='task-action-complete']").first();
+    await listKey.scrollIntoViewIfNeeded();
+    await settle(page, 300);
+    const reviewBefore = Number(await tile(page, "review"));
+    await listKey.click();
+    const handIn = page.locator('button:not([data-testid="task-action-complete"])', { hasText: "Выполнено" }).last();
+    await handIn.waitFor({ state: "visible", timeout: 5_000 });
+    await settle(page, 400);
+    await handIn.click();
+    record("«Выполнено» на карточке списка: штамп на её месте, «На проверке» +1", (await until(async () => (await page.getByTestId("home-stamp").count()) > 0, 1_500)) && (await until(async () => Number(await tile(page, "review")) === reviewBefore + 1, 3_000)), `на проверке ${reviewBefore} → ${await tile(page, "review")}`);
+    await close();
+  });
 
-    record("в базу ничего не ушло, кроме перехваченного", true, [...new Set(blocked)].join(", ") || "ничего не пытались писать");
-    record("без ошибок страницы", errors.length === 0, errors.slice(0, 3).join(" | "));
-  } catch (error) {
-    record("сценарий дошёл до конца", false, error instanceof Error ? error.message : String(error));
-    await shot("99-fail").catch(() => {});
-  }
+  // ---- the director's side, played on the screen -------------------------------------------------
+  await run("события директора", async () => {
+    const { page, close } = await open(browser, "case=mix");
+    await page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    const event = (label: string) => page.getByTestId(`sandbox-${label}`).click();
+    const stages = () => page.evaluate(() => [...document.querySelectorAll("[data-task]")].map((card) => `${card.getAttribute("data-task")}:${card.getAttribute("data-stage")}`).join(" "));
 
-  try {
-    if (!who) throw new Error("the day pass found nobody");
-    await evening(context, who, blocked);
-  } catch (error) {
-    record("вечер дошёл до конца", false, error instanceof Error ? error.message : String(error));
-  }
+    await event("принял");
+    const done = await until(async () => (await page.getByTestId("home-farewell").count()) > 0, 4_000);
+    record("директор принял работу: «Готово» сказано на экране", done && (await page.getByTestId("home-farewell").first().innerText()).includes("Готово"), done ? (await page.getByTestId("home-farewell").first().innerText()).replace(/\s+/g, " ") : "");
+    await shot(page, "event-approved");
+    record("директор принял: слова сверху говорят новость", (await page.getByTestId("home-news").count()) === 1, await attr(page.getByTestId("home-news"), "data-tone") ?? "");
+    /** the news in its place: the words, and whether the place cut any of them */
+    const news = () =>
+      page.getByTestId("home-news").evaluate((node) => {
+        const cut = [node, ...node.querySelectorAll("*")].some((part) => {
+          const style = getComputedStyle(part);
+          return (style.overflow !== "visible" || style.webkitLineClamp !== "none") && (part.scrollHeight > part.clientHeight + 1 || part.scrollWidth > part.clientWidth + 1);
+        });
+        return { text: (node.textContent ?? "").replace(/\s+/g, " ").trim(), cut };
+      });
+    const approvedNews = await news();
+    record("директор принял: новость сказана целиком, не обрезана", !approvedNews.cut && approvedNews.text.length > 0, approvedNews.text);
 
-  try {
-    if (!who) throw new Error("the day pass found nobody");
-    await eveningOrder(context, who);
-  } catch (error) {
-    record("вечер с поручением дошёл до конца", false, error instanceof Error ? error.message : String(error));
-  } finally {
-    await browser.close();
-  }
+    const waitingBefore = Number(await tile(page, "mine"));
+    await event("+ задача");
+    const came = await until(async () => Number(await tile(page, "mine")) === waitingBefore + 1);
+    record("новая задача от директора: встала на экран, «Ждут вас» +1", came, `было ${waitingBefore}, стало ${await tile(page, "mine")}`);
+    await settle(page, 700);
+    await shot(page, "event-new");
 
-  finish();
+    let before = await stages();
+    await event("вернул");
+    record("директор вернул на доработку: карточка сменила стадию", await until(async () => (await stages()) !== before && (await stages()).split(":rework").length > before.split(":rework").length));
+    await settle(page, 700);
+    await shot(page, "event-rework");
+
+    const dueBefore = await page.evaluate(() => [...document.querySelectorAll('[data-testid="home-order"], [data-testid="home-focus"]')].map((card) => (card as HTMLElement).innerText).join("|"));
+    await event("срок +3 ч");
+    const movedNews = await until(async () => /Срок/.test((await news()).text), 3_000);
+    record("директор перенёс срок: новость «Срок перенесён» целиком, название задачи — тихой строкой под ней", movedNews && !(await news()).cut && /перенес|перенёс/.test((await news()).text), (await news()).text);
+    record(
+      "директор перенёс срок: время на карточке другое",
+      await until(async () => (await page.evaluate(() => [...document.querySelectorAll('[data-testid="home-order"], [data-testid="home-focus"]')].map((card) => (card as HTMLElement).innerText).join("|"))) !== dueBefore),
+    );
+
+    before = await stages();
+    await page.waitForTimeout(5_600);
+    await event("отозвал");
+    const revoked = await until(async () => (await page.getByTestId("home-farewell").count()) > 0 && (await stages()) !== before, 4_000);
+    record("директор отозвал: карточка ушла, сказано «Отозвано»", revoked && (await page.getByTestId("home-farewell").first().innerText()).includes("Отозван"), revoked ? (await page.getByTestId("home-farewell").first().innerText()).replace(/\s+/g, " ") : "");
+    await shot(page, "event-revoked");
+
+    await event("+ эфир");
+    record("новое объявление: карточка «Эфира» встала первой", await until(async () => (await page.getByTestId("home-ether").count()) === 1, 5_000));
+    await settle(page, 600);
+    await shot(page, "event-ether");
+    await close();
+  });
+
+  // ---- sound and touch: every answer once, the screen silent by itself (D-204, D-147) ------------
+  await run("звук и отдача", async () => {
+    const none = (now: Felt) => now.touches.length === 0 && now.sounds.length === 0;
+    /** one vibration and exactly this sound — or, with `cue` null, no sound at all */
+    const once = (now: Felt, cue: string | null) => now.touches.length === 1 && now.sounds.join(" ") === (cue ?? "");
+
+    for (const which of ["new", "mix"] as const) {
+      const { page, close } = await open(browser, `case=${which}&bare`);
+      await page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+      await settle(page, 1_600);
+      const entered = await felt(page);
+      record(`отдача · ${which}: экран открылся — ни звука, ни вибрации`, none(entered), sayFelt(entered));
+      // a key that does nothing wakes the audio (`SoundGate`): from here on a cue asked for would be heard
+      await page.keyboard.press("Shift");
+      const rest = await feltDuring(page, async () => {}, 3_000);
+      record(`отдача · ${which}: три секунды покоя — тихо`, none(rest), sayFelt(rest));
+      if (which === "new") {
+        const accepted = await feltDuring(page, () => page.getByTestId("home-focus").getByTestId("task-action-accept").click(), 2_600);
+        record("отдача: «Принял» — одна вибрация и один звук «принял»", once(accepted, "accept"), sayFelt(accepted));
+      } else {
+        const marked = await feltDuring(page, () => page.getByTestId("home-ether-ack").click(), 1_800);
+        record("отдача: «Ознакомился» — одна вибрация и один звук отметки", once(marked, "check"), sayFelt(marked));
+      }
+      await close();
+    }
+
+    // «Выполнено»: the key only opens the sheet; the hand-in answers once
+    const work = await open(browser, "case=work&bare");
+    await work.page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(work.page);
+    const sheet = await feltDuring(work.page, () => work.page.getByTestId("home-focus").getByTestId("task-action-complete").click(), 900);
+    record("отдача: «Выполнено» открывает лист — тик нажатия, без звука", once(sheet, null), sayFelt(sheet));
+    const handed = await feltDuring(work.page, () => work.page.locator('button:not([data-testid="task-action-complete"])', { hasText: "Выполнено" }).last().click(), 2_400);
+    record("отдача: работа сдана — одна вибрация и один звук «сдал»", once(handed, "handIn"), sayFelt(handed));
+    await work.close();
+
+    // the other side: a touch for what lands in the hands, never a sound — the phone does not sound by itself
+    const { page, close } = await open(browser, "case=mix");
+    await page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    await page.keyboard.press("Shift");
+    // the strip's keys are pressed by script: no finger, no tick of their own
+    const hand = (label: string) => page.getByTestId(`sandbox-${label}`).evaluate((node) => (node as HTMLElement).click());
+    const came = await feltDuring(page, () => hand("+ задача"), 2_600);
+    record("отдача: пришла новая задача — одна вибрация, звука нет", once(came, null), sayFelt(came));
+    const heap = await feltDuring(page, () => hand("+ 3 задачи"), 2_600);
+    record("отдача: три задачи разом — одна вибрация", once(heap, null), sayFelt(heap));
+    const row = await feltDuring(
+      page,
+      async () => {
+        for (let n = 0; n < 3; n += 1) {
+          await hand("+ задача");
+          await page.waitForTimeout(300);
+        }
+      },
+      2_600,
+    );
+    record("отдача: три задачи одна за другой — одна вибрация, не очередь", once(row, null), sayFelt(row));
+    const approved = await feltDuring(page, () => hand("принял"), 2_600);
+    record("отдача: директор принял работу — одна вибрация, звука нет", once(approved, null), sayFelt(approved));
+    const back = await feltDuring(page, () => hand("вернул"), 2_600);
+    record("отдача: директор вернул на доработку — одна вибрация, звука нет", once(back, null), sayFelt(back));
+    const moved = await feltDuring(page, () => hand("срок +3 ч"), 2_600);
+    record("отдача: директор сдвинул срок — тихо", none(moved), sayFelt(moved));
+    const revoked = await feltDuring(page, () => hand("отозвал"), 2_600);
+    record("отдача: директор отозвал — тихо", none(revoked), sayFelt(revoked));
+    const ether = await feltDuring(page, () => hand("+ эфир"), 2_600);
+    record("отдача: пришёл «Эфир» — тихо", none(ether), sayFelt(ether));
+    await close();
+  });
+
+  // ---- the head holds the same block -------------------------------------------------------------
+  await run("руководитель", async () => {
+    const { page, close } = await open(browser, "case=mix&bare&role=manager");
+    await page.getByTestId("home-my-work").waitFor({ state: "visible", timeout: 20_000 });
+    await page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    const doing = page.getByTestId("card-doing");
+    record("руководитель: на делегированной задаче «делает … · стадия»", (await doing.count()) >= 1 && (await doing.first().innerText()).includes("делает"), (await doing.count()) > 0 ? (await doing.first().innerText()).trim() : "нет");
+    record("руководитель: «Делегировать» на своей задаче", (await page.getByTestId("task-action-delegate").count()) >= 1, `кнопок ${await page.getByTestId("task-action-delegate").count()}`);
+    record("руководитель: на карточках не больше трёх кнопок", (await maxKeys(page)) <= 3, `кнопок ${await maxKeys(page)}`);
+    await doing.first().scrollIntoViewIfNeeded();
+    await shot(page, "manager");
+    await close();
+  });
+
+  // ---- the skeleton has the page's boxes (D-122) -------------------------------------------------
+  await run("скелет", async () => {
+    const box = (page: Page, id: string) => page.evaluate((name) => {
+      const rect = document.querySelector(`[data-testid="${name}"]`)?.getBoundingClientRect();
+      return rect ? { top: Math.round(rect.top), height: Math.round(rect.height) } : null;
+    }, id);
+    // the boxes are compared on a phone that gets its pushes; one that does not has the line about it over the work
+    const skeleton = await open(browser, "case=new&bare&skeleton&push=on");
+    await skeleton.page.getByTestId("home-bones").waitFor({ state: "visible", timeout: 20_000 });
+    const routeVerdict = await box(skeleton.page, "home-bones-verdict");
+    const routeHero = await box(skeleton.page, "home-bones-hero");
+    await shot(skeleton.page, "skeleton");
+    await skeleton.close();
+
+    const loading = await open(browser, "case=loading&bare&push=on");
+    await loading.page.getByTestId("home-bones-hero").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(loading.page, 500);
+    const pageHero = await box(loading.page, "home-bones-hero");
+    record("скелет маршрута и страница, пока читает дела, — одни и те же коробки", Boolean(routeHero && pageHero && routeHero.top === pageHero.top && routeHero.height === pageHero.height), `маршрут ${JSON.stringify(routeHero)} · страница ${JSON.stringify(pageHero)}`);
+    record("пока дела читаются, приветствие уже сказано", ((await loading.page.getByTestId("home-verdict").innerText()) ?? "").trim().length > 0);
+    await shot(loading.page, "loading");
+    await loading.close();
+
+    // the read of the orders failed and nothing is kept: said so, not «Дел нет»; «Повторить» reads them
+    const failed = await open(browser, "case=failed&bare");
+    const said = failed.page.locator("[data-testid='home-my-work'][data-state='failed']");
+    const told = await until(async () => (await said.count()) === 1, 15_000);
+    record("дела не прочитались: экран так и говорит, а не «Дел нет»", told && (await failed.page.getByTestId("home-empty").count()) === 0 && (await failed.page.getByTestId("home-focus").count()) === 0);
+    record("дела не прочитались: знак — оборванная связь, не перечёркнутый колокольчик", (await said.locator("[data-icon='signalOff']").count()) === 1 && (await said.locator("[data-icon='bellOff']").count()) === 0);
+    await shot(failed.page, "failed");
+    await settle(failed.page, 1_200);
+    record("дела не прочитались: экран сам не делает вид, что всё прочиталось", (await said.count()) === 1);
+    if (told) await said.getByRole("button", { name: "Повторить" }).click();
+    record("дела не прочитались: «Повторить» поднимает дела", await until(async () => (await failed.page.getByTestId("home-focus").count()) === 1, 8_000));
+    await failed.close();
+
+    const loaded = await open(browser, "case=new&bare&push=on");
+    await loaded.page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(loaded.page);
+    const realVerdict = await box(loaded.page, "home-verdict");
+    const realHero = await box(loaded.page, "home-focus");
+    record(
+      "данные приходят в коробки скелета: слова и главное дело стоят там же",
+      Boolean(routeVerdict && routeHero && realVerdict && realHero && Math.abs(realVerdict.top - routeVerdict.top) <= 2 && realVerdict.height === routeVerdict.height && Math.abs(realHero.top - routeHero.top) <= 2),
+      `слова ${routeVerdict?.top} (${routeVerdict?.height}) → ${realVerdict?.top} (${realVerdict?.height}), дело ${routeHero?.top} → ${realHero?.top}`,
+    );
+    // the words keep one room whatever they say: one line here, two lines and «и ещё» on a loud day
+    const loud = await open(browser, "case=mix&bare&push=on");
+    await loud.page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(loud.page);
+    const loudVerdict = await box(loud.page, "home-verdict");
+    record("место слов сверху одной высоты — и для одной строки, и для двух с «и ещё»", Boolean(realVerdict && loudVerdict && realVerdict.height === loudVerdict.height && (await loud.page.getByTestId("home-rest").count()) === 1), `одна строка ${realVerdict?.height}, две с «и ещё» ${loudVerdict?.height}`);
+    await loud.close();
+    await loaded.close();
+  });
+
+  // ---- no network: the screen keeps the day, a tap is kept -----------------------------------------
+  await run("нет связи", async () => {
+    const { page, errors, close } = await open(browser, "case=offline&bare");
+    const focus = page.getByTestId("home-focus");
+    await focus.waitFor({ state: "visible", timeout: 20_000 });
+    // the sandbox drops the network a moment after the first read
+    await page.waitForTimeout(2_600);
+    record("нет связи: день остаётся на экране", (await focus.isVisible()) && (await page.getByTestId("home-order").count()) > 0);
+    const accept = page.getByTestId("task-action-accept").first();
+    const taskId = await accept.evaluate((node) => node.closest("[data-task]")?.getAttribute("data-task") ?? "");
+    await accept.scrollIntoViewIfNeeded();
+    await accept.click();
+    const kept = await until(async () => (await attr(page.locator(`[data-task="${taskId}"]`), "data-stage")) !== "waiting", 5_000);
+    record("нет связи: «Принял» отмечен на экране сразу, тап не потерян", kept, `стадия ${await attr(page.locator(`[data-task="${taskId}"]`), "data-stage")}`);
+    record("нет связи: экран не упал", errors.length === 0, errors[0] ?? "");
+    await settle(page, 1_800);
+    await shot(page, "offline");
+    await close();
+  });
+
+  await browser.close();
+
+  record("ни один запрос не ушёл в базу и ни одна запись — в API", leaked.length === 0, leaked.slice(0, 4).join(" · "));
+  record("ошибок на страницах нет", pageErrors.length === 0, pageErrors.slice(0, 3).join(" · "));
+  finish(`скриншоты: ${SHOTS}`);
 }
 
 void main();
