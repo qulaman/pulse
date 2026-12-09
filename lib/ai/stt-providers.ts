@@ -1,5 +1,6 @@
 import type { SttOptions, SttProvider, SttResult } from "./stt";
 import { hintSurfaces, hintsToPrompt, splitVocabularyHints } from "./stt";
+import { NO_API_KEY, refusalCode } from "./refusal";
 
 export type SttProviderName = "openai-4o" | "whisper1" | "deepgram" | "elevenlabs";
 
@@ -17,17 +18,22 @@ function fileNameFor(mime: string): string {
   return `audio.${EXT_BY_MIME[mime.split(";")[0].trim()] ?? "bin"}`;
 }
 
-/** Failed HTTP responses carry the status so the retry policy can tell 4xx from 5xx. */
+/**
+ * Failed HTTP responses carry the status so the retry policy can tell 4xx from 5xx, and the
+ * provider's short code for the call log (lib/ai/refusal.ts) — never its message.
+ */
 async function httpError(provider: string, res: Response): Promise<Error> {
   const body = await res.text().catch(() => "");
   return Object.assign(new Error(`${provider} HTTP ${res.status}: ${body.slice(0, 200)}`), {
     status: res.status,
+    reason: refusalCode(body),
   });
 }
 
 function requireKey(name: string): string {
   const key = process.env[name];
-  if (!key) throw new Error(`${name} не задан`);
+  // no call is made: the call log says so, and the ceiling of failed calls does not count it
+  if (!key) throw Object.assign(new Error(`${name} не задан`), { reason: NO_API_KEY });
   return key;
 }
 

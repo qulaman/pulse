@@ -20,28 +20,38 @@ export type TaskKeyTarget = {
   onAnswer?: (text: string, deadlineIso: string | undefined) => void;
   /** a letter's move; «reply» — the caret into the answer field */
   onLetter: (action: RowKey["action"]) => void;
+  /** Enter — the card's main move (the stack of «Разобрать»); absent — Enter is not the task's here */
+  onEnter?: () => void;
 };
+
+/** The key as the keydown tells it: which, and whether it is a held key's repeat. */
+export type TaskKeyPress = { code: string; repeat: boolean };
 
 /**
  * One task's own keys at the desk — the table's chosen row, the decision under the cursor of
  * «Сегодня», the card of «Разобрать», the panel: «.» opens its «Ещё», a digit gives the quick
- * answer of that number to its open question, a letter does its move. True — the key was the
- * task's: the caller takes it (`preventDefault`).
+ * answer of that number to its open question, a letter does its move, Enter the stack's main one.
+ * True — the key was the task's: the caller takes it (`preventDefault`).
+ *
+ * A held key repeats its keydown, and the next task comes up under it: only the press itself acts,
+ * its repeats are taken and do nothing — a held Enter or A never decides task after task (D-266).
  */
-export function pressTaskKey(code: string, task: { id: string; deadline: string | null }, target: TaskKeyTarget): boolean {
-  if (code === "Period") {
-    openMoreOf(task.id, target.root);
-    return true;
-  }
+export function pressTaskKey(key: TaskKeyPress, task: { id: string; deadline: string | null }, target: TaskKeyTarget): boolean {
+  const act = actOf(key.code, task, target);
+  if (!act) return false;
+  if (!key.repeat) act();
+  return true;
+}
+
+function actOf(code: string, task: { id: string; deadline: string | null }, target: TaskKeyTarget): (() => void) | null {
+  if (code === "Period") return () => openMoreOf(task.id, target.root);
+  if ((code === "Enter" || code === "NumpadEnter") && target.onEnter) return target.onEnter;
   const digit = /^Digit([1-9])$/.exec(code);
   if (digit && target.question && target.onAnswer) {
     const answer = answersFor(target.question, task.deadline, target.now)[Number(digit[1]) - 1];
-    if (!answer) return false;
-    target.onAnswer(answer.text, answer.deadlineIso);
-    return true;
+    const onAnswer = target.onAnswer;
+    return answer ? () => onAnswer(answer.text, answer.deadlineIso) : null;
   }
-  const key = target.letters.find((one) => one.code === code);
-  if (!key) return false;
-  target.onLetter(key.action);
-  return true;
+  const letter = target.letters.find((one) => one.code === code);
+  return letter ? () => target.onLetter(letter.action) : null;
 }

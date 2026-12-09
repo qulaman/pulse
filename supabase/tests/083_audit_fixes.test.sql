@@ -258,10 +258,11 @@ insert into login_codes (company_id, user_id, issued_by, code_hash, expires_at) 
    'pgtap-083-code-3', now() + interval '10 minutes');
 
 -- a quiet base: the normal limits
+-- forty for an address (D-266: an office signs in from one address), ten for a device
 insert into login_attempts (ip_hash, device, ok)
-select 'pgtap-083-one-ip', null, false from generate_series(1, 10);
+select 'pgtap-083-one-ip', null, false from generate_series(1, 40);
 select is(redeem_login_code('pgtap-083-code-2', 'pgtap-083-one-ip') ->> 'error', 'too_many',
-          'ten misses from one address in fifteen minutes close it');
+          'forty misses from one address in fifteen minutes close it');
 insert into login_attempts (ip_hash, device, ok)
 select 'pgtap-083-ip-' || i, 'pgtap-083-device', false from generate_series(1, 10) i;
 select is(redeem_login_code('pgtap-083-code-3', 'pgtap-083-other-ip', 'pgtap-083-device') ->> 'error', 'too_many',

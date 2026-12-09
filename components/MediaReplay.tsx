@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@/components/ui/Toast";
+import { fetchWithin, FILE_TIMEOUT_MS } from "@/lib/api/deadline";
 import { uploadPhotoBlob, type PhotoExt } from "@/lib/files/photo";
 import { insertMessage } from "@/lib/media/message";
 import { listMedia, onMediaHandedOver, refreshMedia, type PendingMedia } from "@/lib/media/pending";
@@ -26,16 +27,22 @@ const deps: MediaDeps = {
   async handIn(item, filePath) {
     let res: Response;
     try {
-      res = await fetch(`/api/tasks/${item.taskId}/transition`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          to_status: "pending_review",
-          report: { ...(item.text.trim() ? { text: item.text.trim() } : {}), file_path: filePath, ...(item.partial ? { partial: true } : {}) },
-          client_request_id: item.id,
-        }),
-      });
+      // a silent server ends this round after 75 s instead of holding every later round (D-266):
+      // the report stays on the phone and goes again under its key
+      res = await fetchWithin(
+        `/api/tasks/${item.taskId}/transition`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            to_status: "pending_review",
+            report: { ...(item.text.trim() ? { text: item.text.trim() } : {}), file_path: filePath, ...(item.partial ? { partial: true } : {}) },
+            client_request_id: item.id,
+          }),
+        },
+        FILE_TIMEOUT_MS,
+      );
     } catch {
       return { status: 0 };
     }

@@ -100,14 +100,20 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     // «отправить сейчас» is the whole batch (D-129): the outbox holds an announcement for the
     // window like every word to the team, so its pushes are released here, after the batch
     const announcementIds = Array.isArray(result.announcement_ids) ? (result.announcement_ids as string[]) : [];
+    let held = false;
     if (body.force_now && announcementIds.length > 0) {
       const released = await supabase.rpc("send_announcements_now", { announcement_ids: announcementIds });
-      // the batch is saved either way; the announcement then simply waits for the morning
-      if (released.error) console.error("send_announcements_now failed:", released.error.message);
+      // the batch is saved either way; the announcement then waits for the morning — and the
+      // answer says so, the screen must not promise «отправил» (D-266). A repeat of the same key
+      // comes back here and tries the release again
+      if (released.error) {
+        console.error("send_announcements_now failed:", released.error.message);
+        held = true;
+      }
     }
     // the triggers queued the pushes; send them once the response is on its way
     after(() => kickDeliveries());
-    return apiOk({ result, duplicate });
+    return apiOk({ result: held ? { ...result, announcements_held: true } : result, duplicate });
   },
   BodySchema,
 );

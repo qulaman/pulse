@@ -274,7 +274,7 @@ export function plainCompanySettings(raw: unknown): CompanySettings {
       late: pay("late", 5),
       reactions: { like: price("like", 1), fire: price("fire", 10), heart: price("heart", 100), clap: price("clap", 0), zap: price("zap", 0), think: price("think", 0), dislike: price("dislike", 0) },
       daily_report: pay("daily_report", 1),
-      daily_report_missed: pay("daily_report_missed", 10),
+      daily_report_missed: pay("daily_report_missed", 0),
     },
     ether_events: { merch: flag(ether.merch, true), praise: flag(ether.praise, true) },
     delivery_window: {

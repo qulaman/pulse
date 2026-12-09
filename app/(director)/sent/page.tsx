@@ -4,11 +4,14 @@ import { useState } from "react";
 
 import { DirectorTasksView } from "@/components/tasks/list/DirectorTasksView";
 import { useDirectorDepartments } from "@/components/tasks/list/useDirectorDepartments";
+import { FailedScreen, StaleLine } from "@/components/tasks/list/LoadFailed";
 import { useReadSinceOpen } from "@/components/tasks/list/useFirstLook";
 
 import { SentSkeleton } from "@/components/ui/PageSkeletons";
+import { dateLineRu } from "@/lib/ai/time";
 import { useNamesKey } from "@/lib/people/names";
 import { useRecurrenceRulesSettled } from "@/lib/recurrence/queries";
+import { loadStateOf, usePatience, worstOf } from "@/lib/tasks/load-state";
 import { usePurgeClosed, useTaskActions } from "@/lib/tasks/mutations";
 import { useClosedPages, useMe, useOwnBoard, useSentTasks } from "@/lib/tasks/queries";
 import { useNow } from "@/lib/useNow";
@@ -41,8 +44,31 @@ export default function SentPage() {
   // — each by the one who does it: a task a head passed down is «не принята» until his person takes it (D-194)
   const departments = useDirectorDepartments(Boolean(me.data), tasks.data, delegates);
 
-  // isPending, not isLoading: a query enabled in this very render has not started fetching yet
-  if (me.isPending || tasks.isPending || board.isPending || !rulesSettled || !me.data) return <SentSkeleton />;
+  // the first read: a failure, no network with nothing kept, or a silence past the patience is
+  // «Не удалось загрузить задачи» — never the empty board, which says «задач нет» (D-266)
+  const firstWait = usePatience(tasks.data === undefined || board.data === undefined || !rulesSettled);
+  const meFailed = me.data === undefined && (me.isError || me.fetchStatus === "paused" || firstWait.late);
+  const listLoad = worstOf([
+    loadStateOf({ hasData: tasks.data !== undefined, isError: tasks.isError, fetchStatus: tasks.fetchStatus, late: firstWait.late }),
+    loadStateOf({ hasData: board.data !== undefined, isError: board.isError, fetchStatus: board.fetchStatus, late: firstWait.late }),
+  ]);
+  const retry = () => {
+    firstWait.restart();
+    if (me.data === undefined) {
+      void me.refetch();
+      return;
+    }
+    // the lists are read for a known person only: their keys need the id
+    if (tasks.data === undefined || tasks.isError) void tasks.refetch();
+    if (board.data === undefined || board.isError) void board.refetch();
+  };
+  const busy = (me.isError && me.isFetching) || (tasks.isError && tasks.isFetching) || (board.isError && board.isFetching);
+  if (meFailed || listLoad === "failed") {
+    return <FailedScreen eyebrow={dateLineRu(now)} title="Задачи" words="Не удалось загрузить задачи" onRetry={retry} busy={busy} />;
+  }
+  // isPending, not isLoading: a query enabled in this very render has not started fetching yet;
+  // «Повторы» are waited for within the patience only — they stand aside of the list
+  if (me.isPending || tasks.isPending || board.isPending || (!rulesSettled && !firstWait.late) || !me.data) return <SentSkeleton />;
 
   return (
     <DirectorTasksView
@@ -58,6 +84,8 @@ export default function SentPage() {
       departments={departments}
       // the first look waits for the list read now, not the phone's copy of it (D-127, D-173)
       fresh={tasksFresh}
+      // the lists on screen are an earlier read and the read now failed: they may be old (D-266)
+      switcher={listLoad === "stale" ? <StaleLine words="Не удалось обновить задачи" onRetry={retry} busy={busy} /> : undefined}
       closedPages={{
         total: pages.total,
         loading: loadingMore,

@@ -146,13 +146,17 @@ export function sentNotice(items: readonly SentItem[], result: Record<string, un
   const events = count("event");
   if (events > 0) parts.push(events === 1 ? "встречу в Календарь" : `${events} ${pluralRu(events, ["встречу", "встречи", "встреч"])} в Календарь`);
   const announcements = count("announcement");
-  if (announcements > 0) parts.push(announcements === 1 ? "объявление в Эфир" : `${announcements} ${pluralRu(announcements, ["объявление", "объявления", "объявлений"])} в Эфир`);
+  // «отправить сейчас» the server could not release: the announcement waits for the window (D-266)
+  const held = announcements > 0 && result.announcements_held === true;
+  if (announcements > 0 && !held) parts.push(announcements === 1 ? "объявление в Эфир" : `${announcements} ${pluralRu(announcements, ["объявление", "объявления", "объявлений"])} в Эфир`);
   if (count("reminder") > 0) parts.push("напоминание в Заметки");
   if (count("note") > 0) parts.push("заметку в Заметки");
   const points = items.filter((item) => item.kind === "points");
   if (points.length > 0) parts.push(`очки${points[0]!.who ? `: ${names([...new Set(points.map((p) => p.who).filter((w): w is string => Boolean(w)))])}` : ""}`);
 
-  const text = parts.length === 0 ? verb : named ? `${verb}: ${joined(parts)}` : `${verb} ${joined(parts)}`;
+  const said = parts.length === 0 ? verb : named ? `${verb}: ${joined(parts)}` : `${verb} ${joined(parts)}`;
+  const waits = announcements === 1 ? "Объявление уйдёт утром" : "Объявления уйдут утром";
+  const text = !held ? said : parts.length === 0 ? waits : `${said}. ${waits}`;
 
   const taskIds = ids(result, "task_ids");
   let href: string | null = null;

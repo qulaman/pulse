@@ -102,6 +102,17 @@ describe("sentNotice", () => {
     expect(sentNotice([task("Проверить склад", "Жасулан")], { task_ids: ["t1"], scheduled: true }).text).toBe("Отправлю утром: Жасулан — «Проверить склад»");
   });
 
+  it("«отправить сейчас» the server could not release: the announcement is said to wait for the morning", () => {
+    const announcement = { kind: "announcement" as const, title: "Субботник", who: null };
+    expect(sentNotice([announcement], { announcements_held: true })).toEqual({ text: "Объявление уйдёт утром", href: "/desk/ether" });
+    expect(sentNotice([announcement, { ...announcement, title: "Планёрка" }], { announcements_held: true }).text).toBe("Объявления уйдут утром");
+    expect(sentNotice([task("Проверить склад", "Жасулан"), announcement], { task_ids: ["t1"], announcements_held: true }).text).toBe(
+      "Отправил: Жасулан — «Проверить склад». Объявление уйдёт утром",
+    );
+    // a batch without an announcement says nothing of one
+    expect(sentNotice([task("Проверить склад", "Жасулан")], { task_ids: ["t1"], announcements_held: true }).text).toBe("Отправил: Жасулан — «Проверить склад»");
+  });
+
   it("a long title is cut like everywhere the assistant quotes one", () => {
     const text = sentNotice([task("Подготовить коммерческое предложение по объекту на Абая и согласовать", "Жасулан")], { task_ids: ["t1"] }).text;
     expect(text.startsWith("Отправил: Жасулан — «Подготовить коммерческое")).toBe(true);

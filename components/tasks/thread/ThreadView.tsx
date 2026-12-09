@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { MiniMark } from "@/components/brand/MiniMark";
+import { StaleLine } from "@/components/tasks/list/LoadFailed";
 import { receiptLine, useThreadReceipt } from "@/lib/tasks/receipts";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { isPendingMessage, THREAD_PAGE, useEarlierMessages, type TaskMessage } from "@/lib/tasks/queries";
@@ -51,6 +52,11 @@ export type ThreadViewProps = {
   closedNote?: string | null;
   /** The task: its status lines say who runs it — the director or a department's head (D-222). */
   boss?: ThreadBoss | null;
+  /**
+   * The thread could not be read and nothing is kept (D-266): said so with «Повторить» — never
+   * «Сообщений пока нет», which tells the person nobody wrote.
+   */
+  failed?: { onRetry: () => void; busy: boolean } | null;
 };
 
 /**
@@ -58,7 +64,7 @@ export type ThreadViewProps = {
  * scroll, separated by days. The tail loads first (THREAD_PAGE messages) and «Показать
  * раньше» walks back a page at a time — a year-old task must open as fast as a new one.
  */
-export function ThreadView({ taskId, companyId, messages, loading, userId, actions, isDirector = false, compact = false, closedNote = null, boss = null }: ThreadViewProps) {
+export function ThreadView({ taskId, companyId, messages, loading, userId, actions, isDirector = false, compact = false, closedNote = null, boss = null, failed = null }: ThreadViewProps) {
   const section = useRef<HTMLElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   // the composer docked over the tab bar says how tall it is (--dock-space): the thread ends above
@@ -193,7 +199,9 @@ export function ThreadView({ taskId, companyId, messages, loading, userId, actio
 
         {/* a short thread sits on the composer, like every messenger; a long one scrolls */}
         <div className={`flex flex-col gap-2 ${compact ? "mt-auto" : ""}`}>
-          {loading && rows.length === 0 ? (
+          {failed && rows.length === 0 ? (
+            <StaleLine words="Не удалось загрузить переписку" onRetry={failed.onRetry} busy={failed.busy} />
+          ) : loading && rows.length === 0 ? (
             <p className="text-[14px] leading-[18px] text-muted"><MiniMark state="busy" tone="var(--accent)" className="mr-2" />Загружаю переписку…</p>
           ) : rows.length === 0 ? (
             // the day's report has its own place (D-152): the thread does not invite it (D-173); a closed

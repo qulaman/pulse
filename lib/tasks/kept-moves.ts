@@ -133,6 +133,16 @@ export function forgetMove(taskId: string) {
 }
 
 /**
+ * «Стереть и выйти» (D-266): the words of failed moves leave the device with the rest of what the
+ * person typed. Not kept by person — the phone's kept moves all go.
+ */
+export function forgetKeptMoves() {
+  keptAt.clear();
+  useKeptMoves.setState({ byTask: {} });
+  save({});
+}
+
+/**
  * The toast that said a move done before the server answered («Сдано на проверку руководителю»), by
  * task: a failure takes it back, so the screen never says «сдано» beside «не сдано» (D-130).
  */

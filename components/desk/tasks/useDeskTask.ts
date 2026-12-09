@@ -11,6 +11,7 @@ import { clearTaskNotifications } from "@/lib/push/client";
 import { useRecurrenceRules, type Rule } from "@/lib/recurrence/queries";
 import type { DeskAction, DeskReason } from "@/lib/tasks/desk";
 import { handedInPartly, isWorking, lastNudgeAt, latestSuggestion, latestTimeRequest, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
+import { useUndoWindow } from "@/lib/tasks/grace";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { reasonFor } from "@/lib/tasks/overview";
 import { useTaskThread, type Me, type TaskMessage, type TaskWithPeople } from "@/lib/tasks/queries";
@@ -90,10 +91,14 @@ export function useDeskTask({
   const readOnly = Boolean(data && limits?.readOnly?.(data));
   // a subtask stays under its parent's deadline (D-242): a request past it is answered by another deadline
   const cap = useParentCap(data, now);
+  // «Принято · Отменить» is up: «Выдать снова» does not stand where «Принять» was (D-266)
+  const accepting = useUndoWindow(taskId);
   const keys: DeskAction[] =
     data && !readOnly
       ? capKeys(
-          screenKeysFor(data, { question: Boolean(signals.question), request: Boolean(signals.request), suggestion: Boolean(signals.suggestion) }, now).filter((key) => !limits?.hide?.includes(key)),
+          screenKeysFor(data, { question: Boolean(signals.question), request: Boolean(signals.request), suggestion: Boolean(signals.suggestion) }, now).filter(
+            (key) => !limits?.hide?.includes(key) && !(accepting && key === "reissue"),
+          ),
           grantBlocked(signals.request, cap),
         )
       : [];

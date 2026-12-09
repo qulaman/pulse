@@ -159,6 +159,11 @@ values ('00000000-0000-0000-0000-000000000000', '99999999-0000-0000-0000-0000000
 insert into profiles (id, company_id, full_name, role) values
   ('99999999-0000-0000-0000-000000000152', '99999999-9999-9999-9999-999999999152', 'Чужой Директор', 'director');
 
+-- everybody here signed in long ago: the report is due from the day they came (D-266 waits for the
+-- first sign-in; its own checks are in 091)
+update profiles set first_seen_at = timestamptz '2000-01-01'
+ where company_id in ('0480c000-0000-0000-0000-000000000000', '99999999-9999-9999-9999-999999999152');
+
 -- ---------------------------------------------------------------------------
 -- 1. No started_on: the first tick sets it and fines nobody
 -- ---------------------------------------------------------------------------

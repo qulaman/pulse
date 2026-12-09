@@ -20,6 +20,7 @@ import { taskDetailModel, type DetailDelegate } from "@/lib/tasks/detail-model";
 import { lastReworkWords } from "@/lib/tasks/head-view";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { useDelegating } from "@/lib/tasks/delegating";
+import { useUndoWindow } from "@/lib/tasks/grace";
 import type { Me, TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
 import { usePhones } from "@/lib/people/card-queries";
 import { usePushHealth } from "@/lib/push/health-query";
@@ -27,6 +28,7 @@ import { noPushIds } from "@/lib/tasks/attention";
 import { firstMoveOf, type DeskAction } from "@/lib/tasks/reasons";
 import { BUTTON } from "@/lib/tasks/status-text";
 import { closedThreadNote } from "@/lib/tasks/thread";
+import { usePressGuard } from "@/lib/ui/pressGuard";
 
 import { TaskAbout } from "./TaskAbout";
 import { TaskStatusCard } from "./TaskStatusCard";
@@ -51,6 +53,7 @@ export function TaskDetail({
   task,
   messages,
   messagesLoading,
+  messagesFailed = null,
   me,
   base,
   now,
@@ -63,6 +66,8 @@ export function TaskDetail({
   task: TaskWithPeople;
   messages: TaskMessage[] | undefined;
   messagesLoading: boolean;
+  /** The thread could not be read (D-266): «Не удалось загрузить переписку · Повторить» in its place. */
+  messagesFailed?: { onRetry: () => void; busy: boolean } | null;
   me: Me;
   base: TaskActions;
   now: Date;
@@ -122,9 +127,15 @@ export function TaskDetail({
   const rule = task.recurrence_rule_id ? (rules.data?.find((row) => row.id === task.recurrence_rule_id) ?? null) : null;
   const actions = runs ? director.actions : base;
 
+  // «Принято · Отменить» is up: «Выдать снова» does not stand where «Принять» was (D-266)
+  const accepting = useUndoWindow(task.id);
   const keys: DeskAction[] = runs
-    ? screenKeysFor(task, { question: Boolean(question), request: Boolean(request), suggestion: Boolean(suggestion) }, now)
+    ? screenKeysFor(task, { question: Boolean(question), request: Boolean(request), suggestion: Boolean(suggestion) }, now).filter(
+        (key) => !(accepting && key === "reissue"),
+      )
     : [];
+  // a status that changed under the thumb (the keys, the reactions moved up): the next tap there waits (D-266)
+  const guard = usePressGuard(task.status);
   // a push will not reach the holder: «Позвонить» first, or an honest «Напомнить» (the owner, 2026-11-25)
   const firstMove = runs ? firstMoveOf(task, keys, { noPush, phone: phones.data?.[task.assignee_id] ?? null }) : null;
   // the capsule of the head (D-187): the one who runs the task moves the deadline (answering a request
@@ -171,23 +182,25 @@ export function TaskDetail({
         }
       />
 
-      <TaskStatusCard
-        task={task}
-        model={model}
-        now={now}
-        keys={keys}
-        reach={firstMove}
-        reaction={reaction}
-        reactionPoints={reaction && pointsEnabled ? prices[reaction] : null}
-        passed={passed}
-        canReact={canReact}
-        pointsEnabled={pointsEnabled}
-        onAnswer={(text, deadlineIso) => director.answer(task, text, deadlineIso)}
-        onDirectorKey={(key) => director.press(key, task)}
-        onEmployeeKey={(action) => employee.press(action, task)}
-        onDeadline={onDeadline}
-        onlyIds={me.role === "director" ? null : branch}
-      />
+      <div {...guard}>
+        <TaskStatusCard
+          task={task}
+          model={model}
+          now={now}
+          keys={keys}
+          reach={firstMove}
+          reaction={reaction}
+          reactionPoints={reaction && pointsEnabled ? prices[reaction] : null}
+          passed={passed}
+          canReact={canReact}
+          pointsEnabled={pointsEnabled}
+          onAnswer={(text, deadlineIso) => director.answer(task, text, deadlineIso)}
+          onDirectorKey={(key) => director.press(key, task)}
+          onEmployeeKey={(action) => employee.press(action, task)}
+          onDeadline={onDeadline}
+          onlyIds={me.role === "director" ? null : branch}
+        />
+      </div>
 
       <TaskAbout task={task} model={model} rule={rule} />
 
@@ -201,6 +214,7 @@ export function TaskDetail({
         companyId={me.companyId}
         messages={messages}
         loading={messagesLoading}
+        failed={messagesFailed}
         userId={me.userId}
         actions={actions}
         isDirector={runs}

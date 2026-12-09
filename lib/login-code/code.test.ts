@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { CODE_DIGITS, codeMessage, deviceLabel, formatCode, generateCode, normalizeCode } from "./code";
+import { CODE_DIGITS, CODE_TTL_SECONDS, CODE_TTL_WORDS, codeMessage, deviceLabel, formatCode, generateCode, normalizeCode } from "./code";
+
+describe("the code's life (D-266)", () => {
+  it("is an hour, and the words say an hour", () => {
+    expect(CODE_TTL_SECONDS).toBe(3600);
+    expect(CODE_TTL_WORDS).toBe("час");
+  });
+});
 
 describe("generateCode", () => {
   it("is eight digits, leading zeros kept", () => {

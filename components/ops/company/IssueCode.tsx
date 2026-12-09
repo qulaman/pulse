@@ -6,6 +6,7 @@ import { ActionDialog } from "@/components/ops/ActionDialog";
 import { CodeDialog } from "@/components/ops/company/CodeShow";
 import { useOnce } from "@/components/ops/company/shared";
 import { toast } from "@/components/ui/Toast";
+import { CODE_TTL_WORDS } from "@/lib/login-code/code";
 import { newRequestId } from "@/lib/ops/client";
 import { useIssueCode, useRevokeSessions } from "@/lib/ops/company-queries";
 import type { CardPerson, IssuedCode } from "@/lib/ops/contract";
@@ -37,7 +38,7 @@ export function IssueCode({ companyId, person, onClose }: { companyId: string; p
   return (
     <ActionDialog
       title={`Выдать код · ${person.full_name}`}
-      description="Восемь цифр на 15 минут, один вход. Прежний код, если он был, перестанет работать. Код будет показан один раз."
+      description={`Восемь цифр на ${CODE_TTL_WORDS}, один вход. Прежний код, если он был, перестанет работать. Код будет показан один раз.`}
       confirmLabel={lost ? "Закрыть входы и выдать код" : "Выдать код"}
       waiting={person.is_active ? null : "Человек не работает: включи его в «Изменить», потом выдавай код"}
       onClose={() => {

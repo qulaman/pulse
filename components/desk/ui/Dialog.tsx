@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { createPortal } from "react-dom";
 
 import { dropLayer, isTopLayer, pushLayer } from "@/components/desk/ui/layers";
+import { shieldTaps } from "@/lib/ui/pressGuard";
 
 const WIDTH = { sm: 420, md: 560, lg: 760 } as const;
 const OUT_MS = 120;
@@ -49,6 +50,12 @@ export function Dialog({
     const timer = setTimeout(() => setMounted(false), OUT_MS + 60);
     return () => clearTimeout(timer);
   }, [open]);
+
+  // a closing dialog does not hand the second click of the double click that closed it to what it
+  // covered (D-266)
+  useLayoutEffect(() => {
+    if (closing) shieldTaps();
+  }, [closing]);
 
   useEffect(() => {
     if (!open) return;

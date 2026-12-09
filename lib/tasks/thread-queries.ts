@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { withRefusedMessages } from "@/lib/outbox";
 import { lastSeqOf, mergeBySeq, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
@@ -20,7 +21,9 @@ async function fetchTask(taskId: string): Promise<TaskWithPeople> {
     .select(TASK_SELECT)
     .eq("id", taskId)
     .single();
-  if (error) throw new Error(error.message);
+  // the code rides along: «no such row» (PGRST116) is the server's answer that the task is not
+  // there, any other failure is not — the screen says «не найдена» only for the first (D-266)
+  if (error) throw new Error(error.message, { cause: error });
   return data;
 }
 
@@ -141,7 +144,8 @@ export function useTaskMessages(taskId: string, enabled = true) {
         // on the screen under what was read, each with its «повторить»
         const latest = queryClient.getQueryData<TaskMessage[]>(queryKey) ?? cached;
         const waiting = latest.filter((message) => isPendingMessage(message) && !page.some((row) => row.id === message.id));
-        return waiting.length > 0 ? [...page, ...waiting] : page;
+        // and a message written without network that the server refused keeps its words here (D-266)
+        return withRefusedMessages(taskId, waiting.length > 0 ? [...page, ...waiting] : page);
       }
 
       const { data, error } = await supabase
@@ -155,7 +159,7 @@ export function useTaskMessages(taskId: string, enabled = true) {
       // lands meanwhile (the answered_at of a question, closed by the very reply that set off
       // this fetch) stays — overwritten, «ждёт ответа» would hang until a reload (D-142)
       const latest = queryClient.getQueryData<TaskMessage[]>(queryKey) ?? cached;
-      return mergeBySeq(latest, data ?? []);
+      return withRefusedMessages(taskId, mergeBySeq(latest, data ?? []));
     },
     channel: { table: "task_messages", filter: `task_id=eq.${taskId}` },
     onEvent: (payload, client) => {

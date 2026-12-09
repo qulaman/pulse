@@ -61,6 +61,11 @@ insert into profiles (id, company_id, full_name, role, is_active, availability, 
   ('19800000-0000-0000-0000-0000000000b1', '19800000-0000-0000-0000-000000000b00', 'pgtap-198 Директор B', 'director', true, 'active', now() - interval '60 days'),
   ('19800000-0000-0000-0000-0000000000b2', '19800000-0000-0000-0000-000000000b00', 'pgtap-198 EB', 'employee', true, 'active', now() - interval '60 days');
 
+-- everybody here signed in long ago: the report is due from the day they came (D-266 waits for the
+-- first sign-in; its own checks are in 091)
+update profiles set first_seen_at = timestamptz '2000-01-01'
+ where company_id in ('19800000-0000-0000-0000-000000000a00', '19800000-0000-0000-0000-000000000b00');
+
 -- updated_at an hour back: a mark must leave it there, a change of the words moves it to now()
 insert into daily_reports (id, company_id, user_id, report_date, status, summary, tasks, submitted_at, updated_at,
                            excused_at, excused_reason)

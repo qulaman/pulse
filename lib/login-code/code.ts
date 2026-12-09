@@ -9,8 +9,14 @@ import { cryptoInt } from "@/lib/random";
  */
 export const CODE_DIGITS = 8;
 
-/** How long an issued code lives (D-135 §3): enough to hand it over in person or by a message. */
-export const CODE_TTL_SECONDS = 15 * 60;
+/**
+ * How long an issued code lives (D-135 §3, D-266): enough to hand codes out to a whole office in one
+ * sitting, while people put the app on the home screen first.
+ */
+export const CODE_TTL_SECONDS = 60 * 60;
+
+/** The same span in words, as the screens say it: «на час», «действует час», «не ввели за час». */
+export const CODE_TTL_WORDS = "час";
 
 /** «12:41» left on a code: a second begun still counts, so «0:00» means it has gone. */
 export function codeLeft(ms: number): string {

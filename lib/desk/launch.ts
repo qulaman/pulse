@@ -4,6 +4,7 @@
  * ticked by hand, and the list goes by itself with the first task sent.
  */
 
+import { CODE_TTL_WORDS } from "@/lib/login-code/code";
 import { counted, PEOPLE_FORMS } from "@/lib/text/plural";
 
 /** What says a company has been at work. `sentTasks` — tasks that have ever left a director's hands. */
@@ -85,7 +86,7 @@ export function launchSteps(facts: LaunchFacts): LaunchStep[] {
       key: "login",
       title: "Вход выдан",
       done: facts.anyLogin,
-      hint: !staffed ? "Появится, когда будут люди" : facts.anyLogin ? "Остальным — так же, с их карточек" : "Код на 15 минут: человек вводит его на телефоне",
+      hint: !staffed ? "Появится, когда будут люди" : facts.anyLogin ? "Остальным — так же, с их карточек" : `Код на ${CODE_TTL_WORDS}: человек вводит его на телефоне`,
       action: !staffed ? undefined : { label: facts.anyLogin ? "Следующему" : "Выдать код", href: facts.nextPersonId ? `/desk/team/${facts.nextPersonId}` : "/desk/team" },
     },
     {

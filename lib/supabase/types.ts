@@ -844,6 +844,7 @@ export type Database = {
           id: number
           ip_hash: string
           ok: boolean
+          stale: boolean
         }
         Insert: {
           at?: string
@@ -851,6 +852,7 @@ export type Database = {
           id?: never
           ip_hash: string
           ok: boolean
+          stale?: boolean
         }
         Update: {
           at?: string
@@ -858,6 +860,7 @@ export type Database = {
           id?: never
           ip_hash?: string
           ok?: boolean
+          stale?: boolean
         }
         Relationships: []
       }
@@ -1522,6 +1525,7 @@ export type Database = {
           company_id: string
           created_at: string
           department_id: string | null
+          first_seen_at: string | null
           full_name: string
           id: string
           is_active: boolean
@@ -1542,6 +1546,7 @@ export type Database = {
           company_id: string
           created_at?: string
           department_id?: string | null
+          first_seen_at?: string | null
           full_name: string
           id: string
           is_active?: boolean
@@ -1562,6 +1567,7 @@ export type Database = {
           company_id?: string
           created_at?: string
           department_id?: string | null
+          first_seen_at?: string | null
           full_name?: string
           id?: string
           is_active?: boolean
@@ -2774,6 +2780,10 @@ export type Database = {
         Args: { p_report: Database["public"]["Tables"]["daily_reports"]["Row"] }
         Returns: Json
       }
+      daily_report_since: {
+        Args: { p_first_seen: string; p_joined: string }
+        Returns: string
+      }
       daily_report_started_on: { Args: { p_settings: Json }; Returns: string }
       daily_report_state: {
         Args: {
@@ -2996,6 +3006,8 @@ export type Database = {
         }
         Returns: Json
       }
+      first_seen_due: { Args: { p_now?: string }; Returns: number }
+      first_seen_trace: { Args: { p_user: string }; Returns: string }
       fn_rating: {
         Args: { p_from: string; p_to: string }
         Returns: {

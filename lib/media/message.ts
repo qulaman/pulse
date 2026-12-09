@@ -19,8 +19,11 @@ export type MessageRow = {
   meta: Json;
 };
 
-/** One kept row into task_messages under the caller's session (RLS); the error in the outbox's words. */
-export async function insertMessage(row: MessageRow): Promise<{ error: { message: string } | null }> {
-  const { error } = await createBrowserSupabase().from("task_messages").insert(row);
-  return { error: error ? { message: error.message } : null };
+/**
+ * One kept row into task_messages under the caller's session (RLS); the error in the outbox's words,
+ * and the answer's status — a 4xx is a refusal, a 5xx a failure to try again (D-266).
+ */
+export async function insertMessage(row: MessageRow): Promise<{ error: { message: string } | null; status: number }> {
+  const { error, status } = await createBrowserSupabase().from("task_messages").insert(row);
+  return { error: error ? { message: error.message } : null, status };
 }

@@ -6,12 +6,11 @@ import { onlineManager, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@/components/ui/Toast";
 import { insertMessage } from "@/lib/media/message";
-import { bindOutboxOwner, bindOutboxTapper, outboxSize, replayOutbox, subscribeOutbox, takeStale } from "@/lib/outbox";
+import { bindOutboxOwner, bindOutboxTapper, outboxSize, replayOutbox, staleWords, subscribeOutbox, takeStale, turnsWaiting } from "@/lib/outbox";
 import { ME_KEY } from "@/lib/people/me";
 import { kickPush } from "@/lib/push/client";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { taskKeys } from "@/lib/tasks/queries";
-import { pluralRu } from "@/lib/tasks/status-text";
 
 /** The person of the session in this tab — read from the session itself, not from /api/me. */
 async function sessionUser(): Promise<string | null> {
@@ -21,6 +20,15 @@ async function sessionUser(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * A task's status as the person may read it (RLS): a move refused as «статус уже изменился» on a task
+ * revoked meanwhile is said «задачу отозвали» (D-266). Null — not readable now.
+ */
+async function taskStatus(taskId: string): Promise<string | null> {
+  const { data } = await createBrowserSupabase().from("tasks").select("status").eq("id", taskId).maybeSingle();
+  return (data as { status?: string } | null)?.status ?? null;
 }
 
 /** While something waits, the outbox is tried again this often — and twice as rarely after each try that sent nothing. */
@@ -99,15 +107,17 @@ export function OutboxReplay() {
       if (!userId) return false;
       // reading the outbox drops what waited too long to still mean anything — and says so (D-130)
       const size = outboxSize();
-      const dropped = takeStale();
-      if (dropped > 0) {
-        toast(`Не отправил ${dropped} ${pluralRu(dropped, ["действие", "действия", "действий"])}: больше суток без связи. Сделай ещё раз, если нужно`);
-      }
+      // «без связи» only when there was none: a tap the server kept failing is said so (D-266)
+      const dropped = staleWords(takeStale());
+      if (dropped) toast(dropped);
       if (size === 0) return false;
       // a mutation of this session still on its way — paused or retrying — sends its own call and
-      // clears its own entry: the outbox waits for it and comes back on the timer
-      if (queryClient.getMutationCache().getAll().some((m) => m.state.status === "pending")) return null;
-      const { sent, refused } = await replayOutbox(insertMessage);
+      // clears its own entry: the outbox waits for it and comes back on the timer. One only waiting for
+      // its turn behind a call the outbox keeps (its own mutation gave up, or an earlier session's) does
+      // not hold the pass: the pass sends that call, and the waiting one goes after it (D-266)
+      const pending = queryClient.getMutationCache().getAll().filter((m) => m.state.status === "pending").length;
+      if (pending > turnsWaiting()) return null;
+      const { sent, refused } = await replayOutbox(insertMessage, taskStatus);
       if (cancelled || sent + refused.length === 0) return false;
       if (sent > 0) kickPush();
       void queryClient.invalidateQueries({ queryKey: taskKeys.root });

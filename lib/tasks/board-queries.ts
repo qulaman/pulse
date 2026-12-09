@@ -15,6 +15,7 @@ import { useNow } from "@/lib/useNow";
 import { awayHeadOf, delegatesByParent, isDepartmentTask } from "./department";
 import { vacancyWords } from "./issued";
 import { TASK_SELECT, taskKeys, useTaskDeletes, type Me, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
+import { withOverlays } from "./task-cache";
 import { ON_BOARD } from "@/lib/tasks/lifecycle";
 
 /* -------------------------------------------------------------------------- */
@@ -124,7 +125,8 @@ export function usePulseBoard(me: Me | undefined, enabled = true) {
       if (!cached) return; // nothing to patch yet — the first fetch will have it
       const next = applyTaskChange(cached, row, { held: !assigneeId });
       if (next === "refetch") scheduleBoardRefetch(client);
-      else if (next) client.setQueryData(queryKey, next);
+      // the row as the base has it, but a move still on its way keeps its task where it put it (D-266)
+      else if (next) client.setQueryData(queryKey, withOverlays(next));
     },
   });
 

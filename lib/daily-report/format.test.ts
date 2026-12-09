@@ -17,11 +17,14 @@ import {
   pointsHint,
   pointsText,
   rangeText,
+  remindWords,
+  reportPointsRule,
   reviewFacts,
   reviewMark,
   taskMeta,
   teamTotalsLine,
   timeOf,
+  type RemindAnswer,
 } from "./format";
 import type { DailyReport, MyDailyReportDay, TeamDay } from "./types";
 
@@ -279,5 +282,53 @@ describe("markGone", () => {
       ["c", true],
     ]);
     expect(markGone([], new Set())).toEqual([]);
+  });
+});
+
+describe("the settings' line of the report's points", () => {
+  it("a fine says its minus and whom it touches", () => {
+    expect(reportPointsRule(1, 10)).toBe(
+      "Очки: +1 за сданный, −10 за несданный — штрафуем только тех, кто уже сдал хотя бы один отчёт. Цифры — в «Очки и рейтинг».",
+    );
+  });
+  it("a fine of 0 is «без штрафа», never «−0» (D-266)", () => {
+    expect(reportPointsRule(1, 0)).toBe("Очки: +1 за сданный, без штрафа за несданный. Цифры — в «Очки и рейтинг».");
+    expect(reportPointsRule(1, 0)).not.toContain("−0");
+  });
+});
+
+describe("«Напомнить»: the toast", () => {
+  const now = new Date("2026-12-09T12:00:00+05:00");
+  const answer = (reminded: string[], reasons: RemindAnswer["skipped"][number]["reason"][], patch: Partial<RemindAnswer> = {}): RemindAnswer => ({
+    reminded,
+    skipped: reasons.map((reason, i) => ({ user_id: `s${i}`, reason })),
+    ...patch,
+  });
+
+  it("who was reminded, and who was already", () => {
+    expect(remindWords(answer(["a"], []), now)).toBe("Напомнил");
+    expect(remindWords(answer(["a", "b"], ["already"]), now)).toBe("Напомнил 2 людям · 1 уже напоминал сегодня");
+    expect(remindWords(answer(["a"], [], { deliver_after: "2026-12-10T08:00:00+05:00" }), now)).toBe(
+      "Напомнил — уйдёт завтра 08:00, сейчас тихие часы",
+    );
+  });
+
+  it("nobody: one reason says itself, several say «некому»", () => {
+    expect(remindWords(answer([], ["submitted", "submitted"]), now)).toBe("Отчёт уже сдан");
+    expect(remindWords(answer([], ["late"]), now)).toBe("Уже тихие часы — напоминание дошло бы завтра, не шлю");
+    expect(remindWords(answer([], ["submitted", "already"]), now)).toBe("Напоминать некому — сдали или уже напоминал");
+    expect(remindWords(answer([], []), now)).toBe("Напоминать некому — сдали или уже напоминал");
+  });
+
+  it("people whose report is not expected yet are not reminded, and the one who pressed hears how many (D-266)", () => {
+    expect(remindWords(answer([], ["not_signed_in", "not_signed_in"]), now)).toBe("Ещё не входили: 2 — не напоминаю");
+    expect(remindWords(answer([], ["first_day"]), now)).toBe("Вошли впервые сегодня: 1 — не напоминаю");
+    expect(remindWords(answer([], ["first_day", "not_signed_in"]), now)).toBe(
+      "Ещё не входили: 1 · вошли впервые сегодня: 1 — не напоминаю",
+    );
+    expect(remindWords(answer([], ["submitted", "not_signed_in"]), now)).toBe("Отчёт уже сдан · ещё не входили: 1");
+    expect(remindWords(answer(["a", "b", "c"], ["not_signed_in", "already", "not_signed_in", "first_day"]), now)).toBe(
+      "Напомнил 3 людям · 1 уже напоминал сегодня · ещё не входили: 2 · вошли впервые сегодня: 1",
+    );
   });
 });

@@ -3,8 +3,9 @@
  * past day, the director's marks (D-198). Pure — the screens draw from these, the tests
  * pin them. Every clock here is the Aqtobe wall clock (lib/datetime/calendar.ts).
  */
+import { humanAqtobe } from "@/lib/ai/time";
 import { addDays, aqtobeIsoToYmdHm, humanYmd, MONTHS_ABBR_RU, parseYmd, ymdLineRu, type Hm, type Ymd } from "@/lib/datetime/calendar";
-import { counted, TASKS_FORMS } from "@/lib/text/plural";
+import { counted, pluralRu, TASKS_FORMS } from "@/lib/text/plural";
 
 import { reminderWho } from "./hand";
 import type {
@@ -13,6 +14,7 @@ import type {
   DailyReportReminder,
   DailyReportTask,
   MyDailyReportDay,
+  RemindDailyReportResult,
   TeamDay,
   TeamDayActivity,
   TeamDayState,
@@ -215,6 +217,18 @@ export function pointsHint(day: MyDailyReportDay, handedInBefore: boolean | unde
   return [promise, soft].filter(Boolean);
 }
 
+/**
+ * The company settings' line under the daily report: «Очки: +1 за сданный, −10 за несданный — …».
+ * A fine of 0 is no fine at all — «без штрафа за несданный», never «−0» (0 is the default, D-266).
+ */
+export function reportPointsRule(reward: number, penalty: number): string {
+  const fine =
+    penalty > 0
+      ? `${pointsText(-penalty)} за несданный — штрафуем только тех, кто уже сдал хотя бы один отчёт`
+      : "без штрафа за несданный";
+  return `Очки: +${reward} за сданный, ${fine}. Цифры — в «Очки и рейтинг».`;
+}
+
 /** The longest «Чем занимался» the database keeps. */
 export const SUMMARY_MAX = 4000;
 
@@ -359,4 +373,66 @@ export function reminderReceipt(reminder: DailyReportReminder, reader: Parameter
 export function percentText(rate: number | null | undefined): string {
   if (rate === null || rate === undefined || !Number.isFinite(rate)) return "—";
   return `${Math.round(rate * 100)}%`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* «Напомнить»: the toast after the tap                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * What the route answers: the RPC's own (`late` — the window is closed until tomorrow, a push then
+ * would be about a day that is over; `deliver_after` — before the window the pushes wait for its
+ * start) and `duplicate` — a replay of the same tap.
+ */
+export type RemindAnswer = RemindDailyReportResult & { duplicate?: boolean };
+
+type RemindReason = RemindAnswer["skipped"][number]["reason"];
+
+/**
+ * Whose report is not expected yet (D-266) — counted, so the one who pressed hears how many: never
+ * signed in, signed in for the first time today (the report from tomorrow).
+ */
+const COUNTED_WORDS = { not_signed_in: "ещё не входили", first_day: "вошли впервые сегодня" } as const;
+type CountedReason = keyof typeof COUNTED_WORDS;
+const isCounted = (reason: RemindReason): reason is CountedReason => reason in COUNTED_WORDS;
+
+/** One reason for everybody else not reminded. */
+const SKIPPED_WORDS: Record<Exclude<RemindReason, CountedReason>, string> = {
+  already: "Уже напоминал сегодня — второй раз не шлю",
+  submitted: "Отчёт уже сдан",
+  away: "В отпуске или на больничном — не напоминаю",
+  not_due: "Сегодня отчёт не нужен",
+  late: "Уже тихие часы — напоминание дошло бы завтра, не шлю",
+};
+
+const NOBODY = "Напоминать некому — сдали или уже напоминал";
+
+/**
+ * The toast after «Напомнить»: who was reminded and when it leaves, or why nobody was. People whose
+ * report is not expected yet are not reminded — the one who pressed hears how many: «ещё не
+ * входили: 2 · вошли впервые сегодня: 1».
+ */
+export function remindWords(answer: RemindAnswer, now: Date): string {
+  const count = answer.reminded.length;
+  const notYet = (Object.keys(COUNTED_WORDS) as CountedReason[])
+    .map((reason) => [reason, answer.skipped.filter((item) => item.reason === reason).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([reason, n]) => `${COUNTED_WORDS[reason]}: ${n}`);
+  const tail = notYet.map((part) => ` · ${part}`).join("");
+  if (count === 0) {
+    const reasons = new Set(
+      answer.skipped.map((item) => item.reason).filter((reason): reason is Exclude<RemindReason, CountedReason> => !isCounted(reason)),
+    );
+    if (reasons.size === 0) {
+      if (notYet.length === 0) return NOBODY;
+      const line = notYet.join(" · ");
+      return `${line.charAt(0).toUpperCase()}${line.slice(1)} — не напоминаю`;
+    }
+    const [only] = reasons;
+    return `${reasons.size === 1 && only ? SKIPPED_WORDS[only] : NOBODY}${tail}`;
+  }
+  const base = count === 1 ? "Напомнил" : `Напомнил ${count} ${pluralRu(count, ["человеку", "людям", "людям"])}`;
+  const when = answer.deliver_after ? ` — уйдёт ${humanAqtobe(new Date(answer.deliver_after), now)}, сейчас тихие часы` : "";
+  const already = answer.skipped.filter((item) => item.reason === "already").length;
+  return `${base}${when}${already ? ` · ${already} уже напоминал сегодня` : ""}${tail}`;
 }

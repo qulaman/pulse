@@ -628,7 +628,7 @@ function TodayView({
     if (openId) return false;
     const item = itemOf(cursor);
     if (!item) return false;
-    return pressTaskKey(event.code, item.task, {
+    return pressTaskKey(event, item.task, {
       root: document.getElementById("desk-main"),
       letters: rowKeys(item.task, { request: Boolean(item.task.time_request) }),
       onLetter: (action) => (action === "reply" ? reply(item.task) : acts.press(action, item.task)),

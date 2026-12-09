@@ -4,7 +4,9 @@ import { withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { AI_BUDGET_MESSAGE, aiBudgetLeft, TRANSCRIPT_MAX } from "@/lib/ai/budget";
 import { departmentNames } from "@/lib/ai/departments";
+import { writeAiLog } from "@/lib/ai/log";
 import { ParseError, parseOptionsOf, parseTranscript, providerOf } from "@/lib/ai/parse";
+import { parseRefusal } from "@/lib/ai/refusal";
 import { pinAssignee } from "@/lib/ai/pin";
 import { postprocess, type PostprocessedEntity } from "@/lib/ai/postprocess";
 import { matchErrand } from "@/lib/errands/matcher";
@@ -141,12 +143,17 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
       });
     } catch (error) {
       const code = error instanceof ParseError ? error.code : "parse_failed";
-      await supabase.from("ai_logs").insert({
+      // why the model said no — its status and short code, never its message (lib/ai/refusal.ts);
+      // a failed parse is not charged to the day's budget (lib/ai/budget.ts)
+      const refusal = parseRefusal(error);
+      await writeAiLog(supabase, {
         ...logRow,
         provider: providerOf(settings.parser.model),
         model: settings.parser.model,
         status: `error:${code}`,
+        raw_response: refusal,
       });
+      console.error("parse failed:", settings.parser.model, refusal.failure, refusal.http_status ?? "-", refusal.reason ?? "-");
       if (code === "parse_refused") {
         return apiError(422, "parse_refused", "Не разобрал, что нужно сделать", {
           transcript: body.transcript,
@@ -162,7 +169,8 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
     const entities = pinAssignee(body.suspicious ? capSuspicious(processed) : processed, roster, body.assignee_id);
 
     const raw = outcome.raw as { usage?: Json; stop_reason?: Json } | null;
-    await supabase.from("ai_logs").insert({
+    // cleaned of what Postgres refuses: a phrase with a NUL still lands in the log and the counts
+    await writeAiLog(supabase, {
       ...logRow,
       provider: outcome.provider,
       model: outcome.model,

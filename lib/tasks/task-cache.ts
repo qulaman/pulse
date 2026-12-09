@@ -52,6 +52,28 @@ export function cachedTask(queryClient: QueryClient, taskId: string): TaskWithPe
 }
 
 /**
+ * The task's status as the phone shows it now — the freshest cache that holds it (one left off screen
+ * may be older); null — none does. Asked at a tap: where its move starts (`HeldMove.from`).
+ */
+export function shownStatus(queryClient: QueryClient, taskId: string): TaskRow["status"] | null {
+  let status: TaskRow["status"] | null = null;
+  let at = -1;
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: taskKeys.root })) {
+    const data = query.state.data;
+    const task = Array.isArray(data)
+      ? (data as TaskWithPeople[]).find((row) => row?.id === taskId)
+      : data && typeof data === "object" && (data as { id?: unknown }).id === taskId
+        ? (data as TaskWithPeople)
+        : undefined;
+    if (task?.status && query.state.dataUpdatedAt > at) {
+      status = task.status;
+      at = query.state.dataUpdatedAt;
+    }
+  }
+  return status;
+}
+
+/**
  * Who does the work of a task passed down, as the phone's caches know it (`doerBelow`, D-223): the
  * board, a department's list, the task's own subtasks. Null — no live subtask is held anywhere.
  */
@@ -166,10 +188,66 @@ export function restoreOne(before: unknown, now: unknown, taskId: string): unkno
  */
 export const overlays = new Map<string, (old: unknown) => unknown>();
 
-/** A list with every open window's patch laid over it; the very list when no window touches it. */
+/**
+ * A task's move the server has not answered yet: the status it puts the task at, and the statuses the
+ * server's read may still show while it has not taken the move — where the move was tapped from (a later
+ * move over an earlier one adds where that one was). Null — not known: a call kept by an earlier build.
+ */
+export type HeldMove = { taskId: string; to: TaskRow["status"]; from: readonly TaskRow["status"][] | null };
+
+/** Where nothing moves on from: a move started elsewhere and not known where yields to these. */
+const ENDED: readonly TaskRow["status"][] = ["revoked", "done", "declined"];
+
+/**
+ * Whether a move still holds its task over what the server's read shows (D-266): only while the read has
+ * the task where the move started — the server has not taken the move yet. Anything else (revoked,
+ * closed, declined, moved on from another device) is the base speaking: the card shows it, and the move
+ * waits for the server's own answer to it. A move not known where it started yields to the ends only.
+ */
+export function moveHolds(from: HeldMove["from"], shown: unknown): boolean {
+  if (from) return from.includes(shown as TaskRow["status"]);
+  return !ENDED.includes(shown as TaskRow["status"]);
+}
+
+/**
+ * The moves on their way (`movesOnTheWay`, lib/tasks/in-flight.ts), bound where the task actions live
+ * (`keepOverlays`, lib/tasks/mutations.ts): a plain module cannot read the mutation cache itself.
+ */
+let movesOnTheWay: () => Iterable<HeldMove> = () => [];
+
+export function bindMovesOnTheWay(source: () => Iterable<HeldMove>): void {
+  movesOnTheWay = source;
+}
+
+/**
+ * The task at the status its move put it at, wherever this data holds it where the move started (`from`,
+ * `moveHolds`) — a list, the task's own read; the very data when nothing changes (a cache written for
+ * nothing passes for fresh, `setChangedQueries`). Pure.
+ */
+export function holdStatus(data: unknown, taskId: string, status: TaskRow["status"], from: HeldMove["from"] = null): unknown {
+  const held = (task: { id?: unknown; status?: unknown } | null | undefined) => task?.id === taskId && task.status !== status && moveHolds(from, task.status);
+  if (Array.isArray(data)) {
+    const list = data as TaskWithPeople[];
+    return list.some(held) ? list.map((task) => (held(task) ? { ...task, status } : task)) : data;
+  }
+  if (data && typeof data === "object" && held(data as { id?: unknown; status?: unknown })) return { ...(data as TaskWithPeople), status };
+  return data;
+}
+
+/**
+ * Data from the server — a fetch, a row patched from a socket's payload — with every open window's
+ * patch laid over it, and every task whose move is still on its way at the status the move put it at
+ * (D-266): in flight, waiting for the network, waiting out a silent server, kept by the outbox. The
+ * server has not taken the move, so its read still has the task where it was; shown so, the card went
+ * back to «Новые» with a live «Принял», and a second tap went under a new key. Only where it was
+ * (`moveHolds`): a read that brings the task revoked or moved on is shown as it is, though the move
+ * still waits. Once the move is answered — taken, refused, given up — the next read shows the base as
+ * it is. The very data when nothing touches it.
+ */
 export function withOverlays(data: unknown): unknown {
   let next = data;
   for (const apply of overlays.values()) next = apply(next);
+  for (const move of movesOnTheWay()) next = holdStatus(next, move.taskId, move.to, move.from);
   return next;
 }
 

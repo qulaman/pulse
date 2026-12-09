@@ -10,7 +10,7 @@ import { useCreateBoard, useMovePoint, usePointToThought } from "@/lib/mindboard
 import { splitCounts, splitList, type SplitPoint } from "@/lib/mindboard/split";
 import { nextPlaceIn } from "@/lib/mindboard/tree";
 import { firstLine, isConverted } from "@/lib/notes/list";
-import { softDeleteNotes, useBinNotes, useCreateNote, useDeleteNote, usePurgeNotes, useRestoreNote, useUpdateNote } from "@/lib/notes/mutations";
+import { softDeleteNotes, undoFailedWords, useBinNotes, useCreateNote, useDeleteNote, usePurgeNotes, useRestoreNote, useUpdateNote } from "@/lib/notes/mutations";
 import { dropCreate } from "@/lib/notes/pending";
 import type { Note } from "@/lib/notes/queries";
 import { useIngestStore } from "@/lib/store/ingest";
@@ -181,7 +181,11 @@ export function useNoteActions(me: Me | undefined, leaving: (ids: ReadonlySet<st
             for (const id of made) void dropCreate(id);
             void Promise.allSettled(landing)
               .then(() => softDeleteNotes(made))
-              .then(() => purgeNotes.mutate({ ids: made }));
+              .then(
+                () => purgeNotes.mutate({ ids: made }),
+                // the points stayed on the board: said, not silently left there (D-266)
+                (error: unknown) => toast(undoFailedWords(error, "пункты остались на доске")),
+              );
           },
         },
       });

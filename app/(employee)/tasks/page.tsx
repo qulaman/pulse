@@ -8,15 +8,18 @@ import { GiveSheet } from "@/components/tasks/give/GiveSheet";
 import { DirectorTasksView } from "@/components/tasks/list/DirectorTasksView";
 import { EmployeeTasksView } from "@/components/tasks/list/EmployeeTasksView";
 import { HeadSwitch } from "@/components/tasks/list/HeadSwitch";
+import { FailedScreen, StaleLine } from "@/components/tasks/list/LoadFailed";
 import { useReadSinceOpen } from "@/components/tasks/list/useFirstLook";
 
 import { TasksSkeleton } from "@/components/ui/PageSkeletons";
+import { dateLineRu } from "@/lib/ai/time";
 import { useNamesKey } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { delegatesByParent } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import { awayNotice, decisionsOf, defaultHeadView, departmentLane, hasDepartmentView, headViewOf, standInsOf, type HeadView } from "@/lib/tasks/head-view";
 import { firstLookOf, lookOnFreshRead, type FirstLook } from "@/lib/tasks/overview";
+import { loadStateOf, usePatience } from "@/lib/tasks/load-state";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
@@ -71,8 +74,18 @@ export default function TasksPage() {
   const [firstLook, setFirstLook] = useState<FirstLook<HeadView> | null>(null);
   // «Новая задача» open, with the person it was opened for
   const [giving, setGiving] = useState<{ preset: string | null } | null>(null);
-  // a read that failed or waits for the network (D-127) opens on the head's own orders
-  const laneSettled = lane !== null || headRows.isError || headRows.fetchStatus === "paused";
+  // the first read of the list: a failure, no network with nothing kept, or a silence past the
+  // patience is «Не удалось загрузить дела» — never the empty list, which says «дел нет» (D-266)
+  const firstWait = usePatience(tasks.data === undefined && !tasks.isError && !(me.data === undefined && me.isError));
+  const meFailed = me.data === undefined && (me.isError || me.fetchStatus === "paused" || firstWait.late);
+  const tasksLoad = loadStateOf({ hasData: tasks.data !== undefined, isError: tasks.isError, fetchStatus: tasks.fetchStatus, late: firstWait.late });
+  // the head's part waits for the branch and the department's work — not past the patience (D-266)
+  const headWait = usePatience(role === "manager" && (branchLoading || (head && headRows.data === undefined && !headRows.isError)));
+  const headLoad = head
+    ? loadStateOf({ hasData: headRows.data !== undefined, isError: headRows.isError, fetchStatus: headRows.fetchStatus, late: headWait.late })
+    : "ready";
+  // a read that failed, waits for the network (D-127) or keeps silent opens on the head's own orders
+  const laneSettled = lane !== null || headLoad === "failed";
   if (head && who && laneSettled && (firstLook === null || (!firstLook.settled && headFresh))) {
     const pick: HeadView = lane ? defaultHeadView(lane.all, who, reach, tree) : "mine";
     const next = firstLook === null ? firstLookOf(pick, headFresh) : lookOnFreshRead(firstLook, headFresh, pick);
@@ -83,9 +96,37 @@ export default function TasksPage() {
 
   // the board only adds the director's last word: the list does not wait for it; a head's switch
   // waits for the department's work, so the first look does not jump from one part to the other
-  const headPending = role === "manager" && (branchLoading || (head && firstLook === null && !chosen));
+  const headPending = role === "manager" && !headWait.late && (branchLoading || (head && firstLook === null && !chosen));
+  if (meFailed || tasksLoad === "failed") {
+    const retry = () => {
+      firstWait.restart();
+      if (me.data === undefined) void me.refetch();
+      // the list is read for a known person only: its key needs the id
+      else void tasks.refetch();
+    };
+    return (
+      <FailedScreen
+        eyebrow={dateLineRu(now)}
+        title="Мои дела"
+        words="Не удалось загрузить дела"
+        onRetry={retry}
+        busy={(me.isError && me.isFetching) || (tasks.isError && tasks.isFetching)}
+      />
+    );
+  }
   if (me.isPending || tasks.isPending || !me.data || headPending) return <TasksSkeleton />;
 
+  const headRetry = () => {
+    headWait.restart();
+    void headRows.refetch();
+  };
+  // the department's part did not come: said under the head, not left out without a word (D-266)
+  const headLine =
+    headLoad === "failed" ? (
+      <StaleLine words="Не удалось загрузить дела отдела" onRetry={headRetry} busy={headRows.isError && headRows.isFetching} />
+    ) : headLoad === "stale" && view === "department" ? (
+      <StaleLine words="Не удалось обновить дела отдела" onRetry={headRetry} busy={headRows.isFetching} />
+    ) : null;
   const switcher =
     head && who && lane ? (
       <HeadSwitch
@@ -95,6 +136,9 @@ export default function TasksPage() {
         onChange={choose}
       />
     ) : undefined;
+  // the list on screen is an earlier read and the read now failed: it may be old (D-266)
+  const mineLine =
+    tasksLoad === "stale" ? <StaleLine words="Не удалось обновить дела" onRetry={() => void tasks.refetch()} busy={tasks.isFetching} /> : null;
 
   if (head && view === "department" && lane) {
     return (
@@ -112,7 +156,12 @@ export default function TasksPage() {
         vacant={standIns}
         notice={notice}
         title={department?.name ?? "Отдел"}
-        switcher={switcher}
+        switcher={
+          <>
+            {switcher}
+            {headLine}
+          </>
+        }
         onlyIds={branch}
         onGive={(personId) => setGiving({ preset: personId })}
         fresh={headFresh}
@@ -140,7 +189,13 @@ export default function TasksPage() {
       actions={actions}
       now={now}
       report={<ReportEntryRow />}
-      switcher={switcher}
+      switcher={
+        <>
+          {switcher}
+          {headLine}
+          {mineLine}
+        </>
+      }
       head={headProps}
       // «Передать» is a head's (D-226): a manager who heads no department has nobody to answer for (A-4)
       passer={head}

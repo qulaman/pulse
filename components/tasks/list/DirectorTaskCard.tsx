@@ -20,6 +20,7 @@ import { isWorking, untilWords, type Suggestion, type TimeRequest } from "@/lib/
 import { REASON_TONE, REASON_WORD, statusWord, stepsOf } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue, wordText } from "@/lib/tasks/status-text";
+import { usePressGuard } from "@/lib/ui/pressGuard";
 
 import { Icon, type IconName } from "../icons";
 import { QuickAnswers } from "../director/QuickAnswers";
@@ -218,6 +219,8 @@ export function DirectorKeys({
 }) {
   const call = reach?.kind === "call" ? reach : null;
   const keys = call ? keysBesideCall(given) : given;
+  // a key that took a pressed one's place — the next card's «Принять», «Выдать снова» — waits out the double tap (D-266)
+  const guard = usePressGuard(keys.join());
   if (keys.length === 0 && !call) return null;
   // a colleague the head may not give work to: the key does not promise him — «Передать…» opens the choice (D-226)
   const outside = suggestion !== null && outsideBranch(suggestion, onlyIds) !== null;
@@ -263,7 +266,7 @@ export function DirectorKeys({
     </div>
   );
   return (
-    <div className={`${size === "lg" ? "mt-3" : "mt-4"} flex flex-col gap-2`}>
+    <div className={`${size === "lg" ? "mt-3" : "mt-4"} flex flex-col gap-2`} {...guard}>
       {wide ? <div className="grid">{button(keys[0]!, 0, wide, 1)}</div> : null}
       {rest.length > 0 || call ? grid(rest, (wide ? 1 : 0) + (call ? 1 : 0)) : null}
       {asked ? (
@@ -447,6 +450,8 @@ export function DirectorTaskCard({
             ? "warn"
             : "muted"
           : undefined;
+  // the card that opened by itself in a decided one's place: the rest of a double tap lands on nothing (D-266)
+  const guard = usePressGuard(open);
 
   return (
     <CardShell
@@ -458,6 +463,7 @@ export function DirectorTaskCard({
       status={task.status}
       reacted={reacted}
       whenDoor={whenDoor}
+      guard={guard}
       head={
         <CardHead
           task={task}

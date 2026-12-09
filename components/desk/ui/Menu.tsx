@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type R
 
 import { Kbd } from "@/components/desk/ui/Kbd";
 import { Popover, type Anchor } from "@/components/desk/ui/Popover";
+import { shieldTaps } from "@/lib/ui/pressGuard";
 
 export type MenuItem =
   | {
@@ -88,7 +89,9 @@ export function Menu({
               role="menuitem"
               disabled={item.disabled}
               onMouseEnter={() => setAt(Math.max(0, live.indexOf(item)))}
-              onClick={() => {
+              onClick={(event) => {
+                // the second click of a double click does not land on what the menu covered (D-266)
+                if (event.detail > 0) shieldTaps();
                 onClose();
                 item.onSelect();
               }}

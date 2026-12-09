@@ -15,10 +15,12 @@ import type { TaskActions } from "@/lib/tasks/mutations";
 import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 import { BUTTON, deadlineLabel, reworkBannerText, STATUS_LABEL, TEXT } from "@/lib/tasks/status-text";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
+import { useUndoWindow } from "@/lib/tasks/grace";
 import { bossLead, delegateStage, directorByline, holderByline, type Delegate } from "@/lib/tasks/issued";
 import { shortName } from "@/lib/people/names";
 import { statusWord } from "@/lib/tasks/overview";
 import { toneOf } from "@/lib/tasks/tone";
+import { usePressGuard } from "@/lib/ui/pressGuard";
 import { AudioOriginal } from "./AudioOriginal";
 import { DeliveryStatus } from "./DeliveryStatus";
 import { Icon, type IconName } from "./icons";
@@ -274,13 +276,12 @@ function CardBody({
       ) : variant === "employee" ? (
         <EmployeeKeys status={task.status} className="relative" delegable={Boolean(delegateTo)} onPress={onPress} />
       ) : (
-        <div className="relative mt-4 flex flex-wrap gap-2">
-          <DirectorButtons
-            actions={allActionsFor(task, { request: Boolean(request), suggestion: Boolean(suggestion) })}
-            label={(key) => wideLabelOf(key, request, suggestion, now) ?? (key === "reassign" ? BUTTON.reassign : ACTION_LABEL[key])}
-            onPress={onDirectorPress}
-          />
-        </div>
+        <DirectorButtons
+          taskId={task.id}
+          actions={allActionsFor(task, { request: Boolean(request), suggestion: Boolean(suggestion) })}
+          label={(key) => wideLabelOf(key, request, suggestion, now) ?? (key === "reassign" ? BUTTON.reassign : ACTION_LABEL[key])}
+          onPress={onDirectorPress}
+        />
       )}
 
       {sheets}
@@ -342,10 +343,27 @@ function StatusNote({ task, declineReason }: { task: CardTask; declineReason?: s
   return null;
 }
 
-/** Every move the task allows, in the order of «Все действия»; the first is loud when it closes the director's turn. */
-function DirectorButtons({ actions, label, onPress }: { actions: DeskAction[]; label: (key: DeskAction) => string; onPress: (key: DeskAction) => void }) {
+/**
+ * Every move the task allows, in the order of «Все действия»; the first is loud when it closes the director's turn.
+ * While «Принято · Отменить» is up «Выдать снова» does not stand where «Принять» was, and a key that took a pressed
+ * one's place waits out the double tap (D-266).
+ */
+function DirectorButtons({
+  taskId,
+  actions: all,
+  label,
+  onPress,
+}: {
+  taskId: string;
+  actions: DeskAction[];
+  label: (key: DeskAction) => string;
+  onPress: (key: DeskAction) => void;
+}) {
+  const accepting = useUndoWindow(taskId);
+  const actions = accepting ? all.filter((key) => key !== "reissue") : all;
+  const guard = usePressGuard(actions.join());
   return (
-    <>
+    <div className="relative mt-4 flex flex-wrap gap-2" {...guard}>
       {actions.map((key, index) => {
         const quiet = key === "remove" || key === "cancel" || key === "revoke" || key === "keep";
         const icon = ACTION_ICON[key];
@@ -362,6 +380,6 @@ function DirectorButtons({ actions, label, onPress }: { actions: DeskAction[]; l
           </Button>
         );
       })}
-    </>
+    </div>
   );
 }

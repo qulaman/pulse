@@ -19,6 +19,7 @@ import type { ReactionCode } from "@/lib/points/reactions";
 import type { Doing, TaskDetailModel } from "@/lib/tasks/detail-model";
 import { bossLead, bossText } from "@/lib/tasks/issued";
 import { delegatedPath } from "@/lib/tasks/handoffs";
+import { moveWords, useMoveWay } from "@/lib/tasks/in-flight";
 import { closedAtOf, stepsOf } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { useDeadlineCeiling } from "@/lib/tasks/task-cache";
@@ -81,6 +82,11 @@ export function TaskStatusCard({
   const { isDirector, runs, mine, question, request, suggestion, waiting, tone, from, to, doing } = model;
   // a subtask's request past its order's date is no one-press «Согласовать» (D-242)
   const ceiling = useDeadlineCeiling(task);
+  // the holder's move the server has not answered yet: its done-words wait for the answer (D-266)
+  const way = useMoveWay(task.id, task.status);
+  const moving = way?.to ?? null;
+  // on its way, waiting for the network, or for a server that said nothing in time
+  const movingWords = moveWords(way);
 
   return (
     <article
@@ -166,7 +172,9 @@ export function TaskStatusCard({
       ) : null}
       {model.myQuestion ? (
         <Note tone="warn" icon={<Icon name="question" size={15} />}>
-          {bossText("Вопрос директору", task)}: «{model.myQuestion}» · ждёт ответа
+          {/* «ждёт ответа» once the question is on the server; its row in the thread has «повторить» (D-266) */}
+          {bossText("Вопрос директору", task)}: «{model.myQuestion}» ·{" "}
+          {model.myQuestionState === "pending" ? "отправляю…" : model.myQuestionState === "failed" ? "не отправлен" : "ждёт ответа"}
         </Note>
       ) : null}
       {!runs && request ? <TimeRequestNote proposed={request.proposed} now={now} boss={task} /> : null}
@@ -174,7 +182,9 @@ export function TaskStatusCard({
         <Note tone="danger" icon={<Icon name="hand" size={15} />}>
           {runs
             ? `Отказ${model.declineReason ? `: ${model.declineReason}` : ""}`
-            : `${bossText("Отказ отправлен директору", task)}${suggestion ? ` · вы предложили: ${shortName(suggestion.name)}` : ""}`}
+            : moving === "declined"
+              ? movingWords
+              : `${bossText("Отказ отправлен директору", task)}${suggestion ? ` · вы предложили: ${shortName(suggestion.name)}` : ""}`}
         </Note>
       ) : null}
       {task.status === "rework" ? (
@@ -231,7 +241,7 @@ export function TaskStatusCard({
           // time here it wraps into two broken columns (D-173)
           <p className="mt-4 flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px] text-muted">
             <Icon name="clock" size={16} />
-            <span>{bossText(TEXT.underReview, task)}</span>
+            <span>{moving === "pending_review" ? movingWords : bossText(TEXT.underReview, task)}</span>
           </p>
         ) : model.holderKeys ? (
           <EmployeeKeys status={task.status} onPress={onEmployeeKey} delegable={model.holderKeys === "head"} />

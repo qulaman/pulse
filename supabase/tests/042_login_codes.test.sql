@@ -120,6 +120,8 @@ reset role;
 -- 2. Issuing
 -- ---------------------------------------------------------------------------
 set local role service_role;
+-- the service key's own claims: no person behind them (the director's from section 1 would stay otherwise)
+set local request.jwt.claims = '{"role":"service_role"}';
 select ok(
   (issue_login_code('0420a000-0000-0000-0000-000000000007', '0420a000-0000-0000-0000-000000000001', 'h-1', 900,
                     '95000000-0000-0000-0000-000000000001') ->> 'id') is not null,
@@ -195,8 +197,9 @@ update profiles set is_active = true where id = '0420a000-0000-0000-0000-0000000
 -- ---------------------------------------------------------------------------
 -- 4. Limits
 -- ---------------------------------------------------------------------------
-insert into login_attempts (ip_hash, ok) select 'ip-guess', false from generate_series(1, 10);
-select is(redeem_login_code('h-4', 'ip-guess') ->> 'error', 'too_many', 'ten misses from one address close it for a while');
+-- forty guesses from one address (D-266: an office signs in from one address)
+insert into login_attempts (ip_hash, ok) select 'ip-guess', false from generate_series(1, 40);
+select is(redeem_login_code('h-4', 'ip-guess') ->> 'error', 'too_many', 'forty misses from one address close it for a while');
 
 reset role;
 select * from finish();

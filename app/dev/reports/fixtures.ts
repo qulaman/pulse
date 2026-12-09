@@ -29,6 +29,7 @@ function person(n: number, name: string, role: Person["role"], department: strin
   return {
     id: id(n),
     company_id: COMPANY,
+    first_seen_at: null,
     full_name: name,
     role,
     position: role === "manager" ? "Руководитель продаж" : role === "director" ? "Директор" : "Менеджер",

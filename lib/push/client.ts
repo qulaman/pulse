@@ -138,7 +138,6 @@ async function runSync(force: boolean): Promise<void> {
   }
 }
 
-/** Sign-out: this browser stops being this person's, before the session is gone. */
 /** This browser's push endpoint, if it has one — «Выйти на других устройствах» keeps it (D-135). */
 export async function thisDeviceEndpoint(): Promise<string | null> {
   try {
@@ -148,21 +147,58 @@ export async function thisDeviceEndpoint(): Promise<string | null> {
   }
 }
 
-export async function forgetThisDevice(): Promise<void> {
+/** How long a sign-out waits for this device to stop getting the person's pushes (D-266). */
+export const FORGET_DEVICE_MS = 5_000;
+
+/**
+ * What became of this device's pushes at a sign-out: `forgotten` — the server let go of it; `none` —
+ * there was nothing to let go (no permission, no subscription); `failed` — the server did not say
+ * yes in time (no network, an error, no answer): this device may still get the person's pushes.
+ */
+export type ForgetOutcome = "forgotten" | "none" | "failed";
+
+/**
+ * Sign-out: this browser stops being this person's, before the session is gone. Waits at most
+ * `ms` for the whole of it — the worker, the subscription and the server's answer, which is read:
+ * a refusal or no answer is `failed`, never taken for done.
+ */
+export async function forgetThisDevice(ms: number = FORGET_DEVICE_MS): Promise<ForgetOutcome> {
+  if (pushState() !== "granted") return "none";
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<ForgetOutcome>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve("failed");
+    }, ms);
+  });
+  const forget = async (): Promise<ForgetOutcome> => {
+    try {
+      const current = await currentSubscription(false);
+      if (!current) return "none";
+      const res = await fetch("/api/push/subscribe", {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        keepalive: true,
+        signal: controller.signal,
+        body: JSON.stringify({ endpoint: current.subscription.endpoint }),
+      });
+      if (!res.ok) return "failed";
+      try {
+        window.localStorage.removeItem(SYNC_KEY);
+      } catch {
+        // private mode: nothing was remembered
+      }
+      return "forgotten";
+    } catch {
+      return "failed";
+    }
+  };
   try {
-    if (pushState() !== "granted") return;
-    const current = await currentSubscription(false);
-    if (!current) return;
-    await fetch("/api/push/subscribe", {
-      method: "DELETE",
-      headers: { "content-type": "application/json" },
-      credentials: "include",
-      keepalive: true,
-      body: JSON.stringify({ endpoint: current.subscription.endpoint }),
-    });
-    window.localStorage.removeItem(SYNC_KEY);
-  } catch {
-    // the next person's sign-in re-registers the browser for themselves anyway
+    return await Promise.race([forget(), deadline]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

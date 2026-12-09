@@ -1,4 +1,4 @@
-import { ApiError, postJson, readJson } from "@/lib/api/client";
+import { ApiError, fetchWithin, postJson, readJson, RequestTimeout, SPEECH_TIMEOUT_MS } from "@/lib/api/client";
 
 import type { PostprocessedEntity } from "../ai/postprocess";
 import type { Entity } from "../ai/schema";
@@ -111,13 +111,22 @@ function errorCodeOf(body: unknown, status: number): string {
   return "unknown";
 }
 
+/**
+ * A step that got no answer in time (D-266): to the face it is a dead network — the phrase waits on
+ * the phone (`code` «network») — but the replay counts it as a try, or a step the server hangs on
+ * would be carried for ever.
+ */
+export function timedOut(error: unknown): boolean {
+  return error instanceof VoiceApiError && error.body instanceof RequestTimeout;
+}
+
 /** No outbox: a phrase keeps itself on the phone (lib/voice/kept.ts) and comes back by its own replay. */
-async function post<T>(path: string, payload: unknown): Promise<T> {
+async function post<T>(path: string, payload: unknown, timeoutMs?: number): Promise<T> {
   try {
-    return (await postJson(path, payload, { outbox: false })) as T;
+    return (await postJson(path, payload, { outbox: false, timeoutMs })) as T;
   } catch (error) {
     if (error instanceof ApiError) throw new VoiceApiError(errorCodeOf(error.body, error.status), error.status, error.body);
-    // what is left is a dead network (NetworkError)
+    // what is left is a dead network (NetworkError) or no answer in time (RequestTimeout)
     throw new VoiceApiError("network", 0, error);
   }
 }
@@ -153,18 +162,15 @@ export const voiceApi: VoiceApi = {
     if (!signed_url) return;
     let res: Response;
     try {
-      res = await fetch(signed_url, {
-        method: "PUT",
-        headers: { "content-type": mime, "x-upsert": "false" },
-        body: blob,
-      });
+      // a recording on a weak network takes a while; past this it is waited for on the phone
+      res = await fetchWithin(signed_url, { method: "PUT", headers: { "content-type": mime, "x-upsert": "false" }, body: blob }, SPEECH_TIMEOUT_MS);
     } catch (cause) {
       throw new VoiceApiError("network", 0, cause);
     }
     if (!res.ok) throw new VoiceApiError("upload_failed", res.status, await readJson(res));
   },
 
-  transcribe: (input) => post<TranscribeResponse>("/api/voice/transcribe", input),
-  parse: (input) => post<ParseResponse>("/api/voice/parse", input),
+  transcribe: (input) => post<TranscribeResponse>("/api/voice/transcribe", input, SPEECH_TIMEOUT_MS),
+  parse: (input) => post<ParseResponse>("/api/voice/parse", input, SPEECH_TIMEOUT_MS),
   confirm: (input) => post<ConfirmResponse>("/api/voice/confirm", input),
 };

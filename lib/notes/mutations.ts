@@ -31,19 +31,54 @@ import { noteKeys, type Note } from "./queries";
 /**
  * Notes are soft-deleted (D-75 §7): «Отменить» in the toast must bring back the very
  * same row, audio and raw transcript included. Both helpers are plain functions, not
- * hooks — the toast that calls them lives in the ingest store, outside React.
+ * hooks — the toast that calls them lives in the ingest store, outside React. Both read the
+ * database's answer (supabase-js hands an error back, it never throws one): a write that did
+ * not land throws `noteFailureOf(...)` for the caller to take back what the screen shows (D-266).
  */
 
-export async function softDeleteNotes(ids: string[]): Promise<void> {
+export async function softDeleteNotes(ids: string[], at: string = new Date().toISOString()): Promise<void> {
   if (ids.length === 0) return;
   const supabase = createBrowserSupabase();
-  await supabase.from("notes").update({ deleted_at: new Date().toISOString() }).in("id", ids);
+  const { error, status } = await supabase.from("notes").update({ deleted_at: at }).in("id", ids);
+  if (error) throw noteFailureOf(error, status);
 }
 
 export async function restoreNotes(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   const supabase = createBrowserSupabase();
-  await supabase.from("notes").update({ deleted_at: null }).in("id", ids);
+  const { error, status } = await supabase.from("notes").update({ deleted_at: null }).in("id", ids);
+  if (error) throw noteFailureOf(error, status);
+}
+
+/**
+ * Why a write that is not kept for later (the bin, its undo) did not land, in a few words: the
+ * server's refusal, a server that did not answer, no network. Never «сохранил, отправлю сам» — these
+ * writes are not kept on the phone.
+ */
+function whyNot(error: unknown): string {
+  if (error instanceof NoteRefusal) return lowerFirst(error.words);
+  if (error instanceof ServerHiccup) return "сервер не ответил";
+  if (isNetworkError(error)) return "нет связи";
+  return "не получилось";
+}
+
+/** «Не отменил: нет связи — заметки остались» — an undo the database did not take. */
+export function undoFailedWords(error: unknown, rest = "заметки остались"): string {
+  return `Не отменил: ${whyNot(error)} — ${rest}`;
+}
+
+/**
+ * «Отменить» of «Записал 3 заметки» (the voice pipeline's toast, outside React): the notes go to the
+ * bin; a write that did not land leaves them where they are and says so, with the same undo again.
+ */
+export async function undoRecordedNotes(ids: string[]): Promise<boolean> {
+  try {
+    await softDeleteNotes(ids);
+    return true;
+  } catch (error) {
+    toast(undoFailedWords(error), { action: { label: "Повторить", onClick: () => void undoRecordedNotes(ids) }, lifetimeMs: 8000 });
+    return false;
+  }
 }
 
 type Me = { userId: string; companyId: string };
@@ -536,10 +571,17 @@ export function useRestoreNote(me: { userId: string } | undefined) {
   });
 }
 
+/** A bin the database did not take: the notes are back on screen and the person hears why. */
+export function binFailedWords(error: unknown): string {
+  return `Не убрал в корзину: ${whyNot(error)}`;
+}
+
 /**
  * Several notes to the bin as one write, not one per note (the desk's «В корзину · N», a note laid
- * out on a board): the cache shows it at once, a failed write takes the server's word back.
- * Returns their way back — «Отменить» of the toast, the same rows again.
+ * out on a board): the cache shows it at once; a write the database did not take puts the notes back
+ * on screen, says why and reads the notes again (D-266). Returns their way back — «Отменить» of the
+ * toast, the same rows again — which waits for the bin's own write, so the two never land in the
+ * wrong order; an undo that did not land puts them back in the bin on screen and says so.
  */
 export function useBinNotes(me: { userId: string } | undefined): (ids: ReadonlySet<string>) => () => void {
   const queryClient = useQueryClient();
@@ -549,12 +591,31 @@ export function useBinNotes(me: { userId: string } | undefined): (ids: ReadonlyS
       if (!userId || ids.size === 0) return () => {};
       const key = keyOf(userId);
       const mark = (deleted_at: string | null) => queryClient.setQueryData<Note[]>(key, (rows) => (rows ?? []).map((note) => (ids.has(note.id) ? { ...note, deleted_at } : note)));
-      const refetch = () => queryClient.invalidateQueries({ queryKey: key });
-      mark(new Date().toISOString());
-      void softDeleteNotes([...ids]).catch(refetch);
+      const refetch = () => void queryClient.invalidateQueries({ queryKey: key });
+      const stamp = new Date().toISOString();
+      mark(stamp);
+      const binned = softDeleteNotes([...ids], stamp).then(
+        () => true,
+        (error: unknown) => {
+          mark(null);
+          refetch();
+          toast(binFailedWords(error));
+          return false;
+        },
+      );
       return () => {
         mark(null);
-        void restoreNotes([...ids]).catch(refetch);
+        void binned.then(async (landed) => {
+          // nothing went to the bin: nothing to bring back
+          if (!landed) return;
+          try {
+            await restoreNotes([...ids]);
+          } catch (error) {
+            mark(stamp);
+            refetch();
+            toast(undoFailedWords(error, "заметки в корзине"));
+          }
+        });
       };
     },
     [userId, queryClient],

@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 import { TaskDetail } from "@/components/tasks/detail/TaskDetail";
+import { LoadFailed } from "@/components/tasks/list/LoadFailed";
 import { TaskOnWall } from "@/components/tasks/TaskOnWall";
 
 import { PageHead } from "@/components/ui/PageHead";
@@ -13,8 +14,10 @@ import { useMyBranch } from "@/lib/people/org-queries";
 import { useBossWords, useSubtasks } from "@/lib/tasks/department-queries";
 import { clearTaskNotifications } from "@/lib/push/client";
 import { homeForRole } from "@/lib/routes";
+import { loadStateOf, taskOpenStateOf, usePatience } from "@/lib/tasks/load-state";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { useMe, useTaskThread } from "@/lib/tasks/queries";
+import { readCursorOf } from "@/lib/tasks/thread";
 import { useNow } from "@/lib/useNow";
 
 /**
@@ -41,8 +44,9 @@ export default function TaskThreadPage() {
   // the holder of a department's task reads who runs it — a head, or the director when nobody heads it
   useBossWords(role !== "director" && task.data?.department_id != null);
 
-  // the thread on screen is a thread seen: the read cursor follows the newest message (D-61)
-  const newestSeq = (messages.data ?? []).reduce((max, message) => Math.max(max, message.seq), 0);
+  // the thread on screen is a thread seen: the read cursor follows the newest message the server
+  // numbered (D-61) — a message still on its way has a stand-in number, not a cursor (D-266)
+  const newestSeq = readCursorOf(messages.data);
   const companyId = me.data?.companyId;
   const markRead = actions.markRead;
   // once per cursor: `actions` is a new object on every render, and a screen that also
@@ -66,9 +70,22 @@ export default function TaskThreadPage() {
     else router.replace(home);
   };
 
-  if (task.isLoading || me.isLoading || !me.data) return <TaskPageSkeleton />;
+  // «не найдена» only when the server answered that there is no such task for this person; a failure,
+  // no network with nothing kept, or a silence past the patience is «не удалось открыть» (D-266)
+  const openWait = usePatience((task.data === undefined && !task.isError) || (me.data === undefined && !me.isError));
+  const open = taskOpenStateOf({
+    hasData: task.data !== undefined,
+    isError: task.isError,
+    fetchStatus: task.fetchStatus,
+    late: openWait.late,
+    error: task.error,
+  });
+  const meFailed = me.data === undefined && (me.isError || me.fetchStatus === "paused" || openWait.late);
+  // the thread is read on its own: the task can be on screen while its words did not come (D-266)
+  const threadWait = usePatience(messages.data === undefined && !messages.isError);
+  const threadLoad = loadStateOf({ hasData: messages.data !== undefined, isError: messages.isError, fetchStatus: messages.fetchStatus, late: threadWait.late });
 
-  if (!task.data) {
+  if (open === "missing") {
     return (
       <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-6">
         <PageHead bare tone="muted" back={{ label: "Назад", onClick: back }} />
@@ -77,11 +94,43 @@ export default function TaskThreadPage() {
     );
   }
 
+  if (open === "failed" || meFailed) {
+    const retry = () => {
+      openWait.restart();
+      if (me.data === undefined) void me.refetch();
+      void task.refetch();
+      void messages.refetch();
+    };
+    return (
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-6">
+        <PageHead bare tone="muted" back={{ label: "Назад", onClick: back }} />
+        <LoadFailed
+          title="Не удалось открыть задачу"
+          onRetry={retry}
+          busy={(task.isError && task.isFetching) || (me.isError && me.isFetching)}
+        />
+      </main>
+    );
+  }
+
+  if (!task.data || !me.data) return <TaskPageSkeleton />;
+
   return (
     <TaskDetail
       task={task.data}
       messages={messages.data}
-      messagesLoading={messages.isLoading}
+      messagesLoading={messages.isLoading && threadLoad === "loading"}
+      messagesFailed={
+        threadLoad === "failed"
+          ? {
+              onRetry: () => {
+                threadWait.restart();
+                void messages.refetch();
+              },
+              busy: messages.isError && messages.isFetching,
+            }
+          : null
+      }
       me={me.data}
       base={actions}
       now={now}

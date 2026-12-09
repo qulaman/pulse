@@ -57,6 +57,11 @@ insert into profiles (id, company_id, full_name, role, is_active, availability, 
   ('08800000-0000-0000-0000-0000000000a4', '08800000-0000-0000-0000-000000000a00', 'Марат pgtap-088', 'employee', true, 'active', now() - interval '60 days'),
   ('08800000-0000-0000-0000-0000000000a5', '08800000-0000-0000-0000-000000000a00', 'Дана pgtap-088', 'employee', true, 'vacation', now() - interval '60 days');
 
+-- everybody here signed in long ago: the report is due from the day they came (D-266 waits for the
+-- first sign-in; its own checks are in 091)
+update profiles set first_seen_at = timestamptz '2000-01-01'
+ where company_id = '08800000-0000-0000-0000-000000000a00';
+
 -- the director's «Итог дня» at 10:00
 insert into notification_prefs (user_id, company_id, prefs)
 values ('08800000-0000-0000-0000-0000000000a1', '08800000-0000-0000-0000-000000000a00', '{"day_summary_at": "10:00"}');

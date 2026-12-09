@@ -32,6 +32,37 @@
   vertical-align: -2px;
 }
 
+/* a long phrase is folded to three lines: what the assistant answers and the ways out under it stay in
+   sight whatever was said (D-266); opened whole it scrolls in its own box, never pushing them away */
+.saidText {
+  margin: 0;
+}
+
+.folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.whole {
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.saidMore {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--accent);
+}
+
 @keyframes said-in {
   from {
     opacity: 0;

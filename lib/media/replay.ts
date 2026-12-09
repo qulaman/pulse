@@ -1,3 +1,4 @@
+import { isRequestTimeout } from "@/lib/api/deadline";
 import { isNetworkError } from "@/lib/net";
 import { VoiceApiError } from "@/lib/voice/api";
 
@@ -63,14 +64,15 @@ export async function deliverMedia(item: PendingMedia, deps: MediaDeps): Promise
     // the task moved on while the phone waited (the director took it back, closed it): the
     // work photo and the words still reach the thread — nothing the person made is lost
     const { error } = await deps.insertMessage(rowOf(item, filePath, "photo"));
-    if (error && isNetworkError(error)) throw new TransientError(error.message);
+    if (error && (isNetworkError(error) || isRequestTimeout(error))) throw new TransientError(error.message);
     return { kind: "refused", message: res.message ?? "задача уже изменилась" };
   }
 
   const { error } = await deps.insertMessage(rowOf(item, filePath, item.kind));
   // a duplicate id is the row that did land — only its answer was lost
   if (!error || /duplicate key/i.test(error.message)) return { kind: "sent" };
-  if (isNetworkError(error)) throw new TransientError(error.message);
+  // no answer in time (the browser client's deadline) is no refusal: the file stays for the next round (D-266)
+  if (isNetworkError(error) || isRequestTimeout(error)) throw new TransientError(error.message);
   return { kind: "refused", message: item.kind === "voice" ? "голосовое не прошло" : "фото не прошло" };
 }
 

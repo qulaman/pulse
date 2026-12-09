@@ -58,10 +58,13 @@ export function useSendBatch(onDone?: () => void) {
         return;
       }
 
+      // «отправить сейчас» the server could not release: the announcement waits for the morning (D-266)
+      const held = hasAnnouncement && result.result.announcements_held === true;
       const parts = [...names];
-      if (hasAnnouncement) parts.push("объявление в Эфир");
+      if (hasAnnouncement && !held) parts.push("объявление в Эфир");
       if (hasReminder) parts.push("напоминание в Заметки");
-      toast(parts.length > 0 ? `Отправил ${joinRu(parts)}` : "Отправил");
+      const said = parts.length > 0 ? `Отправил ${joinRu(parts)}` : "Отправил";
+      toast(!held ? said : parts.length > 0 ? `${said}. Объявление уйдёт утром` : "Объявление уйдёт утром");
       reset();
       if (question) ask(question);
       onDone?.();

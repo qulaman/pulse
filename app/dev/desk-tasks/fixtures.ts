@@ -76,6 +76,7 @@ const AT = "2026-11-01T04:00:00.000Z";
 export const PEOPLE: Person[] = (Object.keys(P) as Who[]).map((key) => ({
   id: P[key],
   company_id: COMPANY,
+  first_seen_at: null,
   full_name: NAME[key],
   role: ROLE[key],
   position: POSITION[key],

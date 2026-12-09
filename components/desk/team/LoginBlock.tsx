@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { hmAt } from "@/lib/datetime/calendar";
-import { CODE_TTL_SECONDS, codeLeft, codeMessage, formatCode } from "@/lib/login-code/code";
+import { CODE_TTL_SECONDS, CODE_TTL_WORDS, codeLeft, codeMessage, formatCode } from "@/lib/login-code/code";
 import { visibleEmail } from "@/lib/people/email";
 import { loginMessage } from "@/lib/people/password";
 import { usePersonLogin, useRevokeSessions, type Person } from "@/lib/people/queries";
@@ -91,8 +91,8 @@ function CodePanel({ person, autoIssue, onDone, focus }: { person: Person; autoI
             {autoIssue && !error
               ? "Выдаю код…"
               : tv
-                ? "8 цифр на 15 минут, один раз — вводится пультом на телевизоре."
-                : `8 цифр на 15 минут, один раз. ${first} ставит приложение на главный экран телефона и вводит код в нём.`}
+                ? `8 цифр на ${CODE_TTL_WORDS}, один раз — вводится пультом на телевизоре.`
+                : `8 цифр на ${CODE_TTL_WORDS}, один раз. ${first} ставит приложение на главный экран телефона и вводит код в нём.`}
           </p>
           {lastLine ? (
             <p className="mt-1 text-[13px] leading-[18px]" data-testid="code-last">
@@ -130,7 +130,7 @@ function CodePanel({ person, autoIssue, onDone, focus }: { person: Person; autoI
   if (expired) {
     return (
       <div className="login-expired" data-testid="code-expired">
-        <p className="min-w-0 flex-1 text-[14px] leading-5">Код сгорел — его не ввели за 15 минут.</p>
+        <p className="min-w-0 flex-1 text-[14px] leading-5">Код сгорел — его не ввели за {CODE_TTL_WORDS}.</p>
         <ErrorLine text={error} />
         <Button size="sm" variant="secondary" className="desk-move" loading={pending} onClick={issueCode} data-testid="code-issue">
           Выдать новый код

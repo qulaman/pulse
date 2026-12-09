@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { Sheet } from "@/components/ui/Sheet";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { useTaskMessages } from "@/lib/tasks/queries";
+import { readCursorOf } from "@/lib/tasks/thread";
 import type { ThreadBoss } from "./SystemRow";
 import { ThreadView } from "./ThreadView";
 
@@ -45,7 +46,8 @@ export function ThreadSheet({
   // the thread is fetched only while the sheet is up
   const messages = useTaskMessages(taskId ?? "", open && Boolean(taskId));
   const rows = messages.data;
-  const newestSeq = (rows ?? []).reduce((max, message) => Math.max(max, message.seq), 0);
+  // the newest message the server numbered: one still on its way has a stand-in number (D-266)
+  const newestSeq = readCursorOf(rows);
   const markRead = actions.markRead;
 
   // The thread on screen is a thread seen (D-61), exactly as on its own page — but once

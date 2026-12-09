@@ -12,12 +12,14 @@ import { SHEET_CLOSE_MS } from "@/components/ui/Sheet";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { haptic } from "@/lib/haptics";
+import { useSessionMe } from "@/lib/people/me";
 import { shortName } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { useRoster } from "@/lib/people/roster";
 import type { BoardTask } from "@/lib/pulse/board";
+import { dropDraft, type DraftOf } from "@/lib/tasks/drafts";
 import { delegateNoteOf, lastReworkWords } from "@/lib/tasks/head-view";
-import { sayDone, useKeptWords } from "@/lib/tasks/kept-moves";
+import { useKeptWords } from "@/lib/tasks/kept-moves";
 import { bossText } from "@/lib/tasks/issued";
 import { NOT_MINE, requestToast } from "@/lib/tasks/lifecycle";
 import { sameInstant } from "@/lib/tasks/deadline-choices";
@@ -110,6 +112,10 @@ export function useEmployeeControls({
   // what a hand-in or a refusal the server failed carried (D-130): the sheets open with it
   const keptReport = useKeptWords(sheetTask?.id, "pending_review");
   const keptReason = useKeptWords(sheetTask?.id, "declined");
+  // the words typed into the sheets wait on the phone for the person signed in, and for nobody else
+  // (D-266): the profile the screen was seeded with — only read from the cache here, never fetched
+  const signedIn = useSessionMe(false).data?.userId ?? null;
+  const draft: DraftOf | null = sheetTask && signedIn ? { owner: signedIn, taskId: sheetTask.id } : null;
 
   // …and the shape it was opened in: a «Не могу» from the capsule keeps its one group while it leaves
   const [heldTimeOnly, setHeldTimeOnly] = useState(false);
@@ -133,9 +139,9 @@ export function useEmployeeControls({
   const press = (action: EmployeeAction, task: TaskWithPeople, card?: HTMLElement | null) => {
     if (action === "accept") {
       haptic(15);
-      actions.transition({ taskId: task.id, toStatus: "accepted" });
-      // where cards fly the flight and the face are the answer: a toast up top would lie over the face's words
-      if (!flight) toast("Принято · в работе");
+      // where cards fly the flight and the face are the answer: a toast up top would lie over the face's
+      // words; elsewhere the receipt is said once the server has the move (D-266)
+      actions.transition({ taskId: task.id, toStatus: "accepted", receipt: flight ? undefined : "Принято · в работе" });
       // written first; the copy is taken before React redraws the card in its new state
       const face = flight?.getTarget();
       if (card && face) flyInto(card, face, { onLand: flight?.onLand });
@@ -164,8 +170,8 @@ export function useEmployeeControls({
         onClose={() => setSheet(null)}
         onSubmit={(text) => {
           if (!sheetTask) return;
-          actions.sendMessage({ taskId: sheetTask.id, companyId, text, meta: { is_question: true } });
-          toast(bossText(TEXT.askedToast, sheetTask));
+          // «спросил» once the question is on the server; until then its row has the clock (D-266)
+          actions.sendMessage({ taskId: sheetTask.id, companyId, text, meta: { is_question: true }, receipt: bossText(TEXT.askedToast, sheetTask) });
         }}
       />
       {sheetTask && branch && actions.delegate ? (
@@ -222,15 +228,25 @@ export function useEmployeeControls({
           boss={sheetTask}
           timeOnly={sheet?.name === "cant" ? Boolean(sheet.timeOnly) : heldTimeOnly}
           initialWords={keptReason}
+          draft={draft}
           onTime={(iso, words) => {
             haptic(12);
-            actions.requestTime({ taskId: sheetTask.id, fromStatus: sheetTask.status, proposedIso: iso, words: words || undefined });
-            toast(bossText(requestToast(sheetTask.status, iso), sheetTask));
+            actions.requestTime({
+              taskId: sheetTask.id,
+              fromStatus: sheetTask.status,
+              proposedIso: iso,
+              words: words || undefined,
+              receipt: bossText(requestToast(sheetTask.status, iso), sheetTask),
+            });
           }}
           onDecline={(reason) => {
-            actions.transition({ taskId: sheetTask.id, toStatus: "declined", reason });
-            // said before the server answers: a failure takes the words back (D-130)
-            sayDone(sheetTask.id, toast(bossText(reason.startsWith(NOT_MINE) ? "Вернул директору" : "Сообщил директору", sheetTask)));
+            // said once the server has the refusal: until then the card says «Отправляю…» (D-266)
+            actions.transition({
+              taskId: sheetTask.id,
+              toStatus: "declined",
+              reason,
+              receipt: bossText(reason.startsWith(NOT_MINE) ? "Вернул директору" : "Сообщил директору", sheetTask),
+            });
           }}
           onPass={(words) => {
             // the sheet leaves first, the picker slides in after it (as «Все действия» does); a head
@@ -258,14 +274,15 @@ export function useEmployeeControls({
               toStatus: "declined",
               reason: words ? `${NOT_MINE}. ${words}` : NOT_MINE,
               suggestAssigneeId: person.id,
+              receipt: bossText(`Вернул директору · предложил: ${shortName(person.full_name)}`, sheetTask),
             });
-            toast(bossText(`Вернул директору · предложил: ${shortName(person.full_name)}`, sheetTask));
           }}
         />
       ) : null}
       <ReportSheet
         open={sheet?.name === "report"}
         initialText={keptReport}
+        draft={draft}
         onClose={() => setSheet(null)}
         keep={
           sheetTask?.assignee_id
@@ -274,6 +291,8 @@ export function useEmployeeControls({
                 companyId,
                 userId: sheetTask.assignee_id,
                 onKept: (partial) => {
+                  // the report is the replay's now, its words with it (D-130): the phone's copy goes
+                  dropDraft(draft, "report");
                   showHandedIn(queryClient, sheetTask.id);
                   handedIn(sheetTask.id);
                   haptic(15);
@@ -284,7 +303,9 @@ export function useEmployeeControls({
         }
         onSubmit={(text, filePath, partial) => {
           if (!sheetTask) return;
-          // one call: the words, the photo and the handover are one transaction (D-64 §3)
+          // one call: the words, the photo and the handover are one transaction (D-64 §3). On Лента
+          // the copy rising to the director says it (D-167); elsewhere the receipt does, once the
+          // server has the report — until then the screen says «Отправляю…» (D-266)
           actions.complete({
             taskId: sheetTask.id,
             fromStatus: sheetTask.status,
@@ -292,11 +313,10 @@ export function useEmployeeControls({
               text || filePath || partial
                 ? { text: text || undefined, file_path: filePath ?? undefined, partial: partial || undefined }
                 : undefined,
+            receipt: flight ? undefined : partial ? "Сдано на проверку · не всё" : bossText("Сдано на проверку директору", sheetTask),
           });
           handedIn(sheetTask.id);
           haptic(15);
-          // on Лента the copy rising to the director says it (D-167); elsewhere the toast does
-          if (!flight) sayDone(sheetTask.id, toast(partial ? "Сдано на проверку · не всё" : bossText("Сдано на проверку директору", sheetTask)));
         }}
       />
     </>

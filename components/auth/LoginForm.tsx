@@ -6,9 +6,11 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import type { ArrivalBrand } from "@/components/auth/Arrival";
 import { playArrival } from "@/components/auth/ArrivalLayer";
+import { SessionGoneNote } from "@/components/auth/SessionGoneNote";
 import { Mascot } from "@/components/brand/Mascot";
 import { PulseMark } from "@/components/brand/PulseMark";
 import { StillLogo } from "@/components/ui/StillLogo";
+import { fetchWithin, RequestTimeout } from "@/lib/api/deadline";
 import { formatCode, normalizeCode } from "@/lib/login-code/code";
 import { deviceId, signInPlace, type SignInPlace } from "@/lib/login-code/device";
 import { wipeOffline } from "@/lib/offline/persist";
@@ -21,6 +23,9 @@ const FIELD =
 const noSubscribe = () => () => {};
 
 const CLOSED = "Ваш вход закрыт. Если это ошибка — скажите директору или секретарю";
+
+/** The code went out and the server said nothing in 20 s (D-266): the network is there — not «нет связи». */
+const SLOW_SIGN_IN = "Сервер не ответил вовремя — нажмите «Войти» ещё раз";
 
 export type LoginBrand = { name: string; logoUrl: string | null; tagline: string | null; accent?: string };
 
@@ -85,7 +90,10 @@ export function LoginForm({ brand, closed = false }: { brand: LoginBrand; closed
         <p role="alert" className="mt-6 text-[15px] leading-5 text-danger" data-testid="login-closed">
           {CLOSED}
         </p>
-      ) : null}
+      ) : (
+        // a move met a sign-in that had died: why the person is here, and that the words wait (D-266)
+        <SessionGoneNote />
+      )}
 
       {mode === "code" ? (
         <CodeForm
@@ -156,7 +164,8 @@ function CodeForm({
     setPending(true);
     setError(null);
     try {
-      const res = await fetch("/api/auth/code", {
+      // a silent server is said after 20 s, not «Вхожу…» for ever; «Войти» again is the same request (D-266)
+      const res = await fetchWithin("/api/auth/code", {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
@@ -174,8 +183,8 @@ function CodeForm({
         return;
       }
       onSignedIn(body.brand ?? null);
-    } catch {
-      setError("Нет связи. Когда появится интернет — «Войти» ещё раз");
+    } catch (failure) {
+      setError(failure instanceof RequestTimeout ? SLOW_SIGN_IN : "Нет связи. Когда появится интернет — «Войти» ещё раз");
       setPending(false);
     }
   };

@@ -46,6 +46,7 @@ function person(pid: string, full_name: string, more: Partial<Person> = {}): Per
   return {
     id: pid,
     company_id: COMPANY,
+    first_seen_at: null,
     full_name,
     role: "employee",
     position: "Менеджер",

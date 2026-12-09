@@ -11,6 +11,7 @@ import { PHOTO_MIME, shrinkPhoto, uploadPhotoBlob } from "@/lib/files/photo";
 import { claimMedia, dropMedia, handOverMedia, keepMedia, releaseMedia } from "@/lib/media/pending";
 import { quickQuestionsFor } from "@/lib/tasks/answers";
 import { bossText } from "@/lib/tasks/issued";
+import { readDraft, writeDraft, type DraftOf } from "@/lib/tasks/drafts";
 import { splitReason } from "@/lib/tasks/kept-moves";
 import { CANT_REASONS, NOT_MINE, requestButtonLabel, timeChoices } from "@/lib/tasks/lifecycle";
 import { BUTTON, TEXT, type TaskStatus } from "@/lib/tasks/status-text";
@@ -105,9 +106,15 @@ export function CantSheet({
   onPass,
   boss = null,
   initialWords = null,
+  draft = null,
 }: BaseProps & {
-  /** the reason of a refusal the server failed (D-130): the words open with it */
+  /** the reason of a refusal the server failed (D-130): the words open with it when none were typed since */
   initialWords?: string | null;
+  /**
+   * Whose reason for which task: what is typed waits on the phone, for this person only, until the
+   * refusal has gone — a sheet closed, a sign-in that died, a reload give it back (D-266, `lib/tasks/drafts.ts`).
+   */
+  draft?: DraftOf | null;
   status: TaskStatus;
   deadline: string | null;
   timeOnly?: boolean;
@@ -122,7 +129,18 @@ export function CantSheet({
   return (
     <Sheet open={open} onClose={onClose} title={timeOnly ? TEXT.cantTime : TEXT.cantTitle}>
       {/* born with every opening: the chips count from the clock and the deadline of this moment */}
-      <CantBody status={status} deadline={deadline} timeOnly={timeOnly} onTime={onTime} onDecline={onDecline} onPass={onPass} onClose={onClose} boss={boss} initialWords={initialWords} />
+      <CantBody
+        status={status}
+        deadline={deadline}
+        timeOnly={timeOnly}
+        onTime={onTime}
+        onDecline={onDecline}
+        onPass={onPass}
+        onClose={onClose}
+        boss={boss}
+        initialWords={initialWords}
+        draft={draft}
+      />
     </Sheet>
   );
 }
@@ -137,12 +155,14 @@ function CantBody({
   onClose,
   boss,
   initialWords,
+  draft,
 }: {
   status: TaskStatus;
   deadline: string | null;
   timeOnly: boolean;
   boss: { department_id: string | null } | null;
   initialWords: string | null;
+  draft: DraftOf | null;
   onTime: (iso: string, words: string) => void;
   onDecline: (reason: string) => void;
   onPass: (words: string) => void;
@@ -150,8 +170,14 @@ function CantBody({
 }) {
   const [now] = useState(() => new Date());
   const choices = useMemo(() => timeChoices(now, deadline), [now, deadline]);
-  // a refusal the server failed comes back as it was chosen: its reason picked, its words typed (D-130)
-  const [kept] = useState(() => (initialWords ? splitReason(initialWords, [NOT_MINE, ...CANT_REASONS]) : null));
+  // the refusal comes back as it was last chosen and typed (D-266) — what the person wrote after a
+  // failure too, not the words of the try that failed (D-130: those, when nothing was typed since); the
+  // body is born at each opening, after a tap — never on the server's page
+  const [kept] = useState(() => {
+    // «Нужно больше времени» from the capsule shows no refusal: a refusal kept is not brought into it
+    const back = timeOnly ? null : (readDraft(draft, "reason") ?? initialWords);
+    return back ? splitReason(back, [NOT_MINE, ...CANT_REASONS]) : null;
+  });
   const [pick, setPick] = useState<CantPick | null>(kept?.chip ? { kind: "decline", reason: kept.chip } : null);
   const [custom, setCustom] = useState(false);
   const [customIso, setCustomIso] = useState<string | null>(null);
@@ -172,11 +198,26 @@ function CantBody({
           ? TEXT.cantPickTime
           : TEXT.cantPick;
 
+  // the refusal as it would go, kept on the phone as it is chosen and typed
+  const keepReason = (next: { pick?: CantPick | null; words?: string }) => {
+    if (timeOnly) return;
+    const chosen = next.pick !== undefined ? next.pick : pick;
+    const tail = (next.words ?? words).trim();
+    writeDraft(draft, "reason", chosen?.kind === "decline" ? (tail ? `${chosen.reason}. ${tail}` : chosen.reason) : tail);
+  };
+  const choose = (next: CantPick | null) => {
+    setPick(next);
+    keepReason({ pick: next });
+  };
+
   const submit = () => {
     if (!pick) return;
     const tail = words.trim();
-    if (pick.kind === "time") onTime(pick.iso, tail);
-    else onDecline(tail ? `${pick.reason}. ${tail}` : pick.reason);
+    if (pick.kind === "time") {
+      onTime(pick.iso, tail);
+      // the words went with the request for time: no refusal waits for them
+      if (!timeOnly) writeDraft(draft, "reason", "");
+    } else onDecline(tail ? `${pick.reason}. ${tail}` : pick.reason);
     onClose();
   };
 
@@ -191,7 +232,7 @@ function CantBody({
             tone={isTime(choice.iso) ? "accent" : "neutral"}
             onClick={() => {
               setCustom(false);
-              setPick({ kind: "time", iso: choice.iso });
+              choose({ kind: "time", iso: choice.iso });
             }}
           >
             {choice.label}
@@ -201,7 +242,7 @@ function CantBody({
           tone={custom ? "accent" : "neutral"}
           onClick={() => {
             setCustom(true);
-            setPick(customAhead && customIso ? { kind: "time", iso: customIso } : null);
+            choose(customAhead && customIso ? { kind: "time", iso: customIso } : null);
           }}
         >
           {TEXT.cantOtherTime}
@@ -214,7 +255,7 @@ function CantBody({
             now={now}
             onChange={(iso) => {
               setCustomIso(iso);
-              setPick(iso && new Date(iso).getTime() > now.getTime() ? { kind: "time", iso } : null);
+              choose(iso && new Date(iso).getTime() > now.getTime() ? { kind: "time", iso } : null);
             }}
           />
           {customIso && !customAhead ? <p className="mt-1 text-[13px] leading-4 text-danger">{TEXT.cantPast}</p> : null}
@@ -228,7 +269,7 @@ function CantBody({
         <Chip data-testid="cant-pass" onClick={() => onPass(words.trim())}>
           {TEXT.cantSuggest}
         </Chip>
-        <Chip tone={isReason(NOT_MINE) ? "accent" : "neutral"} onClick={() => setPick({ kind: "decline", reason: NOT_MINE })}>
+        <Chip tone={isReason(NOT_MINE) ? "accent" : "neutral"} onClick={() => choose({ kind: "decline", reason: NOT_MINE })}>
           {TEXT.cantNobody}
         </Chip>
       </div>
@@ -236,7 +277,7 @@ function CantBody({
       <GroupLabel>{TEXT.cantRefuse}</GroupLabel>
       <div className="flex flex-wrap gap-2">
         {CANT_REASONS.map((reason) => (
-          <Chip key={reason} data-testid="cant-reason" tone={isReason(reason) ? "accent" : "neutral"} onClick={() => setPick({ kind: "decline", reason })}>
+          <Chip key={reason} data-testid="cant-reason" tone={isReason(reason) ? "accent" : "neutral"} onClick={() => choose({ kind: "decline", reason })}>
             {reason}
           </Chip>
         ))}
@@ -249,7 +290,10 @@ function CantBody({
         rows={2}
         placeholder={bossText(timeOnly ? TEXT.cantTimeWords : TEXT.cantWords, boss)}
         value={words}
-        onChange={(event) => setWords(event.target.value)}
+        onChange={(event) => {
+          setWords(event.target.value);
+          keepReason({ words: event.target.value });
+        }}
       />
 
       <div className="mt-3">
@@ -288,9 +332,15 @@ export function ReportSheet({
   onSubmit,
   keep,
   initialText = null,
+  draft = null,
 }: BaseProps & {
-  /** the report of a hand-in the server failed (D-130): the field opens with it, nothing typed is lost */
+  /** the report of a hand-in the server failed (D-130): the field opens with it when nothing was typed since */
   initialText?: string | null;
+  /**
+   * Whose report for which task: what is typed waits on the phone, for this person only, until the
+   * report has gone — a sheet closed, a sign-in that died, a reload give it back (D-266, `lib/tasks/drafts.ts`).
+   */
+  draft?: DraftOf | null;
   onSubmit: (text: string, filePath: string | null, partial: boolean) => void;
   /**
    * The handover with a photo is kept on the phone before the upload (D-130): no network at
@@ -301,11 +351,13 @@ export function ReportSheet({
 }) {
   const [text, setText] = useState(initialText ?? "");
   const [partial, setPartial] = useState(false);
-  // the sheet stays mounted between openings: a kept report is given back on the next opening
+  // the sheet stays mounted between openings, for one task and then another: each opening gives back
+  // the words of its own task as they were last typed — written on after a failure too — else the
+  // report the server failed (D-266, D-130). Read at an opening, after a tap: never on the server's page
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open && initialText && !text) setText(initialText);
+    if (open) setText(readDraft(draft, "report") ?? initialText ?? (draft ? "" : text));
   }
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -394,7 +446,10 @@ export function ReportSheet({
         rows={3}
         placeholder={partial ? TEXT.reportPartialPlaceholder : TEXT.reportPlaceholder}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          writeDraft(draft, "report", event.target.value);
+        }}
       />
 
       <input

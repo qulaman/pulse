@@ -48,6 +48,13 @@ insert into profiles (id, company_id, full_name, role, is_active, availability, 
   ('06600000-0000-0000-0000-000000000006', '06600000-0000-0000-0000-00000000000a', 'pgtap-066 Секретарь', 'secretary', true, 'active', now() - interval '90 days'),
   ('06600000-0000-0000-0000-000000000007', '06600000-0000-0000-0000-00000000000a', 'pgtap-066 Киоск', 'tv', true, 'active', now() - interval '90 days');
 
+-- signed in long ago, but «Новый»: his first sign-in was three days ago, so his report is due from
+-- the day after it (D-266) — one more cell of «before the person came»
+update profiles set first_seen_at = timestamptz '2000-01-01'
+ where company_id = '06600000-0000-0000-0000-00000000000a' and id <> '06600000-0000-0000-0000-000000000004';
+update profiles set first_seen_at = now() - interval '3 days'
+ where id = '06600000-0000-0000-0000-000000000004';
+
 -- reports: «Работает» hands in on every third day, misses on every fourth (excused on some);
 -- «Ушёл» and «Секретарь» have a few, one of the secretary's on a Saturday
 insert into daily_reports (company_id, user_id, report_date, status, arrived_at, left_at, summary, submitted_at,
@@ -82,7 +89,8 @@ with s as (
     from companies c, f066 f where c.id = '06600000-0000-0000-0000-00000000000a'
 ),
 people as (
-  select p.id, p.availability, p.created_at, (p.is_active and team_role(p.role)) as active
+  -- the day the report is due from: the period reads daily_report_since where it read created_at
+  select p.id, p.availability, daily_report_since(p.first_seen_at, p.created_at) as since, (p.is_active and team_role(p.role)) as active
     from profiles p, s
    where p.company_id = '06600000-0000-0000-0000-00000000000a'
      and ((p.is_active and team_role(p.role))
@@ -90,9 +98,11 @@ people as (
 ),
 cells as (
   select pe.id as user_id, g::date as day, pe.active, r.excused_at is not null as excused,
-         daily_report_state(s.settings, g::date, s.today, r.status, pe.availability, pe.created_at, pe.active) as state,
+         daily_report_state(s.settings, g::date, s.today, r.status, pe.availability, pe.since, pe.active) as state,
          (daily_report_workday(s.settings, g::date) and g::date >= coalesce(daily_report_started_on(s.settings), s.today)
-           and g::date <= s.today and pe.created_at < ((g::date + 1)::timestamp at time zone 'Asia/Aqtobe')
+           and g::date <= s.today
+           -- a day with a row is the row's: counted as it was written
+           and (pe.since < ((g::date + 1)::timestamp at time zone 'Asia/Aqtobe') or r.id is not null)
            and (pe.active or r.id is not null)) as due
     from s
    cross join people pe

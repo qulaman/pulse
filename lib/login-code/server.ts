@@ -11,7 +11,7 @@ import { CODE_TTL_SECONDS, generateCode } from "./code";
 /**
  * The key the code and address hashes are made with: `LOGIN_CODE_SECRET` when set, otherwise
  * derived from the service-role key — server-only already, so a fresh deployment works without
- * one more secret. Rotating either only voids codes that live 15 minutes anyway.
+ * one more secret. Rotating either only voids codes that live an hour anyway.
  */
 function key(): string {
   const own = process.env.LOGIN_CODE_SECRET;

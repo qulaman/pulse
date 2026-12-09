@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { dismissToast, toast } from "@/components/ui/Toast";
+import { fetchWithin, RequestTimeout } from "@/lib/api/deadline";
 import { errandKeys } from "@/lib/errands/queries";
 import { atLine } from "@/lib/errands/scene";
 import { useReplayRounds } from "@/lib/offline/rounds";
@@ -165,7 +166,8 @@ type PostResult =
 async function postErrand(errand: PendingErrand): Promise<PostResult> {
   let res: Response;
   try {
-    res = await fetch("/api/errands", {
+    // 20 s at most: a silent server is a «server» retry, said, not a request on its way for ever (D-266)
+    res = await fetchWithin("/api/errands", {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -180,9 +182,9 @@ async function postErrand(errand: PendingErrand): Promise<PostResult> {
         due_at: errand.dueAt ?? undefined,
       }),
     });
-  } catch {
-    // fetch throws only when nothing came back — the network
-    return { kind: "retry", reason: "network" };
+  } catch (error) {
+    // the server took it and said nothing in time — or nothing came back at all: the network
+    return { kind: "retry", reason: error instanceof RequestTimeout ? "server" : "network" };
   }
   const verdict = verdictOf(res.status);
   const body = (await res.json().catch(() => null)) as { errand?: { id?: string }; error?: { message_ru?: string } } | null;

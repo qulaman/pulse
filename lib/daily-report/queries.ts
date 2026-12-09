@@ -10,13 +10,13 @@ import {
   type InfiniteData,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useReducer } from "react";
 
 import { toast } from "@/components/ui/Toast";
 import { addDays, type Ymd } from "@/lib/datetime/calendar";
 import { ApiError, postJson } from "@/lib/api/client";
 import { isNetworkError } from "@/lib/net";
-import { outboxSize, subscribeOutbox } from "@/lib/outbox";
+import { outboxHolds, outboxSize, subscribeOutbox } from "@/lib/outbox";
 import type { ReportPerson, ReportRules } from "@/lib/people/stats";
 import { useRealtimeListener, useRealtimeQuery, type RealtimeEvent } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
@@ -31,6 +31,7 @@ import { askFromOf, ASK_FROM_DEFAULT, reportDue, type ReportDue } from "./due";
 import { patchIfReviewOnly } from "./review";
 import { DAILY_REPORT_ERROR_TEXT, errorCodeOf } from "./format";
 import { reportRulesOf } from "./rules";
+import { submitWaiting } from "./waiting";
 import {
   DAILY_REPORT_RPC,
   type DailyReport,
@@ -458,8 +459,9 @@ export function useReportDue(now: Date): ReportDue {
   const askFrom = useSettingsOf(askFromIn, { staleTime: 60_000 }).data ?? ASK_FROM_DEFAULT;
   const away = useQuery({ queryKey: dailyReportKeys.away(), staleTime: 60_000, queryFn: readAway }).data ?? false;
   // a submit waiting on the phone is handed in as far as the person is concerned: a read of the day
-  // that comes back without it must not bring «не сдан», the calling face and «Сдать» back (D-130)
-  const waiting = useSubmitWaiting();
+  // that comes back without it must not bring «не сдан», the calling face and «Сдать» back (D-130) —
+  // a submit of this very day only: yesterday's that never got through is not today's (D-266)
+  const waiting = useSubmitWaiting(day.data?.date);
   // the words typed on /report and not handed in: with them «Сдать» goes in one tap (D-183); read
   // every render (a small localStorage read), so the row follows the draft without waiting a minute
   const draft = day.data ? readDraft(day.data.date) : null;
@@ -486,18 +488,15 @@ export function useRefreshMyDay(): () => void {
 
 /**
  * A submit is on the phone, not on the server yet — paused offline, retrying a dead network, or
- * given up on for this session while the outbox keeps it. Any screen's submit: the latest one
- * decides.
+ * given up on for this session while the outbox keeps it (`submitWaiting`). Any screen's submit:
+ * the latest one of `date` decides — left out, of any day. Read again whenever the outbox changes.
  */
-export function useSubmitWaiting(): boolean {
+export function useSubmitWaiting(date?: string): boolean {
   const states = useMutationState({ filters: { mutationKey: SUBMIT_KEY }, select: (mutation) => mutation.state });
-  const last = states.at(-1);
-  if (!last) return false;
-  return (
-    last.isPaused ||
-    (last.status === "pending" && isNetworkError(last.failureReason)) ||
-    (last.status === "error" && isNetworkError(last.error))
-  );
+  // the outbox letting a submit go (sent, refused, a day old) is a change of this answer too
+  const [, outboxChanged] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => subscribeOutbox(outboxChanged), []);
+  return submitWaiting(states, date, outboxHolds);
 }
 
 /** The team's day loaded ahead (D-184): a step of days slides in with its reports already there. */

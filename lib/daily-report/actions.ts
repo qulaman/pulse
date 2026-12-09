@@ -10,7 +10,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { toast } from "@/components/ui/Toast";
-import { humanAqtobe } from "@/lib/ai/time";
 import { postJson } from "@/lib/api/client";
 import { todayYmd, type Ymd } from "@/lib/datetime/calendar";
 import { isNetworkError, NetworkError } from "@/lib/net";
@@ -18,18 +17,10 @@ import { isNetworkError, NetworkError } from "@/lib/net";
 import { callKey } from "@/lib/request-key";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { rpcJson } from "@/lib/supabase/rpc";
-import { pluralRu } from "@/lib/tasks/status-text";
 
-import { DAILY_REPORT_ERROR_TEXT, errorCodeOf } from "./format";
+import { DAILY_REPORT_ERROR_TEXT, errorCodeOf, remindWords, type RemindAnswer } from "./format";
 import { DailyReportFailure, dailyReportKeys } from "./queries";
-import {
-  DAILY_REPORT_RPC,
-  type DailyReport,
-  type ExcuseDailyReportResult,
-  type PersonDailyReport,
-  type RemindDailyReportResult,
-  type TeamDay,
-} from "./types";
+import { DAILY_REPORT_RPC, type DailyReport, type ExcuseDailyReportResult, type PersonDailyReport, type TeamDay } from "./types";
 
 /** The route that carries «Напомнить» to `remind_daily_report` and kicks the delivery queue. */
 export const REMIND_PATH = "/api/reports/remind";
@@ -61,39 +52,6 @@ function failureOf(message: string, fallback: string): Error {
 /* -------------------------------------------------------------------------- */
 /* «Напомнить»                                                                 */
 /* -------------------------------------------------------------------------- */
-
-/**
- * What the route answers beyond the contract: `late` — the window is closed until tomorrow, a push
- * then would be about a day that is over (the sweep does the same); `deliver_after` — before the
- * window the pushes wait for its start; `duplicate` — a replay of the same tap.
- */
-type RemindAnswer = Omit<RemindDailyReportResult, "skipped"> & {
-  skipped: { user_id: string; reason: RemindDailyReportResult["skipped"][number]["reason"] | "late" }[];
-  deliver_after?: string | null;
-  duplicate?: boolean;
-};
-
-const SKIPPED_WORDS: Record<RemindAnswer["skipped"][number]["reason"], string> = {
-  already: "Уже напоминал сегодня — второй раз не шлю",
-  submitted: "Отчёт уже сдан",
-  away: "В отпуске или на больничном — не напоминаю",
-  not_due: "Сегодня отчёт не нужен",
-  late: "Уже тихие часы — напоминание дошло бы завтра, не шлю",
-};
-
-/** The toast after «Напомнить»: who was reminded and when it leaves, or why nobody was. */
-function remindWords(answer: RemindAnswer, now: Date): string {
-  const count = answer.reminded.length;
-  if (count === 0) {
-    const reasons = new Set(answer.skipped.map((item) => item.reason));
-    const [only] = reasons;
-    return reasons.size === 1 && only ? SKIPPED_WORDS[only] : "Напоминать некому — сдали или уже напоминал";
-  }
-  const base = count === 1 ? "Напомнил" : `Напомнил ${count} ${pluralRu(count, ["человеку", "людям", "людям"])}`;
-  const when = answer.deliver_after ? ` — уйдёт ${humanAqtobe(new Date(answer.deliver_after), now)}, сейчас тихие часы` : "";
-  const already = answer.skipped.filter((item) => item.reason === "already").length;
-  return `${base}${when}${already ? ` · ${already} уже напоминал сегодня` : ""}`;
-}
 
 /**
  * POST «Напомнить». A dead network keeps it in the outbox under its idempotency key and throws

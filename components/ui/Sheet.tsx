@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { fromNextFrame, objectMotion } from "@/components/ui/motion";
 import { onKeyboard, readKeyboard, useFieldGuard, type Keyboard } from "@/lib/ui/keyboard";
+import { shieldTaps } from "@/lib/ui/pressGuard";
 
 type Props = {
   open: boolean;
@@ -304,6 +305,12 @@ export function Sheet({ open, onClose, title, children }: Props) {
   useLayoutEffect(() => {
     openRef.current = open;
   });
+
+  // a closing sheet does not hand the second and third tap of the one that closed it («Выполнено»,
+  // the dim) to what it covered — the tab bar under its button (D-266)
+  useLayoutEffect(() => {
+    if (phase === "closing") shieldTaps();
+  }, [phase]);
 
   // the render that opens (or closes) a sheet is often the heaviest of the tap: the slide
   // starts from the first frame drawn after it, not from the frame clock it left behind

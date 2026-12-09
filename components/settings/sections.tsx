@@ -13,6 +13,7 @@ import { DateField } from "@/components/ui/datetime/DateField";
 import { TimeField } from "@/components/ui/datetime/TimeField";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { PARSER_KIND_LABEL, PARSER_KINDS, REQUIRED_KIND, type ParserKind } from "@/lib/ai/kinds/names";
+import { reportPointsRule } from "@/lib/daily-report/format";
 import { holidayLabel, kzFixedHolidays } from "@/lib/daily-report/holidays";
 import { todayYmd, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
 import { quietHoursText } from "@/lib/delivery-window";
@@ -913,9 +914,7 @@ export function DailyReportSection() {
               <p className="self-end pb-1 text-[13px] leading-4 text-muted">С этого часа Пульс сотрудника просит сдать отчёт; пуш — в «Напомнить в»</p>
             </div>
             <p className="text-[13px] leading-[18px] text-muted">
-              {draft.points_enabled
-                ? `Очки: +${rules.daily_report} за сданный, −${rules.daily_report_missed} за несданный — штрафуем только тех, кто уже сдал хотя бы один отчёт. Цифры — в «Очки и рейтинг».`
-                : "Очки выключены: отчёты без +1 и без штрафа."}
+              {draft.points_enabled ? reportPointsRule(rules.daily_report, rules.daily_report_missed) : "Очки выключены: отчёты без +1 и без штрафа."}
             </p>
           </>
         ) : null}

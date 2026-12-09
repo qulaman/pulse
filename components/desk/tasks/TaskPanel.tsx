@@ -45,7 +45,7 @@ export function useTaskKeys(desk: DeskTask, root: RefObject<HTMLElement | null>,
     if (!inside && !nowhere && !veiled) return false;
     const task = desk.task;
     if (!task) return false;
-    return pressTaskKey(event.code, task, {
+    return pressTaskKey(event, task, {
       root: box,
       letters: desk.letters,
       question: desk.signals.question,

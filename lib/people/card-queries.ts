@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@/components/ui/Toast";
+import { fetchWithin, REQUEST_TIMEOUT_MS, SLOW_SERVER } from "@/lib/api/deadline";
 import { AVATAR_BUCKET, avatarPath } from "@/lib/people/avatar";
 import type { OpenWork } from "@/lib/people/handover";
 import type { HistoryLine } from "@/lib/people/history";
@@ -99,23 +100,34 @@ export async function setWorking(id: string, working: boolean): Promise<void> {
 
 /** One task to another person: the desk's own «Передать другому» API, `client_request_id` per task. */
 export async function reassignTask(taskId: string, assigneeId: string, requestId: string): Promise<void> {
-  const res = await fetch(`/api/tasks/${taskId}/reassign`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ assignee_id: assigneeId, client_request_id: requestId }),
-  });
+  // 20 s at most, then «Сервер не ответил вовремя» beside the task; a retry is the same key (D-266)
+  const res = await fetchWithin(
+    `/api/tasks/${taskId}/reassign`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ assignee_id: assigneeId, client_request_id: requestId }),
+    },
+    REQUEST_TIMEOUT_MS,
+    SLOW_SERVER,
+  );
   if (!res.ok) throw await failure(res, "Не получилось передать");
 }
 
 /** One task taken back (D-01): the person's copy closes, a `scheduled` one that reached nobody goes outright. */
 export async function revokeTask(taskId: string, requestId: string): Promise<void> {
-  const res = await fetch(`/api/tasks/${taskId}/revoke`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_request_id: requestId }),
-  });
+  const res = await fetchWithin(
+    `/api/tasks/${taskId}/revoke`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_request_id: requestId }),
+    },
+    REQUEST_TIMEOUT_MS,
+    SLOW_SERVER,
+  );
   if (!res.ok) throw await failure(res, "Не получилось отозвать");
 }
 

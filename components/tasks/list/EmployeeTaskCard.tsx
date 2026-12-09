@@ -8,12 +8,14 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { bossText, delegateStage, holderByline, type Delegate } from "@/lib/tasks/issued";
+import { moveWords, useMoveWay } from "@/lib/tasks/in-flight";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { statusWord } from "@/lib/tasks/overview";
 import type { PassedReaction } from "@/lib/points/doer";
 import type { ReactionCode } from "@/lib/points/reactions";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { TEXT, wordText } from "@/lib/tasks/status-text";
+import { usePressGuard } from "@/lib/ui/pressGuard";
 
 import { Icon } from "../icons";
 import { EmployeeKeys, type EmployeeAction } from "./EmployeeKeys";
@@ -67,12 +69,20 @@ export function EmployeeTaskCard({
   // my own request for time, still waiting for the director (D-128); a new task has none to wait on
   const request = row?.time_request && isWorking(task.status) && task.status !== "sent" ? row.time_request : null;
   const suggested = task.status === "declined" ? shortName(row?.suggestion?.name) : undefined;
+  // a move the server has not answered yet: the card stands where the tap put it, and says it is on
+  // its way — not «отказ отправлен» or «на проверке» before the server has it (D-266)
+  const way = useMoveWay(task.id, task.status);
+  const moving = way?.to ?? null;
+  // on its way, waiting for the network, or for a server that said nothing in time
+  const movingWords = moveWords(way);
   // the deadline of work in hand asks for more time from where it stands (D-187) — not while a
   // request already waits, and a new task's «возьму, но к …» is the same sheet
   const whenDoor =
     task.deadline && isWorking(task.status) && !row?.time_request
       ? { label: `Сдать ${humanAqtobe(new Date(task.deadline), now)}. Попросить больше времени`, onPress: () => onAction("time", task) }
       : null;
+  // the next new task opens by itself where the accepted one stood: it takes no tap of the same drumming (D-266)
+  const guard = usePressGuard(open);
 
   return (
     <CardShell
@@ -80,6 +90,7 @@ export function EmployeeTaskCard({
       open={open}
       closed={closed}
       onToggle={onToggle}
+      guard={guard}
       testId="my-task"
       status={task.status}
       reacted={Boolean(reaction)}
@@ -95,7 +106,7 @@ export function EmployeeTaskCard({
           byline={holderByline(task)}
           unread={unread}
           closed={closed}
-          word={delegate ? (delegateStage(delegate) ?? statusWord(task, "employee", now)) : statusWord(task, "employee", now)}
+          word={moving ? moveWords(way, true) : delegate ? (delegateStage(delegate) ?? statusWord(task, "employee", now)) : statusWord(task, "employee", now)}
           // a new task is the holder's move — amber like a return, never the brand colour (D-194)
           wordTone={task.status === "sent" || task.status === "rework" ? "warn" : undefined}
           attention={task.status === "sent"}
@@ -118,8 +129,14 @@ export function EmployeeTaskCard({
         {task.status === "revoked" ? <RevokedNote task={task} /> : null}
         {task.status === "declined" ? (
           <Note tone="danger" icon={<Icon name="hand" size={15} />}>
-            {bossText("Отказ отправлен директору", task)}
-            {suggested ? ` · вы предложили: ${suggested}` : ""}
+            {moving === "declined" ? (
+              movingWords
+            ) : (
+              <>
+                {bossText("Отказ отправлен директору", task)}
+                {suggested ? ` · вы предложили: ${suggested}` : ""}
+              </>
+            )}
           </Note>
         ) : null}
 

@@ -88,7 +88,7 @@ export function useTasksKeys(keys: TasksKeys) {
       keys.pickOne(row.id);
       return true;
     }
-    const taken = pressTaskKey(event.code, row, {
+    const taken = pressTaskKey(event, row, {
       root: keys.gridBox.current,
       letters: keys.keysOf(row),
       onLetter: (action) => (action === "reply" ? keys.reply(row) : keys.press(action, row)),

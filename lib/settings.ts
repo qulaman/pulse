@@ -213,9 +213,13 @@ export const PointsRulesSchema = z.object({
   late_on: z.boolean().default(false),
   late: z.number().int().min(0).max(1000).default(5),
   reactions: ReactionPricesSchema.prefault({}),
-  /** D-152: a daily report sent for a working day, and one not sent — stored positive, written as a minus (like `late`). */
+  /**
+   * D-152: a daily report sent for a working day, and one not sent — stored positive, written as a
+   * minus (like `late`). A new company fines nothing until it sets its own (D-266); the base reads
+   * an absent key the same way (daily_reports_due_missed).
+   */
   daily_report: z.number().int().min(0).max(1000).default(1),
-  daily_report_missed: z.number().int().min(0).max(1000).default(10),
+  daily_report_missed: z.number().int().min(0).max(1000).default(0),
 });
 
 /** "HH:MM" on the Aqtobe wall clock. */

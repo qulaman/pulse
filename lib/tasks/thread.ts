@@ -206,3 +206,17 @@ export function latestOpenQuestion(messages: readonly TaskMessage[] | undefined)
   }
   return null;
 }
+
+/**
+ * Where the read cursor of a thread on screen stands: the newest message the server has numbered. A row
+ * still on its way (or refused) carries a stand-in number between two real ones (`seq + 0.5`) and is
+ * not the server's yet — `mark_thread_read` takes a whole number only (D-266). 0 — nothing to mark.
+ */
+export function readCursorOf(messages: readonly TaskMessage[] | undefined): number {
+  let cursor = 0;
+  for (const message of messages ?? []) {
+    if (messageState(message) !== "sent" || !Number.isInteger(message.seq)) continue;
+    if (message.seq > cursor) cursor = message.seq;
+  }
+  return cursor;
+}

@@ -136,6 +136,55 @@ function Mic() {
   );
 }
 
+/**
+ * The director's own words over the answer: three lines at most, «показать целиком» when there are
+ * more (D-266) — a long dictation must not push what the assistant says and the buttons under it
+ * off the screen. Opened whole, the words scroll in their own box. Keyed by the words by the caller,
+ * so a new phrase starts folded.
+ */
+function SaidWords({ said }: { said: string }) {
+  const text = useRef<HTMLParagraphElement>(null);
+  const [whole, setWhole] = useState(false);
+  const [long, setLong] = useState(false);
+  /** Opened: how tall the words may be so the answer and the buttons still fit the band above the face. */
+  const [room, setRoom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const box = text.current;
+    // measured folded only: opened, the text is as tall as its box and would read as short
+    if (!box || whole) return;
+    const measure = () => setLong(box.scrollHeight > box.clientHeight + 1);
+    measure();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    watch?.observe(box);
+    return () => watch?.disconnect();
+  }, [whole]);
+  useLayoutEffect(() => {
+    const box = text.current;
+    const band = box?.closest<HTMLElement>('[data-band="said"]');
+    const content = band?.firstElementChild as HTMLElement | null | undefined;
+    if (!whole || !box || !band || !content) return;
+    // everything else the band holds — the toggle, the answer, the buttons, the paddings — keeps its
+    // place; the words take what is left of the band (never under three lines)
+    const fit = () => setRoom(Math.max(60, band.clientHeight - (content.offsetHeight - box.offsetHeight)));
+    fit();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    watch?.observe(band);
+    return () => watch?.disconnect();
+  }, [whole]);
+  return (
+    <div className={styles.said} data-testid="assistant-said" data-folded={long && !whole ? "" : undefined}>
+      <p ref={text} className={`${styles.saidText} ${whole ? styles.whole : styles.folded}`} style={whole && room !== null ? { maxHeight: room } : undefined}>
+        <Mic />«{said}»
+      </p>
+      {long || whole ? (
+        <button type="button" className={styles.saidMore} onClick={() => setWhole((open) => !open)} data-testid="assistant-said-more">
+          {whole ? "свернуть" : "показать целиком"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /** A reply as it now stands: its lines, the ones that stayed reused as they are. */
 function nextLives(lines: AssistantLine[], before: Live[]): { lives: Live[]; gone: Live[] } {
   const keys = lines.map(lineKeyOf);
@@ -228,11 +277,7 @@ export function Assistant({ said, lines, children, onOpen, openLabel }: Props) {
   if (!said && lines.length === 0 && !children) return null;
   return (
     <div ref={root} className={styles.root} aria-live="polite">
-      {said ? (
-        <p key={said} className={styles.said}>
-          <Mic />«{said}»
-        </p>
-      ) : null}
+      {said ? <SaidWords key={said} said={said} /> : null}
       <Lines lines={shown.lives} live onOpen={onOpen} openLabel={openLabel} />
       {/* the ways out are there at once: a button is never hidden while it can be tapped */}
       {children ? <div className={styles.after}>{children}</div> : null}

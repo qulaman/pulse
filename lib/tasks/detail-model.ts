@@ -7,7 +7,7 @@ import { REASON_TONE, REASON_WORD, reasonFor, statusWord } from "./overview";
 import type { TaskMessage, TaskWithPeople } from "./query-core";
 import type { DeskReason } from "./reasons";
 import { isOverdue, reworkCommentOf, spokenOf, unreadWordOf, type TaskStatus } from "./status-text";
-import { latestDeclineReason, latestOpenQuestion, messageFlags } from "./thread";
+import { latestDeclineReason, latestOpenQuestion, messageFlags, messageState, type MessageState } from "./thread";
 import { deadlineToneOf, toneOf, type Tone } from "./tone";
 
 /** The newest deadline change the reader has not seen yet: the capsule rolls from `from` (D-187). */
@@ -38,12 +38,15 @@ function upReportOf(messages: readonly TaskMessage[] | undefined, completedAt: s
   return null;
 }
 
-/** A question the employee asked and nobody has answered — their own words, waiting. */
-function openQuestionOf(messages: readonly TaskMessage[] | undefined, senderId: string): string | null {
+/**
+ * A question the employee asked and nobody has answered — their own words, waiting; with where the
+ * row is: on the server, still on its way, or failed — «ждёт ответа» is said of a sent one only (D-266).
+ */
+function openQuestionOf(messages: readonly TaskMessage[] | undefined, senderId: string): { text: string; state: MessageState } | null {
   for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
     const message = messages![index]!;
     const flags = messageFlags(message);
-    if (flags.isQuestion && !flags.answered && message.sender_id === senderId && message.content) return message.content;
+    if (flags.isQuestion && !flags.answered && message.sender_id === senderId && message.content) return { text: message.content, state: messageState(message) };
   }
   return null;
 }
@@ -96,6 +99,8 @@ export type TaskDetailModel = {
   declineReason: string | null;
   /** The reader's own question, still unanswered (not the director). */
   myQuestion: string | null;
+  /** Where that question is: «sent» waits for the answer, «pending» is on its way, «failed» did not go (D-266). */
+  myQuestionState: MessageState | null;
   overdue: boolean;
   /** D-128: a request for time, a suggested colleague, «не всё», the last reminder — from the thread. */
   request: TimeRequest | null;
@@ -171,6 +176,7 @@ export function taskDetailModel(
   // a manager opening a subordinate's task and the director keep «О задаче» whole
   const mine = !isDirector && task.assignee_id === reader.userId;
   const question = latestOpenQuestion(messages);
+  const myQuestion = runs ? null : openQuestionOf(messages, reader.userId);
   const overdue = isOverdue(task, now);
   const request = isWorking(task.status) ? latestTimeRequest(messages) : null;
   const reason = runs ? reasonFor(task, question, now, Boolean(request)) : null;
@@ -201,7 +207,8 @@ export function taskDetailModel(
     mine,
     question,
     declineReason: latestDeclineReason(messages),
-    myQuestion: runs ? null : openQuestionOf(messages, reader.userId),
+    myQuestion: myQuestion?.text ?? null,
+    myQuestionState: myQuestion?.state ?? null,
     overdue,
     request,
     suggestion: task.status === "declined" ? latestSuggestion(messages) : null,

@@ -358,10 +358,12 @@ export type RemindDailyReportResult = {
   /** Who got a push queued now. */
   reminded: string[];
   /**
-   * Who did not, and why: already reminded today, the report is in, away, not due today, or `late` —
-   * the delivery window is shut till tomorrow, a push then would be about a day that is over.
+   * Who did not, and why: already reminded today, the report is in, away, not due today,
+   * `not_signed_in` — never signed in yet, the report waits for the first sign-in (D-266),
+   * `first_day` — signed in for the first time today, the report is expected from tomorrow, or
+   * `late` — the delivery window is shut till tomorrow, a push then would be about a day that is over.
    */
-  skipped: { user_id: string; reason: "already" | "submitted" | "away" | "not_due" | "late" }[];
+  skipped: { user_id: string; reason: "already" | "submitted" | "away" | "not_due" | "not_signed_in" | "first_day" | "late" }[];
   /** Before the window opens (08:00) the pushes wait for it: when they leave; null — now. */
   deliver_after?: string | null;
 };

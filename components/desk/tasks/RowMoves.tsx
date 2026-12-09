@@ -8,6 +8,7 @@ import { KEY_CAP, type Move } from "@/lib/desk/tasks";
 import { usePhones } from "@/lib/people/card-queries";
 import { usePushHealth } from "@/lib/push/health-query";
 import { noPushIds } from "@/lib/tasks/attention";
+import { usePressGuard } from "@/lib/ui/pressGuard";
 
 /**
  * A small button of the desk's lists (D-154), its letter inside — «Принять A». `main` — the
@@ -38,9 +39,13 @@ export function MiniButton({
   // a card's buttons have room around their words: they read as buttons, not one strip (D-203)
   const height = size === "md" ? `h-9 text-[14px] ${filled || main ? "px-3.5" : "px-3"}` : "h-7 px-2 text-[13px]";
   const look = filled ? "btn-primary border-transparent" : main ? "desk-move" : "border-transparent font-medium text-text hover:bg-surface-2";
+  // the move that came under the pointer in a decided one's place — the next row's «Принять», «Выдать
+  // снова» — does not take the second click of a double click (D-266)
+  const guard = usePressGuard(label);
   return (
     <button
       type="button"
+      {...guard}
       title={title ?? (keyCap ? `${label} · ${keyCap}` : undefined)}
       data-testid={testId}
       disabled={disabled}

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { hmAt } from "@/lib/datetime/calendar";
-import { codeLeft, codeMessage, formatCode } from "@/lib/login-code/code";
+import { CODE_TTL_WORDS, codeLeft, codeMessage, formatCode } from "@/lib/login-code/code";
 
 /**
  * A one-time sign-in code handed over (D-135): eight digits in large type, how long they
@@ -63,10 +63,10 @@ export function LoginCodePanel({
       <div className="flex flex-col gap-4">
         <p className="text-[14px] leading-[18px] text-muted">
           {tv
-            ? "Код из 8 цифр для экрана: действует 15 минут и срабатывает один раз — вводится пультом на телевизоре."
+            ? `Код из 8 цифр для экрана: действует ${CODE_TTL_WORDS} и срабатывает один раз — вводится пультом на телевизоре.`
             : self
-            ? "Код из 8 цифр для второго устройства: действует 15 минут и срабатывает один раз."
-            : `Код из 8 цифр: действует 15 минут и срабатывает один раз. На телефоне ${first} сначала ставит приложение на главный экран, потом вводит код в нём.`}
+            ? `Код из 8 цифр для второго устройства: действует ${CODE_TTL_WORDS} и срабатывает один раз.`
+            : `Код из 8 цифр: действует ${CODE_TTL_WORDS} и срабатывает один раз. На телефоне ${first} сначала ставит приложение на главный экран, потом вводит код в нём.`}
         </p>
         {last && last.state !== "none" ? (
           <p className="text-[14px] leading-[18px]" data-testid="code-last">
@@ -105,7 +105,7 @@ export function LoginCodePanel({
   if (expired) {
     return (
       <div className="flex flex-col gap-4" data-testid="code-expired">
-        <p className="text-[16px] leading-[22px]">Код сгорел — его не ввели за 15 минут.</p>
+        <p className="text-[16px] leading-[22px]">Код сгорел — его не ввели за {CODE_TTL_WORDS}.</p>
         {errorLine}
         {issueButton("Выдать новый код")}
       </div>

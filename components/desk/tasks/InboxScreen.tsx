@@ -29,6 +29,7 @@ import { useTaskActions, type TaskActions } from "@/lib/tasks/mutations";
 import { REASON_TONE, REASON_WORD } from "@/lib/tasks/overview";
 import { useMe, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { closedThreadNote } from "@/lib/tasks/thread";
+import { usePressGuard } from "@/lib/ui/pressGuard";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNow } from "@/lib/useNow";
 
@@ -396,8 +397,10 @@ function StackKeys({
   const reacted = Boolean(reactions.data?.[task.id]);
   const canReact = isReactable(task, me.userId, reacted) && showsReactionBar(task.status, reacted);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
+  // the next task of the stack comes up under the pointer: «Ещё» and its reactions wait out the double click (D-266)
+  const guard = usePressGuard(task.id);
   return (
-    <div data-testid="desk-task-keys">
+    <div data-testid="desk-task-keys" {...guard}>
       <div className="flex flex-wrap items-center gap-3">
         <MoveRow moves={moves} onPress={onPress} size="md" fillMain />
         <button
@@ -497,27 +500,23 @@ function InboxCard({
       case "KeyJ":
         onNext();
         return true;
-      case "Enter":
-      case "NumpadEnter": {
-        // a focused button takes its own Enter
-        const main = enterMove(moves);
-        if ((event.target as HTMLElement | null)?.closest?.("button, a, [role=button]") || !main) return false;
-        press(main.action);
-        return true;
-      }
       case "KeyS":
         onSkip();
         return true;
     }
     const current = desk.task;
     if (!current) return false;
-    return pressTaskKey(event.code, current, {
+    const main = enterMove(moves);
+    // a focused button takes its own Enter
+    const onButton = Boolean((event.target as HTMLElement | null)?.closest?.("button, a, [role=button]"));
+    return pressTaskKey(event, current, {
       root: card.current,
       letters: keys,
       question: desk.signals.question,
       now,
       onAnswer: (text, deadlineIso) => desk.acts.answer(current, text, deadlineIso),
       onLetter: (action) => press(action),
+      onEnter: main && !onButton ? () => press(main.action) : undefined,
     });
   });
 

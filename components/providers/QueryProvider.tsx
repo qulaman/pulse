@@ -3,32 +3,41 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { isNetworkError } from "@/lib/net";
+import { notePausedCalls } from "@/lib/api/deadline";
 import { keepQueries, restoreQueries } from "@/lib/offline/persist";
+import { noteTurnedDown } from "@/lib/outbox";
 import { registerServiceWorker } from "@/lib/offline/worker";
-import { retryQuery } from "@/lib/query-retry";
+import { mutationRetryDelay, retryMutation, retryQuery } from "@/lib/query-retry";
 
 /** A day: data brought back from the phone stays for the screens opened later (D-127). */
 const KEEP_IN_MEMORY_MS = 86_400_000;
 
 /** TanStack Query owns all server state (docs/FRONTEND.md "State management"). */
 export function QueryProvider({ children }: { children: ReactNode }) {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          // a read is asked again once — never after 401/403: who asks does not change on a retry
-          queries: { staleTime: 30_000, gcTime: KEEP_IN_MEMORY_MS, retry: retryQuery, refetchOnWindowFocus: false },
-          // DoD «Оффлайн»: a tap without network waits, then lands once the phone is back —
-          // only a dead network is retried, every other failure surfaces at once
-          mutations: {
-            networkMode: "offlineFirst",
-            retry: (count, error) => isNetworkError(error) && count < 6,
-            retryDelay: (count) => Math.min(15_000, 2_000 * (count + 1)),
-          },
+  const [client] = useState(() => {
+    const created = new QueryClient({
+      defaultOptions: {
+        // a read is asked again once — never after 401/403: who asks does not change on a retry
+        queries: { staleTime: 30_000, gcTime: KEEP_IN_MEMORY_MS, retry: retryQuery, refetchOnWindowFocus: false },
+        // DoD «Оффлайн»: a tap without network waits, then lands once the phone is back —
+        // only a dead network or a silent server is retried (the latter with growing pauses),
+        // every other failure surfaces at once
+        mutations: {
+          networkMode: "offlineFirst",
+          retry: retryMutation,
+          retryDelay: mutationRetryDelay,
         },
-      }),
-  );
+      },
+    });
+    created.getMutationCache().subscribe((event) => {
+      // a tap that paused without network is on its way again once it goes on — the card and the
+      // queue's line say so from the same state (D-266, `callStateOf`)
+      notePausedCalls(event);
+      // a tap that failed was not taken: the queue's line does not say «Отправил» for it
+      if (event.type === "updated" && event.action.type === "error") noteTurnedDown();
+    });
+    return created;
+  });
 
   // The phone keeps the last data it saw and the app itself (D-127): the kept data comes back
   // once the page has hydrated (restoreQueries), and every change is kept again.

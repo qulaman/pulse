@@ -4,7 +4,7 @@ import { toast } from "@/components/ui/Toast";
 import { isNotesOnly, isSendable, strip, toConfirmed } from "@/lib/confirm/entities";
 import { askSecretary } from "@/lib/errands/pending";
 import { firstLine, restLines } from "@/lib/notes/list";
-import { softDeleteNotes } from "@/lib/notes/mutations";
+import { undoRecordedNotes } from "@/lib/notes/mutations";
 import { sound } from "@/lib/sound";
 import { pluralRu } from "@/lib/tasks/status-text";
 import type { BlockedReason, ParticipantMatch, PostprocessedEntity } from "../ai/postprocess";
@@ -21,6 +21,7 @@ import type {
 import type { AssigneeMatch } from "../matchName";
 import { holdUpdate } from "../update/client";
 import {
+  timedOut,
   VoiceApiError,
   voiceApi,
   type ConfirmRequest,
@@ -294,7 +295,8 @@ export const useIngestStore = create<IngestState & IngestActions>((set, get) => 
     const ids = noteIdsOf(res.result);
     toast(
       count === 1 ? "Записал" : `Записал ${count} ${pluralRu(count, ["заметку", "заметки", "заметок"])}`,
-      ids.length > 0 ? { action: { label: "Отменить", onClick: () => void softDeleteNotes(ids) } } : undefined,
+      // the undo reads the database's answer: a refused one says so and offers it again (D-266)
+      ids.length > 0 ? { action: { label: "Отменить", onClick: () => void undoRecordedNotes(ids) } } : undefined,
     );
     get().reset();
   }
@@ -320,10 +322,15 @@ export const useIngestStore = create<IngestState & IngestActions>((set, get) => 
   // the phone's copy of the phrase (D-130): kept, written down at every step, forgotten, parked
   const { keepFresh, mirror, forget, abandon, park } = keptCopy(get, set, initialState);
 
-  const hearLater = () =>
-    get().source === "voice"
-      ? "Нет связи. Запись сохранил — разберу, как появится сеть"
-      : "Нет связи. Текст сохранил — разберу, как появится сеть";
+  // a server that did not answer in time is waited out like a dead network, but said as it is (D-266)
+  const hearLater = (cause?: unknown) =>
+    timedOut(cause)
+      ? get().source === "voice"
+        ? "Сервер долго не отвечает. Запись сохранил — разберу сам"
+        : "Сервер долго не отвечает. Текст сохранил — разберу сам"
+      : get().source === "voice"
+        ? "Нет связи. Запись сохранил — разберу, как появится сеть"
+        : "Нет связи. Текст сохранил — разберу, как появится сеть";
 
   /** Said into the secretary's desk (D-99): the director's own words are the request. */
   function toDesk(): void {
@@ -516,7 +523,7 @@ export const useIngestStore = create<IngestState & IngestActions>((set, get) => 
         set({ audioPath: slot.audio_path, inboxId: slot.inbox_id ?? get().inboxId });
         void mirror({ audioPath: slot.audio_path, inboxId: get().inboxId });
       } catch (cause) {
-        if (offline(cause) && park(hearLater())) return;
+        if (offline(cause) && park(hearLater(cause))) return;
         fail(cause, "upload");
         return;
       }
@@ -563,7 +570,7 @@ export const useIngestStore = create<IngestState & IngestActions>((set, get) => 
         }
         void mirror({ transcript, inboxId: get().inboxId, suspicious: get().suspicious, stage: "heard" });
       } catch (cause) {
-        if (offline(cause) && park(hearLater())) return;
+        if (offline(cause) && park(hearLater(cause))) return;
         fail(cause, "transcribe");
         return;
       }
@@ -595,7 +602,7 @@ export const useIngestStore = create<IngestState & IngestActions>((set, get) => 
         if (res.suspicious !== undefined) set({ suspicious: res.suspicious });
         await settle(entities, entities, res.errand ?? null);
       } catch (cause) {
-        if (offline(cause) && park(hearLater())) return;
+        if (offline(cause) && park(hearLater(cause))) return;
         fail(cause, "parse");
         // «не берусь разобрать» is not a failure to retry — it is the same «nothing found» screen
         if (get().error?.code === "parse_refused") {
@@ -771,7 +778,7 @@ export const useIngestStore = create<IngestState & IngestActions>((set, get) => 
           // the batch waits on the phone exactly as it was thrown, under the same key: one that did
           // land and lost only its answer is a harmless duplicate on the replay (principle 7)
           await mirror({ stage: "sending", confirm: request, entities });
-          if (park("Нет связи. Отправлю, как появится")) return { result: {}, duplicate: false, queued: true };
+          if (park(timedOut(cause) ? "Сервер долго не отвечает. Отправлю сам" : "Нет связи. Отправлю, как появится")) return { result: {}, duplicate: false, queued: true };
         }
         fail(cause, "send");
         return null;

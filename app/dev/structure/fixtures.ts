@@ -22,6 +22,7 @@ const AT = "2026-11-29T04:00:00Z";
 export function profile(id: string, full_name: string, more: Partial<Person> = {}): Person {
   return {
     id,
+    first_seen_at: null,
     full_name,
     company_id: COMPANY,
     role: "employee",

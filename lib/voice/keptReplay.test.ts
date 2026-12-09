@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { RequestTimeout } from "../api/deadline";
 import type { PostprocessedEntity } from "../ai/postprocess";
 import { VoiceApiError, type VoiceApi } from "./api";
 import type { KeptPhrase } from "./kept";
-import { advance, isTransient, MAX_ATTEMPTS, replayRound, type ReplayDeps } from "./keptReplay";
+import { advance, isTooOld, isTransient, MAX_ATTEMPTS, MAX_PHRASE_AGE_MS, MAX_TRIES, replayRound, type ReplayDeps } from "./keptReplay";
 
 /** The phone's store, in memory (lib/voice/kept.ts keeps the same contract over IndexedDB). */
 const phone = vi.hoisted(() => ({ rows: new Map<string, KeptPhrase>(), claimed: new Set<string>() }));
@@ -89,6 +90,13 @@ const offline = () => new VoiceApiError("network", 0, new TypeError("Failed to f
 beforeEach(() => {
   phone.rows.clear();
   phone.claimed.clear();
+  // the phrases below were said on the morning of 2026-09-30: the round runs the same morning
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-30T10:00:00.000Z"));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("advance", () => {
@@ -235,6 +243,107 @@ describe("replayRound", () => {
     phrase();
     await replayRound("u-dir", d, { lock: async () => "busy" as const });
     expect(phone.rows.get("p-1")?.stage).toBe("recorded");
+  });
+});
+
+describe("a stuck phrase (D-266)", () => {
+  const at = Date.parse("2026-09-30T10:00:00.000Z");
+
+  it("a server that keeps failing (5xx) is tried MAX_TRIES times, then the phrase waits for the director as «не разобрана»", async () => {
+    const d = deps();
+    d.api.transcribe.mockRejectedValue(new VoiceApiError("unknown", 502, null));
+    phrase({ audioPath: "c/u/a.webm" });
+
+    for (let i = 1; i < MAX_TRIES; i++) {
+      const round = await replayRound("u-dir", d, { now: at });
+      expect(round.ready).toEqual([]);
+      expect(phone.rows.get("p-1")).toMatchObject({ attempts: i, failure: null });
+    }
+    const last = await replayRound("u-dir", d, { now: at });
+    expect(phone.rows.get("p-1")).toMatchObject({ attempts: MAX_TRIES, failure: { code: "unknown" } });
+    expect(phone.rows.get("p-1")?.failure?.message).toMatch(/^Не разобрана/);
+    // it comes back to the director, and is not carried any more
+    expect(last.ready.map((p) => p.id)).toEqual(["p-1"]);
+    await replayRound("u-dir", d, { now: at });
+    expect(d.api.transcribe).toHaveBeenCalledTimes(MAX_TRIES);
+    // the recording is never thrown away (principle 5)
+    expect(phone.rows.get("p-1")?.audio).not.toBeNull();
+  });
+
+  it("the server's own words for the end of the day's limit are kept", async () => {
+    const d = deps();
+    d.api.transcribe.mockRejectedValue(new VoiceApiError("rate_limited", 429, { error: { code: "rate_limited", message_ru: "Лимит распознаваний на сегодня исчерпан" } }));
+    phrase({ audioPath: "c/u/a.webm", attempts: MAX_TRIES - 1 });
+    await replayRound("u-dir", d, { now: at });
+    expect(phone.rows.get("p-1")?.failure).toEqual({ code: "unknown", message: "Лимит распознаваний на сегодня исчерпан" });
+  });
+
+  it("no answer in time counts as a try too; a dead network does not", async () => {
+    const d = deps();
+    d.api.parse.mockRejectedValueOnce(new VoiceApiError("network", 0, new RequestTimeout()));
+    phrase({ stage: "heard", transcript: "Марату отчёт" });
+    await replayRound("u-dir", d, { now: at });
+    expect(phone.rows.get("p-1")).toMatchObject({ attempts: 1, failure: null });
+
+    d.api.parse.mockRejectedValueOnce(offline());
+    await replayRound("u-dir", d, { now: at });
+    expect(phone.rows.get("p-1")).toMatchObject({ attempts: 1, failure: null });
+  });
+
+  it("does not hold the phrases after it: the round goes on to them", async () => {
+    const d = deps();
+    d.api.transcribe.mockImplementation(async (input: { audio_path: string }) => {
+      if (input.audio_path === "c/u/stuck.webm") throw new VoiceApiError("unknown", 500, null);
+      return { transcript: "отчёт по продажам", audio_path: input.audio_path, stt_provider: "openai", latency_ms: 900 };
+    });
+    phrase({ id: "stuck", crid: "stuck", audioPath: "c/u/stuck.webm", createdAt: "2026-09-30T09:00:00.000Z" });
+    phrase({ id: "next", crid: "next", audioPath: "c/u/next.webm", createdAt: "2026-09-30T09:10:00.000Z" });
+
+    const result = await replayRound("u-dir", d, { now: at });
+
+    expect(phone.rows.get("stuck")).toMatchObject({ attempts: 1, failure: null, stage: "recorded" });
+    expect(phone.rows.get("next")?.stage).toBe("parsed");
+    expect(result.ready.map((p) => p.id)).toEqual(["next"]);
+  });
+
+  it("a dead network still ends the round: nothing after it is tried", async () => {
+    const d = deps();
+    d.api.transcribe.mockRejectedValue(offline());
+    phrase({ id: "a", crid: "a", audioPath: "c/u/a.webm", createdAt: "2026-09-30T09:00:00.000Z" });
+    phrase({ id: "b", crid: "b", audioPath: "c/u/b.webm", createdAt: "2026-09-30T09:10:00.000Z" });
+    await replayRound("u-dir", d, { now: at });
+    expect(d.api.transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("a phrase older than a day is not carried: it waits for the director, the recording kept", async () => {
+    const d = deps();
+    phrase({ createdAt: "2026-09-29T09:00:00.000Z" });
+
+    const result = await replayRound("u-dir", d, { now: Date.parse("2026-09-30T09:00:01.000Z") });
+
+    expect(d.api.uploadUrl).not.toHaveBeenCalled();
+    expect(phone.rows.get("p-1")?.failure?.message).toMatch(/больше суток/);
+    expect(phone.rows.get("p-1")?.audio).not.toBeNull();
+    expect(result.ready.map((p) => p.id)).toEqual(["p-1"]);
+  });
+
+  it("a batch thrown a day ago is not sent by itself: its cards come back to be looked at", async () => {
+    const d = deps();
+    phrase({
+      stage: "sending",
+      createdAt: "2026-09-29T09:00:00.000Z",
+      confirm: { client_request_id: "p-1", source: "voice", audio_path: null, transcript: "…", parsed_entities: [], confirmed_entities: [] },
+    });
+    await replayRound("u-dir", d, { now: Date.parse("2026-09-30T10:00:00.000Z") });
+    expect(d.api.confirm).not.toHaveBeenCalled();
+    expect(phone.rows.get("p-1")?.failure?.message).toMatch(/^Не отправлено/);
+  });
+
+  it("isTooOld reads the release by the phone's clock", () => {
+    const now = Date.parse("2026-09-30T09:00:00.000Z");
+    expect(isTooOld({ createdAt: "2026-09-29T09:00:00.000Z" }, now + 1)).toBe(true);
+    expect(isTooOld({ createdAt: "2026-09-29T09:00:00.000Z" }, now)).toBe(false);
+    expect(isTooOld({ createdAt: "2026-09-30T08:00:00.000Z" }, now + MAX_PHRASE_AGE_MS - 3_600_000)).toBe(false);
   });
 });
 

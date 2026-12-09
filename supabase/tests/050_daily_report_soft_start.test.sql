@@ -54,6 +54,11 @@ insert into profiles (id, company_id, full_name, role, is_active, availability, 
   ('15500000-0000-0000-0000-000000000003', '15500000-0000-0000-0000-000000000c00', 'pgtap-155 Директор', 'director',
    true, 'active', now() - interval '60 days');
 
+-- everybody here signed in long ago: the report is due from the day they came (D-266 waits for the
+-- first sign-in; its own checks are in 091)
+update profiles set first_seen_at = timestamptz '2000-01-01'
+ where company_id = '15500000-0000-0000-0000-000000000c00';
+
 -- P1: a report handed in three days ago
 insert into daily_reports (company_id, user_id, report_date, status, arrived_at, left_at, summary, submitted_at)
 select '15500000-0000-0000-0000-000000000c00', '15500000-0000-0000-0000-000000000001', today - 3, 'submitted',

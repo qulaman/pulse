@@ -14,6 +14,7 @@ import type { BylineParts } from "@/lib/tasks/issued";
 import type { Section } from "@/lib/tasks/overview";
 import { isOverdue, SHORT_STATUS, TEXT, type TaskStatus } from "@/lib/tasks/status-text";
 import { deadlineToneOf, TONE_VAR, type Tone } from "@/lib/tasks/tone";
+import type { PressGuardProps } from "@/lib/ui/pressGuard";
 
 import { Icon } from "../icons";
 import { StatusGlyph } from "./StatusGlyph";
@@ -268,11 +269,14 @@ export function CardShell({
   headData,
   reacted = false,
   whenDoor = null,
+  guard,
 }: {
   id: string;
   open: boolean;
   closed?: boolean;
   onToggle: () => void;
+  /** The card's taps wait out the finger's echo (`usePressGuard`, D-266): the card that opened in a decided one's place. */
+  guard?: PressGuardProps;
   head: ReactNode;
   children: ReactNode;
   testId?: string;
@@ -303,6 +307,7 @@ export function CardShell({
       data-reacted={reacted || undefined}
       className="task-card relative scroll-mb-[150px] scroll-mt-[120px] overflow-hidden"
       style={{ borderRadius: 18 }}
+      {...guard}
     >
       <motion.div layout="position" transition={CARD_SPRING} className="relative">
         <button

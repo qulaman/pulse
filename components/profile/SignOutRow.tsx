@@ -12,7 +12,7 @@ import { Sheet } from "@/components/ui/Sheet";
  * action from the page — the sheet only confirms it.
  */
 export function SignOutRow({ action, userId, className = "" }: { action: () => Promise<void>; userId: string; className?: string }) {
-  const { open, show, close, pending, held, form, submit, eraseAndLeave } = useSignOut(userId);
+  const { open, show, close, pending, held, deviceKept, form, submit, eraseAndLeave } = useSignOut(userId);
 
   return (
     <>
@@ -29,6 +29,11 @@ export function SignOutRow({ action, userId, className = "" }: { action: () => P
           // to come back; on a shared phone they can be wiped instead (D-130 §9)
           <p className="mt-3 text-[16px] leading-[22px]" data-testid="signout-waiting">
             Ещё не отправлено: {held}. Отправлю сам, когда вы снова войдёте; другой человек на этом телефоне этого не увидит.
+          </p>
+        ) : null}
+        {deviceKept ? (
+          <p role="alert" className="mt-3 text-[15px] leading-[21px] text-warn" data-testid="signout-device-kept">
+            {deviceKept}
           </p>
         ) : null}
         <form ref={form} action={action} onSubmit={submit} className="mt-4 flex flex-col gap-2">

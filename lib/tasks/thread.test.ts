@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TaskMessage } from "./queries";
-import { applyMessageUpdate, closedThreadNote, dayLabel, durationOf, markFailed, messageState, startsNewDay, withoutPassedRevoke } from "./thread";
+import { applyMessageUpdate, closedThreadNote, dayLabel, durationOf, markFailed, messageState, readCursorOf, startsNewDay, withoutPassedRevoke } from "./thread";
 
 function said(id: string, content: string, meta: TaskMessage["meta"] = {}): TaskMessage {
   return {
@@ -112,5 +112,26 @@ describe("durationOf — a voice's length, the phone's thread and the desk's ali
     expect(durationOf(said("v3", "", { duration_ms: 0 }))).toBeNull();
     expect(durationOf(said("v4", "", { duration_ms: "7" }))).toBeNull();
     expect(durationOf(said("v5", "", null))).toBeNull();
+  });
+});
+
+describe("readCursorOf — отметка «прочитано» берёт целый номер (D-266)", () => {
+  const at = (id: string, seq: number, meta: TaskMessage["meta"] = {}) => ({ ...said(id, "слово", meta), seq });
+
+  it("сообщение в пути с номером-заглушкой не двигает курсор", () => {
+    expect(readCursorOf([at("a", 146908), at("b", 146908.5, { pending: true })])).toBe(146908);
+  });
+
+  it("неотправленное сообщение тоже не двигает", () => {
+    expect(readCursorOf([at("a", 7), at("b", 7.5, { pending: true, failed: true })])).toBe(7);
+  });
+
+  it("берётся самый большой номер сервера", () => {
+    expect(readCursorOf([at("a", 3), at("b", 9), at("c", 5)])).toBe(9);
+  });
+
+  it("без сообщений сервера — 0: отмечать нечего", () => {
+    expect(readCursorOf(undefined)).toBe(0);
+    expect(readCursorOf([at("b", 0.5, { pending: true })])).toBe(0);
   });
 });

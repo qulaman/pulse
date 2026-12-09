@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchWithin, FILE_TIMEOUT_MS, REQUEST_TIMEOUT_MS, SLOW_SERVER } from "@/lib/api/deadline";
+
 const MAX_EDGE = 1600;
 const QUALITY = 0.82;
 
@@ -39,20 +41,27 @@ export const PHOTO_MIME: Record<PhotoExt, string> = { jpg: "image/jpeg", png: "i
  * Upload a shrunk photo under its key: the object lands at `{company}/{user}/{crid}.{ext}`, so a
  * retry of the same key — the replay of a photo kept without network (D-130) — finds it there
  * instead of making a second copy. Resolves to the object path for task_messages.file_path;
- * a dead network surfaces as fetch's own TypeError, so callers can tell «later» from «no».
+ * a dead network surfaces as fetch's own TypeError, so callers can tell «later» from «no». Neither
+ * step waits for ever (D-266): the address 20 s, the photo itself 75 s — then RequestTimeout, a
+ * NetworkError, and the photo kept on the phone goes later under the same key.
  */
 export async function uploadPhotoBlob(blob: Blob, ext: PhotoExt, crid: string): Promise<string> {
-  const res = await fetch("/api/files/upload-url", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({ ext, client_request_id: crid }),
-  });
+  const res = await fetchWithin(
+    "/api/files/upload-url",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ ext, client_request_id: crid }),
+    },
+    REQUEST_TIMEOUT_MS,
+    SLOW_SERVER,
+  );
   if (!res.ok) throw new Error(`upload url failed (${res.status})`);
   const { path, signed_url } = (await res.json()) as { path: string; signed_url: string; stored?: boolean };
   // `stored`: an earlier upload of this key landed and only its answer was lost
   if (!signed_url) return path;
-  const put = await fetch(signed_url, { method: "PUT", headers: { "content-type": PHOTO_MIME[ext] }, body: blob });
+  const put = await fetchWithin(signed_url, { method: "PUT", headers: { "content-type": PHOTO_MIME[ext] }, body: blob }, FILE_TIMEOUT_MS, SLOW_SERVER);
   if (!put.ok) throw new Error(`upload failed (${put.status})`);
   return path;
 }

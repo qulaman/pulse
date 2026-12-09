@@ -76,14 +76,20 @@ async function inPool<T>(items: T[], size: number, fn: (item: T) => Promise<void
  * The outbox worker (docs/BACKEND.md §4): claimed push rows → web-push → sent / failed.
  * Called right after a mutation as a kick and by the minute sweep as insurance; rows are
  * claimed first (`claim_deliveries`, D-114), so two workers at once never send one push twice.
- * Without VAPID keys it leaves the rows queued — a receipt is never faked.
+ * Without VAPID keys it leaves the rows queued — a receipt is never faked — and logs a line.
+ * A failed read of the devices gives the claimed rows back with no attempt spent, then throws.
  *
  * `budgetMs` holds inside a batch too: past it no push starts (one already started ends within
  * PUSH_TIMEOUT_MS), and the claimed rows never started go back to the queue at once.
  */
 export async function sweepDeliveries({ budgetMs = 8_000 }: { budgetMs?: number } = {}): Promise<Result> {
   const result: Result = { sent: 0, failed: 0, skipped: 0 };
-  if (budgetMs <= 0 || !vapidReady()) return result;
+  if (budgetMs <= 0) return result;
+  if (!vapidReady()) {
+    // every run says it: without the keys the queue only grows, and nobody looks at /ops daily
+    console.error("push: VAPID keys are not set — deliveries stay queued, nothing is sent");
+    return result;
+  }
 
   const service = createServiceSupabase();
   const deadline = Date.now() + budgetMs;
@@ -97,12 +103,18 @@ export async function sweepDeliveries({ budgetMs = 8_000 }: { budgetMs?: number 
     const userIds = [...new Set(rows.map((r) => r.user_id))];
     // a device the director switched off («присылать сюда») is not a target; newest first, so
     // the cap per person keeps the devices that checked in last
-    const { data: subs } = await service
+    const { data: subs, error: subsError } = await service
       .from("push_subscriptions")
       .select("id, user_id, endpoint, p256dh, auth")
       .in("user_id", userIds)
       .eq("enabled", true)
       .order("updated_at", { ascending: false });
+    if (subsError) {
+      // an unread list is not «no devices»: the rows would be failed as «уведомления не
+      // включены» for good. They go back untouched — no attempt spent — for the next run
+      await release(service, rows);
+      throw new Error(`outbox devices read failed: ${subsError.message}`);
+    }
     const byUser = targetsByPerson((subs ?? []) as Sub[]);
 
     const okSubs = new Set<string>();
@@ -114,18 +126,26 @@ export async function sweepDeliveries({ budgetMs = 8_000 }: { budgetMs?: number 
         .in("id", [...okSubs]);
     }
     if (untaken.length > 0) {
-      // claimed, never started: the next worker takes them now, not after the claim's two minutes
-      const { error: releaseError } = await service
-        .from("notification_deliveries")
-        .update({ claimed_at: null })
-        .in("id", untaken.map((row) => row.id))
-        .eq("status", "queued");
-      if (releaseError) console.error("outbox release failed:", releaseError.message);
+      await release(service, untaken);
       break;
     }
     if (rows.length < BATCH) break;
   }
   return result;
+}
+
+/**
+ * Claimed rows never started go back to the queue as they were: the claim is dropped, the attempt
+ * count is not touched, so the next worker takes them at once, not after the claim's two minutes.
+ * A failed release only waits those two minutes out.
+ */
+async function release(service: Service, rows: Row[]): Promise<void> {
+  const { error } = await service
+    .from("notification_deliveries")
+    .update({ claimed_at: null })
+    .in("id", rows.map((row) => row.id))
+    .eq("status", "queued");
+  if (error) console.error("outbox release failed:", error.message);
 }
 
 /** One push, bounded by the clock: web-push's own timeout counts idle socket time, this the whole send. */

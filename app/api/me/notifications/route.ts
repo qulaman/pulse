@@ -9,7 +9,14 @@ import { NotifyPrefsSchema, parseNotifyPrefs, type NotifyPrefs } from "@/lib/pus
  */
 export const GET = withAuth(["director"], async ({ req, profile }) => {
   const supabase = await userSupabase(req);
-  const { data } = await supabase.from("notification_prefs").select("prefs").eq("user_id", profile.userId).maybeSingle();
+  const { data, error } = await supabase.from("notification_prefs").select("prefs").eq("user_id", profile.userId).maybeSingle();
+  if (error) {
+    // never the defaults in place of the unread rules: the screen saves the whole object, so one
+    // switch after such a read would overwrite every rule with the defaults
+    console.error("notification_prefs read failed:", error.message);
+    return apiError(502, "prefs_failed", "Не получилось загрузить настройки — попробуйте ещё раз");
+  }
+  // no row yet is the defaults, honestly: the director has not changed a thing
   return apiOk({ prefs: parseNotifyPrefs(data?.prefs) });
 });
 

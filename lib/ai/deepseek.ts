@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import { ParseError } from "./errors";
 import type { TokenUsage } from "./pricing";
+import { NO_API_KEY, refusalCode } from "./refusal";
 
 /**
  * DeepSeek as a parser provider for the lab comparison (D-63): the same system
@@ -85,7 +86,10 @@ const ENDPOINT = "https://api.deepseek.com/chat/completions";
 
 export async function callDeepSeek(call: DeepSeekCall): Promise<DeepSeekResult> {
   const key = process.env.DEEPSEEK_API_KEY;
-  if (!key) throw new ParseError("parse_failed", `${call.model}: DEEPSEEK_API_KEY не задан`);
+  if (!key) {
+    // the call log's reason (lib/ai/refusal.ts): a missing key, not a provider's refusal
+    throw new ParseError("parse_failed", `${call.model}: DEEPSEEK_API_KEY не задан`, { cause: Object.assign(new Error("no key"), { reason: NO_API_KEY }) });
+  }
 
   let res: Response;
   try {
@@ -105,8 +109,12 @@ export async function callDeepSeek(call: DeepSeekCall): Promise<DeepSeekResult> 
     throw new ParseError("parse_failed", `${call.model}: вызов парсера не удался`, { cause });
   }
   if (!res.ok) {
-    // The body may quote the request; the status alone is enough for ai_logs.
-    throw new ParseError("parse_failed", `${call.model}: HTTP ${res.status}`);
+    // The body may quote the request: only the status and the provider's short code travel on,
+    // for the call log's reason (lib/ai/refusal.ts) — never the body itself
+    const body = await res.text().catch(() => "");
+    throw new ParseError("parse_failed", `${call.model}: HTTP ${res.status}`, {
+      cause: Object.assign(new Error(`HTTP ${res.status}`), { status: res.status, reason: refusalCode(body) }),
+    });
   }
   const json = (await res.json()) as ChatCompletion;
   const choice = json.choices?.[0];

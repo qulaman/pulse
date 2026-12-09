@@ -32,6 +32,7 @@ import type { DeliveryRow } from "@/lib/tasks/receipts";
 import type { Me, TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
 import { bossText } from "@/lib/tasks/issued";
 import { deadlineLabel, TEXT } from "@/lib/tasks/status-text";
+import { usePressGuard } from "@/lib/ui/pressGuard";
 
 import { deliveryLine, handInVerdict, keyOfAction, stageOf, type Line } from "@/lib/desk/tasks";
 import { focusComposer } from "./DeskThread";
@@ -647,6 +648,8 @@ export function TaskKeys({ desk, me, now, pointsEnabled, scope }: { desk: DeskTa
   const keys = first?.kind === "call" ? keysBesideCall(desk.keys) : desk.keys;
   // «Передать · Айгуль» only when this hand may give it to Айгуль (B-17): a head's press asks whom otherwise
   const wide = keys[0] && first?.kind !== "call" ? wideLabelOf(keys[0], desk.signals.request, desk.acts.suggestionOf(task.id).inside, now) : null;
+  // «Ещё» and the reactions that moved up under the pointer when the keys changed: the second click waits (D-266)
+  const guard = usePressGuard(`${task.status}|${keys.join()}`);
   // seen, not run: no keys and no «Ещё» — the head reads it, its holder's head or the director runs it
   if (desk.readOnly) {
     return (
@@ -656,7 +659,7 @@ export function TaskKeys({ desk, me, now, pointsEnabled, scope }: { desk: DeskTa
     );
   }
   return (
-    <div data-testid="desk-task-keys">
+    <div data-testid="desk-task-keys" {...guard}>
       <div className="flex flex-wrap items-center gap-2">
         {first?.kind === "call" ? <CallButton tel={first.tel} size="md" testId="task-action-call" /> : null}
         {keys.map((key, index) => {

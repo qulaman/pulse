@@ -6,9 +6,13 @@ import { useEffect, useRef } from "react";
 import { dismissToast, toast } from "@/components/ui/Toast";
 import { humanAqtobe } from "@/lib/ai/time";
 import { ApiError, GENERIC_ERROR, postJson, type ApiErrorBody } from "@/lib/api/client";
+import { fetchWithin, isRequestTimeout, REQUEST_TIMEOUT_MS, SLOW_SERVER } from "@/lib/api/deadline";
 import { isNetworkError, NetworkError } from "@/lib/net";
+import { subscribeOutbox } from "@/lib/outbox";
 import { shortName } from "@/lib/people/names";
 import { kickPush } from "@/lib/push/client";
+import { requestKey, spendRequestKey } from "@/lib/request-key";
+import { clearSessionGone, markSessionGone } from "@/lib/session-gone";
 import { sound, type Cue } from "@/lib/sound";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { voiceApi, VoiceApiError } from "@/lib/voice/api";
@@ -16,14 +20,19 @@ import { markBoardRead } from "./board-queries";
 import { departmentTaskKeys } from "./department-queries";
 import { forgetHold, holdForUndo, Undone } from "./grace";
 import { useDelegatingStore } from "./delegating";
+import { draftKindOf, dropDraft, readDraft, withLatestWords, type DraftOf } from "./drafts";
+import { clearFailure, sayFailure } from "./failure-plaques";
 import { giveBody, giveReceipt, pendingGiven, reissueBody, type GiveDraft } from "./give";
 import { heldKeys } from "./held";
-import { failedMoveWords, forgetMove, isServerFailure, keepMove, restoreKeptMoves, unsayDone, type KeptMove } from "./kept-moves";
-import { NUDGE_EVERY_MS } from "./lifecycle";
+import { movesNow, TRANSITION_KEY, type MoveStart } from "./in-flight";
+import { failedMoveWords, forgetMove, isServerFailure, keepMove, keptWordsOf, restoreKeptMoves, unsayDone, type KeptMove } from "./kept-moves";
+import { CANT_REASONS, NOT_MINE, NUDGE_EVERY_MS } from "./lifecycle";
 import { setChangedQueries, taskKeys, type Me, type TaskWithPeople } from "./query-core";
 import { receiptKeys } from "./receipts";
 import type { TaskStatus } from "./status-text";
 import {
+  bindMovesOnTheWay,
+  cachedTask,
   dropCached,
   invalidateTasks,
   optimistic,
@@ -32,6 +41,7 @@ import {
   patchBoard,
   patchCached,
   rollbackTask,
+  shownStatus,
   snapshotTasks,
   withOverlays,
   type TaskSnapshot,
@@ -62,25 +72,120 @@ function readAnew(queryClient: QueryClient, error: unknown, taskId: string) {
   if (!waitsInOutbox(error)) invalidateTasks(queryClient, taskId);
 }
 
+/** The task's title as the lists hold it — the plaque of a failure names its task (D-266). */
+function titleOf(queryClient: QueryClient, taskId: string): string | null {
+  return cachedTask(queryClient, taskId)?.title ?? null;
+}
+
+/** Whose words of this task's moves the phone keeps: the person the screen shows as signed in (D-266). */
+function draftOfTask(queryClient: QueryClient, taskId: string): DraftOf | null {
+  const owner = queryClient.getQueryData<Me>(taskKeys.me())?.userId;
+  return owner ? { owner, taskId } : null;
+}
+
+/** The reasons a refusal is chosen by in «Не могу»: a draft of one is still a refusal. */
+const REFUSALS = [NOT_MINE, ...CANT_REASONS];
+
+/**
+ * A failed move tried again: with the words typed since — the sheet reopened and the report written on
+ * after the failure (D-266); the call itself, its key included, is the same.
+ */
+function withWordsTypedSince(queryClient: QueryClient, input: TransitionInput): TransitionInput {
+  const kind = draftKindOf(input.toStatus);
+  return kind ? withLatestWords(input, readDraft(draftOfTask(queryClient, input.taskId), kind), REFUSALS) : input;
+}
+
+/** The server refused a move because the task is no longer where the tap saw it (`invalid_transition`). */
+function isMovedOn(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code === "invalid_transition";
+}
+
+/**
+ * «Так нельзя: статус уже изменился» said as what happened (D-266): a task revoked meanwhile is
+ * «Задачу отозвали» — the person learns the task is gone, not that he pressed wrong, and its words
+ * typed on the phone go with it. The task's own row tells, as far as RLS lets the person read it;
+ * a read that fails leaves the server's own words.
+ */
+async function sayMovedOn(queryClient: QueryClient, taskId: string, words: string): Promise<void> {
+  let status: string | null = null;
+  try {
+    const { data } = await createBrowserSupabase().from("tasks").select("status").eq("id", taskId).maybeSingle();
+    status = (data as { status?: string } | null)?.status ?? null;
+  } catch {
+    status = null;
+  }
+  if (status !== "revoked") {
+    toast(words);
+    return;
+  }
+  dropDraft(draftOfTask(queryClient, taskId), null);
+  forgetMove(taskId);
+  toast("Задачу отозвали");
+}
+
+/** The sign-in died under a move (D-266): the login says so, and whether the words typed wait on the phone. */
+function isSessionGone(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
+}
+
 /* -------------------------------------------------------------------------- */
 /* «Отменить» windows (D-139)                                                  */
 /* -------------------------------------------------------------------------- */
 
-// The windows' patches (`overlays`, lib/tasks/task-cache.ts) — a list patched from a socket's
-// payload lays them over itself there (`withOverlays`); a fetched one gets them here.
+// The windows' patches (`overlays`, lib/tasks/task-cache.ts) and the moves on their way (D-266) — a
+// list patched from a socket's payload lays them over itself there (`withOverlays`); a fetched one
+// gets them here.
 const overlaid = new WeakSet<QueryClient>();
 
+/** The tasks held where a move the outbox keeps put them, with no call of this session on its way, by client. */
+const heldByOutbox = new WeakMap<QueryClient, Set<string>>();
+
+/**
+ * The outbox changed — a session bound at the start, a call given up to it, a call sent or let go:
+ * the moves it keeps go over every cache now, not at the next read; a task it let go of with no call
+ * of this session on its way is read anew, so it shows the base as it is (D-266).
+ */
+function holdKeptMoves(queryClient: QueryClient) {
+  const moves = movesNow(queryClient);
+  const calls = new Set(
+    queryClient
+      .getMutationCache()
+      .findAll({ mutationKey: TRANSITION_KEY, status: "pending" })
+      .map((mutation) => (mutation.state.variables as { taskId?: string } | undefined)?.taskId),
+  );
+  const held = new Set(moves.filter((move) => !calls.has(move.taskId)).map((move) => move.taskId));
+  for (const taskId of heldByOutbox.get(queryClient) ?? []) {
+    if (!held.has(taskId) && !calls.has(taskId)) invalidateTasks(queryClient, taskId);
+  }
+  heldByOutbox.set(queryClient, held);
+  if (moves.length > 0) setChangedQueries(queryClient, { queryKey: taskKeys.root }, withOverlays);
+}
+
+/** Where the move under this key started, as its call's `onMutate` kept it (`MoveStart`); undefined — not known. */
+function startOf(queryClient: QueryClient, requestId: string): MoveStart | undefined {
+  const call = queryClient
+    .getMutationCache()
+    .findAll({ mutationKey: TRANSITION_KEY, predicate: (mutation) => (mutation.state.variables as { requestId?: string } | undefined)?.requestId === requestId })
+    .at(-1);
+  return call?.state.context as MoveStart | undefined;
+}
+
 function keepOverlays(queryClient: QueryClient) {
-  if (overlaid.has(queryClient)) return;
+  // the server's page has no moves on their way, and a listener of the module there would outlive its request
+  if (typeof window === "undefined" || overlaid.has(queryClient)) return;
   overlaid.add(queryClient);
+  bindMovesOnTheWay(() => movesNow(queryClient));
   queryClient.getQueryCache().subscribe((event) => {
-    if (overlays.size === 0 || event.type !== "updated" || event.action.type !== "success") return;
+    if (event.type !== "updated" || event.action.type !== "success") return;
     // our own setQueryData is `manual`: only a fetch is laid over, so this never loops
     if (event.action.manual || event.query.queryKey[0] !== taskKeys.root[0]) return;
     const data = event.query.state.data;
     const next = withOverlays(data);
     if (next !== data) queryClient.setQueryData(event.query.queryKey, next);
   });
+  subscribeOutbox(() => holdKeptMoves(queryClient));
+  // what the outbox kept before this screen came up — out of the render that registered this
+  queueMicrotask(() => holdKeptMoves(queryClient));
 }
 
 /** The call is over, one way or another: its window's patch and mark are not needed any more. */
@@ -130,6 +235,11 @@ export type TransitionInput = {
    * own task up to the director (D-223) — every list shows it at the tap too, and takes it back with it.
    */
   alsoMove?: { taskId: string; status: TaskStatus };
+  /**
+   * The words that say the move happened («Сдано на проверку директору»): toasted once the server has
+   * answered, never at the tap — until then the screen says «Отправляю…» (D-266, `useMoveInFlight`).
+   */
+  receipt?: string;
 };
 
 /** The words and the photo of a handover; `partial` — «сделано не всё» (D-128). */
@@ -141,6 +251,8 @@ export function useTransition() {
   const again = useRef<(input: TransitionInput) => void>(() => undefined);
 
   const mutation = useMutation({
+    // the screens ask by it which moves are still on their way (`useMoveInFlight`)
+    mutationKey: TRANSITION_KEY,
     mutationFn: async (input: TransitionInput) => {
       const path = `/api/tasks/${input.taskId}/transition`;
       const payload = {
@@ -153,36 +265,66 @@ export function useTransition() {
       };
       // the lists show the move already; the server hears of it once «Отменить» is over (D-139)
       if (input.undo) await holdForUndo({ id: input.requestId, path, payload, taskId: input.taskId, text: input.undo });
-      await postJson(path, payload);
+      // where the move started goes into the outbox with it: a read showing the task anywhere else is not overridden (`moveHolds`)
+      await postJson(path, payload, { from: startOf(queryClient, input.requestId)?.from });
     },
     onMutate: async (input) => {
+      // a new move of the task: the failure said for its last one is over
+      clearFailure(input.taskId, "move");
       const also = input.alsoMove;
+      // where the tasks stand at the tap — before the patch: the move holds them only while the server's read has them there (D-266)
+      const start: MoveStart = { from: shownStatus(queryClient, input.taskId), alsoFrom: also ? shownStatus(queryClient, also.taskId) : null };
       const patch = (old: unknown) => {
         const moved = patchCached(old, input.taskId, { status: input.toStatus });
         return also ? patchCached(moved, also.taskId, { status: also.status }) : moved;
       };
       const snapshot = await optimistic(queryClient, patch);
       if (input.undo) overlays.set(input.requestId, patch);
-      return { snapshot };
+      return { snapshot, ...start };
     },
     onSuccess: (_data, input) => {
       forgetMove(input.taskId);
       unsayDone(input.taskId);
+      // the words typed have gone with the move: the phone's copy is not needed any more
+      dropTypedWords(queryClient, input);
+      if (input.receipt) toast(input.receipt);
     },
     onError: (error, input, context) => {
-      if (waitsInOutbox(error)) return toastError(error);
+      if (waitsInOutbox(error)) {
+        // the outbox carries the call, its words in it: it goes once the network is back
+        dropTypedWords(queryClient, input);
+        return toastError(error);
+      }
       takeBack(queryClient, input, context?.snapshot, error);
       if (input.alsoMove && context?.snapshot) rollbackTask(queryClient, context.snapshot, input.alsoMove.taskId, { reread: !(error instanceof Undone) });
       if (error instanceof Undone) return;
+      // the sign-in died: the app goes to the login (`postJson`), which says why and that the words
+      // typed wait on the phone (`drafts.ts`) — they are back in the sheet after signing in (D-266)
+      if (isSessionGone(error)) {
+        // only a report and a refusal's reason are kept as typed (`drafts.ts`): a rework comment is not
+        markSessionGone(draftKindOf(input.toStatus) !== null && keptWordsOf(input) !== null);
+        return;
+      }
       // the server failed without a word of why (D-130): the task is back as it was, the screen says the
       // move did not happen, the words typed stay for the sheet, and «Повторить» sends the very same call
       if (isServerFailure(error)) {
         const move: KeptMove = { taskId: input.taskId, toStatus: input.toStatus, requestId: input.requestId, reason: input.reason, comment: input.comment, report: input.report };
         keepMove(move);
-        // the «сдано» said at the tap is taken back: it did not happen
+        // a «сдано» said at the tap (a caller of its own) is taken back: it did not happen
         const said = unsayDone(input.taskId);
         if (said !== undefined) dismissToast(said);
-        toast(failedMoveWords(move), { action: { label: "Повторить", onClick: () => again.current({ ...input, undo: undefined }) }, lifetimeMs: 15_000 });
+        sayFailure({
+          taskId: input.taskId,
+          action: "move",
+          text: failedMoveWords(move),
+          subject: titleOf(queryClient, input.taskId),
+          // the words as they are when «Повторить» is pressed: written on since, they go written on
+          retry: () => again.current(withWordsTypedSince(queryClient, { ...input, undo: undefined })),
+        });
+        return;
+      }
+      if (isMovedOn(error)) {
+        void sayMovedOn(queryClient, input.taskId, error.message);
         return;
       }
       toastError(error);
@@ -196,9 +338,19 @@ export function useTransition() {
   useEffect(() => {
     again.current = (input) => mutation.mutate(input);
   });
-  // the words of a move the server failed in an earlier session (D-130)
-  useEffect(() => restoreKeptMoves(), []);
+  useEffect(() => {
+    // the words of a move the server failed in an earlier session (D-130)
+    restoreKeptMoves();
+    // signed in again: the login's «вход закончился» has been read (D-266)
+    clearSessionGone();
+  }, []);
   return mutation;
+}
+
+/** The report or the reason a move carried has gone with it: its copy on the phone is let go (D-266). */
+function dropTypedWords(queryClient: QueryClient, input: Pick<TransitionInput, "taskId" | "toStatus">): void {
+  const kind = draftKindOf(input.toStatus);
+  if (kind) dropDraft(draftOfTask(queryClient, input.taskId), kind);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -630,13 +782,20 @@ export type RequestTimeInput = {
   proposedIso: string;
   words?: string;
   requestId: string;
+  /** «Попросил перенести …»: toasted once the server has the request, never at the tap (D-266). */
+  receipt?: string;
 };
 
-/** The employee asks for another deadline; the card shows «ждёт ответа» at once. */
+/**
+ * The employee asks for another deadline; the card shows «ждёт ответа» at once. The receipt waits
+ * for the server; a failure it does not explain takes the request back and stays on screen with
+ * «Повторить» — the same call, its key kept (D-266).
+ */
 export function useRequestDeadline(me: Me | undefined) {
   const queryClient = useQueryClient();
+  const again = useRef<(input: RequestTimeInput) => void>(() => undefined);
 
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: async (input: RequestTimeInput) => {
       await postJson(`/api/tasks/${input.taskId}/deadline-request`, {
         proposed_iso: input.proposedIso,
@@ -645,6 +804,8 @@ export function useRequestDeadline(me: Me | undefined) {
       });
     },
     onMutate: async (input) => {
+      // the request tried again: the failure said for the last one is over
+      clearFailure(input.taskId, "time");
       // a new task is taken by the request
       const snapshot = await optimistic(
         queryClient,
@@ -661,13 +822,38 @@ export function useRequestDeadline(me: Me | undefined) {
       });
       return { snapshot };
     },
+    onSuccess: (_data, input) => {
+      if (input.receipt) toast(input.receipt);
+    },
     onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
       if (context) rollbackTask(queryClient, context.snapshot, input.taskId);
+      if (isSessionGone(error)) {
+        markSessionGone(false);
+        return;
+      }
+      if (isServerFailure(error)) {
+        sayFailure({
+          taskId: input.taskId,
+          action: "time",
+          text: "Просьба о сроке не отправлена — сервер не ответил",
+          subject: titleOf(queryClient, input.taskId),
+          retry: () => again.current(input),
+        });
+        return;
+      }
+      if (isMovedOn(error)) {
+        void sayMovedOn(queryClient, input.taskId, error.message);
+        return;
+      }
       toastError(error);
     },
     onSettled: (_data, error, input) => readAnew(queryClient, error, input.taskId),
   });
+  useEffect(() => {
+    again.current = (input) => mutation.mutate(input);
+  });
+  return mutation;
 }
 
 export type AnswerTimeInput = { taskId: string; approve: boolean; proposedIso: string | null; requestId: string };
@@ -760,9 +946,11 @@ export function useMarkRead(me: Me | undefined) {
 
   return useMutation({
     mutationFn: async (input: MarkReadInput) => {
-      if (!me) return;
+      // the base takes a whole number only (D-266): a stand-in number of a message on its way is cut
+      const seq = Math.floor(input.seq);
+      if (!me || !(seq > 0)) return;
       const supabase = createBrowserSupabase();
-      const { error } = await supabase.rpc("mark_thread_read", { task_id: input.taskId, seq: input.seq });
+      const { error } = await supabase.rpc("mark_thread_read", { task_id: input.taskId, seq });
       if (error) throw new Error(error.message);
     },
     // a board request already in flight carries the old cursor: it must not land over the
@@ -835,6 +1023,26 @@ export type ReissueInput = {
 type ReissueResult = { taskId: string | null; scheduled: boolean };
 
 /**
+ * One intent of «Выдать снова»: the task, to whom and by when. Its key is minted at the tap; while
+ * its call is out, and for `REISSUE_HELD_MS` after «выдано» — as long as «Выдал снова · Открыть» is
+ * up — a tap of the same intent sends nothing, however fast the server answered: an impatient finger
+ * never hands the task out twice (D-266). A failed call lets go at once, its key kept for the retry.
+ */
+export function reissueSignature(input: Pick<ReissueInput, "task" | "assigneeId" | "deadlineIso">): string {
+  return `reissue:${input.task.id}:${input.assigneeId}:${input.deadlineIso ?? ""}`;
+}
+
+/** The «Выдать снова» intents on their way or just given, by signature. */
+const reissuing = new Set<string>();
+/** The life of the «Выдал снова» toast: the same press within it is still the one just given. */
+const REISSUE_HELD_MS = 5_000;
+
+/** «Выдать снова» that found no network. */
+export const REISSUE_OFFLINE_WORDS = "Нет связи — не выдал, попробуйте ещё раз";
+/** …and one the server did not answer in time: the network is there, the server is silent (D-266). */
+export const REISSUE_SILENT_WORDS = "Сервер не ответил — не выдал, попробуйте ещё раз";
+
+/**
  * «Выдать снова» (D-139): a closed task — revoked by mistake, or accepted and needed again —
  * goes out as a new one: the same words, the same recording (принцип 5), to the same person or
  * the one picked, through the batch every task is born in (`confirm_voice_batch`, as «Поручить»
@@ -896,20 +1104,36 @@ export function useReissue(role?: string) {
       const text = result.scheduled ? `Выдал снова: ${who} · получит утром` : `Выдал снова: ${who}`;
       const id = result.taskId;
       const open = input.onOpen;
-      toast(text, id && open ? { action: { label: "Открыть", onClick: () => open(id) }, lifetimeMs: 5_000 } : undefined);
+      toast(text, id && open ? { action: { label: "Открыть", onClick: () => open(id) }, lifetimeMs: REISSUE_HELD_MS } : undefined);
       // the new task is the director's own move: the push goes now, not on the minute sweep
       if (!result.scheduled) kickPush();
     },
     onError: (error) => {
+      // the deadline passed: the network is there and the server said nothing — not «нет связи» (D-266)
+      if (isRequestTimeout(error) || (error instanceof VoiceApiError && isRequestTimeout(error.body))) {
+        toast(REISSUE_SILENT_WORDS);
+        return;
+      }
       if (isNetworkError(error) || error instanceof NetworkError || (error instanceof VoiceApiError && (error.code === "network" || error.status === 0))) {
-        toast("Нет связи — не выдал, попробуйте ещё раз");
+        toast(REISSUE_OFFLINE_WORDS);
         return;
       }
       const words =
         error instanceof VoiceApiError ? (error.body as ApiErrorBody | null)?.error?.message_ru : error instanceof ApiError && error.message !== GENERIC_ERROR ? error.message : null;
       toast(words ?? "Не получилось выдать снова. Попробуйте ещё раз");
     },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: taskKeys.root }),
+    onSettled: (_result, error, input) => {
+      const signature = reissueSignature(input);
+      if (error) reissuing.delete(signature);
+      else {
+        // given: once its toast is gone, the same press is a new copy, asked for on purpose
+        window.setTimeout(() => {
+          reissuing.delete(signature);
+          spendRequestKey(input.requestId);
+        }, REISSUE_HELD_MS);
+      }
+      void queryClient.invalidateQueries({ queryKey: taskKeys.root });
+    },
   });
 }
 
@@ -919,7 +1143,8 @@ export function usePurgeClosed() {
 
   return useMutation({
     mutationFn: async (): Promise<number> => {
-      const res = await fetch("/api/tasks/purge", { method: "POST", credentials: "include" });
+      // 20 s at most, then «Сервер не ответил вовремя» — the button is the retry (D-266)
+      const res = await fetchWithin("/api/tasks/purge", { method: "POST", credentials: "include" }, REQUEST_TIMEOUT_MS, SLOW_SERVER);
       if (!res.ok) throw new Error(GENERIC_ERROR);
       const body = (await res.json()) as { deleted?: number };
       return body.deleted ?? 0;
@@ -951,8 +1176,11 @@ export function showHandedIn(queryClient: QueryClient, taskId: string): void {
 
 export type TaskActions = {
   transition: (input: Omit<TransitionInput, "requestId">) => void;
-  /** «Выполнено» — from a rework too: the RPC walks rework → accepted itself, one call (D-130). */
-  complete: (input: { taskId: string; fromStatus: TaskStatus; report?: Report }) => void;
+  /**
+   * «Выполнено» — from a rework too: the RPC walks rework → accepted itself, one call (D-130).
+   * `receipt` — said once the server has the report (D-266).
+   */
+  complete: (input: { taskId: string; fromStatus: TaskStatus; report?: Report; receipt?: string }) => void;
   revoke: (taskId: string) => void;
   /** «Отправить сейчас»: what this task holds for the morning goes out now (D-129). */
   sendNow: (taskId: string) => void;
@@ -1055,9 +1283,9 @@ export function useTaskActions(me: Me | undefined): TaskActions {
     // One tap, one call, the report inside it: from a rework the RPC walks rework → accepted
     // itself, in the same transaction (D-130). It used to be two calls, and a tab closed between
     // them left the task «в работе» with the report gone.
-    complete: ({ taskId, report }) => {
+    complete: ({ taskId, report, receipt }) => {
       sound("handIn");
-      transition.mutate({ taskId, toStatus: "pending_review", requestId: crypto.randomUUID(), report });
+      transition.mutate({ taskId, toStatus: "pending_review", requestId: crypto.randomUUID(), report, receipt });
     },
     revoke: (taskId) => {
       sound("back");
@@ -1073,10 +1301,20 @@ export function useTaskActions(me: Me | undefined): TaskActions {
       remove.mutate({ taskId, requestId: crypto.randomUUID(), undo: named("Удалено", taskId) });
     },
     reissue: (input) => {
+      const signature = reissueSignature(input);
+      // one intent, one call: a tap while the first is out, or just given, makes no copy (D-266)
+      if (reissuing.has(signature)) return;
+      reissuing.add(signature);
       sound("send");
-      reissue.mutate({ ...input, requestId: crypto.randomUUID() });
+      reissue.mutate({ ...input, requestId: requestKey(signature) });
     },
-    markRead: (input) => markRead.mutate(input),
+    markRead: (input) => {
+      // a whole number the server gave: a message still on its way has a stand-in number, which
+      // the base refuses (D-266) — and a cursor of 0 moves nothing
+      const seq = Math.floor(input.seq);
+      if (!Number.isFinite(seq) || seq <= 0) return;
+      markRead.mutate({ ...input, seq });
+    },
     // sending a message is not «busy»: the composer stays live, the row carries its own clock
     busy:
       transition.isPending ||

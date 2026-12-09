@@ -1,5 +1,7 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+
 import { dismissToast, toast } from "@/components/ui/Toast";
 import { dequeue, hold } from "@/lib/outbox";
 
@@ -43,6 +45,39 @@ const passed = new Set<string>();
 const undoneAt = new Map<string, number>();
 const UNDONE_QUIET_MS = 3_000;
 
+/** Tasks with a tap in its window, and how many such taps each; told to the screens that ask. */
+const windowsOf = new Map<string, number>();
+const watchers = new Set<() => void>();
+
+function countWindow(taskId: string, delta: 1 | -1) {
+  const left = (windowsOf.get(taskId) ?? 0) + delta;
+  if (left > 0) windowsOf.set(taskId, left);
+  else windowsOf.delete(taskId);
+  for (const watcher of watchers) watcher();
+}
+
+function watchWindows(watcher: () => void): () => void {
+  watchers.add(watcher);
+  return () => watchers.delete(watcher);
+}
+
+/** A tap on this task waits out its «Отменить» right now. */
+export function inUndoWindow(taskId: string): boolean {
+  return windowsOf.has(taskId);
+}
+
+/**
+ * The same, live for a screen: «Выдать снова» does not take the place of «Принять» while «Принято ·
+ * Отменить» is up — the next tap there would hand the task out again (D-266).
+ */
+export function useUndoWindow(taskId: string): boolean {
+  return useSyncExternalStore(
+    watchWindows,
+    () => inUndoWindow(taskId),
+    () => false,
+  );
+}
+
 let listening = false;
 function listen() {
   if (listening || typeof window === "undefined") return;
@@ -75,10 +110,14 @@ export function holdForUndo({ id, path, payload, taskId, text }: HoldInput): Pro
   hold({ id, path, payload });
   return new Promise<void>((resolve, reject) => {
     let toastId = 0;
+    let open = true;
+    countWindow(taskId, 1);
     const settle = () => {
       clearTimeout(timer);
       holds.delete(id);
       dismissToast(toastId);
+      if (open) countWindow(taskId, -1);
+      open = false;
     };
     const timer = setTimeout(() => {
       settle();

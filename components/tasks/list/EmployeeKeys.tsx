@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/Button";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { BUTTON, type TaskStatus } from "@/lib/tasks/status-text";
+import { usePressGuard } from "@/lib/ui/pressGuard";
 
 import { Icon } from "../icons";
 
@@ -60,9 +61,12 @@ export function EmployeeKeys({
   /** The home dashboard's large keys (D-264): the main one on a row of its own, the two others under it. */
   size?: KeysSize;
 }) {
+  // «Принял» turns into «Выполнено» under the thumb, or the next new task's «Принял» comes up in its
+  // place: a drumming finger takes one task (D-266)
+  const guard = usePressGuard(status);
   if (size === "md" && isWorking(status) && status !== "sent" && !delegable) {
     return (
-      <div className={`mt-3 flex items-center gap-1 ${className}`} data-keys-size="md">
+      <div className={`mt-3 flex items-center gap-1 ${className}`} data-keys-size="md" {...guard}>
         <Button data-testid="task-action-complete" variant="secondary" className="min-w-0 flex-auto !min-h-[48px] !rounded-[14px] !px-3 whitespace-nowrap" icon={<Icon name="check" />} onClick={() => onPress("complete")}>
           {BUTTON.complete}
         </Button>
@@ -79,7 +83,7 @@ export function EmployeeKeys({
     const fresh = status === "sent";
     const big = size === "xl" ? "xl" : "lg";
     return (
-      <div className={`mt-4 grid grid-cols-2 gap-2 ${className}`} data-keys-size={big}>
+      <div className={`mt-4 grid grid-cols-2 gap-2 ${className}`} data-keys-size={big} {...guard}>
         <Button
           data-testid={fresh ? "task-action-accept" : "task-action-complete"}
           className={MAIN_KEY[big]}
@@ -116,7 +120,7 @@ export function EmployeeKeys({
     // three keys in a row, each as wide as its words plus an equal share of the rest, the icon
     // close to its word: in equal thirds «Уточнить» ran its icon into the edge at 360 px (D-173)
     return (
-      <div className={`mt-4 flex gap-2 ${className}`}>
+      <div className={`mt-4 flex gap-2 ${className}`} {...guard}>
         <Button data-testid="task-action-accept" className={KEY} icon={<Icon name="check" />} onClick={() => onPress("accept")}>
           {BUTTON.accept}
         </Button>
@@ -131,7 +135,7 @@ export function EmployeeKeys({
     // «Выполнено» leads on its own row: three keys of a third each clip it on an iPhone SE;
     // «Не могу» after «Принял» asks for time, names the right colleague or refuses (D-128)
     return (
-      <div className={`mt-4 grid grid-cols-2 gap-2 ${className}`}>
+      <div className={`mt-4 grid grid-cols-2 gap-2 ${className}`} {...guard}>
         <Button data-testid="task-action-complete" className="col-span-2 whitespace-nowrap" icon={<Icon name="check" />} onClick={() => onPress("complete")}>
           {BUTTON.complete}
         </Button>

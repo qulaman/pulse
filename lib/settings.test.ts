@@ -106,7 +106,7 @@ describe("the daily report (D-152)", () => {
       started_on: null,
       checked_on: null,
     });
-    expect(settings.points_rules).toMatchObject({ daily_report: 1, daily_report_missed: 10 });
+    expect(settings.points_rules).toMatchObject({ daily_report: 1, daily_report_missed: 0 });
   });
 
   it("«Лента просит отчёт с» (D-167): stored, patched like a clock; a broken one is 17:00, the section survives", () => {

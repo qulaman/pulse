@@ -311,11 +311,11 @@ function OthersSetting({ userId }: { userId: string }) {
 
 /**
  * «Выйти» asks first; this browser stops getting the person's pushes before the session goes
- * (at most 1.5 s — no network keeps nobody signed in), and what it still holds unsent waits for
+ * (at most 5 s; when it did not work, the person is told and the next «Выйти» signs out anyway), and what it still holds unsent waits for
  * the person or is wiped («Стереть и выйти», D-130 §9) — the phone's SignOutRow, as a dialog.
  */
 function SignOutSetting({ action, userId }: { action: () => Promise<void>; userId: string }) {
-  const { open, show, close, pending, held, form, submit, eraseAndLeave } = useSignOut(userId);
+  const { open, show, close, pending, held, deviceKept, form, submit, eraseAndLeave } = useSignOut(userId);
 
   return (
     <ProfileRow label="Выйти из аккаунта" hint="Задачи, сообщения и очки останутся на месте" testId="desk-profile-signout">
@@ -325,6 +325,11 @@ function SignOutSetting({ action, userId }: { action: () => Promise<void>; userI
       <Dialog open={open} onClose={() => !pending && close()} title="Выйти из аккаунта?" width="sm">
         <p className="text-[14px] leading-5 text-muted">Чтобы вернуться, понадобится пароль или код входа.</p>
         {held ? <p className="mt-3 text-[14px] leading-5">Ещё не отправлено: {held}. Отправлю сам, когда вы снова войдёте; другой человек на этом компьютере этого не увидит.</p> : null}
+        {deviceKept ? (
+          <p role="alert" className="mt-3 text-[14px] leading-5 text-warn" data-testid="desk-signout-device-kept">
+            {deviceKept}
+          </p>
+        ) : null}
         <form ref={form} action={action} onSubmit={submit} className="mt-5 flex justify-end gap-2">
           <Button size="sm" variant="ghost" disabled={pending} onClick={close}>
             Отмена

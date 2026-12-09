@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
+import { fetchWithin, REQUEST_TIMEOUT_MS, SLOW_SERVER } from "@/lib/api/deadline";
 import { refusedByWho } from "@/lib/query-retry";
 import type { Me } from "@/lib/tasks/query-core";
 
@@ -19,7 +20,8 @@ export const ME_KEY = ["me"] as const;
 export const ME_STALE_MS = 5 * 60_000;
 
 export async function fetchMe(): Promise<Me> {
-  const res = await fetch("/api/me", { credentials: "include" });
+  // 20 s at most (D-266): a silent server is a failed read, asked again by `retryMe`, not a read on its way for ever
+  const res = await fetchWithin("/api/me", { credentials: "include" }, REQUEST_TIMEOUT_MS, SLOW_SERVER);
   // the status rides on the error: a refusal of who asks is not asked again (`retryMe`)
   if (!res.ok) throw Object.assign(new Error(`me failed ${res.status}`), { status: res.status });
   return ((await res.json()) as { profile: Me }).profile;

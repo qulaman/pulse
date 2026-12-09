@@ -99,7 +99,8 @@ function readyLine(phrase: KeptPhrase): string {
   if (phrase.failure) {
     if (phrase.stage === "sending") return `${label(phrase)} не отправилась`;
     if (phrase.failure.code === "empty_transcript") return `${label(phrase)}: не расслышал`;
-    return `${label(phrase)} ждёт вас`;
+    // the server refused it, failed it too often, or it lay a day: the words were never parsed (D-266)
+    return `${label(phrase)} не разобрана`;
   }
   if (phrase.toSecretary || phrase.errand) return `${label(phrase)}: просьба секретарю`;
   if (phrase.entities.length === 0) return `${label(phrase)}: не разобрал`;

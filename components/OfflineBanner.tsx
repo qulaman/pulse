@@ -7,9 +7,9 @@ import { MiniMark, type MiniState } from "@/components/brand/MiniMark";
 import { useOnline } from "@/lib/useOnline";
 
 import { humanAqtobe } from "@/lib/ai/time";
-import { isNetworkError } from "@/lib/net";
+import { queueStateOf, queueWords, saysSent, type CallState } from "@/lib/api/deadline";
 import { latestFetch } from "@/lib/offline/persist";
-import { outboxSize, subscribeOutbox } from "@/lib/outbox";
+import { outboxSilentSize, outboxSize, outboxTurnedDown, stateOfCall, subscribeOutbox, turnsWaiting } from "@/lib/outbox";
 import { countMedia, subscribeMedia } from "@/lib/media/pending";
 import { countOnTheirWay, subscribeKept } from "@/lib/voice/kept";
 
@@ -28,14 +28,14 @@ function useLatestFetch(): number | null {
  * What waits for the network outside the mutation cache (D-130): the outbox a closed session
  * left, the director's phrases the phone keeps, and the files of threads.
  */
-function useWaitingOnPhone(): { outbox: number; phrases: number } {
-  const [counts, setCounts] = useState({ outbox: 0, phrases: 0 });
+function useWaitingOnPhone(): { outbox: number; silent: number; phrases: number } {
+  const [counts, setCounts] = useState({ outbox: 0, silent: 0, phrases: 0 });
   useEffect(() => {
     let alive = true;
     const read = async () => {
       // the director's phrases and the files of threads (voice, photos, a report with a photo)
       const [phrases, media] = await Promise.all([countOnTheirWay(), countMedia()]);
-      if (alive) setCounts({ outbox: outboxSize(), phrases: phrases + media });
+      if (alive) setCounts({ outbox: outboxSize(), silent: outboxSilentSize(), phrases: phrases + media });
     };
     void read();
     const offOutbox = subscribeOutbox(() => void read());
@@ -51,33 +51,47 @@ function useWaitingOnPhone(): { outbox: number; phrases: number } {
   return counts;
 }
 
-/** The network and the taps waiting for it; while `shown`, the top line belongs to this banner. */
-export function useSendQueue(): { isOnline: boolean; paused: number; shown: boolean } {
+/**
+ * The network and the taps waiting for it; while `shown`, the top line belongs to this banner.
+ * `state` — how the queue stands, from the very states the cards say (`queueStateOf`, D-266): on its
+ * way, waiting for the network, or waiting for a server that got a tap and did not answer in time.
+ */
+export function useSendQueue(): { isOnline: boolean; paused: number; state: CallState; shown: boolean } {
   const isOnline = useOnline();
   // taps made without network wait in the mutation cache (QueryProvider, networkMode offlineFirst)
-  const inMemory = useMutationState({
+  const calls = useMutationState({
     filters: { status: "pending" },
-    select: (m) => m.state.isPaused || (m.state.failureCount > 0 && isNetworkError(m.state.failureReason)),
-  }).filter(Boolean).length;
+    select: (m) => ({ state: m.state }),
+  });
+  // a call waiting for an earlier one of its task is in the queue, in that call's state (D-266):
+  // drawn again when a call starts or stops waiting
+  useSyncExternalStore(subscribeOutbox, turnsWaiting, () => 0);
+  const states = calls.map((call) => stateOfCall(call, calls));
+  const inMemory = states.filter((state) => state !== "sending").length;
   // a paused tap is in the outbox too: the larger of the two, not their sum
   const onPhone = useWaitingOnPhone();
   const paused = Math.max(inMemory, onPhone.outbox) + onPhone.phrases;
-  return { isOnline, paused, shown: !isOnline || paused > 0 };
+  const state = queueStateOf({ isOnline, calls: states, kept: { silent: onPhone.silent, offline: onPhone.outbox - onPhone.silent } });
+  return { isOnline, paused, state, shown: !isOnline || paused > 0 };
 }
 
 /** How long «Отправил» stays once the queue has emptied: the mark's one beat, then the line goes. */
 const SENT_MS = 1_400;
 
 /**
- * The queue was being sent and has just emptied: true for a moment, so the line can say so with one
- * beat of the mark before it goes. Coming back online with nothing waiting is not such a moment.
+ * The queue was being sent and has just emptied, all of it taken: true for a moment, so the line can
+ * say so with one beat of the mark before it goes. Coming back online with nothing waiting is not such
+ * a moment, nor a queue whose last tap the server refused or failed (`turnedDown` grew meanwhile) —
+ * that one says itself: its plaque, its kept message (D-266).
  */
-function useJustSent(draining: boolean, isOnline: boolean): boolean {
+function useJustSent(draining: boolean, isOnline: boolean, turnedDown: number): boolean {
   const [was, setWas] = useState(draining);
+  const [since, setSince] = useState(turnedDown);
   const [sent, setSent] = useState(false);
   if (was !== draining) {
     setWas(draining);
-    setSent(was && !draining && isOnline);
+    setSince(turnedDown);
+    setSent(saysSent({ was, draining, isOnline, turnedDown, since }));
   }
   useEffect(() => {
     if (!sent) return;
@@ -95,28 +109,35 @@ function useJustSent(draining: boolean, isOnline: boolean): boolean {
  * when the last of it has gone — «Отправил», and the line leaves.
  */
 export function OfflineBanner() {
-  const { isOnline, paused, shown } = useSendQueue();
+  const { isOnline, paused, state, shown } = useSendQueue();
   const fetchedAt = useLatestFetch();
-  const sent = useJustSent(isOnline && paused > 0, isOnline);
+  const turnedDown = useSyncExternalStore(subscribeOutbox, outboxTurnedDown, () => 0);
+  const sent = useJustSent(isOnline && paused > 0, isOnline, turnedDown);
+  const sending = state === "sending";
   if (!shown && !sent) return null;
-  const queue = paused > 0 ? ` (${paused} в очереди)` : "";
-  // nothing to send: say how old the screen is — without network it is the phone's copy (D-127)
-  const at = !isOnline && paused === 0 ? fetchedAt : null;
+  // nothing to send and no network: say how old the screen is — it is the phone's copy (D-127)
+  const at = state === "offline" && paused === 0 ? fetchedAt : null;
+  // one short line whatever waits (D-266): the card of each tap says the same state in its own words
   const text = !shown
     ? "Отправил"
-    : isOnline
-      ? `Отправляю${queue}`
+    : paused > 0
+      ? queueWords(state, paused)
       : at
         ? `Нет связи · данные на ${humanAqtobe(new Date(at)).replace(/^сегодня /, "")}`
-        : `Нет связи. Отправлю, как появится${queue}`;
-  const [mark, tone]: [MiniState, string | undefined] = !shown ? ["done", "var(--ok)"] : isOnline ? ["busy", "var(--accent)"] : ["still", undefined];
+        : "Нет связи. Отправлю, как появится";
+  const [mark, tone]: [MiniState, string | undefined] = !shown
+    ? ["done", "var(--ok)"]
+    : sending
+      ? ["busy", "var(--accent)"]
+      : ["still", undefined];
   return (
     <div
       role="status"
       className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4"
-      style={{ top: "calc(6px + env(safe-area-inset-top))" }}
+      // one slim line in the head's first row (the date, the company's name): a screen's title under it stays clear (D-266)
+      style={{ top: "calc(2px + env(safe-area-inset-top))" }}
     >
-      <p className="card-in flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] leading-4 text-muted" style={{ boxShadow: "var(--shadow-raised)" }}>
+      <p className="card-in flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3 py-1 text-[13px] leading-4 text-muted" style={{ boxShadow: "var(--shadow-raised)" }}>
         <MiniMark state={mark} size={14} tone={tone} />
         {text}
       </p>

@@ -116,6 +116,11 @@ select x.company, x.uid, today + x.shift, x.status,
          ('08000000-0000-0000-0000-000000000b00', '08000000-0000-0000-0000-0000000000b3', 0, 'submitted', 'EB сегодня')
        ) x(company, uid, shift, status, words);
 
+-- everybody here signed in long ago (D-266): their reports are expected from the day they joined,
+-- and «Напомнить» reaches them
+update profiles set first_seen_at = timestamptz '2000-01-01'
+ where company_id in ('08000000-0000-0000-0000-000000000a00', '08000000-0000-0000-0000-000000000b00');
+
 -- E1's missed day T−1 cost −5 and E1 disputes it with the director; E1's missed day T−2 the
 -- director excused in his own words
 insert into point_transactions (id, company_id, user_id, amount, reason, source, rule_code, daily_report_id)

@@ -108,7 +108,7 @@ const FAILURES: Record<string, OpsFailure> = {
   // issue_login_code
   duplicate: { status: 409, code: "duplicate", message_ru: "Код уже выдан — новый требует нового запроса" },
   inactive: { status: 409, code: "inactive", message_ru: "Человек отключён — сначала включи его" },
-  too_many_codes: { status: 429, code: "too_many_codes", message_ru: "В компании слишком много невведённых кодов — новые через 15 минут" },
+  too_many_codes: { status: 429, code: "too_many_codes", message_ru: "В компании слишком много невведённых кодов — новые, когда их введут или они сгорят" },
   // our own
   auth_failed: { status: 502, code: "auth_failed", message_ru: "Не удалось создать вход, попробуй ещё раз" },
   issue_failed: { status: 502, code: "issue_failed", message_ru: "Не получилось выдать код — можно ещё раз" },

@@ -7,6 +7,7 @@ import { logStt } from "@/lib/ai/log";
 import { inOwnFolder } from "@/lib/files/folder";
 import { guardTranscript, isOpus, isSilentOpus } from "@/lib/ai/stt-guard";
 import { getSttProviders, SttError, transcribe } from "@/lib/ai/stt";
+import { sttRefusal } from "@/lib/ai/refusal";
 import { HINT_MAX_PEOPLE } from "@/lib/ai/hint-roster";
 import { loadAssigneeCounts, loadCompanySettings, loadRoster, vocabularyHintsFor } from "@/lib/roster";
 import { parseCompanySettings } from "@/lib/settings";
@@ -117,11 +118,16 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
       );
     } catch (error) {
       const stt = error instanceof SttError ? error : undefined;
+      // why the provider said no — its status and short code, never its message or the words
+      // (lib/ai/refusal.ts); such a row is not charged to the day's budget (lib/ai/budget.ts)
+      const refusal = sttRefusal(error);
       await logStt(supabase, who, {
         provider: stt?.provider ?? "unknown",
         status: `error:${stt?.code ?? "stt_failed"}`,
         ms: Date.now() - startedAt,
+        raw_response: refusal,
       });
+      console.error("stt failed:", stt?.provider ?? "unknown", refusal.failure, refusal.http_status ?? "-", refusal.reason ?? "-");
       if (!stt) throw error;
       return apiError(502, "stt_failed", "Не расслышал. Распознаю позже", {
         audio_path: body.audio_path,
