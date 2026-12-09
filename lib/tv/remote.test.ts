@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TvState } from "./queries";
-import { SCENE_LABEL, keyLabels, uncover, wallNext, wallNow, wallReceipt, wallView } from "./remote";
+import { SCENE_LABEL, disconnectedWords, keyLabels, uncover, wallNext, wallNow, wallReceipt, wallView } from "./remote";
 import { effectiveMode, focusRemainingMs, guestOf, roundOn, sceneOf, weekInRound } from "./state";
 
 const NOW = new Date("2026-09-18T09:00:00Z"); // 14:00 в Актобе
@@ -312,5 +312,15 @@ describe("wallView — одно чтение стены для телефона 
         expect(view.taskId).toBe(mode === "task" ? (row?.task_id ?? null) : null);
       }
     }
+  });
+});
+
+describe("disconnectedWords — «Отключить экран» (D-265)", () => {
+  it("says how many sign-ins were closed", () => {
+    expect(disconnectedWords(2)).toBe("Экран отключён · закрыто входов: 2");
+  });
+
+  it("says so when the screen was signed in nowhere", () => {
+    expect(disconnectedWords(0)).toBe("Этот экран нигде не был подключён");
   });
 });

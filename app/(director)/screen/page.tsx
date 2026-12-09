@@ -9,8 +9,10 @@ import { BoardSeam } from "@/components/screen/BoardSeam";
 import { ScreenPageSkeleton } from "@/components/screen/RemoteSkeleton";
 import { SceneThumb, type ThumbKind } from "@/components/screen/SceneThumb";
 import r from "@/components/screen/remote.module.css";
+import { useDisconnectScreen } from "@/components/screen/useDisconnectScreen";
 import { useWallBoard } from "@/components/screen/useWallBoard";
 import { LoginCodePanel } from "@/components/people/LoginCodePanel";
+import { Button } from "@/components/ui/Button";
 import { PageHead } from "@/components/ui/PageHead";
 import { Body, Gauge, Key, Lcd, LcdDim, Led, Seam, Switch, type LedTone } from "@/components/ui/device/Device";
 import { PersonPad } from "@/components/ui/device/PersonPad";
@@ -26,7 +28,7 @@ import { useMe } from "@/lib/tasks/queries";
 import { hmAt } from "@/lib/datetime/calendar";
 import { useTvControl } from "@/lib/tv/mutations";
 import { useTvState, type TvState } from "@/lib/tv/queries";
-import { CALENDAR_LABEL, CLOCK_LABEL, keyLabels, RATING_LABEL, SCENE_LABEL, wallNext, wallNow, wallView } from "@/lib/tv/remote";
+import { CALENDAR_LABEL, CLOCK_LABEL, DISCONNECT_NOTE, keyLabels, RATING_LABEL, SCENE_LABEL, wallNext, wallNow, wallView } from "@/lib/tv/remote";
 import {
   boardLive,
   CALENDAR_VIEWS,
@@ -66,10 +68,11 @@ import { awaitingDirector, unreadMessages, waitedSince } from "@/lib/visits/text
  *  4. «Доска на стене» (D-102, D-140).
  *  5. «Гость в кабинете» (D-33, D-96).
  *  6. «Настройки стены» — a sheet with what is changed once a month: the views of the calendar, the rating and the
- *     clock as plain settings (nothing goes on the wall, the round keeps turning), «Перезапустить экран»,
- *     «Подключить экран» (D-135).
+ *     clock as plain settings (nothing goes on the wall, the round keeps turning), «Подключить экран»
+ *     (D-135), «Перезапустить экран» and «Отключить экран» (D-265) — the way out of the wall, which has no
+ *     key of its own: the kiosk user's sign-in is closed on every device, after one question.
  *
- * Every command is one press, no confirmation; the remote has no offline queue — without the network a key says
+ * Every command to the wall is one press, no confirmation; the remote has no offline queue — without the network a key says
  * «нет связи» (D-76 §3).
  */
 
@@ -120,6 +123,11 @@ export default function ScreenPage() {
   }, [people.data, team]);
   const [connect, setConnect] = useState<{ open: boolean; id: string | null; key: number }>({ open: false, id: null, key: 0 });
   const connectTo = screens.find((p) => p.id === connect.id) ?? (screens.length === 1 ? screens[0] : null);
+  // «Отключить экран» (D-265): which screen, then one question — it signs the television out as well
+  const [leave, setLeave] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
+  const leaveFrom = screens.find((p) => p.id === leave.id) ?? (screens.length === 1 ? screens[0] : null);
+  const disconnect = useDisconnectScreen();
+  const closeLeave = () => setLeave((l) => ({ ...l, open: false }));
   const [settings, setSettings] = useState(false);
   const control = useTvControl();
   const visits = useVisits();
@@ -516,8 +524,55 @@ export default function ScreenPage() {
             >
               Перезапустить экран
             </Key>
+            {/* the wall has no key to sign out with (principle 10): its sign-in is closed from here (D-265) */}
+            {screens.length > 0 ? (
+              <Key
+                className={r.choice}
+                icon={<DisconnectIcon />}
+                data-testid="remote-disconnect"
+                onClick={() => {
+                  setSettings(false);
+                  disconnect.clear();
+                  setLeave({ open: true, id: null });
+                }}
+              >
+                Отключить экран
+              </Key>
+            ) : null}
           </div>
         </div>
+      </Sheet>
+
+      <Sheet
+        open={leave.open}
+        onClose={() => !disconnect.pending && closeLeave()}
+        title={leaveFrom ? `Отключить экран · ${leaveFrom.full_name}` : "Отключить экран"}
+      >
+        {leaveFrom ? (
+          <div className="flex flex-col gap-3" data-testid="remote-disconnect-sheet">
+            <p className="text-[16px] leading-[22px] text-muted">{DISCONNECT_NOTE}</p>
+            {disconnect.error ? (
+              <p role="alert" className="text-[14px] leading-[18px] text-danger">
+                {disconnect.error}
+              </p>
+            ) : null}
+            <Button block variant="danger" loading={disconnect.pending} data-testid="remote-disconnect-go" onClick={() => disconnect.run(leaveFrom, closeLeave)}>
+              Отключить экран
+            </Button>
+            <Button block variant="ghost" disabled={disconnect.pending} onClick={closeLeave}>
+              Отмена
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <p className="text-[14px] leading-[18px] text-muted">Какой экран отключить?</p>
+            {screens.map((screen) => (
+              <Key key={screen.id} className={r.choice} icon={<DisconnectIcon />} onClick={() => setLeave((l) => ({ ...l, id: screen.id }))}>
+                {screen.full_name}
+              </Key>
+            ))}
+          </div>
+        )}
       </Sheet>
 
       <Sheet
@@ -612,6 +667,14 @@ const ConnectIcon = () => (
     <rect x="2.5" y="3.5" width="15" height="10" rx="1.6" />
     <path d="M7 16.5h6M10 13.5v3" />
     <path d="M8 8.5h4M10.5 7l1.5 1.5-1.5 1.5" />
+  </svg>
+);
+
+const DisconnectIcon = () => (
+  <svg {...icon}>
+    <rect x="2.5" y="3.5" width="15" height="10" rx="1.6" />
+    <path d="M7 16.5h6M10 13.5v3" />
+    <path d="M8.4 6.9l3.2 3.2M11.6 6.9l-3.2 3.2" />
   </svg>
 );
 

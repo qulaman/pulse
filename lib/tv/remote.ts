@@ -59,6 +59,20 @@ export const SCENE_LABEL: Record<TvScene, string> = {
   photos: "Фото",
 };
 
+/**
+ * «Отключить экран» (D-265): the wall has no key to sign out with, so the sign-in of the kiosk user is
+ * closed from the remote — on every device at once, the television included. Both remotes say it in
+ * these words before the press and after it.
+ */
+export const DISCONNECT_NOTE =
+  "Вход этого экрана закроется на всех устройствах сразу: и на телевизоре, и там, где стену открыли по ошибке. В течение минуты на них появится экран входа. Вернуть стену на телевизор — «Подключить экран» и новый код.";
+export const DISCONNECT_OFFLINE = "Нет связи с сервером — экран не отключён";
+
+/** `sessions` — how many sign-ins the base has just closed. */
+export function disconnectedWords(sessions: number): string {
+  return sessions > 0 ? `Экран отключён · закрыто входов: ${sessions}` : "Этот экран нигде не был подключён";
+}
+
 /** Переключатель часов на пульте (D-96): как на стене, так и на клавише. */
 export const CLOCK_LABEL: Record<ClockStyle, string> = {
   digital: "Цифры",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Cast, RotateCw } from "lucide-react";
+import { Cast, MonitorOff, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -53,7 +53,7 @@ import { useVisits } from "@/lib/visits/queries";
 import { awaitingDirector, unreadMessages } from "@/lib/visits/text";
 
 import { SceneCards, type SceneKey } from "./SceneCards";
-import { BoardsPick, ConnectDialog, PeoplePick, Section, SettingRow, Switch, TaskPick, Visits } from "./ScreenParts";
+import { BoardsPick, ConnectDialog, DisconnectDialog, PeoplePick, Section, SettingRow, Switch, TaskPick, Visits } from "./ScreenParts";
 import { useRoom } from "./useRoom";
 import { WallFrame } from "./WallFrame";
 
@@ -73,7 +73,8 @@ const PICK_MIN = 300;
  * right: «Показать на стене» — a person (the daily job: a list that runs down to the window's
  * bottom), an order or a board — and under it «Вид на стене»: how the clock, the calendar and the
  * rating look (settings — the saved choice is always lit, a click changes the look only) and the
- * guest. The service keys («Перезапустить», «Подключить экран») sit by the title. The keyboard is a
+ * guest. The service keys («Перезапустить», «Отключить» — the kiosk's sign-out, D-265 — and «Подключить
+ * экран») sit by the title. The keyboard is a
  * remote too (wave 3): 1–6 — the scenes and «По кругу», E — takes a person or an order down, Ctrl+F
  * — the search of «Показать», and while a board is up ←/→ (or a presentation clicker's
  * PageUp/PageDown) lead the meeting. No queue: without network a command says so (D-76 §3).
@@ -99,6 +100,7 @@ export function DeskScreen() {
   const sent = useSentTasks(me.data?.userId);
   const wall = useWallBoard(state.data ?? null, now);
   const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const [pick, setPick] = useState<Pick | null>(null);
   const [pickBox, pickRoom] = useRoom<HTMLDivElement>(PICK_MIN);
 
@@ -264,6 +266,13 @@ export function DeskScreen() {
                 Перезапустить
               </Button>
             </Tooltip>
+            {screens.length > 0 ? (
+              <Tooltip label="Выход экрана из Pulse на всех устройствах, где под ним вошли" side="bottom">
+                <Button size="sm" variant="ghost" icon={<MonitorOff aria-hidden size={14} />} onClick={() => setDisconnecting(true)} data-testid="desk-screen-disconnect">
+                  Отключить
+                </Button>
+              </Tooltip>
+            ) : null}
             <Button size="sm" variant="secondary" icon={<Cast aria-hidden size={16} />} onClick={() => setConnecting(true)} data-testid="desk-screen-connect">
               Подключить экран
             </Button>
@@ -503,6 +512,7 @@ export function DeskScreen() {
       </div>
 
       <ConnectDialog open={connecting} onClose={() => setConnecting(false)} screens={screens} />
+      <DisconnectDialog open={disconnecting} onClose={() => setDisconnecting(false)} screens={screens} />
     </DeskPage>
   );
 }

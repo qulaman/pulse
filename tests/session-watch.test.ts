@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { watchesSession } from "@/components/auth/SessionWatch";
+import { signedOut, watchesSession } from "@/components/auth/SessionWatch";
 
 describe("SessionWatch (D-135)", () => {
   it("watches the app's screens, including the wall", () => {
@@ -13,5 +13,30 @@ describe("SessionWatch (D-135)", () => {
     for (const path of ["/", "/login", "/c/wag", "/dev/tasks"]) {
       expect(watchesSession(path)).toBe(false);
     }
+  });
+});
+
+describe("signedOut — the server's plain «no» (D-135, D-265)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const answers = (status: number) => vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));
+
+  it("a session taken away (401) and a person out of the team (403) are signed out", async () => {
+    answers(401);
+    expect(await signedOut()).toBe(true);
+    answers(403);
+    expect(await signedOut()).toBe(true);
+  });
+
+  it("a live sign-in is not", async () => {
+    answers(200);
+    expect(await signedOut()).toBe(false);
+  });
+
+  it("a server that fails or a lost network says nothing: the wall stays (D-255)", async () => {
+    answers(503);
+    expect(await signedOut()).toBe(false);
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    expect(await signedOut()).toBe(false);
   });
 });

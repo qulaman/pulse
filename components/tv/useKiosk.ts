@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { signedOut, toSignIn } from "@/components/auth/SessionWatch";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { msUntilNightReload } from "@/lib/tv/clock";
 import type { TvState } from "@/lib/tv/queries";
@@ -97,6 +98,11 @@ export function useVhPx(vh: number): number {
  *
  * Три повода отметиться: поднялись, применили новое состояние, прошла минута. Ошибку
  * гасим в консоль: пульт увидит «экран не отвечает», а стена от неё моргать не должна.
+ *
+ * A receipt refused is also how the wall learns that its sign-in was taken away — «Отключить экран»
+ * on the remote (D-265): the wall has no key to sign out with (principle 10), so it asks the server
+ * and, on a plain «no», leaves for the sign-in screen itself — within a minute, not the five of
+ * `SessionWatch`. A base that does not answer is not a «no»: the wall stays (D-255).
  */
 const HEARTBEAT_MS = 60_000;
 
@@ -104,16 +110,22 @@ export function useHeartbeat(role: string, appliedVersion: number | null): void 
   useEffect(() => {
     if (role !== "tv") return;
     const supabase = createBrowserSupabase();
+    let stopped = false;
     const beat = () => {
       void supabase
         .rpc("tv_heartbeat", { p_applied_version: appliedVersion ?? undefined })
-        .then(({ error }) => {
-          if (error) console.warn("tv_heartbeat:", error.message);
+        .then(async ({ error }) => {
+          if (!error) return;
+          console.warn("tv_heartbeat:", error.message);
+          if ((await signedOut()) && !stopped) toSignIn();
         });
     };
     beat();
     const timer = setInterval(beat, HEARTBEAT_MS);
-    return () => clearInterval(timer);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
   }, [role, appliedVersion]);
 }
 

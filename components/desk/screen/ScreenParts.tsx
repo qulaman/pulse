@@ -9,6 +9,7 @@ import { Dialog } from "@/components/desk/ui/Dialog";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
 import { SearchField } from "@/components/desk/ui/Toolbar";
 import { LoginCodePanel } from "@/components/people/LoginCodePanel";
+import { useDisconnectScreen } from "@/components/screen/useDisconnectScreen";
 import { Button } from "@/components/ui/Button";
 import { ANSWERS } from "@/components/visits/VisitAsk";
 import type { MindBoard } from "@/lib/mindboard/queries";
@@ -22,6 +23,7 @@ import { ON_WALL } from "@/lib/tasks/lifecycle";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { SHORT_STATUS } from "@/lib/tasks/status-text";
 import { countLine, type BoardCount } from "@/lib/tv/presenter";
+import { DISCONNECT_NOTE } from "@/lib/tv/remote";
 import type { Visit, VisitAnswer } from "@/lib/visits/queries";
 import { waitedSince } from "@/lib/visits/text";
 
@@ -398,6 +400,64 @@ export function ConnectDialog({ open, onClose, screens }: { open: boolean; onClo
         <p className="text-[14px] leading-5 text-muted">
           Экрана нет среди сотрудников: «Команда» → «Новый сотрудник», роль «ТВ-экран». Потом — сюда.
         </p>
+      )}
+    </Dialog>
+  );
+}
+
+/**
+ * «Отключить экран» (D-265): the wall has no key to sign out with, so the kiosk user's sign-in is
+ * closed from the remote — on every device at once, the television too; hence one question first.
+ */
+export function DisconnectDialog({ open, onClose, screens }: { open: boolean; onClose: () => void; screens: Person[] }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const disconnect = useDisconnectScreen();
+  const person = screens.find((p) => p.id === picked) ?? (screens.length === 1 ? screens[0] : null);
+  const close = () => {
+    if (disconnect.pending) return;
+    setPicked(null);
+    disconnect.clear();
+    onClose();
+  };
+  return (
+    <Dialog open={open} onClose={close} title={person ? `Отключить экран · ${person.full_name}` : "Отключить экран"} width="sm">
+      {person ? (
+        <div className="flex flex-col gap-3" data-testid="desk-screen-disconnect-dialog">
+          <p className="text-[14px] leading-5 text-muted">{DISCONNECT_NOTE}</p>
+          {disconnect.error ? (
+            <p role="alert" className="text-[13px] leading-[18px] text-danger">
+              {disconnect.error}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" disabled={disconnect.pending} onClick={close} data-autofocus>
+              Отмена
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              loading={disconnect.pending}
+              data-testid="desk-screen-disconnect-go"
+              onClick={() =>
+                disconnect.run(person, () => {
+                  setPicked(null);
+                  onClose();
+                })
+              }
+            >
+              Отключить экран
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-[14px] leading-5 text-muted">Какой экран отключить?</p>
+          {screens.map((screen) => (
+            <Button key={screen.id} size="sm" variant="secondary" onClick={() => setPicked(screen.id)}>
+              {screen.full_name}
+            </Button>
+          ))}
+        </div>
       )}
     </Dialog>
   );
