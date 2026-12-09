@@ -127,13 +127,17 @@ export function EmployeeTasksView({
     setTab(next);
   };
 
+  // the pile to take up in the colour of what is in it (the one map, lib/tasks/tone.ts): a new order
+  // is the holder's blue; with nothing but returns the pile is orange
+  const takeUpTone = piles.new.some((task) => task.status === "sent") ? "fresh" : "redo";
+
   const sections: Section<TaskWithPeople>[] = useMemo(() => {
-    if (current === "new") return piles.new.length ? [{ key: "new", title: "", tone: "warn", tasks: [...piles.new].sort(compareTasks) }] : [];
+    if (current === "new") return piles.new.length ? [{ key: "new", title: "", tone: takeUpTone, tasks: [...piles.new].sort(compareTasks) }] : [];
     // who checks the work handed in: the director, or a department's head (D-222)
     if (current === "working") return workingSections(piles.working, now, { reviewTitle: reviewTitleOf(piles.working.filter((task) => task.status === "pending_review")) });
     return closedSections(piles.closed, now);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey: the departments behind «На проверке у …»
-  }, [current, piles, now, bossKey]);
+  }, [current, piles, now, bossKey, takeUpTone]);
 
   const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
   // «В работе» leads with the late, then the nearest; handed-in work at its foot is not the person's move
@@ -208,7 +212,7 @@ export function EmployeeTasksView({
         // the numbers stay what they count; a late order inside is a red dot on the corner (D-173) —
         // a red «5» beside «3 ждут вас» read as five late
         items={[
-          { key: "new", label: "Новые", count: piles.new.length, alert: "warn", mark: lateIn.new ? "danger" : undefined, markLabel: LATE_MARK },
+          { key: "new", label: "Новые", count: piles.new.length, alert: takeUpTone, mark: lateIn.new ? "danger" : undefined, markLabel: LATE_MARK },
           { key: "working", label: "В работе", count: piles.working.length, mark: lateIn.working ? "danger" : undefined, markLabel: LATE_MARK },
           { key: "closed", label: "Закрытые", count: piles.closed.length },
         ]}

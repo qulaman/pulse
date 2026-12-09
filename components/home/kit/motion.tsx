@@ -1,11 +1,12 @@
 "use client";
 
 import { LayoutGroup, motion, PresenceContext } from "motion/react";
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Children, Component, isValidElement, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { LocalPresence } from "@/components/pulse/LocalPresence";
 import { springs } from "@/lib/design/tokens";
+import { cardScreenBusy } from "@/lib/ui/cardScreen";
 import type { Tone } from "@/lib/tasks/tone";
 
 import type { HomeIconName } from "./icons";
@@ -83,6 +84,45 @@ export function Follow({ className, children, testId }: { className?: string; ch
   );
 }
 
+/** When the history last stepped — a «Назад» of any kind — by the page's clock. */
+let steppedAt = -Infinity;
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "popstate",
+    () => {
+      steppedAt = performance.now();
+    },
+    true,
+  );
+}
+/** A home drawn this soon after a step through the history is the screen the person came back to. */
+const BACK_MS = 2_500;
+/** How long a home that came back stands: every entrance of the kit is over well before. */
+const STAND_MS = 1_600;
+
+/**
+ * A home that is come back to stands ready (D-264): the cascade of `Rise` and everything else that
+ * plays when a block first comes belongs to the first sight of the screen, not to a step back
+ * through the history — the screen that was left is the screen that is found, and an order's screen
+ * folds into a card standing in its place (`lib/ui/cardScreen`). Returns what the home's root
+ * wears, `<main {...useStand()}>`: `data-stand`, read by the rules of kit.module.css and by `Ring`,
+ * for the first moment after such a return. The attribute then goes by itself, off the DOM and
+ * without a render — whatever comes later (a new card, a word of news) plays as it always does.
+ */
+export function useStand(): { "data-stand": "" | undefined; ref: (node: HTMLElement | null) => (() => void) | undefined } {
+  // read once, as the home is first drawn: on the server and on a page just loaded it is never so
+  const [stand] = useState(() => typeof window !== "undefined" && (cardScreenBusy() || performance.now() - steppedAt < BACK_MS));
+  const ref = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node || !stand) return undefined;
+      const timer = setTimeout(() => node.removeAttribute("data-stand"), STAND_MS);
+      return () => clearTimeout(timer);
+    },
+    [stand],
+  );
+  return { "data-stand": stand ? "" : undefined, ref };
+}
+
 /**
  * A block of the dashboard that rises into place when the screen opens — one after another by `i`
  * (D-264) — and afterwards follows whatever changes above it (`Follow`). The rise is transform and
@@ -99,16 +139,81 @@ export function Rise({ i = 0, className = "", children, testId }: { i?: number; 
   );
 }
 
+/** The keys of a list's rows in the order they stand: while it is the same, no row changes its place. */
+function orderOf(children: ReactNode): string {
+  const keys: string[] = [];
+  Children.forEach(children, (child) => {
+    if (isValidElement(child)) keys.push(String(child.key));
+  });
+  return keys.join("|");
+}
+
+/** Where every CSS animation of the page stood: by its element and name, the object that played it and its time. */
+type Standing = { by: Animation; at: CSSNumberish | null; over: boolean };
+type Played = Map<Element, Map<string, Standing>>;
+
+const cssAnimations = () => document.getAnimations().filter((one): one is CSSAnimation => one instanceof CSSAnimation);
+const targetOf = (one: CSSAnimation) => (one.effect instanceof KeyframeEffect ? one.effect.target : null);
+// an element's own animation and its pseudo-element's are two
+const nameOf = (one: CSSAnimation) => `${one.effect instanceof KeyframeEffect ? (one.effect.pseudoElement ?? "") : ""} ${one.animationName}`;
+
+/**
+ * Rows that change places keep their CSS animations where they stood. React re-orders a list by
+ * taking rows out of the page and putting them back, and a node put back plays every CSS animation
+ * inside it from the start: the row that only had to make room played the entrance again (invisible
+ * for its delay, then rising), its signs popped, its bar poured from empty — the first screen went
+ * blank for a moment after every «Принял». So when the order changes, every animation that the
+ * re-ordering started anew — the same element and name, another object — is put back at the time it
+ * had: what had played stays played, a loop goes on from where it was. What starts for a reason of
+ * its own (a new sign, a new colour) is a new element or a new name and is left alone.
+ */
+class Steady extends Component<{ order: string; children: ReactNode }, object, Played | null> {
+  getSnapshotBeforeUpdate(before: { order: string }): Played | null {
+    if (before.order === this.props.order) return null;
+    const played: Played = new Map();
+    for (const one of cssAnimations()) {
+      const target = targetOf(one);
+      if (!target) continue;
+      const names = played.get(target) ?? new Map<string, Standing>();
+      names.set(nameOf(one), { by: one, at: one.currentTime, over: one.playState === "finished" });
+      played.set(target, names);
+    }
+    return played;
+  }
+
+  componentDidUpdate(_props: unknown, _state: unknown, played: Played | null) {
+    if (!played) return;
+    for (const one of cssAnimations()) {
+      const target = targetOf(one);
+      const was = target ? played.get(target)?.get(nameOf(one)) : undefined;
+      if (!was || was.by === one) continue;
+      try {
+        // what had played is over whatever its delay is now (a row's place in the cascade moves with it)
+        if (was.over) one.finish();
+        else if (was.at !== null) one.currentTime = was.at;
+      } catch {
+        // an animation that cannot be put back plays again, as it would without this — never an error of the screen
+      }
+    }
+  }
+
+  render() {
+    return this.props.children;
+  }
+}
+
 /**
  * A list whose rows glide: what comes later arrives, what goes leaves, the rest slide into place.
  * The rows are `Glide`s keyed by what they hold — a card that changes its place in the list keeps its
- * key and travels there.
+ * key and travels there, and nothing inside a row that moved plays again (`Steady`).
  */
 export function GlideList({ children }: { children: ReactNode }) {
   return (
-    <LocalPresence mode="popLayout" initial={false}>
-      {children}
-    </LocalPresence>
+    <Steady order={orderOf(children)}>
+      <LocalPresence mode="popLayout" initial={false}>
+        {children}
+      </LocalPresence>
+    </Steady>
   );
 }
 

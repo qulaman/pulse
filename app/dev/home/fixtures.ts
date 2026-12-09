@@ -4,7 +4,7 @@
  * so the real hooks of `lib/` read them through the sandbox's fetch (`shim.ts`). Nothing here is a
  * real person or a real company.
  */
-export const HOME_CASES = ["empty", "new", "work", "soon", "overdue", "rework", "review", "mix", "loading", "offline", "failed"] as const;
+export const HOME_CASES = ["empty", "new", "work", "soon", "overdue", "rework", "review", "last", "mix", "busy", "loading", "offline", "failed"] as const;
 export type HomeCase = (typeof HOME_CASES)[number];
 
 export const CASE_CAPTION: Record<HomeCase, string> = {
@@ -15,7 +15,9 @@ export const CASE_CAPTION: Record<HomeCase, string> = {
   overdue: "просрочено",
   rework: "доработка",
   review: "всё сдано",
+  last: "осталось одно на сегодня: сдать — и день закрыт",
   mix: "всего понемногу",
+  busy: "тяжёлый день: новая, пять в работе, две сданы",
   loading: "загрузка",
   offline: "нет связи",
   failed: "дела не прочитались",
@@ -53,7 +55,21 @@ export type HomeDay = {
   departments: Row[];
 };
 
-export function homeDay(which: HomeCase, role: "employee" | "manager", at: number = Date.now()): HomeDay {
+/**
+ * `&due=90s` / `&due=50m` / `&due=2h` of the sandboxes — how far from now the leading order's deadline
+ * is put, so the last hour of a deadline and its turn to «просрочено» are seen without waiting for them.
+ * null — the address does not ask.
+ */
+export function dueParam(value: string | undefined): number | null {
+  const said = /^(\d+(?:\.\d+)?)(s|m|h)$/.exec(value ?? "");
+  return said ? Number(said[1]) * { s: 1_000, m: 60_000, h: 3_600_000 }[said[2] as "s" | "m" | "h"] : null;
+}
+
+/**
+ * `dueInMs` — the deadline of the case's leading order (the first one in hand that has a deadline
+ * ahead) is put that far from now (`dueParam`).
+ */
+export function homeDay(which: HomeCase, role: "employee" | "manager", at: number = Date.now(), dueInMs: number | null = null): HomeDay {
   const iso = (minutesFromNow: number) => new Date(at + minutesFromNow * 60_000).toISOString();
   const ymd = new Date(at + AQTOBE_MS).toISOString().slice(0, 10);
   const task = (n: number, title: string, status: string, extra: Row = {}): Row => ({
@@ -118,6 +134,12 @@ export function homeDay(which: HomeCase, role: "employee" | "manager", at: numbe
   const close = task(8, "Отправить заявку на кран в «СпецТех»", "accepted", { deadline: iso(134), created_at: iso(-60 * 5), accepted_at: iso(-60 * 4) });
   const handed = task(6, "Фото фасада после покраски", "pending_review", { deadline: iso(180), created_at: iso(-60 * 9), accepted_at: iso(-480), completed_at: iso(-50) });
   const handedToo = task(9, "Табель за ноябрь", "pending_review", { deadline: iso(60 * 20), created_at: iso(-60 * 28), accepted_at: iso(-60 * 26), completed_at: iso(-130) });
+  // the one order today still asks for: handed in, it closes the day's ring
+  const lastOne = { ...task(0, "Отправить заявку на кран в «СпецТех»", "accepted", { deadline: iso(45), created_at: iso(-60 * 5), accepted_at: iso(-60 * 4) }), id: `5e000000-0000-0000-0000-0000000000c9` };
+  // a heavy day as it is on most desks: much in hand and going in time, little that calls
+  const ids = (n: string) => `5e000000-0000-0000-0000-0000000000${n}`;
+  const vacations = { ...task(0, "Согласовать график отпусков склада", "accepted", { deadline: iso(60 * 120), created_at: iso(-60 * 30), accepted_at: iso(-60 * 28) }), id: ids("1a") };
+  const extinguishers = { ...task(0, "Проверить огнетушители на складе №1", "accepted", { deadline: iso(60 * 28), created_at: iso(-60 * 12), accepted_at: iso(-60 * 11) }), id: ids("1b") };
   // closed orders: the ring of the day and the run of «в срок» read them from «Мои дела»
   const closed = [
     task(0, "Заявка на пропуск для подрядчика", "done", { deadline: iso(-60 * 2), created_at: iso(-60 * 9), accepted_at: iso(-60 * 8), completed_at: iso(-60 * 3), closed_at: iso(-60 * 2) }),
@@ -133,11 +155,17 @@ export function homeDay(which: HomeCase, role: "employee" | "manager", at: numbe
     overdue: [late, calm],
     rework: [returned, calm],
     review: [handed, handedToo],
+    last: [lastOne, handed, handedToo],
     mix: [fresh, returned, late, worded, calm, handed],
+    busy: [fresh, close, extinguishers, calm, vacations, undated, handed, handedToo],
     loading: [calm],
     offline: [fresh, late, calm, handed],
     failed: [fresh, calm],
   };
+  if (dueInMs !== null) {
+    const leading = byCase[which].find((row) => ["sent", "accepted", "rework"].includes(String(row.status)) && typeof row.deadline === "string" && new Date(row.deadline).getTime() > at);
+    if (leading) leading.deadline = new Date(at + dueInMs).toISOString();
+  }
   const tasks = [...byCase[which], ...(which === "empty" ? [] : closed)];
 
   const message = (seq: number, from: string, content: string, minutes: number): Row => ({
@@ -191,7 +219,7 @@ export function homeDay(which: HomeCase, role: "employee" | "manager", at: numbe
   });
   const events: Row[] = rich
     ? [event("5e0000c1", "Планёрка по объекту «Береке»", 40, "invited", "Кабинет директора")]
-    : which === "work" || which === "soon"
+    : which === "work" || which === "soon" || which === "busy"
       ? [event("5e0000c2", "Приёмка бетона на объекте", 150, "going", "Склад №2")]
       : [];
 

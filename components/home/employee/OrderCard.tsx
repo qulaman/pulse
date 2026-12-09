@@ -3,20 +3,22 @@
 import Link from "next/link";
 import { memo, useRef, useState } from "react";
 
-import { Burst, CardHead, HomeIcon, KeyLook, Kicker, Quote, Receipt, TimeBar, TimeLeft, ToneCard, type HomeIconName, type KeyStrength } from "@/components/home/kit";
+import { Burst, CardHead, DueLine, HomeIcon, KeyLook, Kicker, Quote, Receipt, TimeBar, TimeFoot, TimeLeft, ToneCard, turnAttrs, useTurn, type HomeIconName, type KeyStrength } from "@/components/home/kit";
 import { AudioOriginal } from "@/components/tasks/AudioOriginal";
 import { EmployeeKeys, type EmployeeAction, type KeysSize } from "@/components/tasks/list/EmployeeKeys";
 import { TimeRequestNote } from "@/components/tasks/TaskNotes";
+import kit from "@/components/home/kit/kit.module.css";
 import { HapticSwitch } from "@/components/ui/HapticSwitch";
 import { humanAqtobe } from "@/lib/ai/time";
-import { countdownWords, startIsoOf } from "@/lib/home/countdown";
+import { startIsoOf } from "@/lib/home/countdown";
 import { STAGE_LABEL, stageCalls, stageOf, stageTone, type HomeStage } from "@/lib/home/stage";
 import { shortName } from "@/lib/people/names";
 import type { BoardTask } from "@/lib/pulse/board";
 import { bossLead, bossText, delegateStage, fromName, type Delegate } from "@/lib/tasks/issued";
+import { moveWords, useMoveWay } from "@/lib/tasks/in-flight";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { reworkBannerText, TEXT } from "@/lib/tasks/status-text";
-import { deadlineToneOf, TONE_VAR, type Tone } from "@/lib/tasks/tone";
+import { deadlineToneOf, type Tone } from "@/lib/tasks/tone";
 
 /** The sign of each stage: read before the words are. */
 export const STAGE_ICON: Record<HomeStage, HomeIconName> = {
@@ -45,17 +47,34 @@ function fromWhom(task: BoardTask): string | null {
 
 /** The room the keys take, by their size (`EmployeeKeys`): the main key over the two others, or one row. */
 const KEYS_ROOM: Record<KeysSize, string> = { xl: "min-h-[116px]", lg: "min-h-[108px]", md: "min-h-[48px]" };
-/** The room of «Нужно больше времени» under the keys. */
-const DOOR_ROOM = "h-[38px]";
+
+/**
+ * «Нужно больше времени» (D-187) — the quiet way to the deadline's own sheet: at the right end of
+ * the card's last line, beside when the order was handed out (`TimeFoot door`). Not a key of the
+ * card's three. The line keeps its room without it, so a new order's card is as tall before «Принял»
+ * as after; the tap target is 44 px over a line of 24.
+ */
+export function TimeDoor({ onPress, testId = "order-more-time" }: { onPress: () => void; testId?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onPress}
+      className="relative -my-2.5 -mr-1 flex min-h-[44px] shrink-0 items-center gap-1.5 pl-3 pr-1 text-[13px] font-medium leading-4 text-muted transition-transform duration-[120ms] ease-out active:scale-[0.97]"
+      data-testid={testId}
+    >
+      <HomeIcon name="clockPlus" size={15} />
+      {TEXT.cantTime}
+      <HapticSwitch />
+    </button>
+  );
+}
 
 /**
  * What stands under an order where its keys are (D-264), on its own card and on the deadline card
  * alike: the product's three keys (`EmployeeKeys`, principle 2); in their place, for a moment after
  * the tap, the receipt of what the tap did — «Принято · в работе», or «Сдано · ждёт директора» for
  * work handed in — the keys' room kept, so a second tap lands on nothing; or, for an order passed
- * down, who does it and where it is (D-223). `timeDoor` — the quiet way to the deadline's own sheet
- * under the keys (D-187): not a key of its own. `doorRoom` — that way is not there yet (a new order)
- * but will be after «Принял»: its room is kept, so the card is as tall before the tap as after it.
+ * down, who does it and where it is (D-223).
  * `look` — how strong the main key is drawn, in `tone` (`KeyStrength`); null — as the product draws
  * it, in the accent: the one such key of a screen.
  */
@@ -65,11 +84,9 @@ export function OrderKeys({
   settled = false,
   delegable = false,
   delegate = null,
-  timeDoor = false,
-  doorRoom = false,
-  timeDoorTestId = "order-more-time",
   look = null,
   tone = "muted",
+  rowKey = false,
   onPress,
 }: {
   task: BoardTask;
@@ -77,13 +94,15 @@ export function OrderKeys({
   settled?: boolean;
   delegable?: boolean;
   delegate?: Delegate | null;
-  timeDoor?: boolean;
-  doorRoom?: boolean;
-  timeDoorTestId?: string;
   look?: KeyStrength | null;
   tone?: Tone;
+  /** a one-row set on a card that calls (late, returned): its main key wears the card's colour too */
+  rowKey?: boolean;
   onPress: (action: EmployeeAction) => void;
 }) {
+  // the tap the server has not answered yet: the receipt waits for the answer (D-266)
+  const way = useMoveWay(task.id, task.status);
+  const moving = way?.to ?? null;
   if (delegate) {
     // passed down (D-223): who does it and where it is, in the place of the head's keys
     return (
@@ -95,45 +114,24 @@ export function OrderKeys({
       </p>
     );
   }
-  // the room under the keys: the way to more time, or its place while the keys are answered or not there yet
-  const door = timeDoor && !settled ? (
-    <button
-      type="button"
-      onClick={() => onPress("time")}
-      className="relative mx-auto -mb-2.5 mt-1 flex min-h-[44px] items-center gap-1.5 px-3 text-[14px] font-medium leading-5 text-muted transition-transform duration-[120ms] ease-out active:scale-[0.97]"
-      data-testid={timeDoorTestId}
-    >
-      <HomeIcon name="clockPlus" size={16} />
-      {TEXT.cantTime}
-      <HapticSwitch />
-    </button>
-  ) : timeDoor || doorRoom ? (
-    <div aria-hidden className={DOOR_ROOM} />
-  ) : null;
   if (settled) {
     const handedIn = task.status === "pending_review";
     // the tap is written; its answer stands where the keys were
     return (
-      <>
         <div className={`mt-3 flex items-center justify-center ${KEYS_ROOM[size]}`} data-testid="order-settled">
           {/* what the tap did — «Принял» also when the deadline is close and the card's own stage says that;
               handed-in work waits for whoever runs the order (D-222) — said short: with «руководителя»
               the words still stand on the plate's one line */}
           <Receipt plate tone="ok" icon={handedIn ? "checks" : "check"}>
-            {handedIn ? bossText("Сдано · ждёт директора", task) : STAGE_LABEL.working}
+            {moving ? moveWords(way, true) : handedIn ? bossText("Сдано · ждёт директора", task) : STAGE_LABEL.working}
           </Receipt>
         </div>
-        {door}
-      </>
     );
   }
   return (
-    <>
-      <KeyLook look={look} tone={tone}>
-        <EmployeeKeys status={task.status} delegable={delegable} size={size} onPress={onPress} className="!mt-3" />
-      </KeyLook>
-      {door}
-    </>
+    <KeyLook look={look} tone={tone} row={rowKey}>
+      <EmployeeKeys status={task.status} delegable={delegable} size={size} onPress={onPress} className="!mt-3" />
+    </KeyLook>
   );
 }
 
@@ -154,13 +152,16 @@ export function OrderKeys({
  */
 export const OrderCard = memo(function OrderCard({
   task,
-  now,
+  now: clock,
   onAction,
   hero = false,
   settled = false,
   delegable = false,
   delegate = null,
   keyLook = null,
+  lead = hero,
+  onFold,
+  roomy = false,
 }: {
   task: BoardTask;
   now: Date;
@@ -168,12 +169,21 @@ export const OrderCard = memo(function OrderCard({
   hero?: boolean;
   settled?: boolean;
   keyLook?: KeyStrength | null;
+  /** the one card that leads the screen — the main deed, or the first of a head's own orders on top: in the calm look it alone keeps its colour and light */
+  lead?: boolean;
   /** a head holding the order may pass it down: «Делегировать» in the place of «Уточнить» (D-223) */
   delegable?: boolean;
   /** passed down already: who does it and where it is, in the place of the keys (D-223) */
   delegate?: Delegate | null;
+  /** the card was unfolded from a compact one (`OrderRow`): «⌄» at its corner folds it back */
+  onFold?: () => void;
+  /** the card stands where the person came to decide — a tile's sheet, a compact card unfolded: all three keys are drawn as keys, the main one on a row of its own */
+  roomy?: boolean;
 }) {
   const card = useRef<HTMLDivElement>(null);
+  // the deadline comes while the card is looked at: it turns over, and its other face is «Просрочено» —
+  // the old face stands till the card is edge-on (`now` is the clock of the face shown)
+  const { now, turning } = useTurn(clock, task.deadline, task.status !== "pending_review");
   const stage = stageOf(task, now) ?? "working";
   const tone = stageTone(stage);
   const calls = stageCalls(stage);
@@ -199,13 +209,12 @@ export const OrderCard = memo(function OrderCard({
   const past = deadline !== null && deadline.getTime() < now.getTime();
   const request = task.time_request && isWorking(task.status) && task.status !== "sent" ? task.time_request : null;
   // «Нужно больше времени» from where the deadline stands (D-187) — not on a new order, whose
-  // «Не могу» is the same sheet, and not while a request already waits
-  const timeDoor = Boolean(hero && deadline && isWorking(task.status) && task.status !== "sent" && !request && !delegate);
-  // …and a new order on the main card keeps that way's room: «Принял» does not make the card taller
-  const doorRoom = Boolean(hero && deadline && task.status === "sent" && !delegate);
+  // «Не могу» is the same sheet, not while a request already waits, and not while a tap is being answered
+  const timeDoor = Boolean(hero && deadline && isWorking(task.status) && task.status !== "sent" && !request && !delegate && !settled);
   const by = fromWhom(task);
   const dueTone = deadlineToneOf(task, now);
-  const barTone = late ? "danger" : dueTone === "warn" ? "warn" : tone;
+  // the bar is the deadline's: red past it (a new order and a return too — their card keeps its stage colour), amber inside a day
+  const barTone = late || dueTone === "danger" ? "danger" : dueTone === "warn" ? "warn" : tone;
   const href = `/tasks/${task.id}`;
   const press = (action: EmployeeAction) => onAction(action, task, card.current);
   const urgent =
@@ -228,8 +237,8 @@ export const OrderCard = memo(function OrderCard({
   );
 
   return (
-    <div ref={card} data-testid={hero ? "home-focus" : "home-order"} data-task={task.id} data-stage={stage}>
-      <ToneCard tone={tone} weight={calls || hero ? "loud" : review ? "quiet" : "normal"} sweep={hero && calls && !settled} flashKey={flash} className="p-4" stage={stage}>
+    <div ref={card} data-testid={hero ? "home-focus" : "home-order"} data-task={task.id} data-stage={stage} {...turnAttrs(turning)}>
+      <ToneCard tone={tone} weight={calls || hero ? "loud" : review ? "quiet" : "normal"} sweep={hero && calls && !settled} flashKey={flash} className="p-4" stage={stage} lead={lead}>
         {/* the whole head — the sign, the stage, the title — is the way to the order: a target a thumb finds,
             not one line of words; per-card links do not prefetch (D-126) */}
         <Link href={href} prefetch={false} className="relative block transition-transform duration-[120ms] ease-out active:scale-[0.99]" data-testid="order-open">
@@ -251,50 +260,61 @@ export const OrderCard = memo(function OrderCard({
                 </Kicker>
                 {urgent}
               </div>
+            ) : urgent ? (
+              // on a card of the list too: beside the head it took the room of who gave the order («от Т…» at 393 px)
+              <div className="mb-1 flex">{urgent}</div>
             ) : null
           }
           title={hero ? null : title}
-          aside={hero ? null : urgent}
           labelTestId="order-stage"
+          // the room of «⌄», which lies over the head's corner
+          aside={onFold ? <span className="w-7 shrink-0" aria-hidden /> : undefined}
         />
         {hero ? title : null}
         <HapticSwitch />
         </Link>
+        {onFold ? (
+          // unfolded from a compact card: the same sign, turned over, folds it back
+          <button type="button" onClick={onFold} aria-expanded aria-label="Свернуть" className="absolute right-1 top-1 z-[1] flex h-11 w-11 items-center justify-center text-muted transition-transform duration-[120ms] ease-out active:scale-[0.94]" data-testid="order-fold">
+            <span aria-hidden className={`${kit.chevDown} flex`} data-open="">
+              <HomeIcon name="arrow" size={18} />
+            </span>
+            <HapticSwitch />
+          </button>
+        ) : null}
 
         {/* the director's own words with a return, when the board has them (D-173) */}
         {task.status === "rework" ? (
           // somebody's own words on a card are the kit's quote — the same block the head reads a hand-in in
-          <Quote tone="warn" className="mt-3">
+          <Quote tone="redo" className="mt-3">
             <span className="line-clamp-3">{bossLead(task.rework_comment ? reworkBannerText(task.rework_comment) : TEXT.reworkBanner, task)}</span>
           </Quote>
         ) : null}
         {request ? <TimeRequestNote proposed={request.proposed} now={now} boss={task} /> : null}
         {task.source_audio_path && (hero || task.status === "sent") ? <AudioOriginal path={task.source_audio_path} /> : null}
 
-        {/* the deadline: counted down in large figures over its bar on the hero; on the rest a thin bar of the
-            time left with its end beside it. Handed in, the order has no clock — but the card just
-            answered keeps its size for the moment it stands */}
+        {/* the deadline is the card's one figure: on the hero the time left, counted down in the largest
+            figures of the screen over its bar; on the rest the deadline's hour — the computer's «сегодня до
+            18:00» — before a thin bar of the time left. Handed in, the order has no clock — but the card
+            just answered keeps its size for the moment it stands */}
         {deadline && (!review || settled) ? (
           hero ? (
             <TimeLeft
               deadlineIso={task.deadline!}
               startIso={startIso}
               tone={review ? "muted" : barTone}
+              // handed in, the order has no clock running: the figures and the bar stand where they were at the tap
+              stopped={review}
               late={past && !review}
               loud={dueTone !== "muted"}
               dueCaption={humanAqtobe(deadline, now)}
-              startCaption={`выдана ${humanAqtobe(new Date(startIso), now)}`}
-              size={46}
-              barHeight={12}
-              className="mt-3"
+              className="mt-3.5"
               testId="focus-deadline"
             />
           ) : (
-            <div className="mt-3 flex items-center gap-3">
-              <TimeBar startIso={startIso} deadlineIso={task.deadline!} tone={barTone} height={6} className="min-w-0 flex-1" />
-              <span className="nums shrink-0 text-[13px] font-semibold leading-4 transition-colors duration-[400ms]" style={{ color: dueTone === "muted" ? "var(--text-muted)" : TONE_VAR[dueTone] }}>
-                {late ? countdownWords(deadline.getTime() - now.getTime()) : `срок ${humanAqtobe(deadline, now)}`}
-              </span>
+            <div className="mt-2.5 flex items-center gap-3">
+              <DueLine deadline={deadline} now={now} caption={humanAqtobe(deadline, now)} tone={dueTone} late={past} />
+              <TimeBar startIso={startIso} deadlineIso={task.deadline!} tone={barTone} height={6} late={past} stopped={review} className="min-w-0 flex-1" />
             </div>
           )
         ) : null}
@@ -312,18 +332,24 @@ export const OrderCard = memo(function OrderCard({
         ) : (
           <OrderKeys
             task={task}
-            size={hero ? "xl" : calls ? "lg" : "md"}
+            // the tall stack is the main deed's and a new order's («Принял» is the tap the screen is for);
+            // work in hand — late or returned too — keeps one row, as the deadline card does
+            // …and the receipt of «Принял» stands in the room the tapped keys had: nothing under the card moves up
+            size={hero ? "xl" : stage === "waiting" || roomy || (settled && task.status !== "pending_review") ? "lg" : "md"}
             settled={settled}
             delegable={delegable}
             delegate={delegate}
-            // handed in a moment ago, the main card still keeps the room of the way to more time
-            timeDoor={timeDoor || (hero && settled && review && deadline !== null)}
-            doorRoom={doorRoom}
             look={keyLook}
             tone={tone}
+            rowKey={calls}
             onPress={press}
           />
         )}
+        {/* the last line of the main deed: when it was handed out, and the way to more time at its right
+            end — the line keeps its room on a new order too, so the card is as tall before «Принял» as after */}
+        {hero && deadline && (!review || settled) ? (
+          <TimeFoot startCaption={`выдана ${humanAqtobe(new Date(startIso), now)}`} door={timeDoor ? <TimeDoor onPress={() => press("time")} /> : null} className="mt-2" />
+        ) : null}
       </ToneCard>
     </div>
   );

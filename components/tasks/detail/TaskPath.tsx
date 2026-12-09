@@ -14,13 +14,14 @@ import styles from "./TaskPath.module.css";
 /**
  * Passed stages are green — done is the one thing green says; the stage the task stands at is
  * plain text-white — it is not done yet, and never the brand colour, which a client may have green
- * (D-194); amber and red say the stage needs someone.
+ * (D-194); amber and red say the stage needs someone, orange — that the work is back for rework.
  */
 const COLOR: Record<Step["state"], string> = {
   done: "var(--state-done)",
   current: "var(--text)",
   todo: "var(--border)",
   warn: "var(--warn)",
+  redo: "var(--redo)",
   bad: "var(--danger)",
 };
 
@@ -68,7 +69,7 @@ export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: rea
         const next = steps[index + 1];
         const color = COLOR[step.state];
         const reached = step.state !== "todo";
-        const waiting = step.state === "current" || step.state === "warn" || step.state === "bad";
+        const waiting = step.state === "current" || step.state === "warn" || step.state === "redo" || step.state === "bad";
         // the line runs lit only between two stations the task has passed
         const joined = Boolean(next) && step.state === "done" && next!.state !== "todo";
         const delay = index * STAGGER;

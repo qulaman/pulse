@@ -12,12 +12,12 @@ import { useMe } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
 
 type Back = { label: string; href?: string; onClick?: () => void; testId?: string };
-type Light = "accent" | "ok" | "warn" | "danger" | "none" | "iris";
+type Light = "accent" | "ok" | "warn" | "danger" | "fresh" | "redo" | "none" | "iris";
 
-const LIGHTS: Light[] = ["accent", "ok", "warn", "danger", "none", "iris"];
+const LIGHTS: Light[] = ["accent", "ok", "warn", "danger", "fresh", "redo", "none", "iris"];
 
 /** The lights of each sky (`.page-sky-blob[data-b]` in globals.css): a state's sky has three. */
-const BLOBS: Record<Light, number> = { accent: 3, ok: 3, warn: 3, danger: 3, none: 1, iris: 5 };
+const BLOBS: Record<Light, number> = { accent: 3, ok: 3, warn: 3, danger: 3, fresh: 3, redo: 3, none: 1, iris: 5 };
 
 /** A sky that went out keeps its lights while it fades (the 900 ms crossfade in globals.css). */
 const SKY_FADE_MS = 1000;
@@ -29,7 +29,7 @@ const SKY_FADE_MS = 1000;
  */
 function lightOf(tone: Tone | undefined): Light {
   if (tone === undefined) return "iris";
-  return tone === "accent" || tone === "ok" || tone === "warn" || tone === "danger" ? tone : "none";
+  return tone === "accent" || tone === "ok" || tone === "warn" || tone === "danger" || tone === "fresh" || tone === "redo" ? tone : "none";
 }
 
 // the server has no layout to measure: the fit waits for the browser

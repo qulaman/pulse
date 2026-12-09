@@ -301,11 +301,12 @@ describe("the employee's status screen (D-173)", () => {
     expect(screen.nearest).toEqual({ id: late.id, title: "Акт сверки", who: "", at: late.deadline, late: true });
   });
 
-  it("a new order alone: one line in amber — the person's move, never the brand colour", () => {
+  it("a new order alone: one line in the colour of a new order — never amber, never the brand colour", () => {
     const fresh = task({ status: "sent", deadline: at("17", 18) });
     const screen = employeeScreen([fresh], NOW);
     expect(screen.variant).toBe("compact");
-    expect([screen.value, screen.label, screen.tone]).toEqual([1, "задача ждёт вас", "warn"]);
+    expect([screen.value, screen.label, screen.tone]).toEqual([1, "задача ждёт вас", "fresh"]);
+    expect(employeeScreen([task({ status: "rework" })], NOW).tone).toBe("redo");
     expect(screen.nearest).toMatchObject({ id: fresh.id, late: false });
   });
 
@@ -385,7 +386,7 @@ describe("stepsOf", () => {
 
   it("a late step is red, a detour replaces the step it happened at", () => {
     expect(states(task({ status: "accepted", deadline: at("16") }))[1]).toBe("В работе:bad");
-    expect(states(task({ status: "rework" }))[1]).toBe("Доработка:warn");
+    expect(states(task({ status: "rework" }))[1]).toBe("Доработка:redo");
     expect(states(task({ status: "declined" }))[1]).toBe("Отказ:bad");
     expect(states(task({ status: "revoked" }))[3]).toBe("Отозвана:bad");
     expect(states(task({ status: "scheduled", scheduled_send_at: at("18", 9) }))[0]).toBe("Уйдёт:current");

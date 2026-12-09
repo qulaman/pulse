@@ -107,9 +107,10 @@ export function EmployeeTaskCard({
           unread={unread}
           closed={closed}
           word={moving ? moveWords(way, true) : delegate ? (delegateStage(delegate) ?? statusWord(task, "employee", now)) : statusWord(task, "employee", now)}
-          // a new task is the holder's move — amber like a return, never the brand colour (D-194)
-          wordTone={task.status === "sent" || task.status === "rework" ? "warn" : undefined}
-          attention={task.status === "sent"}
+          // the holder's own colours (the one map, lib/tasks/tone.ts): a new task blue, a return orange —
+          // never the brand colour (D-194)
+          wordTone={task.status === "sent" ? "fresh" : task.status === "rework" ? "redo" : undefined}
+          mine
         />
       }
     >
@@ -121,7 +122,7 @@ export function EmployeeTaskCard({
         {/* the head says «на доработке»; the note points to the director's comment only
             while that comment is not the last word shown right under it (D-173: said once) */}
         {task.status === "rework" && !(last && lastText && last.sender_id !== meId) ? (
-          <Note tone="warn" icon={<Icon name="rotate" size={15} />}>
+          <Note tone="redo" icon={<Icon name="rotate" size={15} />}>
             {bossText(TEXT.reworkBanner, task)}
           </Note>
         ) : null}

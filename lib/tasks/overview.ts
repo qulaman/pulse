@@ -481,8 +481,8 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
   const open = waiting + working + review;
   const segments: Segment[] = [
     { key: "overdue", label: pluralRu(late, ["просрочена", "просрочены", "просрочено"]), count: late, tone: "danger" as BarTone },
-    { key: "new", label: pluralRu(fresh, ["новая", "новые", "новых"]), count: fresh, tone: "warn" as BarTone },
-    { key: "rework", label: "на доработке", count: rework, tone: "warn" as BarTone },
+    { key: "new", label: pluralRu(fresh, ["новая", "новые", "новых"]), count: fresh, tone: "fresh" as BarTone },
+    { key: "rework", label: "на доработке", count: rework, tone: "redo" as BarTone },
     { key: "working", label: "в работе", count: working, tone: "ok" as BarTone },
     { key: "review", label: "на проверке", count: review, tone: "wait" as BarTone },
   ].filter((segment) => segment.count > 0);
@@ -505,8 +505,9 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
       ...base,
       variant: "compact",
       eyebrow: late > 0 ? "Срок прошёл" : fresh > 0 ? "Новые задачи" : "На доработке",
-      // a new order is the holder's move: amber like a return, never the brand colour (D-194)
-      tone: late > 0 ? "danger" : "warn",
+      // the colour of what the upper line names (the one map, lib/tasks/tone.ts): late red, a new
+      // order the holder's blue, a return orange — never the brand colour (D-194)
+      tone: late > 0 ? "danger" : fresh > 0 ? "fresh" : "redo",
       value: waiting,
       label: pluralRu(waiting, ["задача ждёт вас", "задачи ждут вас", "задач ждут вас"]),
       detail: parts.join(" · "),
@@ -571,7 +572,7 @@ export function peopleLoad<T extends ListTask>(tasks: readonly T[], reasons: Rea
 /* Steps of one task                                                           */
 /* -------------------------------------------------------------------------- */
 
-export type StepState = "done" | "current" | "todo" | "warn" | "bad";
+export type StepState = "done" | "current" | "todo" | "warn" | "redo" | "bad";
 
 export type Step = { key: string; label: string; at: string | null; state: StepState };
 
@@ -584,7 +585,8 @@ export type Step = { key: string; label: string; at: string | null; state: StepS
  * it happened at: a return for rework is «Доработка» in place of «В работе», a refusal and a recall
  * stand where the task was. `declinedAt` — when a recalled task had been refused first (from its
  * thread): the refusal stays on the way to the recall instead of vanishing behind it (D-142).
- * The current stage is amber once an untaken order has waited past ACCEPT_GRACE_MS, red when late.
+ * The current stage is amber once an untaken order has waited past ACCEPT_GRACE_MS, orange while the
+ * work is back for rework (`redo`, the map of lib/tasks/tone.ts), red when late.
  */
 export function stepsOf(
   task: ListTask,
@@ -592,7 +594,7 @@ export function stepsOf(
   { declinedAt = null, forAssignee = false }: { declinedAt?: string | null; forAssignee?: boolean } = {},
 ): Step[] {
   const overdue = isOverdue(task, now);
-  const late = (state: StepState): StepState => (overdue && (state === "current" || state === "warn") ? "bad" : state);
+  const late = (state: StepState): StepState => (overdue && (state === "current" || state === "warn" || state === "redo") ? "bad" : state);
   const handedAt = task.scheduled_send_at ?? task.created_at;
   const handed = step("handed", "Поручено", handedAt, "done");
   const review = (state: StepState, at: string | null = null) => step("review", "На проверке", at, state);
@@ -614,7 +616,7 @@ export function stepsOf(
     case "in_progress":
       return [handed, step("work", "В работе", task.accepted_at, late("current")), review("todo"), closed("todo")];
     case "rework":
-      return [handed, step("work", "Доработка", null, late("warn")), review("todo"), closed("todo")];
+      return [handed, step("work", "Доработка", null, late("redo")), review("todo"), closed("todo")];
     case "pending_review":
       return [handed, step("work", "В работе", task.accepted_at, "done"), review("current", task.completed_at), closed("todo")];
     case "done":

@@ -19,9 +19,24 @@ const FILL: Partial<Record<TaskStatus, number>> = {
 const PIE_R = 3.4;
 const PIE_C = 2 * Math.PI * PIE_R;
 
-/** `attention` — a new task that needs its reader now: amber instead of grey (lib/tasks/tone.ts `toneOf`). */
-export function StatusGlyph({ status, overdue = false, attention = false, size = 22 }: { status: TaskStatus; overdue?: boolean; attention?: boolean; size?: number }) {
-  const color = TONE_VAR[toneOf(status, overdue, { attention })];
+/**
+ * `mine` — the reader holds the task: a new one is blue, a return orange, handed-in work grey.
+ * `attention` — a new task that needs whoever gave it now: amber instead of grey (lib/tasks/tone.ts `toneOf`).
+ */
+export function StatusGlyph({
+  status,
+  overdue = false,
+  attention = false,
+  mine = false,
+  size = 22,
+}: {
+  status: TaskStatus;
+  overdue?: boolean;
+  attention?: boolean;
+  mine?: boolean;
+  size?: number;
+}) {
+  const color = TONE_VAR[toneOf(status, overdue, { mine, attention })];
 
   if (status === "done" || status === "declined") {
     return (

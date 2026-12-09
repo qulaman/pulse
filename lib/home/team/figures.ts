@@ -1,8 +1,10 @@
 import { headReasons } from "@/lib/desk/head";
-import { stageOf, type HomeStage } from "@/lib/home/stage";
+import { stageOf, waitingTone, type HomeStage } from "@/lib/home/stage";
+import { shortName } from "@/lib/people/names";
 import type { BoardTask } from "@/lib/pulse/board";
-import { delegatesByParent, doerStatus, type HeadTree, type Reach } from "@/lib/tasks/department";
+import { awayOf, deciderOf, delegatesByParent, doerStatus, type Away, type HeadTree, type Reach } from "@/lib/tasks/department";
 import { awayNotice, decisionsOf, departmentLane, headScreen, headWaitingCount, oneCardPerWork } from "@/lib/tasks/head-view";
+import { AWAY_WORD } from "@/lib/tasks/issued";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { directorScreen, yoursSections, type StatusScreen } from "@/lib/tasks/overview";
 import type { Me } from "@/lib/tasks/queries";
@@ -29,7 +31,7 @@ const dueAt = (task: { deadline: string | null }) => (task.deadline ? new Date(t
 
 /**
  * The head's own orders that call him (D-264): a new one waits for «Принял», one came back for
- * rework, one is late, one has its deadline within a day — the cards that stand on top of his home,
+ * rework, one is late, one has its deadline hours away (`SOON_MS` of `lib/home/stage`) — the cards that stand on top of his home,
  * in their order. An order he passed down is somebody else's deed while it goes in time
  * (`delegated`, D-223): it calls him again only when it comes back or runs late.
  */
@@ -78,10 +80,16 @@ export type TeamFigures = {
   closedWeek: number;
   /** his own orders waiting for his move — the «Мои дела» chip */
   own: number;
+  /** his own orders that are open at any stage — the cards on top and the ones under «Ваши дела» together */
+  ownOpen: number;
   /** his own orders that call him on the home (`ownCalling`): the cards on top, the verdict's piece about himself */
   ownCalls: number;
   /** of them: late */
   ownLate: number;
+  /** of them: new, waiting for his «Принял» */
+  ownFresh: number;
+  /** of them: returned for rework */
+  ownRework: number;
   /** the «Дела» tab's and the app icon's number: his own moves and the department's decisions */
   badge: number;
 };
@@ -108,7 +116,43 @@ export type TeamDesk<T extends BoardTask> = {
   figures: TeamFigures;
   /** he is away himself (D-236): who decides meanwhile, in words; null — at work */
   away: string | null;
+  /** the heads he decides for while they are away (D-236); empty — nobody */
+  standsFor: StoodFor[];
 };
+
+/** A head who is away and whose department's work waits for the reader meanwhile (D-236). */
+export type StoodFor = { id: string; name: string; away: Away };
+
+/**
+ * Whom the head stands in for now (D-236): every head of a department under him who is on vacation
+ * or on sick leave while he is the nearest head at work above (`deciderOf` — the rule the tasks'
+ * owner is found by). Read off the tree alone, so the home says it whether or not that department
+ * has anything open. Away himself, he stands in for nobody.
+ */
+export function standingInFor(me: Who, tree: HeadTree | null | undefined): StoodFor[] {
+  if (!tree || me.role !== "manager") return [];
+  const people = tree.people ?? [];
+  const byId = new Map(people.map((person) => [person.id, person]));
+  const stood = new Map<string, StoodFor>();
+  for (const department of tree.departments) {
+    const head = department.head_id ? byId.get(department.head_id) : undefined;
+    const away = awayOf(head);
+    if (!head || !away || head.id === me.userId || head.is_active === false || stood.has(head.id)) continue;
+    if (deciderOf(department.id, tree.departments, people) === me.userId) stood.set(head.id, { id: head.id, name: head.full_name ?? "", away });
+  }
+  return [...stood.values()];
+}
+
+/**
+ * «Ерлан в отпуске — решения по отделу сейчас принимаете вы» — the quiet line under the state of
+ * whoever stands in (D-236): the words of `awayNotice`, which the away head reads on his own
+ * screen, said from the other side. Null — he stands in for nobody.
+ */
+export function standInNotice(stood: readonly StoodFor[]): string | null {
+  if (stood.length === 0) return null;
+  const who = stood.map((one) => `${shortName(one.name) || "Руководитель"} ${AWAY_WORD[one.away]}`).join(", ");
+  return `${who} — решения по ${stood.length === 1 ? "отделу" : "отделам"} сейчас принимаете вы`;
+}
 
 /** The tasks a tile of the home counts — what a tap on the tile lists. */
 export type TeamSlices<T> = {
@@ -203,12 +247,15 @@ export function teamDesk<T extends BoardTask>(
     closedToday: screen.closedToday,
     closedWeek: screen.closedWeek,
     own: ownMoves,
+    ownOpen: own.filter((task) => stageOf(task, now) !== null).length,
     ownCalls: calling.length,
     ownLate: calling.filter((one) => one.stage === "overdue").length,
+    ownFresh: calling.filter((one) => one.stage === "waiting").length,
+    ownRework: calling.filter((one) => one.stage === "rework").length,
     badge: headWaitingCount(own, lane.all, me, reach, now, tree),
   };
   const stale = new Set((screen.attention?.items ?? []).filter((item) => item.reason === "unaccepted" || item.reason === "no_push").map((item) => item.id));
-  return { all: lane.all, listed, quiet: lane.quiet, far: lane.far, reasons, delegates, queue, stale, slices, screen, figures, away };
+  return { all: lane.all, listed, quiet: lane.quiet, far: lane.far, reasons, delegates, queue, stale, slices, screen, figures, away, standsFor: away ? [] : standingInFor(me, tree) };
 }
 
 /** A group of «Ждут меня» on the home: the late, or what waits for his decision. */
@@ -288,8 +335,9 @@ export function teamVerdict(desk: Pick<TeamDesk<BoardTask>, "screen" | "figures"
   // the department by itself, as the line would read with nothing of his own calling
   const calm: Pick<TeamVerdict, "kind" | "tone" | "headline" | "parts" | "rest" | "eyebrow" | "label" | "detail" | "under"> =
     figures.open === 0
-      ? // nothing to be glad or worried about: the light is grey with its words
-        { kind: "empty", ...said, tone: "muted", ...one("Открытых задач нет", "muted"), eyebrow: "", label: "У отдела нет открытых задач", detail: "", under: "" }
+      ? // nothing to be glad or worried about: the light is grey with its words. With orders of his own
+        // open the line speaks of the department alone — «задач нет» over «Ваши дела · 1» would not be true
+        { kind: "empty", ...said, tone: "muted", ...one(figures.ownOpen > 0 ? "У отдела задач нет" : "Открытых задач нет", "muted"), eyebrow: "", label: "У отдела нет открытых задач", detail: "", under: "" }
       : figures.working > 0
         ? { kind: "calm", ...said, ...one("Отдел в порядке", "ok"), under: `${said.value} ${said.label} · ${said.detail}` }
         : // the word of «Отдел»'s own status screen for the same state
@@ -304,7 +352,7 @@ export function teamVerdict(desk: Pick<TeamDesk<BoardTask>, "screen" | "figures"
   return {
     kind: figures.yours > 0 || own ? "move" : "attention",
     ...said,
-    tone: figures.late > 0 || figures.ownLate > 0 ? "danger" : troubled ? said.tone : "warn",
+    tone: figures.late > 0 || figures.ownLate > 0 ? "danger" : troubled ? said.tone : (own?.tone ?? "warn"),
     headline: parts.map((part) => part.text).join(", "),
     parts,
     rest: all.slice(LOUD),
@@ -324,9 +372,14 @@ const SOON: [string, string, string] = ["срок близко", "срока б�
 
 const part = (key: NonNullable<VerdictPart["key"]>, count: number, forms: [string, string, string], tone: Tone): VerdictPart[] => (count > 0 ? [{ text: `${count} ${pluralRu(count, forms)}`, tone, key }] : []);
 
-/** His own orders that call him — the cards on top of the home: red while one of them is late. */
+/**
+ * His own orders that call him — the cards on top of the home, in the colour of the loudest of them
+ * (`waitingTone`, the «Ждут вас» tile of an employee's home): red while one is late, else a new
+ * order's, else a return's; only a deadline hours away — amber.
+ */
 function ownPart(figures: TeamFigures): VerdictPart | null {
-  return part("own", figures.ownCalls, OWN, figures.ownLate > 0 ? "danger" : "warn")[0] ?? null;
+  const tone = waitingTone({ overdue: figures.ownLate, fresh: figures.ownFresh, mine: figures.ownRework });
+  return part("own", figures.ownCalls, OWN, tone)[0] ?? null;
 }
 
 /**

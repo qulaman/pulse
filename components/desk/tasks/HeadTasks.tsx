@@ -306,7 +306,7 @@ function HeadMine({
           // container must not shrink to nothing in it
           <span className="tasks-what flex w-full min-w-0 items-center gap-2.5">
             <span className="shrink-0">
-              <StatusGlyph status={task.status} overdue={isOverdue(task, now)} size={16} />
+              <StatusGlyph status={task.status} overdue={isOverdue(task, now)} mine={!doer} size={16} />
             </span>
             <span className="min-w-0 truncate font-medium" title={task.title}>
               {task.title}
@@ -424,6 +424,8 @@ function HeadMine({
               // his order passed down stands at its doer's stage, as the director's card and the phone say it
               // (D-194, `doerStatus`): «не принята · делает Бекзат · ещё не принял» until the person takes it
               statusOf={(task) => doerStatus(task, delegates.get(task.id))}
+              // his own order in the holder's colours; one passed down reads as its giver's
+              mineOf={(task) => !delegates.has(task.id)}
               stageWordOf={(task) => {
                 const shown = doerStatus(task, delegates.get(task.id));
                 return shown !== task.status ? statusWord({ ...task, status: shown }, "director", now) : statusWord(task, "employee", now);

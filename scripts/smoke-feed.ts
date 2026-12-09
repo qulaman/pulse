@@ -20,11 +20,13 @@
  * (`scripts/lib/feel.ts` counts instead of playing): a key answers with one vibration and one sound,
  * the screen is silent when it opens and while it rests, what comes from the other side is one touch
  * and no sound — three orders at once too (D-204, D-147). And what the screen says is what its
- * cards say: a deadline inside a day is in the words on top, in amber; the first piece of those words
- * is the main deed's; a tile counts the cards of its part and brings that part up on the same page;
+ * cards say: a deadline hours away is in the words on top, in amber; the first piece of those words
+ * is the main deed's; a tile counts the cards of its part and opens them in a sheet;
  * the figures of a deadline carry their units, its bar is the time left with both ends named; one key
  * of the first screen wears the accent; a phone no push reaches says so right under the words; a tap
- * moves nothing under the thumb; work handed in is answered where the key was.
+ * moves nothing under the thumb; work handed in is answered where the key was. Last, on
+ * `/dev/home-task`: a card opens into the task's screen and «Назад» brings the home back where it
+ * was left (`scripts/lib/card-screen.ts`).
  *
  * The phone of a page is the one of the first day — no push reaches it — unless the page is opened
  * with `push=on`.
@@ -37,6 +39,7 @@ import { chromium, type Browser, type Locator, type Page } from "playwright";
 
 import { DRAFT_KEY } from "../lib/daily-report/draft";
 
+import { cardOpensTaskScreen } from "./lib/card-screen";
 import { felt, feltDuring, sayFelt, spyFeel, type Felt } from "./lib/feel";
 import { IPHONE_UA } from "./lib/login";
 import { APP_URL, finish, record, recordError } from "./lib/smoke";
@@ -138,7 +141,10 @@ const place = (page: Page, id: string) =>
     return rect ? { top: Math.round(rect.top + window.scrollY), bottom: Math.round(rect.bottom + window.scrollY), height: Math.round(rect.height) } : null;
   }, id);
 
-/** The cards of each part of the screen, as the tiles count them: an order stands on the screen once. */
+/**
+ * The orders of each part of the screen, as the tiles count them: an order stands on the screen once —
+ * as a card, or inside a folded row («В работе · 3»), which says how many it holds.
+ */
 const cardsBySlice = (page: Page) =>
   page.evaluate(() => {
     const slice: Record<string, "mine" | "work" | "review"> = { waiting: "mine", rework: "mine", overdue: "mine", working: "work", soon: "work", review: "review" };
@@ -150,10 +156,41 @@ const cardsBySlice = (page: Page) =>
       seen.add(id);
       count[slice[card.getAttribute("data-stage") ?? ""] ?? "work"] += 1;
     }
+    for (const part of ["work", "review"] as const) {
+      const row = document.querySelector(`[data-testid="home-fold-${part}"]`);
+      if (row && row.getAttribute("aria-expanded") === "false") count[part] += Number(row.getAttribute("data-count") ?? "0");
+    }
     return count;
   });
 
-/** The keys of the first screen that wear the brand's accent — a gradient of it, as the product draws its main key. */
+/** A folded row of the home: whether it is open and what it says. */
+const fold = async (page: Page, name: "work" | "review" | "meetings") => {
+  const row = page.getByTestId(`home-fold-${name}`);
+  if ((await row.count()) === 0) return null;
+  return { open: (await row.getAttribute("aria-expanded")) === "true", count: Number(await row.getAttribute("data-count")), hint: (await row.getByTestId(`home-fold-${name}-hint`).count()) > 0 ? (await row.getByTestId(`home-fold-${name}-hint`).innerText()).trim() : "", box: await row.boundingBox() };
+};
+
+/** The sheet a tile opens: which part, how many it says, how many cards it holds, the most keys on one card. */
+const sliceSheet = (page: Page) =>
+  page.evaluate(() => {
+    const sheet = document.querySelector("[data-testid='home-slice']");
+    if (!sheet) return null;
+    const cards = [...sheet.querySelectorAll("[data-testid='home-order']")];
+    return {
+      slice: sheet.getAttribute("data-slice"),
+      count: Number(sheet.getAttribute("data-count")),
+      cards: cards.length,
+      title: (sheet.closest("[data-sheet]")?.querySelector("h2")?.textContent ?? "").trim(),
+      keys: Math.max(0, ...cards.map((card) => card.querySelectorAll("[data-testid^='task-action-']").length)),
+      links: cards.filter((card) => /^\/tasks\/[^/?]+$/.test(card.querySelector("a[data-testid='order-open']")?.getAttribute("href") ?? "")).length,
+    };
+  });
+
+/**
+ * The keys of the first screen that wear the brand's accent — a gradient of it, as the product draws
+ * its main key. A key in the neutral plate (`data-key` on it or on the wrapper round it, `KeyLook`)
+ * has a sheen of its own and is not one of them.
+ */
 const accentKeys = (page: Page, floor: number) =>
   page.evaluate((bottom) => {
     const out: string[] = [];
@@ -161,17 +198,113 @@ const accentKeys = (page: Page, floor: number) =>
       const rect = key.getBoundingClientRect();
       if (rect.height < 40 || rect.bottom <= 0 || rect.top >= bottom) continue;
       const style = getComputedStyle(key);
-      if (!key.classList.contains("btn-primary") || !style.backgroundImage.includes("gradient")) continue;
+      if (!key.classList.contains("btn-primary") || !style.backgroundImage.includes("gradient") || key.closest("[data-key]")) continue;
       out.push(key.getAttribute("data-testid") ?? (key.textContent ?? "").trim().slice(0, 20));
     }
     return out;
   }, floor);
+
+/** Counts the copies of cards that take off (`lib/ui/flyAway` opens a layer for each flight): read with `flights`. */
+const watchFlights = (page: Page) =>
+  page.evaluate(() => {
+    const seen = { count: 0 };
+    (window as unknown as { __flights: { count: number } }).__flights = seen;
+    new MutationObserver((records) => {
+      for (const item of records) for (const node of item.addedNodes) if (node instanceof HTMLElement && node.hasAttribute("data-fly-layer")) seen.count += 1;
+    }).observe(document.body, { childList: true });
+  });
+const flights = (page: Page) => page.evaluate(() => (window as unknown as { __flights?: { count: number } }).__flights?.count ?? -1);
+/** Whether the «В работе» tile stands where it is seen: on the screen, over the bar of tabs (by its middle). */
+const workTileSeen = (page: Page) =>
+  page.evaluate(() => {
+    const tile = document.querySelector("[data-testid='home-tile-work']")?.getBoundingClientRect();
+    const bar = document.querySelector("nav[aria-label='Основная навигация']")?.getBoundingClientRect();
+    if (!tile) return false;
+    const middle = (tile.top + tile.bottom) / 2;
+    return middle >= 0 && middle <= (bar ? bar.top : window.innerHeight);
+  });
 
 /** No card carries more than three keys (principle 2). */
 async function maxKeys(page: Page): Promise<number> {
   return page.evaluate(() =>
     Math.max(0, ...[...document.querySelectorAll('[data-testid="home-focus"], [data-testid="home-order"], [data-testid="home-deadline"]')].map((card) => card.querySelectorAll('[data-testid^="task-action-"]').length)),
   );
+}
+
+/**
+ * The way to an order's screen and back, on `/dev/home-task` (the home and the real task page as two
+ * routes, no sign-in): a row opened by hand is open in the first frame the home is back in the page
+ * — read from the memory during render, not in an effect — so the page is as tall as it was left
+ * and the browser brings its scroll back.
+ */
+async function rememberedAfterBack(browser: Browser) {
+  const context = await browser.newContext({ viewport: IPHONE, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: IPHONE_UA, locale: "ru-RU", colorScheme: "dark" });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message.slice(0, 200)));
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/rest/v1/") || url.pathname.startsWith("/storage/v1/") || (url.pathname.startsWith("/api/") && request.method() !== "GET")) leaked.push(`память: ${request.method()} ${url.pathname}`);
+  });
+  await page.addInitScript(() => {
+    const seen = window as unknown as { __back?: { armed: boolean; first: { open: string | null; height: number } | null } };
+    seen.__back = { armed: false, first: null };
+    new MutationObserver(() => {
+      const row = document.querySelector("[data-testid='home-fold-work']");
+      if (row && seen.__back?.armed && !seen.__back.first) seen.__back.first = { open: row.getAttribute("aria-expanded"), height: document.documentElement.scrollHeight };
+    }).observe(document, { childList: true, subtree: true });
+  });
+  try {
+    await page.goto(`${APP_URL}/dev/home-task?case=mix`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+    await page.locator(".app-shell").first().waitFor({ state: "visible", timeout: 60_000 });
+    const row = page.getByTestId("home-fold-work");
+    await row.waitFor({ state: "visible", timeout: 20_000 });
+    await page.waitForTimeout(1_500);
+    const byRule = await row.getAttribute("aria-expanded");
+    await row.click();
+    const link = page.locator("[data-testid='home-my-work'] [data-testid='home-order'][data-stage='working'] a[href^='/tasks/']").last();
+    await link.waitFor({ state: "visible", timeout: 5_000 });
+    // the word of «Эфир» opened in full is remembered the same way
+    const word = page.getByTestId("home-ether").locator("button[aria-expanded]");
+    const hasWord = (await word.count()) === 1;
+    if (hasWord) await word.click();
+    await page.waitForTimeout(700);
+    await link.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+
+    // one trip there and back; the dev server recompiling under a neighbour's save remounts the page
+    // and loses everything, so a trip that came back to a fresh page is taken once more
+    const trip = async () => {
+      const before = await page.evaluate(() => ({ y: Math.round(window.scrollY), height: document.documentElement.scrollHeight }));
+      await link.click();
+      await page.locator("main [data-testid='task-screen']").waitFor({ state: "visible", timeout: 20_000 });
+      await page.waitForTimeout(700);
+      await page.evaluate(() => {
+        const seen = window as unknown as { __back: { armed: boolean; first: unknown } };
+        seen.__back.armed = true;
+        seen.__back.first = null;
+      });
+      await page.getByRole("button", { name: "Назад" }).first().click();
+      await row.waitFor({ state: "visible", timeout: 20_000 });
+      await page.waitForTimeout(1_200);
+      const first = await page.evaluate(() => (window as unknown as { __back: { first: { open: string | null; height: number } | null } }).__back.first);
+      const after = await page.evaluate(() => ({ y: Math.round(window.scrollY), height: document.documentElement.scrollHeight }));
+      return { before, first, after, open: await row.getAttribute("aria-expanded"), word: hasWord ? await word.getAttribute("aria-expanded") : "true" };
+    };
+    let went = await trip();
+    if (went.after.y !== went.before.y || went.first?.open !== "true") went = await trip();
+    record("память: по правилу строка «В работе» была свёрнута, раскрыта рукой", byRule === "false");
+    record(
+      "«Назад» с экрана задачи: раскрытая рукой строка раскрыта уже в первом кадре, страница той же высоты",
+      went.first?.open === "true" && went.first.height === went.before.height && went.open === "true",
+      `первый кадр ${JSON.stringify(went.first)}, было ${went.before.height} px`,
+    );
+    record("«Назад» с экрана задачи: прокрутка там же, где была", went.after.y === went.before.y && went.before.y > 300, `${went.before.y} → ${went.after.y}`);
+    record("«Назад» с экрана задачи: раскрытое слово «Эфира» осталось раскрытым", went.word === "true", String(went.word));
+  } finally {
+    pageErrors.push(...errors.map((text) => `память: ${text}`));
+    await context.close();
+  }
 }
 
 async function run(name: string, body: () => Promise<void>) {
@@ -258,9 +391,14 @@ async function main() {
       // one tap: written at once, the card says so where the key was, the numbers follow
       const before = (await calls(page)).length;
       const taskId = await focus.getAttribute("data-task");
+      await watchFlights(page);
+      const tileSeen = await workTileSeen(page);
       await accept.click();
       // a second tap on the same spot lands on nothing
       if (key) await page.mouse.click(key.x + key.width / 2, key.y + key.height / 2);
+      // the «В работе» tile is under the bar of tabs: the copy of the card has nowhere to land and does not take off
+      await settle(page, 300);
+      record("«Принял»: плитка «В работе» не на виду (под панелью вкладок) — копия карточки не летит", !tileSeen && (await flights(page)) === 0, `плитка на виду: ${tileSeen}, полётов ${await flights(page)}`);
       const said = await until(async () => (await page.getByTestId("order-settled").count()) > 0, 1_200);
       record("«Принял»: ответ «Принято · в работе» встал на место кнопки сразу", said && (await page.getByTestId("order-settled").innerText()).includes("Принято"), said ? (await page.getByTestId("order-settled").innerText()).trim() : "нет");
       // nothing moves under the thumb: the card is as tall with the answer as it was with the keys, the words keep their room
@@ -292,11 +430,29 @@ async function main() {
     // the ring says what it counts, and does not say the closed day's «всё сдано» while something is in hand
     const caption = ((await page.getByTestId("home-day-caption").innerText()) ?? "").replace(/\s+/g, " ").trim();
     record("в работе: подпись кольца называет, что оно считает; «всё сдано» не сказано", caption.length > 0 && caption !== "всё сдано" && (await page.getByTestId("home-day-ring").getAttribute("data-closed")) === null, caption);
-    // a tap on the ring brings up what is still to do — on this page
-    await page.getByTestId("home-ring-go").click();
-    await settle(page, 700);
-    record("в работе: тап по кольцу остаётся на этой странице", new URL(page.url()).pathname === "/dev/home", new URL(page.url()).pathname);
+    // nothing waits for a tap: the work going in time is open by itself, not a shut row
+    const calmWork = await fold(page, "work");
+    record("в работе: ничего не ждёт — строка «В работе» раскрыта сама, карточки под ней", Boolean(calmWork?.open) && (await page.locator("[data-testid='home-order'][data-stage='working']").count()) === calmWork?.count, JSON.stringify(calmWork && { open: calmWork.open, count: calmWork.count }));
+    // the meeting of a day with orders is a row with the hour and the name; a tap opens it in place
+    const meetingsRow = await fold(page, "meetings");
+    record("в работе: встреча без приглашения — свёрнутой строкой с часом и названием", Boolean(meetingsRow && !meetingsRow.open && /\d{2}:\d{2} · /.test(meetingsRow.hint)) && (await page.getByTestId("event-row").count()) === 0, meetingsRow?.hint ?? "нет строки");
+    await page.getByTestId("home-fold-meetings").click();
+    record("в работе: тап по строке «Встречи» раскрывает встречу на месте, с дорогой в календарь", (await until(async () => (await page.getByTestId("home-meetings").getByTestId("event-row").count()) === 1, 3_000)) && (await page.getByTestId("home-meetings-calendar").count()) === 1);
+    await page.getByTestId("home-fold-meetings").click();
+    await until(async () => (await page.getByTestId("event-row").count()) === 0, 3_000);
+    // today asks for nothing more (the work in hand is due on other days): the ring is not a key, and
+    // the tiles that count nothing show no «0» — a sign and a word, muted
     await page.evaluate(() => window.scrollTo(0, 0));
+    const ringKey = page.getByTestId("home-ring-go");
+    const ringBox = await ringKey.boundingBox();
+    if (ringBox) await page.mouse.click(ringBox.x + ringBox.width / 2, ringBox.y + ringBox.height / 2);
+    await settle(page, 500);
+    record("в работе: на сегодня ничего не осталось — кольцо не кнопка, тап ничего не открывает", (await ringKey.isDisabled()) && (await ringKey.getAttribute("data-left")) === "0" && (await page.getByTestId("home-slice").count()) === 0, `осталось ${await ringKey.getAttribute("data-left")}`);
+    const blank = await page.getByTestId("home-tile-review").evaluate((node) => {
+      const figure = node.querySelector("[data-testid='tile-blank']");
+      return { zero: node.getAttribute("data-value"), figure: figure ? getComputedStyle(figure).opacity : "нет", tick: node.querySelectorAll("[data-testid='tile-calm']").length };
+    });
+    record("в работе: плитка с нулём («На проверке») — без цифры «0» и без галочки", blank.zero === "0" && blank.figure === "0" && blank.tick === 0, JSON.stringify(blank));
     await settle(page, 300);
     await shot(page, "work");
 
@@ -326,7 +482,9 @@ async function main() {
     const answered = await until(async () => (await receipt.count()) === 1, 1_500);
     record("«Выполнено»: на месте кнопки — «Сдано · ждёт…», карточка осталась под пальцем", answered && (await receipt.innerText()).includes("Сдано · ждёт"), answered ? (await receipt.innerText()).trim() : "нет ответа");
     await shot(page, "work-handed-answer");
-    record("«Выполнено»: ответ постоял и ушёл, карточка встала к сданным", await until(async () => (await page.getByTestId("order-settled").count()) === 0 && (await page.locator(`[data-testid="home-order"][data-task="${taskId}"]`).count()) === 1, 5_000));
+    // …and then goes to the handed-in: a row with a number, folded — work still in hand is what stands open
+    const handedRow = await until(async () => (await page.getByTestId("order-settled").count()) === 0 && (await fold(page, "review"))?.count === 1, 5_000);
+    record("«Выполнено»: ответ постоял и ушёл, задача встала в строку «На проверке · 1»", handedRow && (await page.locator(`[data-testid="home-focus"][data-task="${taskId}"]`).count()) === 0, JSON.stringify(await fold(page, "review")));
     const sent = (await calls(page)).slice(before).filter((call) => JSON.stringify(call).includes("pending_review"));
     record("«Выполнено»: один вызов сдачи", sent.length === 1, `вызовов ${sent.length}`);
     const counted = await until(async () => (await tile(page, "review")) === "1");
@@ -362,8 +520,9 @@ async function main() {
         const deadline = focus.getByTestId("focus-deadline");
         const words = ((await deadline.getByTestId("home-time-words").innerText()) ?? "").trim();
         record(`${which}: рядом с числом сказано, что оно значит`, words === (which === "overdue" ? "просрочено" : "до срока"), words);
-        const ends = ((await deadline.getByTestId("home-time-ends").innerText()) ?? "").replace(/\s+/g, " ").trim();
-        record(`${which}: оба конца полосы подписаны — когда выдана и когда срок`, /выдана .+ срок .+\d{2}:\d{2}/.test(ends), ends);
+        const ends = ((await focus.getByTestId("home-time-ends").innerText()) ?? "").replace(/\s+/g, " ").trim();
+        const due = ((await deadline.getByTestId("home-time-due").innerText()) ?? "").replace(/\s+/g, " ").trim();
+        record(`${which}: сам срок — цифрой рядом с отсчётом, день над часом; когда выдана — последней строкой карточки`, /^выдана .+\d{2}:\d{2}/.test(ends) && /^\S+ \d{2}:\d{2}$/.test(due), `${ends} | ${due}`);
         const bar = await deadline.getByTestId("home-timebar").evaluate((track) => {
           const fill = track.querySelector(":scope > span > span") ?? track.querySelector(":scope > span");
           const box = track.getBoundingClientRect();
@@ -388,7 +547,7 @@ async function main() {
         record("overdue: плитка «Ждут вас» говорит о просрочке", ((await page.getByTestId("home-tile-mine").innerText()) ?? "").includes("просроч"));
       }
       if (which === "soon") {
-        // a deadline inside a day is said on top, in amber — and the tile does not answer it with a green tick
+        // a deadline hours away is said on top, in amber — and the tile does not answer it with a green tick
         const line = ((await page.getByTestId("home-headline").innerText()) ?? "").trim();
         const mine = page.getByTestId("home-tile-mine");
         record("soon: слова сверху — про срок, янтарём", /^Срок /.test(line) && (await page.getByTestId("home-verdict").getAttribute("data-tone")) === "warn", `«${line}» · ${await page.getByTestId("home-verdict").getAttribute("data-tone")}`);
@@ -443,11 +602,17 @@ async function main() {
     const ring = page.getByTestId("home-day-ring");
     record("всё сдано: кольцо дня закрыто", (await ring.getAttribute("data-closed")) !== null, `${await ring.getAttribute("data-done")} из ${await ring.getAttribute("data-total")}`);
     record("всё сдано: плитка «На проверке» считает сданное", Number(await tile(page, "review")) === (await page.getByTestId("home-order").count()), `на проверке ${await tile(page, "review")}`);
-    // the tile brings its part up on this very page
-    await page.getByTestId("home-tile-review").click();
-    await settle(page, 700);
-    record("всё сдано: тап по плитке «На проверке» остаётся на этой странице", new URL(page.url()).pathname === "/dev/home", new URL(page.url()).pathname);
+    // nothing waits and nothing is in hand: the handed-in stands open by itself — the day is not one shut row
+    record("всё сдано: строка «На проверке» раскрыта сама", Boolean((await fold(page, "review"))?.open));
     await shot(page, "review");
+    // the tile shows its orders in a sheet over this very page; handed-in work has no keys there either
+    await page.getByTestId("home-tile-review").click();
+    const reviewSheet = page.getByTestId("home-slice");
+    const reviewOpened = await until(async () => reviewSheet.isVisible(), 3_000);
+    const reviewSlice = await sliceSheet(page);
+    record("всё сдано: тап по плитке «На проверке» открывает шторку со сданным, на этой странице", reviewOpened && new URL(page.url()).pathname === "/dev/home" && reviewSlice?.slice === "review" && reviewSlice.cards === Number(await tile(page, "review")) && reviewSlice.keys === 0, JSON.stringify(reviewSlice));
+    await shot(page, "review-sheet");
+    await closeSheet(page, reviewSheet);
     await close();
   });
 
@@ -499,7 +664,78 @@ async function main() {
     record("строки «Календарь · встреч нет» на экране нет", !((await page.getByTestId("home-my-day").innerText()) ?? "").includes("встреч нет") && (await page.getByTestId("home-link-calendar").count()) === 0);
     await shot(page, "mix");
 
-    // a tile brings up its part of this page: no other screen, the part stands under the app's bar
+    // the quiet is folded while something waits for a tap: rows with a number and a hint, no cards under them
+    const workRow = await fold(page, "work");
+    const reviewRow = await fold(page, "review");
+    record(
+      "что-то ждёт нажатия — «В работе» и «На проверке» свёрнуты в строки с числом и намёком",
+      Boolean(workRow && reviewRow && !workRow.open && !reviewRow.open && workRow.count > 0 && reviewRow.count > 0 && workRow.hint.length > 0 && reviewRow.hint.length > 0) &&
+        (await page.locator("[data-testid='home-my-work'] [data-testid='home-order'][data-stage='working'], [data-testid='home-my-work'] [data-testid='home-order'][data-stage='review']").count()) === 0,
+      `в работе ${workRow?.count} «${workRow?.hint}» · на проверке ${reviewRow?.count} «${reviewRow?.hint}»`,
+    );
+    record("свёрнутая строка — крупная: не ниже 52 px", Boolean(workRow?.box && reviewRow?.box && workRow.box.height >= 52 && reviewRow.box.height >= 52), `${workRow?.box?.height} / ${reviewRow?.box?.height}`);
+    // a heavy day: one large card — the main deed's; whatever else calls is a compact card, the quiet is rows
+    const tall = await page.evaluate(() => document.documentElement.scrollHeight);
+    record("тяжёлый день со всем сразу — не длиннее трёх экранов", tall / IPHONE.height <= 3.05, `${tall} px · ${(tall / IPHONE.height).toFixed(2)} экрана`);
+    const compact = "[data-testid='home-my-work'] [data-testid='home-order'][data-compact]";
+    const rows = await page.evaluate((selector) => {
+      return [...document.querySelectorAll(selector)].map((card) => {
+        const box = card.getBoundingClientRect();
+        const key = card.querySelector("[data-testid^='task-action-']")?.getBoundingClientRect();
+        const back = card.querySelector("[data-testid='order-back-words']");
+        return {
+          stage: card.getAttribute("data-stage") ?? "",
+          word: (card.querySelector("[data-testid='order-stage']")?.textContent ?? "").trim(),
+          due: (card.querySelector("[data-testid='order-due']")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+          height: Math.round(box.height),
+          keys: card.querySelectorAll("[data-testid^='task-action-']").length,
+          key: key ? `${Math.round(key.width)}×${Math.round(key.height)}` : "",
+          keyAtRight: Boolean(key && key.left > box.left + box.width / 2 && key.height >= 44),
+          backLines: back ? Math.round(back.getBoundingClientRect().height / parseFloat(getComputedStyle(back).lineHeight)) : 0,
+        };
+      });
+    }, compact);
+    const stageWords: Record<string, string> = { overdue: "Просрочено", soon: "Срок близко", waiting: "Ожидает принятия", rework: "Доработка", working: "Принято · в работе" };
+    record(
+      "«Ещё ждут вас» — компактными карточками: просрочка первой; слово стадии, срок и одна кнопка не ниже 44 px справа",
+      rows.length === 2 && rows[0].stage === "overdue" && rows[1].stage === "rework" && rows.every((row) => stageWords[row.stage] === row.word && row.due.length > 0 && row.keys === 1 && row.keyAtRight),
+      JSON.stringify(rows.map((row) => `${row.word} ${row.due} · кнопка ${row.key}`)),
+    );
+    record(
+      "компактная карточка — 72–84 px; с цитатой возврата — она одной строкой, карточка не выше 108 px",
+      rows.every((row) => (row.stage === "rework" ? row.backLines === 1 && row.height <= 108 : row.height >= 72 && row.height <= 84)),
+      rows.map((row) => `${row.stage} ${row.height}`).join(" · "),
+    );
+    record("зовущее поручение не стоит второй крупной карточкой: карточки ближайшего срока на экране нет", (await page.getByTestId("home-deadline-order").count()) === 0);
+    // the hint of a folded row runs under its number, to the sign at the right — not cut short of it
+    const hintRuns = await page.getByTestId("home-fold-work").evaluate((row) => {
+      const hint = row.querySelector("[data-testid='home-fold-work-hint']")?.getBoundingClientRect();
+      const count = row.querySelector("[data-testid='home-fold-work-count']")?.getBoundingClientRect();
+      return hint && count ? { hint: Math.round(hint.right), count: Math.round(count.right), under: hint.top >= count.bottom - 4 } : null;
+    });
+    record("намёк свёрнутой строки идёт на всю ширину — под числом, до знака справа", Boolean(hintRuns && hintRuns.hint >= hintRuns.count - 1 && hintRuns.under), JSON.stringify(hintRuns));
+    // the letters of the week's days are read, not guessed
+    const letters = await page.getByTestId("home-week").evaluate((week) => Math.min(...[...week.querySelectorAll("span")].filter((node) => /^[А-Яа-я]{2}$/.test((node.textContent ?? "").trim())).map((node) => parseFloat(getComputedStyle(node).fontSize))));
+    record("буквы дней недели — не мельче 12 px", letters >= 12, `${letters} px`);
+
+    // a tap on the card — not on its key — unfolds it in place into the whole card; «⌄» at its corner folds it back
+    const firstRow = page.locator(compact).first();
+    const rowTask = await firstRow.getAttribute("data-task");
+    await firstRow.scrollIntoViewIfNeeded();
+    await settle(page, 300);
+    const whole = page.locator(`[data-testid='home-my-work'] [data-testid='home-order'][data-task="${rowTask}"]`);
+    const topOf = async () => Math.round(((await whole.boundingBox())?.y ?? -99) + (await page.evaluate(() => window.scrollY)));
+    const rowTop = await topOf();
+    await firstRow.getByTestId("order-unfold").click({ position: { x: 90, y: 16 } });
+    const unfoldedRow = await until(async () => (await whole.getAttribute("data-compact")) === null && (await whole.locator("[data-testid^='task-action-']").count()) === 3, 3_000);
+    await settle(page, 600);
+    record("тап по компактной карточке раскрывает её на месте в полную: «Выполнено», «Уточнить», «Не могу» — три кнопки", unfoldedRow && (await maxKeys(page)) <= 3 && Math.abs((await topOf()) - rowTop) <= 1, `кнопок ${await whole.locator("[data-testid^='task-action-']").count()}, верх ${rowTop} → ${await topOf()}`);
+    await shot(page, "mix-row-unfolded");
+    await whole.getByTestId("order-fold").click();
+    record("«⌄» в углу раскрытой карточки сворачивает её обратно", await until(async () => (await whole.getAttribute("data-compact")) !== null, 3_000));
+    await settle(page, 600);
+
+    // a tile is a filter: its tap shows exactly the orders it counts, in a sheet, each with its keys
     for (const [name, label] of [
       ["work", "В работе"],
       ["review", "На проверке"],
@@ -510,25 +746,60 @@ async function main() {
       await page.getByTestId(`home-tile-${name}`).scrollIntoViewIfNeeded();
       const from = await page.evaluate(() => window.scrollY);
       await page.getByTestId(`home-tile-${name}`).click();
-      // under the app's bar — or, for a part at the page's very end, as high as the page goes
-      const there = await until(async () => {
-        const at = await page.evaluate((slice) => {
-          const top = document.querySelector(`[data-slice-head="${slice}"]`)?.getBoundingClientRect().top ?? -1;
-          return { top, end: window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2 };
-        }, name);
-        return at.top >= 40 && (at.top <= 140 || (at.end && at.top < (bar?.y ?? IPHONE.height) - 120));
-      }, 3_000);
-      const top = await page.evaluate((slice) => document.querySelector(`[data-slice-head="${slice}"]`)?.getBoundingClientRect().top ?? -1, name);
-      record(`плитка «${label}»: тап прокручивает к её делам на этой же странице`, there && new URL(page.url()).pathname === "/dev/home", `прокрутка ${Math.round(from)} → ${Math.round(await page.evaluate(() => window.scrollY))}, заголовок части на ${Math.round(top)} px`);
+      const sheet = page.getByTestId("home-slice");
+      const up = await until(async () => sheet.isVisible(), 3_000);
+      await settle(page, 400);
+      const slice = await sliceSheet(page);
+      const number = Number(await tile(page, name));
+      record(
+        `плитка «${label}»: тап открывает шторку с её делами — число на плитке, в заголовке и число карточек одно`,
+        up && new URL(page.url()).pathname === "/dev/home" && slice?.slice === name && slice.count === number && slice.cards === number && slice.title.endsWith(`· ${number}`) && (await page.evaluate(() => window.scrollY)) === from,
+        JSON.stringify(slice),
+      );
+      record(`плитка «${label}»: в шторке на карточке не больше трёх кнопок, тап по карточке ведёт на экран задачи`, Boolean(slice && slice.keys <= 3 && slice.links === slice.cards && (name === "review" ? slice.keys === 0 : slice.keys >= 1)), `кнопок ${slice?.keys}, ссылок ${slice?.links}`);
+      if (name === "mine") {
+        // the sheet is the tile's: its name, the late order first, and the side keys are keys — not bare words
+        const inSheet = await sheet.evaluate((node) => {
+          const cards = [...node.querySelectorAll("[data-testid='home-order']")];
+          const side = [...(cards[0]?.querySelectorAll("[data-testid='task-action-ask'], [data-testid='task-action-cant']") ?? [])];
+          return {
+            first: cards[0]?.getAttribute("data-stage") ?? "",
+            side: side.map((key) => {
+              const style = getComputedStyle(key);
+              const plate = style.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(style.borderTopWidth) > 0;
+              return `${Math.round(key.getBoundingClientRect().height)}${plate ? " кнопка" : " текст"}`;
+            }),
+          };
+        });
+        record("шторка «Ждут вас»: названа как плитка, просрочка первой, «Уточнить» и «Не могу» — кнопками", Boolean(slice?.title.startsWith("Ждут вас ·")) && inSheet.first === "overdue" && inSheet.side.length === 2 && inSheet.side.every((key) => /^(4[4-9]|[5-9]\d) кнопка$/.test(key)), JSON.stringify(inSheet));
+        await shot(page, "mix-sheet-mine");
+      }
+      await closeSheet(page, sheet);
     }
+    // the ring is a filter too: what today still asks for — the orders it counts and has not got yet
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page, 250);
+    const ringKey = page.getByTestId("home-ring-go");
+    await ringKey.scrollIntoViewIfNeeded();
+    const dayRing = page.getByTestId("home-day-ring");
+    const lacks = Number(await dayRing.getAttribute("data-total")) - Number(await dayRing.getAttribute("data-done"));
+    await ringKey.click();
+    const daySheet = page.getByTestId("home-slice");
+    const dayUp = await until(async () => daySheet.isVisible(), 3_000);
+    await settle(page, 400);
+    const daySlice = await sliceSheet(page);
+    record("тап по кольцу дня открывает шторку «На сегодня · осталось N» — столько карточек, сколько кольцу не хватает", dayUp && lacks > 0 && daySlice?.slice === "day" && daySlice.title === `На сегодня · осталось ${lacks}` && daySlice.cards === lacks, JSON.stringify(daySlice));
+    await shot(page, "mix-sheet-day");
+    await closeSheet(page, daySheet);
     // the main key of every other card is drawn in its card's colour, not in the accent
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page, 400);
     const others = await page.evaluate(() => {
       const keys = [...document.querySelectorAll("[data-testid='home-order'] .btn-primary, [data-testid='home-deadline-order'] .btn-primary, [data-testid='home-report-evening'] .btn-primary, [data-testid='home-ether'] .btn-primary")];
-      return { count: keys.length, teal: keys.filter((key) => getComputedStyle(key).backgroundImage.includes("gradient")).length };
+      // a key in the neutral plate says so itself (`data-key`, on it or on the wrapper round it)
+      return { count: keys.length, teal: keys.filter((key) => !key.closest("[data-key]") && getComputedStyle(key).backgroundImage.includes("gradient")).length };
     });
-    record("главные кнопки остальных карточек — в цвете своей карточки, не бирюзовые", others.count >= 2 && others.teal === 0, `кнопок ${others.count}, бирюзовых ${others.teal}`);
+    record("главные кнопки остальных карточек — нейтральные, не бирюзовые", others.count >= 2 && others.teal === 0, `кнопок ${others.count}, бирюзовых ${others.teal}`);
 
     // «Ознакомился» right on the card: one write, the card leaves, nothing else is asked
     let before = (await calls(page)).length;
@@ -536,15 +807,6 @@ async function main() {
     const gone = await until(async () => (await ether.count()) === 0);
     const acks = (await calls(page)).slice(before).filter((call) => call.path.includes("announcement_acks"));
     record("«Ознакомился»: карточка «Эфира» ушла, запись одна", gone && acks.length === 1, `записей ${acks.length}`);
-
-    // the nearest deadline that is not the main deed: its own card with the way to more time
-    const more = page.getByTestId("home-more-time");
-    record("ближайший срок — своей карточкой с «Нужно больше времени»", (await more.count()) === 1);
-    await more.scrollIntoViewIfNeeded();
-    await more.click();
-    const sheet = page.getByTestId("cant-sheet");
-    record("«Нужно больше времени» на карточке срока открывает тот же лист", await until(async () => sheet.isVisible(), 4_000));
-    await closeSheet(page, sheet);
 
     // the evening's report with the words typed: «Сдать» in one tap
     const evening = page.getByTestId("home-report-evening");
@@ -582,8 +844,19 @@ async function main() {
     record("«Буду»: встреча осталась на месте под пальцем", after >= 0 && Math.abs(after - place) < 4 && (await day.getByTestId("event-row").count()) === 0, `было ${Math.round(place)}, стало ${Math.round(after)}`);
     await shot(page, "mix-day");
 
+    // a folded row opens in place by a tap: its cards come under it, the row stays where the thumb is
+    const rowBefore = await fold(page, "work");
+    await page.getByTestId("home-fold-work").scrollIntoViewIfNeeded();
+    const rowAt = (await page.getByTestId("home-fold-work").boundingBox())?.y ?? -1;
+    await page.getByTestId("home-fold-work").click();
+    const unfolded = await until(async () => (await page.locator("[data-testid='home-my-work'] [data-testid='home-order'][data-stage='working']").count()) === rowBefore?.count, 3_000);
+    await settle(page, 600);
+    const rowNow = await fold(page, "work");
+    record("тап по строке «В работе» раскрывает её на месте: карточек столько, сколько сказано, строка не сдвинулась", unfolded && Boolean(rowNow?.open) && Math.abs((rowNow?.box?.y ?? -99) - rowAt) < 2 && rowNow?.box?.height === rowBefore?.box?.height, `карточек ${await page.locator("[data-testid='home-my-work'] [data-testid='home-order'][data-stage='working']").count()} из ${rowBefore?.count}, строка ${Math.round(rowAt)} → ${Math.round(rowNow?.box?.y ?? -1)}`);
+    record("раскрытая строка не повторяет намёк — под ней сами карточки", rowNow?.hint === "");
+    await shot(page, "mix-fold-open");
     // work handed in from a card of the list: the card leaves for «На проверке», a stamp stands where it was
-    const listKey = page.locator("[data-testid='home-order'][data-stage='working'] [data-testid='task-action-complete']").first();
+    const listKey = page.locator("[data-testid='home-my-work'] [data-testid='home-order'][data-stage='working'] [data-testid='task-action-complete']").first();
     await listKey.scrollIntoViewIfNeeded();
     await settle(page, 300);
     const reviewBefore = Number(await tile(page, "review"));
@@ -593,7 +866,143 @@ async function main() {
     await settle(page, 400);
     await handIn.click();
     record("«Выполнено» на карточке списка: штамп на её месте, «На проверке» +1", (await until(async () => (await page.getByTestId("home-stamp").count()) > 0, 1_500)) && (await until(async () => Number(await tile(page, "review")) === reviewBefore + 1, 3_000)), `на проверке ${reviewBefore} → ${await tile(page, "review")}`);
+
+    // the way «плитка → Принял» is as short as it was: the tile, then the key — and the sheet answers where the key was
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByTestId("home-tile-mine").click();
+    const mineSheet = page.getByTestId("home-slice");
+    await until(async () => mineSheet.isVisible(), 3_000);
+    await settle(page, 400);
+    const waitingBefore = Number(await tile(page, "mine"));
+    const acceptsBefore = (await calls(page)).length;
+    const sheetOrder = await mineSheet.getByTestId("home-order").evaluateAll((cards) => cards.map((card) => card.getAttribute("data-task")).join(" "));
+    await mineSheet.getByTestId("task-action-accept").first().click();
+    const sheetAnswered = await until(async () => (await mineSheet.getByTestId("order-settled").count()) === 1, 2_000);
+    const sheetHeld = await mineSheet.getByTestId("home-order").evaluateAll((cards) => cards.map((card) => card.getAttribute("data-task")).join(" "));
+    record("«Принял» в шторке плитки: два тапа от экрана, ответ на месте кнопки, список под пальцем не перестроился", sheetAnswered && sheetHeld === sheetOrder, sheetAnswered ? (await mineSheet.getByTestId("order-settled").innerText()).trim() : "нет ответа");
+    const acceptedInSheet = (await calls(page)).slice(acceptsBefore).filter((call) => call.path.includes("/transition") || call.path.includes("transition_task"));
+    record("«Принял» в шторке: один вызов, плитка «Ждут вас» −1", acceptedInSheet.length === 1 && (await until(async () => Number(await tile(page, "mine")) === waitingBefore - 1, 3_000)), `вызовов ${acceptedInSheet.length}, ждут ${await tile(page, "mine")}`);
+    // the receipt has stood: the card leaves the sheet for its new part, the sheet holds what still waits
+    record("«Принял» в шторке: карточка ушла из «Ждут вас», в шторке осталось то, что ждёт", await until(async () => (await sliceSheet(page))?.cards === waitingBefore - 1 && (await mineSheet.getByTestId("order-settled").count()) === 0, 4_000), JSON.stringify(await sliceSheet(page)));
+    await closeSheet(page, mineSheet);
     await close();
+  });
+
+  // ---- a busy day: the nearest deadline of work in hand has its own card ---------------------------
+  await run("плотный день", async () => {
+    const { page, close } = await open(browser, "case=busy&bare&push=on");
+    await page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    // the card says its order's stage — the word of its colour — and the clock says the time; it is work in hand, never an order that calls
+    const deadlineCard = page.getByTestId("home-deadline-order");
+    const deadlineStage = (await attr(deadlineCard, "data-stage")) ?? "";
+    const deadlineWord = (await deadlineCard.count()) === 1 ? (await deadlineCard.getByTestId("home-deadline-stage").innerText()).trim() : "";
+    record("карточка ближайшего срока — у работы в руках, говорит слово своей стадии", ({ soon: "Срок близко", working: "Принято · в работе" } as Record<string, string>)[deadlineStage] === deadlineWord && deadlineWord.length > 0, `${deadlineStage} · «${deadlineWord}»`);
+    const more = page.getByTestId("home-more-time");
+    record("ближайший срок — своей карточкой с «Нужно больше времени»", (await more.count()) === 1);
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    const sheet = page.getByTestId("cant-sheet");
+    record("«Нужно больше времени» на карточке срока открывает тот же лист", await until(async () => sheet.isVisible(), 4_000));
+    await closeSheet(page, sheet);
+    await shot(page, "busy");
+    await close();
+  });
+
+  // ---- an order that comes while the screen is looked at does not take the main key from under the thumb ----
+  await run("новая задача при открытом экране", async () => {
+    const { page, close } = await open(browser, "case=work&push=on");
+    const work = page.getByTestId("home-my-work");
+    const focus = page.getByTestId("home-focus");
+    await focus.waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    const lead = async () => `${await work.getAttribute("data-hero")} ${await focus.getAttribute("data-task")} ${await focus.locator("[data-testid^='task-action-']").first().getAttribute("data-testid")}`;
+    const stood = await lead();
+    await page.getByTestId("sandbox-+ задача").click();
+    const came = await until(async () => (await tile(page, "mine")) === "1");
+    await settle(page, 900);
+    record("новая задача при открытом экране: «Главное сейчас» и его кнопка «Выполнено» остались на месте", came && (await lead()) === stood && stood.endsWith("task-action-complete"), `${stood} → ${await lead()}`);
+    const row = page.locator("[data-testid='home-my-work'] [data-testid='home-order'][data-compact]").first();
+    const rowTask = (await attr(row, "data-task")) ?? "";
+    record("новая задача при открытом экране: встала первой строкой «Ждут вас» со своей кнопкой «Принял»", (await attr(row, "data-stage")) === "waiting" && (await row.getByTestId("task-action-accept").count()) === 1 && rowTask !== stood.split(" ")[1], `${await attr(row, "data-stage")} · ${rowTask}`);
+    await shot(page, "push-row");
+
+    // «Принял» there is still one tap: one call, the receipt where the key was, the row under the thumb; the tile is on view — the copy flies into it
+    await row.getByTestId("task-action-accept").scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 160));
+    await settle(page, 300);
+    await watchFlights(page);
+    const tileSeen = await workTileSeen(page);
+    const before = (await calls(page)).length;
+    const key = await row.getByTestId("task-action-accept").boundingBox();
+    await row.getByTestId("task-action-accept").click();
+    // a drumming finger: the second tap on the same spot presses nothing
+    if (key) await page.mouse.click(key.x + key.width / 2, key.y + key.height / 2);
+    const held = page.locator(`[data-testid='home-my-work'] [data-testid='home-order'][data-compact][data-task="${rowTask}"]`);
+    const answered = await until(async () => (await held.getByTestId("order-settled").count()) === 1, 1_500);
+    const sentAccept = (await calls(page)).slice(before).filter((call) => call.path.includes("/transition") || call.path.includes("transition_task"));
+    record("«Принял» в строке — один тап: один вызов, расписка на месте кнопки, строка осталась под пальцем", answered && sentAccept.length === 1 && (await held.getByTestId("order-stage").innerText()).trim() === "Принято · в работе", `вызовов ${sentAccept.length}, «${answered ? (await held.getByTestId("order-stage").innerText()).trim() : "нет ответа"}»`);
+    record("«Принял» в строке: плитка «В работе» на виду — копия карточки летит в неё", tileSeen && (await until(async () => (await flights(page)) === 1, 1_000)), `плитка на виду: ${tileSeen}, полётов ${await flights(page)}`);
+    await shot(page, "push-row-accepted");
+    record("«Принял» в строке: расписка постояла, строка ушла из «Ждут вас»", await until(async () => (await held.count()) === 0 && (await tile(page, "mine")) === "0", 5_000), `ждут ${await tile(page, "mine")}`);
+    await settle(page, 600);
+
+    // the person comes back to the screen: the order that came meanwhile is the main deed now
+    const settledLead = await lead();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByTestId("sandbox-+ задача").click();
+    await until(async () => (await tile(page, "mine")) === "1");
+    await settle(page, 900);
+    const whileSeen = await lead();
+    // (no function with a name inside `evaluate`: the runner's wrapper for it does not exist in the page)
+    await page.evaluate(() => {
+      for (const state of ["hidden", "visible"]) {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+    });
+    const cameBack = await until(async () => (await focus.getAttribute("data-stage")) === "waiting" && (await focus.getByTestId("task-action-accept").count()) === 1, 3_000);
+    record("вернулся на экран: пришедшая задача стала «Главным сейчас» со своим «Принял»", whileSeen === settledLead && cameBack, `на виду: ${whileSeen === settledLead ? "стояло прежнее" : "сменилось"} · после возврата: ${await focus.getAttribute("data-stage")}`);
+    await shot(page, "push-came-back");
+    await close();
+  });
+
+  // ---- the words about a deadline: the line on top and the card's figures say one number ----------------
+  await run("слова о сроке", async () => {
+    for (const [due, figures, line] of [
+      // ten minutes to an hour: whole minutes, no seconds; the last ten minutes: the seconds run
+      ["50m", /^49 мин$/, "Срок через 49 мин"],
+      ["8m", /^7 мин \d{2} ?с?$/, "Срок через 7 мин"],
+    ] as const) {
+      const { page, close } = await open(browser, `case=soon&bare&push=on&due=${due}`);
+      const focus = page.getByTestId("home-focus");
+      await focus.waitFor({ state: "visible", timeout: 20_000 });
+      await settle(page, 1_500);
+      const said = (await focus.getByTestId("home-countdown").innerText()).replace(/\s+/g, " ").trim();
+      const top = ((await page.getByTestId("home-headline").innerText()) ?? "").replace(/\s+/g, " ").trim();
+      record(`срок через ${due}: отсчёт карточки «${said}» и строка состояния «${top}» — одно число, секунды только в последние десять минут`, figures.test(said) && top === line, `${said} · ${top}`);
+      await close();
+    }
+    // past the deadline the figures count whole minutes up, with no seconds
+    const late = await open(browser, "case=overdue&bare&push=on");
+    await late.page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(late.page);
+    const lateSaid = (await late.page.getByTestId("home-focus").getByTestId("home-countdown").innerText()).replace(/\s+/g, " ").trim();
+    record("после срока — «просрочено на … мин», без секунд", /^(\d+ ч )?\d{1,2} мин$/.test(lateSaid) && !/ с$/.test(lateSaid), lateSaid);
+    await late.close();
+
+    // the day closed under the eyes: the line on top says so in green, with the ring's own count; the ring is not a key
+    const last = await open(browser, "case=last&push=on");
+    await last.page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(last.page, 1_200);
+    await last.page.getByTestId("sandbox-сдал").click();
+    const closedLine = await until(async () => /^Всё сдано · \d+ из \d+$/.test(((await last.page.getByTestId("home-headline").innerText()) ?? "").replace(/\s+/g, " ").trim()), 6_000);
+    const ring = last.page.getByTestId("home-day-ring");
+    const count = `${await ring.getAttribute("data-done")} из ${await ring.getAttribute("data-total")}`;
+    const topLine = ((await last.page.getByTestId("home-headline").innerText()) ?? "").replace(/\s+/g, " ").trim();
+    record("день закрыт: строка состояния зелёным «Всё сдано · N из N» — счёт кольца", closedLine && topLine === `Всё сдано · ${count}` && (await last.page.getByTestId("home-verdict").getAttribute("data-tone")) === "ok", `«${topLine}» · кольцо ${count}`);
+    record("день закрыт: кольцо не кнопка", await last.page.getByTestId("home-ring-go").isDisabled());
+    await last.close();
   });
 
   // ---- the director's side, played on the screen -------------------------------------------------
@@ -655,6 +1064,54 @@ async function main() {
     await settle(page, 600);
     await shot(page, "event-ether");
     await close();
+  });
+
+  // ---- what the hand opened stays open (the homes' memory, `kit/memory`) ---------------------------
+  await run("память экрана", async () => {
+    const hand = (page: Page, label: string) => page.getByTestId(`sandbox-${label}`).evaluate((node) => (node as HTMLElement).click());
+    const workCards = (page: Page) => page.locator("[data-testid='home-my-work'] [data-testid='home-order'][data-stage='working'], [data-testid='home-my-work'] [data-testid='home-order'][data-stage='soon']").count();
+
+    // a live update folds nothing the person opened: a new order comes while «В работе» is open by hand
+    const { page, close } = await open(browser, "case=mix");
+    await page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    await page.getByTestId("home-fold-work").click();
+    await until(async () => Boolean((await fold(page, "work"))?.open), 3_000);
+    const waiting = Number(await tile(page, "mine"));
+    await hand(page, "+ задача");
+    await until(async () => Number(await tile(page, "mine")) === waiting + 1);
+    await settle(page, 900);
+    const kept = await fold(page, "work");
+    record("раскрытое рукой не схлопывается от живого обновления: пришла новая задача — «В работе» раскрыта", Boolean(kept?.open) && (await workCards(page)) === kept?.count, JSON.stringify(kept && { open: kept.open, count: kept.count }));
+    await close();
+
+    // the rule itself is live: on a calm day the work stands open, and a new order folds it — what waits is on top…
+    const calm = await open(browser, "case=work");
+    await calm.page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
+    await settle(calm.page);
+    const openCalm = Boolean((await fold(calm.page, "work"))?.open);
+    await hand(calm.page, "+ задача");
+    const folded = await until(async () => (await fold(calm.page, "work"))?.open === false, 4_000);
+    // the cards leave with their own short exit: the row is folded when the last of them is gone
+    const gone = await until(async () => (await workCards(calm.page)) === 0, 3_000);
+    record(
+      "правило живое: в спокойный день «В работе» раскрыта, пришла новая задача — свернулась в строку с числом",
+      openCalm && folded && gone,
+      JSON.stringify({ openCalm, folded, cards: await workCards(calm.page), row: await fold(calm.page, "work") }),
+    );
+    // …and the hand's own tap stands over the rule: opened again, the next order leaves it open
+    await calm.page.getByTestId("home-fold-work").click();
+    await until(async () => Boolean((await fold(calm.page, "work"))?.open), 3_000);
+    const waitingCalm = Number(await tile(calm.page, "mine"));
+    await hand(calm.page, "+ задача");
+    await until(async () => Number(await tile(calm.page, "mine")) === waitingCalm + 1);
+    await settle(calm.page, 900);
+    record("выбор руки сильнее правила: раскрыл сам — следующая новая задача строку не сворачивает", Boolean((await fold(calm.page, "work"))?.open));
+    await calm.close();
+
+    // «Назад» from an order's screen: the row opened by hand is open in the very first frame, the page
+    // is as tall as it was and stands at the same scroll
+    await rememberedAfterBack(browser);
   });
 
   // ---- sound and touch: every answer once, the screen silent by itself (D-204, D-147) ------------
@@ -734,7 +1191,10 @@ async function main() {
     await page.getByTestId("home-my-work").waitFor({ state: "visible", timeout: 20_000 });
     await page.getByTestId("home-focus").waitFor({ state: "visible", timeout: 20_000 });
     await settle(page);
+    // the order passed down goes in time: it is under the row «В работе», opened by a tap
+    await page.getByTestId("home-fold-work").click();
     const doing = page.getByTestId("card-doing");
+    await until(async () => (await doing.count()) >= 1, 3_000);
     record("руководитель: на делегированной задаче «делает … · стадия»", (await doing.count()) >= 1 && (await doing.first().innerText()).includes("делает"), (await doing.count()) > 0 ? (await doing.first().innerText()).trim() : "нет");
     record("руководитель: «Делегировать» на своей задаче", (await page.getByTestId("task-action-delegate").count()) >= 1, `кнопок ${await page.getByTestId("task-action-delegate").count()}`);
     record("руководитель: на карточках не больше трёх кнопок", (await maxKeys(page)) <= 3, `кнопок ${await maxKeys(page)}`);
@@ -806,7 +1266,7 @@ async function main() {
     await focus.waitFor({ state: "visible", timeout: 20_000 });
     // the sandbox drops the network a moment after the first read
     await page.waitForTimeout(2_600);
-    record("нет связи: день остаётся на экране", (await focus.isVisible()) && (await page.getByTestId("home-order").count()) > 0);
+    record("нет связи: день остаётся на экране", (await focus.isVisible()) && (await page.locator("[data-testid='home-my-work'] [data-task]").count()) > 1 && (await fold(page, "work")) !== null);
     const accept = page.getByTestId("task-action-accept").first();
     const taskId = await accept.evaluate((node) => node.closest("[data-task]")?.getAttribute("data-task") ?? "");
     await accept.scrollIntoViewIfNeeded();
@@ -818,6 +1278,146 @@ async function main() {
     await shot(page, "offline");
     await close();
   });
+
+  // ---- the calm look: one attribute, one card in colour (`kit/look`) -----------------------------------
+  await run("плоский вид", async () => {
+    const { page, close } = await open(browser, "case=mix&bare&look=calm");
+    const focus = page.getByTestId("home-focus");
+    await focus.waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    const look = await page.evaluate(() => {
+      const root = document.querySelector("[data-testid='home-employee']");
+      // no named helper in here: the bundler's name-keeping wrapper does not exist in the page
+      const cards = [...(root?.querySelectorAll("[data-tone]") ?? [])].filter((node) => /__card(\s|$)/.test(String(node.className)));
+      const lead = cards.filter((card) => card.hasAttribute("data-lead"));
+      const plain = cards.filter((card) => !card.hasAttribute("data-lead"));
+      // a card of somebody's work that does not lead: flat, no rail on its edge — its state is the coloured chip of its sign
+      const railed = plain.find((card) => card.closest("[data-testid='home-order']"));
+      const rail = railed ? getComputedStyle(railed, "::before") : null;
+      const chip = railed?.querySelector("[data-look='solid'], [data-look='soft']");
+      const chipPaint = chip ? getComputedStyle(chip).backgroundColor : "";
+      return {
+        attr: root?.getAttribute("data-look"),
+        leads: lead.length,
+        leadInFocus: lead.length === 1 && Boolean(lead[0].closest("[data-testid='home-focus']")),
+        leadShadow: lead[0] ? getComputedStyle(lead[0]).boxShadow !== "none" : false,
+        plain: plain.length,
+        lit: plain.filter((card) => getComputedStyle(card).boxShadow !== "none").length,
+        rail: rail ? `${rail.content !== "none" ? rail.width : "нет"}` : "нет карточки",
+        chip: chipPaint,
+      };
+    });
+    record("плоский вид: атрибут вида на корне экрана", look.attr === "calm", String(look.attr));
+    record("плоский вид: в цвете одна ведущая карточка — «Главное сейчас»", look.leads === 1 && look.leadInFocus && look.leadShadow, JSON.stringify(look));
+    record("плоский вид: остальные карточки — плоские, рельса нет, стадию несёт цветная фишка значка", look.plain >= 3 && look.lit === 0 && look.rail === "нет" && look.chip !== "" && look.chip !== "rgba(0, 0, 0, 0)", JSON.stringify(look));
+    record("плоский вид: на карточках не больше трёх кнопок", (await maxKeys(page)) <= 3, `кнопок ${await maxKeys(page)}`);
+    await shot(page, "look-calm");
+    await close();
+  });
+
+  // ---- the live deadline: the last hour and the turn at the deadline (`kit/time`) -----------------------
+  await run("живой срок", async () => {
+    const { page, close } = await open(browser, "case=soon&bare&due=50m");
+    const focus = page.getByTestId("home-focus");
+    await focus.waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    record("вид по умолчанию — «как сейчас»", (await page.getByTestId("home-employee").getAttribute("data-look")) === "glow", String(await page.getByTestId("home-employee").getAttribute("data-look")));
+    const bar = focus.getByTestId("home-timebar");
+    const live = await bar.evaluate((track) => {
+      const card = track.closest("[data-testid='home-focus']");
+      // what each of the three animates: the bar itself, the red layer over its fill, the red copy of the figures
+      const [pulse, heat, figures] = [track, track.querySelector("[data-testid='home-timebar-heat']"), card?.querySelector("[data-testid='home-countdown-heat']") ?? null].map((node) =>
+        [...new Set((node?.getAnimations() ?? []).flatMap((animation) => (animation.effect as KeyframeEffect).getKeyframes().flatMap((frame) => Object.keys(frame).filter((key) => !["offset", "easing", "composite", "computedOffset"].includes(key)))))].sort().join(","),
+      );
+      return { hot: track.getAttribute("data-hot"), pulse, heat, figures };
+    });
+    const calmFigures = ((await focus.getByTestId("home-countdown").innerText()) ?? "").replace(/\s+/g, " ").trim();
+    record("последний час до десяти минут: полоса не бьётся, секунд нет, красное приходит прозрачностью второго слоя — на дорожке полосы и на цифре", live.hot === null && live.pulse === "" && live.heat === "opacity" && live.figures === "opacity" && !/\d\s*с(\s|$)/.test(calmFigures), `${JSON.stringify(live)} «${calmFigures}»`);
+    await page.clock.fastForward(41 * 60_000);
+    await settle(page, 300);
+    const ten = await bar.getAttribute("data-hot");
+    const tenPulse = await bar.evaluate((track) => [...new Set(track.getAnimations().flatMap((animation) => (animation.effect as KeyframeEffect).getKeyframes().flatMap((frame) => Object.keys(frame).filter((key) => !["offset", "easing", "composite", "computedOffset"].includes(key)))))].join(","));
+    const tenFigures = ((await focus.getByTestId("home-countdown").innerText()) ?? "").replace(/\s+/g, " ").trim();
+    record("последние десять минут: полоса бьётся трансформом, в цифрах пошли секунды", ten === "1" && tenPulse === "transform" && /\d\s*с(\s|$)/.test(tenFigures), `data-hot=${ten} ${tenPulse} «${tenFigures}»`);
+    await page.clock.fastForward(8 * 60_000 + 20_000);
+    await settle(page, 300);
+    record("последний час: пульс учащается в последние десять минут и в последнюю минуту", ten === "1" && (await bar.getAttribute("data-hot")) === "2", `${ten} → ${await bar.getAttribute("data-hot")}`);
+    // the deadline itself: the page's own timers bring it, and the card turns over once
+    const taskId = (await focus.getAttribute("data-task")) ?? "";
+    const dueIso = await page.evaluate((id) => String(window.__homeDay?.tasks.find((row) => row.id === id)?.deadline ?? ""), taskId);
+    await page.clock.fastForward(new Date(dueIso).getTime() - (await page.evaluate(() => Date.now())) - 3_000);
+    await settle(page, 300);
+    const heightBefore = (await focus.boundingBox())?.height ?? 0;
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __turns: string[] }).__turns = seen;
+      new MutationObserver(() => {
+        const card = document.querySelector("[data-testid='home-focus']");
+        const state = `${card?.getAttribute("data-turn") ?? "-"}:${card?.getAttribute("data-stage")}`;
+        if (seen[seen.length - 1] !== state) seen.push(state);
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-turn", "data-stage"] });
+    });
+    await page.waitForTimeout(4_600);
+    const turns = await page.evaluate(() => (window as unknown as { __turns: string[] }).__turns);
+    const heightAfter = (await focus.boundingBox())?.height ?? 0;
+    // the old face falls back while it is still «срок близко», the new one comes down already «просрочено», then rest
+    record("срок наступил: карточка перевернулась один раз — старое лицо уходит, новое встаёт уже красным, покой", turns.join(" → ") === "out:soon → in:overdue → -:overdue", turns.join(" → "));
+    record("срок наступил: высота карточки та же, отсчёт идёт вверх красным", Math.abs(heightAfter - heightBefore) < 1 && (await focus.getByTestId("home-countdown").getAttribute("data-late")) !== null && (await focus.getByTestId("home-countdown-heat").count()) === 0, `${heightBefore} → ${heightAfter}`);
+    await shot(page, "deadline-turned");
+    await close();
+  });
+
+  // ---- the mascot's mark beside the state, and the day that closes -----------------------------------
+  await run("знак и закрытый день", async () => {
+    const calling = await open(browser, "case=mix&bare");
+    const mark = calling.page.getByTestId("home-mark");
+    await settle(calling.page, 1_200);
+    record("знак маскота стоит перед строкой состояния и зовёт, пока день зовёт", (await mark.locator(".mini-mark").count()) === 1 && (await mark.getAttribute("data-live")) !== null, `data-tone=${await mark.getAttribute("data-tone")}`);
+    await calling.close();
+
+    const closed = await open(browser, "case=review&bare");
+    await settle(closed.page, 1_200);
+    const ring = closed.page.getByTestId("home-day-ring");
+    record("день уже закрыт при открытии: кольцо стоит замкнутым с галочкой, праздник не играет", (await ring.getAttribute("data-full")) !== null && (await closed.page.getByTestId("home-day-tick").count()) === 1 && (await closed.page.getByTestId("home-ring-party").count()) === 0);
+    record("день закрыт и спокоен: знак стоит, не зовёт", (await closed.page.getByTestId("home-mark").getAttribute("data-live")) === null);
+    await closed.close();
+
+    const last = await open(browser, "case=last&push=on");
+    await settle(last.page, 1_500);
+    const lastRing = last.page.getByTestId("home-day-ring");
+    const openBefore = (await lastRing.getAttribute("data-full")) === null;
+    await last.page.evaluate(() => {
+      // when the ring's share changes and when its celebration and the mark's come, from the hand-in
+      const seen: { what: string; at: number }[] = [];
+      (window as unknown as { __close: typeof seen }).__close = seen;
+      const from = performance.now();
+      // no named helper in here: the bundler's name-keeping wrapper does not exist in the page
+      new MutationObserver(() => {
+        for (const [what, selector] of [
+          ["ring", "[data-testid='home-ring-go'] [data-share='1.00']"],
+          ["party", "[data-testid='home-ring-party']"],
+          ["cheer", "[data-testid='home-mark-cheer']"],
+        ]) {
+          if (document.querySelector(selector) && !seen.some((item) => item.what === what)) seen.push({ what, at: Math.round(performance.now() - from) });
+        }
+      }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
+    await last.page.getByTestId("sandbox-сдал").click();
+    const party = await until(async () => (await last.page.getByTestId("home-ring-party").count()) === 1, 3_000);
+    const tick = await until(async () => (await last.page.getByTestId("home-day-tick").count()) === 1 && (await lastRing.getAttribute("data-full")) !== null, 3_000);
+    record("последнее сдано: кольцо дня замыкается с праздником и встаёт с галочкой", openBefore && party && tick, `до: открыто=${openBefore}, праздник=${party}, галочка=${tick}`);
+    const over = await until(async () => (await last.page.getByTestId("home-ring-party").count()) === 0, 5_000);
+    record("праздник закрытия разовый: его слой убран, когда доиграл", over);
+    const closing = await last.page.evaluate(() => (window as unknown as { __close: { what: string; at: number }[] }).__close);
+    const at = (what: string) => closing.find((item) => item.what === what)?.at ?? -1;
+    record("закрытие дня по порядку: кольцо держит прежнюю долю, пока страница встаёт, затем замыкается с праздником, знак строки состояния празднует", at("ring") >= 250 && at("party") >= at("ring") && at("cheer") >= 250, JSON.stringify(closing));
+    record("закрытый день: знак доиграл и стоит", await until(async () => (await last.page.getByTestId("home-mark-cheer").count()) === 0, 4_000));
+    await shot(last.page, "day-closed");
+    await last.close();
+  });
+
+  // ---- a card opens into the task's screen and the screen goes back into it (`scripts/lib/card-screen.ts`) ----
+  await run("карточка → экран задачи", () => cardOpensTaskScreen(browser, { name: "сотрудник", query: "case=mix", nth: 1 }));
 
   await browser.close();
 

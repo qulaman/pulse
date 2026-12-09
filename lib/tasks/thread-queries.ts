@@ -31,7 +31,7 @@ async function fetchTask(taskId: string): Promise<TaskWithPeople> {
  * The same task as it sits in any cached list (feed, «Мои дела», inbox stacks,
  * «Отправленные»): opening a card must paint it at once, not after a skeleton.
  */
-function findCachedTask(queryClient: QueryClient, taskId: string) {
+export function findCachedTask(queryClient: QueryClient, taskId: string) {
   for (const [, data] of queryClient.getQueriesData<unknown>({ queryKey: taskKeys.root })) {
     const lists: unknown[] = Array.isArray(data)
       ? [data]

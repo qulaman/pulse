@@ -1862,7 +1862,7 @@ html[data-surface="desk"][data-graphite] {
     background: var(--own);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--own) 18%, transparent);
   }
-  .tasks-step:is([data-state="current"], [data-state="warn"]) .tasks-step-dot {
+  .tasks-step:is([data-state="current"], [data-state="warn"], [data-state="redo"]) .tasks-step-dot {
     box-shadow:
       inset 0 0 0 2px var(--own),
       0 0 0 4px color-mix(in srgb, var(--own) 14%, transparent);

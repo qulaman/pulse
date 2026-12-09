@@ -69,9 +69,12 @@ export function ToneCard({
   children,
   testId,
   stage,
+  lead = false,
 }: {
   tone: Tone;
   weight?: CardWeight;
+  /** the one card that leads its screen: in the calm look it alone keeps the colour and the light (`kit/look`) */
+  lead?: boolean;
   sweep?: boolean;
   flashKey?: number;
   className?: string;
@@ -88,7 +91,7 @@ export function ToneCard({
     setShown({ tone, weight });
   }
   return (
-    <div className={`${styles.tone} ${styles.card} ${className}`} data-tone={tone} data-weight={weight} data-stage={stage} data-testid={testId}>
+    <div className={`${styles.tone} ${styles.card} ${className}`} data-tone={tone} data-weight={weight} data-stage={stage} data-lead={lead ? "" : undefined} data-testid={testId}>
       {under ? <span className={`${styles.tone} ${styles.tint}`} data-tone={under.tone} aria-hidden /> : null}
       <span
         key={`${tone}:${weight}`}
@@ -207,20 +210,24 @@ export function Receipt({ children, icon = "check", tone = "ok", plate = false, 
 type ActionSize = "xl" | "lg" | "md";
 
 /**
- * How strong a main key is drawn. A screen has one key in the brand's accent — the main deed's;
- * every other main key wears its card's own colour: `tonal` — a tinted plate, the words in the
- * tone; `strong` — filled with the tone, for the card whose deadline burns.
+ * How a main key is drawn when it is not the screen's one key in the brand's accent: `plain` — one
+ * strong neutral plate (light on the card, white words, an outline), the same in every stage of the
+ * card and in both looks. The stage is the card's to say — its sign, its word, the figure of its
+ * deadline — never the key's. `tonal` and `strong` are the names this look had while a key wore its
+ * card's colour: they draw the same plate.
  */
-export type KeyStrength = "tonal" | "strong";
+export type KeyStrength = "plain" | "tonal" | "strong";
 
 /**
- * The strength of the main key of whatever stands inside — for the product's shared keys, which the
- * kit does not draw itself (`EmployeeKeys`, the report's row): the wrapper carries the card's
- * `tone` and the look reaches their main key. `look` null — the key stays as the product draws it.
+ * The look of the main key of whatever stands inside — for the product's shared keys, which the kit
+ * does not draw itself (`EmployeeKeys`, `DirectorKeys`, the report's row): the look reaches their
+ * main key (whatever they draw in the accent, and the first key of a one-row set). `look` null — the
+ * key stays as the product draws it, in the accent: the one such key of a screen, on the card that
+ * leads it. `tone` and `row` change nothing drawn (a key does not wear a stage).
  */
-export function KeyLook({ look, tone, className = "", children }: { look: KeyStrength | null; tone: Tone; className?: string; children: ReactNode }) {
+export function KeyLook({ look, tone = "muted", row = false, className = "", children }: { look: KeyStrength | null; tone?: Tone; row?: boolean; className?: string; children: ReactNode }) {
   return (
-    <div className={`${styles.tone} ${styles.keys} ${className}`} data-tone={tone} data-key={look ?? undefined}>
+    <div className={`${styles.tone} ${styles.keys} ${className}`} data-tone={tone} data-key={look ? "plain" : undefined} data-row={row ? "" : undefined}>
       {children}
     </div>
   );
@@ -229,8 +236,8 @@ export function KeyLook({ look, tone, className = "", children }: { look: KeyStr
 /**
  * The large button of the dashboard: `xl` 60 px — the one main action of a card, `lg` 52, `md` 48
  * for the two beside it. It is the phone's `Button` (press by scale, the iPhone's tick, the small
- * mark while loading) with a larger body and a sign from the kit. `look` with a `tone` — a main key
- * that is not the screen's one: drawn in its card's colour instead of the accent (`KeyStrength`).
+ * mark while loading) with a larger body and a sign from the kit. `look` — a main key that is not
+ * the screen's one: the neutral strong plate instead of the accent (`KeyStrength`).
  */
 export function ActionButton({
   children,
@@ -267,7 +274,7 @@ export function ActionButton({
       disabled={disabled}
       data-testid={testId}
       data-home-size={size}
-      data-key={look}
+      data-key={look ? "plain" : undefined}
       data-tone={look ? tone : undefined}
       className={`${styles.action} ${look ? styles.tone : ""} whitespace-nowrap ${className}`}
       icon={icon ? <HomeIcon name={icon} size={size === "xl" ? 24 : 20} weight={2.3} /> : undefined}
@@ -316,11 +323,7 @@ export function SectionHead({
     <div className="flex min-h-[28px] items-center gap-2 px-1">
       <h2 className="font-display text-[13px] font-semibold uppercase leading-4 tracking-[0.08em] text-muted">{title}</h2>
       {count !== undefined && count > 0 ? (
-        <span
-          className={`${styles.tone} nums rounded-full px-2 py-0.5 text-[12px] font-bold leading-4`}
-          data-tone={tone}
-          style={{ color: tone === "muted" ? "var(--text)" : "var(--bg)", background: tone === "muted" ? "var(--surface-2)" : "var(--tone)" }}
-        >
+        <span className={`${styles.tone} ${styles.count} nums rounded-full px-2 py-0.5 text-[12px] font-bold leading-4`} data-tone={tone}>
           <RollNumber value={count} />
         </span>
       ) : null}
@@ -430,7 +433,8 @@ export function LineRow({
  * wears the colour of its state. At zero it steps back — no surface, a hairline — and says what a
  * zero means here: `zero="good"` (nothing waits, nothing is late) puts a green tick in the number's
  * place, so an empty row reads as «всё спокойно», not as a switched-off screen; `zero="plain"` — a
- * quiet nought. `calls` — the number asks for the person's move: the badge pings. The number rolls
+ * quiet nought (a tile whose word is the unit: «0 очков»); `zero="blank"` — no figure at all, the
+ * sign and the word alone (a count of orders: «В работе» with nothing in it). `calls` — the number asks for the person's move: the badge pings. The number rolls
  * and the tile gives one beat when it changes. `wide` — the leading tile of a row: the number beside
  * the sign, larger, with a `hint` under the label.
  */
@@ -457,7 +461,7 @@ export function StatTile({
   wide?: boolean;
   /** a short second line under the label of a wide tile: «1 просрочена» */
   hint?: string | null;
-  zero?: "good" | "plain";
+  zero?: "good" | "plain" | "blank";
   testId?: string;
 }) {
   const live = value > 0;
@@ -470,13 +474,21 @@ export function StatTile({
     setSeen(value);
     setBeat((key) => key + 1);
   }
+  // a count of orders at nought says it without the figure: the sign and the word, stepped back. The
+  // number stays mounted and only fades — it rolls up from nought when the first one comes
+  const blank = !live && zero === "blank";
   const number = (size: string) =>
     !live && zero === "good" ? (
       <span className="flex items-center text-ok" style={{ height: wide ? 46 : 34 }} data-testid="tile-calm">
         <HomeIcon name="check" size={wide ? 30 : 26} weight={2.4} />
       </span>
     ) : (
-      <span className={`${size} font-bold tracking-[-0.03em]`} style={{ color: live ? "var(--text)" : "var(--text-muted)", fontWeight: live ? undefined : 500 }}>
+      <span
+        className={`${size} font-bold tracking-[-0.03em] transition-opacity duration-[400ms] ease-out`}
+        style={{ color: live ? "var(--text)" : "var(--text-muted)", fontWeight: live ? undefined : 500, opacity: blank ? 0 : 1 }}
+        aria-hidden={blank || undefined}
+        data-testid={blank ? "tile-blank" : undefined}
+      >
         <RollNumber value={value} />
       </span>
     );
@@ -544,8 +556,15 @@ const easeOut = (t: number) => 1 - (1 - t) ** 3;
  * A ring that closes as a share fills (0..1), in the colour of a state; what stands inside is the
  * caller's. The arc is two half-arcs, each turning inside its own clip, so it closes by `transform`
  * alone: a change of share is one compositor animation a half (WAAPI, sampled off one curve — the
- * halves hand over at six o'clock without a seam), no repaint a frame. A full ring gives one beat.
- * `i` — its place in the screen's entrance cascade: it draws from nothing as its block comes in.
+ * halves hand over at six o'clock without a seam), no repaint a frame.
+ * `i` — its place in the screen's entrance cascade: it draws from nothing as its block comes in; on
+ * a home that came back by the history (`data-stand` on its root, `useStand`) it stands drawn at once.
+ *
+ * `party` — the key of a closing worth a celebration (D-264): each change of it plays one — as the
+ * arc comes round, a light flashes along the ring and leaves it wide, sparks fly off its edge in two
+ * rounds and the ring beats twice, large and then smaller; about 1,4 s, over data already written
+ * (principle 1a), and nothing of it stays on the page. A ring that is full when it is first drawn only stands full: the celebration is
+ * of the closing, not of a closed ring.
  */
 export function Ring({
   share,
@@ -555,6 +574,7 @@ export function Ring({
   children,
   label,
   i = 0,
+  party = 0,
 }: {
   share: number;
   tone: Tone;
@@ -564,8 +584,13 @@ export function Ring({
   /** what a screen reader says for the ring */
   label?: string;
   i?: number;
+  /** each change of it celebrates a closing once; the key it is first drawn with is not one */
+  party?: number;
 }) {
   const clamped = Math.min(1, Math.max(0, share));
+  // the celebration seen last: the one the ring was first drawn with is not played
+  const [partied, setPartied] = useState(party);
+  const partying = party !== partied;
   const radius = (size - stroke) / 2;
   const centre = size / 2;
   // how far the round end of the arc reaches past its own angle: a half is turned this much further back to hide
@@ -577,7 +602,9 @@ export function Ring({
     // the angle of each half at a share: the right one fills noon → six, the left one six → noon
     const angles = (at: number) => ({ right: at <= 0 ? -cap : Math.min(at * 360, 180), left: Math.min(Math.max(at * 360 - 180, -cap), 180) });
     const first = drawn.current === null;
-    const from = drawn.current ?? 0;
+    // a home that came back by the history stands ready: the ring is drawn where it is, not from nothing
+    const stands = first && Boolean(right.current?.closest("[data-stand]"));
+    const from = stands ? clamped : (drawn.current ?? 0);
     drawn.current = clamped;
     const turn = (deg: number) => `rotate(${deg}deg)`;
     const end = angles(clamped);
@@ -593,13 +620,16 @@ export function Ring({
       node.style.transform = turn(end[side]);
       if (from !== clamped) runs.push(node.animate(steps.map((step) => ({ transform: turn(step[side]) })), timing));
     }
-    return () => {
-      runs.forEach((run) => run.cancel());
-      // an entrance cut short (strict mode mounts twice) starts over as an entrance
-      if (first) drawn.current = null;
-    };
+    return () => runs.forEach((run) => run.cancel());
   }, [clamped, cap, i]);
-  const full = clamped >= 1;
+  // an entrance cut short (strict mode mounts twice) starts over as an entrance — a change of the
+  // share right after the first draw does not: the arc goes on from where it stands
+  useLayoutEffect(
+    () => () => {
+      drawn.current = null;
+    },
+    [],
+  );
   // a half-arc on the far side of its own clip: turned, its leading end comes into view. The trailing
   // end of a half turned back is the round start of the arc at noon — with nothing to start, at a
   // share of nought, the halves are not drawn: two stubs on an empty ring would read as a mark
@@ -624,17 +654,38 @@ export function Ring({
       aria-label={label}
       data-share={clamped.toFixed(2)}
     >
-      <span className={`absolute inset-0 ${full ? styles.ringClosed : ""}`} aria-hidden>
+      <span className={`absolute inset-0 ${partying ? styles.ringClosed : ""}`} aria-hidden>
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="absolute inset-0">
           <circle cx={centre} cy={centre} r={radius} fill="none" strokeWidth={stroke} className={styles.ringTrack} />
         </svg>
         {half("right")}
         {half("left")}
       </span>
+      {partying ? (
+        <span key={party} className={styles.ringParty} aria-hidden data-testid="home-ring-party">
+          <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className={styles.ringFlash}>
+            <circle cx={centre} cy={centre} r={radius} fill="none" strokeWidth={stroke} />
+          </svg>
+          {RING_SPARKS.map((spark, index) => (
+            <span
+              key={index}
+              className={styles.ringSpark}
+              style={{ "--a": `${spark.angle}deg`, "--r": `${radius}px`, "--d": `${Math.round(size * spark.reach)}px`, "--s": `${Math.max(3, Math.round(size * (index % 2 === 0 ? 0.1 : 0.07)))}px`, animationDelay: `${RING_PARTY_MS + spark.delay}ms` } as CSSProperties}
+              // the last spark out takes the celebration off the page
+              onAnimationEnd={index === RING_SPARKS.length - 1 ? () => setPartied(party) : undefined}
+            />
+          ))}
+        </span>
+      ) : null}
       <span className="relative flex flex-col items-center">{children}</span>
     </span>
   );
 }
+
+/** When the celebration of a closing starts after the share changed: the arc is nearly round by then (`RING_MS`). */
+const RING_PARTY_MS = 500;
+/** Fourteen sparks off the ring's edge in two rounds — the far ones with the large beat, the near ones with the second — their reach (a share of the ring's size) and start uneven; the last one out is the latest. */
+const RING_SPARKS = Array.from({ length: 14 }, (_, index) => ({ angle: index * (360 / 14) + 8, reach: index % 2 === 0 ? 0.42 : 0.24, delay: index === 13 ? 300 : index % 2 === 0 ? (index % 3) * 35 : 210 + (index % 3) * 30 }));
 
 /** A flat meter of a share (0..1) in a state's colour — «сдали 3 из 8», a load. The fill is a transform. */
 export function Meter({ share, tone, height = 8 }: { share: number; tone: Tone; height?: number }) {

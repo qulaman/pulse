@@ -14,10 +14,13 @@ import type { TaskWithPeople } from "@/lib/tasks/queries";
  * the branch gets the work). With one order to pass down the press opens «Кому делегировать?» at
  * once; with several it asks which first; with none the key is not there. The ways to «Отдел» and
  * «Отчёты отдела» live where their numbers are: on the tiles, the people's head and the reports' row.
+ * «Новая задача» is the screen's one key in the accent only on a day when nothing waits for him
+ * (`calm`); while something does, the accent is that card's key and this one is the neutral plate.
  */
 export const HeadActions = memo(function HeadActions({
   onGive,
   canGive = true,
+  calm = true,
   delegable,
   onDelegate,
   now,
@@ -25,6 +28,8 @@ export const HeadActions = memo(function HeadActions({
   onGive: () => void;
   /** there is somebody in the branch to give a task to */
   canGive?: boolean;
+  /** nothing on the home waits for his tap: «Новая задача» leads the screen */
+  calm?: boolean;
   /** his own orders he may pass down now (`canDelegate`) */
   delegable: readonly TaskWithPeople[];
   onDelegate: (task: TaskWithPeople) => void;
@@ -35,7 +40,7 @@ export const HeadActions = memo(function HeadActions({
   return (
     <section className="flex gap-3" data-testid="head-actions">
       {canGive ? (
-        <ActionButton icon="plus" size="lg" onClick={onGive} testId="head-give" className="min-w-0 flex-1 !px-3">
+        <ActionButton icon="plus" size="lg" look={calm ? undefined : "plain"} onClick={onGive} testId="head-give" className="min-w-0 flex-1 !px-3">
           Новая задача
         </ActionButton>
       ) : null}
@@ -50,6 +55,7 @@ export const HeadActions = memo(function HeadActions({
             <LineRow
               key={task.id}
               plate
+              wrap
               icon="delegate"
               title={task.title}
               sub={task.deadline ? `срок ${humanAqtobe(new Date(task.deadline), now)}` : "без срока"}

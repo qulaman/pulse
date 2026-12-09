@@ -14,8 +14,16 @@ export type HomeStage = "waiting" | "working" | "soon" | "overdue" | "rework" | 
 
 type StageTask = { status: TaskStatus; deadline: string | null };
 
-/** «Срок близко» starts a day before the deadline — the rule of the deadline's own pill (`deadlineToneOf`). */
-export const SOON_MS = 24 * 3_600_000;
+/**
+ * «Срок близко» is the last three hours before the deadline. Until then an order taken in hand is
+ * green «Принято · в работе» — «Принял» on an order due today must not paint its card amber under
+ * the thumb — and the deadline speaks in its own colour beside it: the figures, the bar and the hour
+ * are amber inside a day (`DUE_DAY_MS`, the rule of the deadline's pill, `deadlineToneOf`).
+ */
+export const SOON_MS = 3 * 3_600_000;
+
+/** A deadline is amber inside a day — the pill's rule (`deadlineToneOf`), for what has a deadline and no task at hand. */
+export const DUE_DAY_MS = 24 * 3_600_000;
 
 /** null — the order is not on the home screen: closed, refused, recalled, not sent yet. */
 export function stageOf(task: StageTask, now: Date): HomeStage | null {
@@ -47,27 +55,29 @@ export const STAGE_LABEL: Record<HomeStage, string> = {
 };
 
 /**
- * The colour of a stage, read off the one map (`toneOf`): a new order and a return are the holder's
- * move — amber; work in hand — green; a deadline inside a day — amber, past it — red. Handed-in work
+ * The colour of a stage, read off the one map as the holder reads it (`toneOf` with `mine`) — six
+ * stages, six colours: a new order — blue, a return — orange; work in hand — green; in the last
+ * three hours before its deadline (`SOON_MS`) — amber, past it — red. Handed-in work
  * is grey: on the holder's own screen it waits for the other side's answer — the map's `wait`, the
- * hollow segment «на проверке» of «Мои дела» (`employeeScreen`, DESIGN §7). The amber `toneOf` gives
- * it calls whoever checks it and would ask the holder for a move that is not theirs; green is what
- * is in work. That it is handed in is said by the ring of the day, which counts it done.
+ * hollow segment «на проверке» of «Мои дела» (`employeeScreen`, DESIGN §7). That it is handed in is
+ * said by the ring of the day, which counts it done. So «Принял» always repaints the card — blue
+ * becomes green (amber or red only when the deadline is hours away or gone) — and «Выполнено» turns
+ * any of them grey.
  */
 export function stageTone(stage: HomeStage): Tone {
   switch (stage) {
     case "waiting":
-      return toneOf("sent", false, { attention: true });
+      return toneOf("sent", false, { mine: true });
     case "rework":
-      return toneOf("rework", false);
+      return toneOf("rework", false, { mine: true });
     case "working":
-      return toneOf("accepted", false);
+      return toneOf("accepted", false, { mine: true });
     case "soon":
       return "warn";
     case "overdue":
-      return toneOf("accepted", true);
+      return toneOf("accepted", true, { mine: true });
     case "review":
-      return "muted";
+      return toneOf("pending_review", false, { mine: true });
   }
 }
 
@@ -85,7 +95,7 @@ export type HomeSummary = {
   review: number;
   /** of those that wait: in work past the deadline */
   overdue: number;
-  /** of those in work: the deadline is inside a day */
+  /** of those in work: the deadline is hours away (`SOON_MS`) */
   soon: number;
   /** new orders nobody has taken yet */
   fresh: number;
@@ -112,6 +122,18 @@ export function summaryOf(tasks: readonly StageTask[], now: Date): HomeSummary {
 }
 
 /**
+ * The colour of what waits for the person, said as one thing — the «Ждут вас» tile, the head over its
+ * cards: the colour of the loudest card in it (`stageTone`). Late work is red; else a new order's
+ * blue; with nothing but returns — orange. With nothing waiting the tile is at rest and keeps amber,
+ * the colour of «чей-то ход».
+ */
+export function waitingTone(summary: Pick<HomeSummary, "mine" | "overdue" | "fresh">): Tone {
+  if (summary.overdue > 0) return stageTone("overdue");
+  if (summary.fresh > 0) return stageTone("waiting");
+  return summary.mine > 0 ? stageTone("rework") : "warn";
+}
+
+/**
  * «Ждёт вас» / «Ждут вас» — the tile's words under its number: «1 ждёт вас», «2 ждут вас». The
  * section of the same cards is a name and stays «Ждут вас» whatever its count.
  */
@@ -123,7 +145,7 @@ export function waitingLabel(mine: number): string {
  * The quiet line under that number — what kind the waiting orders are: «1 просрочена» first (the
  * line of «Пульс»: «3 задачи ждут вас · 1 просрочена»), else «новая», «на доработке», or both —
  * «2 новые · 1 на доработке». With nothing waiting: «ничего не ждёт», and «нового нет» while a
- * deadline inside a day stands on the screen — the tile then only says nothing new has come.
+ * deadline hours away stands on the screen — the tile then only says nothing new has come.
  */
 export function waitingHint(summary: HomeSummary): string {
   if (summary.mine === 0) return summary.soon > 0 ? "нового нет" : "ничего не ждёт";
@@ -162,8 +184,12 @@ export type HomeGroups<T> = {
   review: T[];
 };
 
-/** The first two are a tap away from being started; the late one is work — it follows them. */
-const MINE_RANK: Record<HomeStage, number> = { waiting: 0, rework: 1, overdue: 2, soon: 3, working: 3, review: 4 };
+/**
+ * What waits for the person, in the order the «Ждут вас» tile names it: late work first («1 просрочена»
+ * is the tile's first word), then the new orders, then the returns. The main deed is picked by
+ * `focusOf` and stands over this list — the order here is of the cards under it and in the tile's sheet.
+ */
+const MINE_RANK: Record<HomeStage, number> = { overdue: 0, waiting: 1, rework: 2, soon: 3, working: 3, review: 4 };
 
 /**
  * The cards of the home screen in their three groups. Inside a group — by deadline, the undated

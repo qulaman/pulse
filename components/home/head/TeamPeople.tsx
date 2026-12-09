@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { ActionButton, HomeIcon, LineRow, SectionHead } from "@/components/home/kit";
+import { ActionButton, Fold, HomeIcon, LineRow, SectionHead, usePick } from "@/components/home/kit";
 import kit from "@/components/home/kit/kit.module.css";
 import { CrewCircle, IdleCircle } from "@/components/pulse/CrewCircle";
 import { HapticSwitch } from "@/components/ui/HapticSwitch";
 import { Sheet } from "@/components/ui/Sheet";
 import { humanAqtobe } from "@/lib/ai/time";
 import { laneFacts } from "@/lib/desk/crew-lanes";
+import { HINT_PIECES, loadFacts, peopleHint } from "@/lib/home/team/folds";
 import { RING_OUT } from "@/lib/idle/people";
-import { ABSENCE_WORD, byNeed, isBusy, isOff, type PeopleLane, type TeamLoad, type TeamPerson } from "@/lib/home/team/people";
+import { ABSENCE_WORD, briefName, byNeed, isBusy, isOff, type PeopleLane, type TeamLoad, type TeamPerson } from "@/lib/home/team/people";
+import { reachNote, reachWords, type ReachFigure } from "@/lib/home/team/signals";
 import { initialsOf, shortName } from "@/lib/people/names";
 import type { BoardTask } from "@/lib/pulse/board";
 import { fromName } from "@/lib/tasks/issued";
@@ -26,53 +28,43 @@ import styles from "./head.module.css";
 const CIRCLE = 52;
 /** Up to this many people a lane stands whole, four in a row; more — a strip of two rows under the finger. */
 const WHOLE = 8;
-/** How many names the load line holds. */
-const NAMES = 3;
 /** The badge on a circle's ring, at one o'clock — the size and the place of the circle's own (`CrewCircle`). */
 const BADGE = 16;
 const BADGE_AT = (CIRCLE / 2 + RING_OUT - 1) * 0.707;
 
 /**
- * A name under a circle is one line: a namesake keeps the first letter of the surname (D-146), and
- * where even that letter is shared the surname is still cut to it — a surname broken off mid-word
- * tells nobody apart, the person's sheet says the whole name.
- */
-function tileName(fullName: string): string {
-  const short = shortName(fullName);
-  const [first, surname] = short.split(" ");
-  return surname && surname.length > 2 ? `${first} ${surname[0]}.` : short;
-}
-
-function names(people: readonly TeamPerson[]): string {
-  const shown = people.slice(0, NAMES).map((person) => shortName(person.name));
-  const rest = people.length - shown.length;
-  return rest > 0 ? `${shown.join(", ")} и ещё\u00A0${rest}` : shown.join(", ");
-}
-
-/**
- * The people of the department as circles with the ring of their work (D-264) — the circles of «Люди»
- * of the computer's «Сегодня» (D-253): lit in the colour of the stage with a ring that turns while
- * the work is in hand (one turn in a little over three seconds), grey and shivering with none; under
- * each the name and one fact — «2 просрочки» red, «на проверке» amber, «3 в работе». The line over
- * them says how many are busy, who is free to take the next task and who carries a lot. A big branch
- * does not become a sheet: the head's own department is a strip under the finger, its groups are
- * folded rows that open one at a time. A tap opens the person: their tasks and «Новая задача» to
- * them. While the block is off the screen its rings and shivers stand still (`data-asleep`).
+ * The people of the department (D-264). Folded — one row: how many they are and, in one line, how
+ * loaded («заняты 6 из 7 · без дел: Тимур»; somebody pushes do not reach is said there in amber). The
+ * row stands open by itself on a day when nothing waits for the head's tap (`openByDefault`) and
+ * remembers his own hand (`Fold`, the homes' one memory). Opened — the circles with the ring of
+ * their work, the circles of «Люди» of the computer's «Сегодня» (D-253): lit in the colour of the
+ * stage with a ring that turns while the work is in hand (one turn in a little over three seconds),
+ * grey and shivering with none; under each the name and one fact — «2 просрочки» red, «на проверке»
+ * amber, «3 в работе». The line over them says how many are busy, who is free to take the next task
+ * and who carries a lot. A big branch does not become a sheet: the head's own department is a strip
+ * under the finger, its groups are folded rows that open one at a time (the open one is remembered
+ * too). A tap opens the person: their tasks and «Новая задача» to them. Folded, nothing of the
+ * circles is mounted; open and off the screen, the rings and shivers stand still (`data-asleep`).
  */
 export const TeamPeople = memo(function TeamPeople({
   people,
   lanes,
   load,
+  reach,
   tasks,
   quiet,
   now,
   onGive,
   moreHref,
+  openByDefault,
+  i = 0,
 }: {
   people: readonly TeamPerson[];
   /** the branch as lanes (`peopleLanes`); null — one flat block */
   lanes: readonly PeopleLane[] | null;
   load: TeamLoad;
+  /** whether pushes reach the people (S2 of D-245); null — the read is not there */
+  reach: ReachFigure | null;
   /** every row of «Отдел»: a person's sheet lists theirs */
   tasks: readonly BoardTask[];
   /** what the head sees and does not run: said by who gave it */
@@ -82,27 +74,20 @@ export const TeamPeople = memo(function TeamPeople({
   onGive: (personId: string) => void;
   /** «Отдел» */
   moreHref: string;
+  /** nothing waits for his tap: the people stand open until he folds them himself */
+  openByDefault: boolean;
+  /** the place of the circles in the screen's entrance cascade */
+  i?: number;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   // the last person opened stays in the sheet while it slides away
   const [heldId, setHeldId] = useState<string | null>(null);
-  const [unfolded, setUnfolded] = useState<string | null>(null);
   // one identity for good: the tiles are memoised by what they show
   const [open] = useState(() => (id: string) => {
     setHeldId(id);
     setOpenId(id);
   });
   const shown = people.find((person) => person.id === (openId ?? heldId)) ?? null;
-  // scrolled away, nothing here turns: the loops are paused until the block is near the screen again
-  const root = useRef<HTMLElement>(null);
-  const [asleep, setAsleep] = useState(false);
-  useEffect(() => {
-    const node = root.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const watch = new IntersectionObserver(([entry]) => setAsleep(!entry.isIntersecting), { rootMargin: "120px 0px" });
-    watch.observe(node);
-    return () => watch.disconnect();
-  }, []);
 
   if (people.length === 0) {
     return (
@@ -115,7 +100,84 @@ export const TeamPeople = memo(function TeamPeople({
     );
   }
 
-  const tile = (person: TeamPerson, place: number) => <PersonTile key={person.id} person={person} place={place} onOpen={open} />;
+  // the row's one line: the load in the words of the line over the circles, as much as fits whole;
+  // with nobody free to name, whom pushes do not reach — in amber
+  const pieces = peopleHint(load);
+  const said: ReactNode[] = pieces.slice(0, HINT_PIECES);
+  if (reach && !reach.ok && load.free.length === 0) said.splice(Math.min(1, said.length), said.length, <span className="text-warn">{reachWords(reach)}</span>);
+
+  return (
+    <>
+      <Fold
+        id="head:people"
+        defaultOpen={openByDefault}
+        i={i}
+        icon="people"
+        title="Люди отдела"
+        count={people.length}
+        hint={said.map((part, index) => (
+          <Fragment key={index}>
+            {index > 0 ? " · " : ""}
+            {part}
+          </Fragment>
+        ))}
+        testId="head-people-fold"
+      >
+        <PeopleBody people={people} lanes={lanes} load={load} reach={reach} onOpen={open} moreHref={moreHref} />
+      </Fold>
+
+      <Sheet open={openId !== null} onClose={() => setOpenId(null)} title={shown ? shown.name : "Сотрудник"}>
+        {shown ? (
+          <PersonSheet
+            person={shown}
+            tasks={tasks.filter((task) => task.assignee_id === shown.id && IN_PLAY.includes(task.status))}
+            quiet={quiet}
+            now={now}
+            onGive={() => {
+              setOpenId(null);
+              onGive(shown.id);
+            }}
+            moreHref={moreHref}
+          />
+        ) : null}
+      </Sheet>
+    </>
+  );
+});
+
+/** How many names the line of the pushes holds before «и ещё N». */
+const REACH_NAMES = 3;
+
+/** The circles under the row of «Люди отдела»: the load in a line, the head's own department, its groups, the pushes, the way to «Отдел». */
+function PeopleBody({
+  people,
+  lanes,
+  load,
+  reach,
+  onOpen,
+  moreHref,
+}: {
+  people: readonly TeamPerson[];
+  lanes: readonly PeopleLane[] | null;
+  load: TeamLoad;
+  reach: ReachFigure | null;
+  onOpen: (id: string) => void;
+  moreHref: string;
+}) {
+  // the group opened by hand, kept for the day: back from a task's screen it is open in the first frame
+  const [unfolded, setUnfolded] = usePick("head:people-group", null);
+  // scrolled away, nothing here turns: the loops are paused until the block is near the screen again
+  const root = useRef<HTMLElement>(null);
+  const [asleep, setAsleep] = useState(false);
+  useEffect(() => {
+    const node = root.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const watch = new IntersectionObserver(([entry]) => setAsleep(!entry.isIntersecting), { rootMargin: "120px 0px" });
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
+
+  const tile = (person: TeamPerson, place: number) => <PersonTile key={person.id} person={person} place={place} onOpen={onOpen} />;
   const block = (rows: readonly TeamPerson[], testId?: string) =>
     rows.length > WHOLE ? (
       <div className={styles.strip} data-rows="2" data-testid={testId}>
@@ -128,10 +190,11 @@ export const TeamPeople = memo(function TeamPeople({
     );
   const own = lanes?.[0] ?? null;
   const groups = lanes ? lanes.slice(1) : [];
+  const missing = reach && !reach.ok ? reach.missing.slice(0, REACH_NAMES).map((one) => shortName(one.name)) : [];
+  const more = reach && !reach.ok ? reach.missing.length - missing.length : 0;
 
   return (
     <section ref={root} className="flex flex-col gap-2" data-testid="head-people" data-asleep={asleep ? "" : undefined}>
-      <SectionHead title="Люди отдела" count={people.length} href={moreHref} link="Отдел" linkTestId="head-department" />
       <LoadLine load={load} />
       {lanes && own ? (
         <>
@@ -154,7 +217,7 @@ export const TeamPeople = memo(function TeamPeople({
                       {[facts.people, lane.head ? `ведёт ${shortName(lane.head.full_name)}` : "без руководителя"].filter(Boolean).join(" · ")}
                     </span>
                   </span>
-                  <span aria-hidden className={`${kit.chev} shrink-0 text-muted`} data-open={isOpen ? "" : undefined}>
+                  <span aria-hidden className={`${kit.chevDown} shrink-0 text-muted`} data-open={isOpen ? "" : undefined}>
                     <HomeIcon name="arrow" size={18} />
                   </span>
                   <HapticSwitch />
@@ -168,48 +231,49 @@ export const TeamPeople = memo(function TeamPeople({
         block(byNeed(people), "head-people-own")
       )}
 
-      <Sheet open={openId !== null} onClose={() => setOpenId(null)} title={shown ? shown.name : "Сотрудник"}>
-        {shown ? (
-          <PersonSheet
-            person={shown}
-            tasks={tasks.filter((task) => task.assignee_id === shown.id && IN_PLAY.includes(task.status))}
-            quiet={quiet}
-            now={now}
-            onGive={() => {
-              setOpenId(null);
-              onGive(shown.id);
-            }}
-            moreHref={moreHref}
-          />
-        ) : null}
-      </Sheet>
+      {/* the pushes: somebody they do not reach is said by name (S2 of D-245); «доходят всем» is a line */}
+      {reach && !reach.ok ? (
+        <LineRow testId="head-reach" wrap icon="bellOff" tone="warn" title={`${reachWords(reach)}: ${missing.join(", ")}${more > 0 ? ` и ещё\u00A0${more}` : ""}`} sub={reachNote(reach)} />
+      ) : reach ? (
+        <p className="flex min-h-[32px] items-center gap-2 px-1 text-[13px] leading-[18px] text-muted" data-testid="head-reach" data-ok="">
+          <span className="flex text-ok">
+            <HomeIcon name="checks" size={18} />
+          </span>
+          Уведомления доходят всем
+        </p>
+      ) : null}
+
+      <Link href={moreHref} prefetch={false} className={`${kit.press} relative flex min-h-[44px] items-center justify-center gap-1.5 text-[14px] font-semibold leading-5 text-muted`} data-testid="head-department">
+        Открыть «Отдел»
+        <HomeIcon name="arrow" size={16} />
+        <HapticSwitch />
+      </Link>
     </section>
   );
-});
+}
 
 /**
- * «заняты: 6 из 7 · без дел: Тимур · много дел: Айгуль · 6 · не на месте: 1» — how loaded the people
- * are, whom to give the next task to, and whom not. A number stays on the line of its words: the
- * spaces inside «6 из 7» and «Айгуль · 6» and after a label's colon before a number do not break.
+ * «заняты: 6 из 8 · без дел: Тимур» — how loaded the people are, in two facts and no more (`loadFacts`,
+ * the folded row's own): the circles under the line show the rest — who is lit, who is grey, who is
+ * away. The base is everybody of the department, the number of the row and of the line over the
+ * verdict. A number stays on the line of its words: the spaces inside «6 из 8» and «Айгуль · 6» and
+ * after a label's colon before a number do not break.
  */
 function LoadLine({ load }: { load: TeamLoad }) {
-  const parts: { key: string; label: string; text: string }[] = [];
-  const here = load.total - load.away;
-  // people, not tasks: somebody whose only task is late or handed in is busy too
-  if (here > 0 && load.busy > 0) parts.push({ key: "busy", label: "заняты", text: `${load.busy}\u00A0из\u00A0${here}` });
-  if (load.free.length > 0) parts.push({ key: "free", label: "без дел", text: names(load.free) });
-  if (load.heavy.length > 0) parts.push({ key: "heavy", label: "много дел", text: load.heavy.slice(0, NAMES).map((person) => `${shortName(person.name)}\u00A0·\u00A0${person.active}`).join(", ") });
-  if (load.away > 0) parts.push({ key: "away", label: "не на месте", text: String(load.away) });
+  const parts = loadFacts(load).slice(0, HINT_PIECES);
   if (parts.length === 0) return null;
   return (
     <p className="nums px-1 text-[13px] leading-[18px] text-muted" data-testid="head-people-load">
-      {parts.map((part, index) => (
-        <span key={part.key}>
-          {index > 0 ? " · " : ""}
-          {part.label}:{/^\d/.test(part.text) ? "\u00A0" : " "}
-          <span className="font-semibold text-text">{part.text}</span>
-        </span>
-      ))}
+      {parts.map((part, index) => {
+        const text = part.key === "busy" ? part.full.replaceAll(" ", "\u00A0") : part.full.replaceAll(" · ", "\u00A0·\u00A0").replace(/ещё (\d)/, "ещё\u00A0$1");
+        return (
+          <span key={part.key} data-fact={part.key}>
+            {index > 0 ? " · " : ""}
+            {part.label}:{/^\d/.test(text) ? "\u00A0" : " "}
+            <span className="font-semibold text-text">{text}</span>
+          </span>
+        );
+      })}
     </p>
   );
 }
@@ -279,7 +343,7 @@ const PersonTile = memo(function PersonTile({ person, place, onOpen }: { person:
       ) : null}
       {/* one line of the name, so the facts of a row stand on one line too */}
       <span className="mt-0.5 block max-w-full truncate px-0.5 text-center text-[13px] font-medium leading-[18px] text-text" data-testid="head-person-name">
-        {tileName(person.name)}
+        {briefName(person.name)}
       </span>
       <span className="nums line-clamp-2 max-w-full px-0.5 text-center text-[13px] leading-4" style={{ color: colour }} data-testid="head-person-word">
         {word}
@@ -322,6 +386,7 @@ function PersonSheet({
               <LineRow
                 key={task.id}
                 plate
+                wrap
                 linkTestId="head-person-task"
                 // the colour of the task's state as a rule on the row's left
                 lead={<span aria-hidden className="h-9 w-1 shrink-0 rounded-full" style={{ background: TONE_VAR[tone] }} />}

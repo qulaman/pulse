@@ -156,12 +156,14 @@ function Receipt({ task, now, onSendNow }: { task: TaskWithPeople; now: Date; on
 /**
  * A step's ink (the one map of state colours, lib/tasks/tone.ts): amber where the move is the
  * director's — work handed in waits «На проверке» — or where the step has stood too long (an order
- * untaken for half an hour, a return for rework); never green or the brand's for work not yet taken.
+ * untaken for half an hour); orange for a return for rework; never green or the brand's for work not
+ * yet taken.
  */
 function stepInk(step: Step): string {
   if (step.state === "bad") return "var(--danger)";
   if (step.state === "todo") return "var(--border)";
   if (step.state === "warn") return "var(--warn)";
+  if (step.state === "redo") return "var(--redo)";
   return step.state === "current" && step.key === "review" ? "var(--warn)" : "var(--text)";
 }
 
@@ -188,7 +190,7 @@ function Path({ desk, now }: { desk: DeskTask; now: Date }) {
   return (
     <ol className="tasks-steps grid gap-1" style={{ gridTemplateColumns: stepColumns(steps) }} data-testid="task-steps" data-stations={steps.length}>
       {steps.map((step, index) => {
-        const pending = step.state === "current" || step.state === "warn" || step.state === "bad";
+        const pending = step.state === "current" || step.state === "warn" || step.state === "redo" || step.state === "bad";
         const due = pending && !step.at && task.deadline && step.key !== "closed" ? task.deadline : null;
         const time = step.at ? humanAqtobe(new Date(step.at), now).replace(/^сегодня /, "") : due ? `до ${humanAqtobe(new Date(due), now).replace(/^сегодня /, "")}` : "";
         const next = steps[index + 1];

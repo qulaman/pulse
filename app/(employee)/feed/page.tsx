@@ -3,6 +3,7 @@
 import { FaceHome } from "@/components/feed/FaceHome";
 import { EmployeeHome } from "@/components/home/employee/EmployeeHome";
 import { HeadHome } from "@/components/home/head/HeadHome";
+import { TaskCardsOpen } from "@/components/tasks/TaskCardScreen";
 import { FeedSkeleton } from "@/components/ui/PageSkeletons";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { hasDepartmentView } from "@/lib/tasks/head-view";
@@ -23,6 +24,19 @@ export default function FeedPage() {
   if (!me.data) return <FeedSkeleton />;
   if (role === "secretary") return <FaceHome />;
   if (role === "manager" && isLoading) return <FeedSkeleton />;
-  if (hasDepartmentView(me.data, department)) return <HeadHome me={me.data} />;
-  return <EmployeeHome me={me.data} />;
+  // the cards of both dashboards open into the task's screen and take it back (`TaskCardsOpen`)
+  if (hasDepartmentView(me.data, department)) {
+    return (
+      <>
+        <TaskCardsOpen />
+        <HeadHome me={me.data} />
+      </>
+    );
+  }
+  return (
+    <>
+      <TaskCardsOpen />
+      <EmployeeHome me={me.data} />
+    </>
+  );
 }

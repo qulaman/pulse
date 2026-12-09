@@ -142,10 +142,11 @@ function useCardView({ task, variant, unreachable = false, now: screenNow }: Tas
   const [mounted] = useState(() => new Date());
   const now = screenNow ?? mounted;
   const deadline = deadlineLabel(task, now);
-  // a new task is the holder's move (amber) and, to the director, amber once nobody has taken it for half an hour —
-  // or at once when the assignee's pushes do not reach them
+  // the holder reads a new task and a return in their own colours (`mine`); to the director a new task is
+  // amber once nobody has taken it for half an hour — or at once when the assignee's pushes do not reach them
   const tone = toneOf(task.status, deadline.overdue, {
-    attention: variant === "employee" || isStaleUnaccepted(task, now) || (unreachable && task.status === "sent"),
+    mine: variant === "employee",
+    attention: variant !== "employee" && (isStaleUnaccepted(task, now) || (unreachable && task.status === "sent")),
   });
   const request = task.time_request && isWorking(task.status) ? task.time_request : null;
   const suggestion = task.status === "declined" ? (task.suggestion ?? null) : null;
@@ -320,7 +321,7 @@ function StatusNote({ task, declineReason }: { task: CardTask; declineReason?: s
     // the director's own words with the return, when the board has them — not a pointer to
     // «комментарий внутри» behind a link nobody sees as one (D-173)
     return (
-      <Note tone="warn" icon={<Icon name="rotate" size={15} />} className="relative">
+      <Note tone="redo" icon={<Icon name="rotate" size={15} />} className="relative">
         <span className="line-clamp-3">{bossLead(task.rework_comment ? reworkBannerText(task.rework_comment) : TEXT.reworkBanner, task)}</span>
       </Note>
     );

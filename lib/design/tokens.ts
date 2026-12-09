@@ -16,6 +16,9 @@ export const colors = {
   ok: "#34C759",
   warn: "#FFB020",
   danger: "#FF5A52",
+  // the two stages that wait for the holder's tap (lib/tasks/tone.ts): a new order, a return for rework
+  fresh: "#4DA3FF",
+  redo: "#FF7A1A",
 } as const;
 
 /** Not a hex color: kept apart so the CSS parity test stays exact. */

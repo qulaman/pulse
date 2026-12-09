@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 
 import { TaskDetail } from "@/components/tasks/detail/TaskDetail";
 import { LoadFailed } from "@/components/tasks/list/LoadFailed";
+import { useTaskLanding } from "@/components/tasks/TaskCardScreen";
 import { TaskOnWall } from "@/components/tasks/TaskOnWall";
 
 import { PageHead } from "@/components/ui/PageHead";
@@ -64,8 +65,13 @@ export default function TaskThreadPage() {
     clearTaskNotifications(taskId);
   }, [taskId, newestSeq]);
   const home = me.data ? homeForRole(me.data.role) : "/";
+  // a card of the home grows into this screen and the screen folds back into it (`lib/ui/cardScreen.ts`):
+  // only into the screen itself, drawn in the first commit — never into its skeleton
+  const leaving = useTaskLanding(taskId, !task.isLoading && !me.isLoading && Boolean(me.data) && Boolean(task.data));
 
   const back = () => {
+    // over the step back, never before it: the history is asked in this same tap (principle 1a)
+    leaving();
     if (window.history.length > 1) router.back();
     else router.replace(home);
   };

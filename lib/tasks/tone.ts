@@ -4,18 +4,29 @@ import { isOverdue, type TaskStatus } from "./status-text";
 
 /**
  * One colour per state, shared by everything that draws a task: the rail on the left of
- * a card, its faint tint and the pill around the deadline (docs/DESIGN.md §1.3 — green,
- * yellow and red belong to task status and nothing else).
+ * a card, its faint tint and the pill around the deadline (docs/DESIGN.md §1.3 — the colours of
+ * state belong to task status and nothing else).
  *
- * The map of states (one for the whole product): green — taken and in work, handed in, done
- * well; amber — needs someone now (the director's move, an order nobody has taken for half an
- * hour, pushes that do not reach, the holder's own new order); red — late, refused; gold — closed,
- * points; grey — not answered yet, held, recalled. The accent is the client's brand colour and may
- * be green itself: it never says a state — a pilot with a green brand would read «не принята» as
- * «в работе».
+ * The map of states (one for the whole product — the phone, the desk, the wall):
+ *
+ *   blue   `fresh`  — a new order on its holder's own screen: «Ожидает принятия», their tap is next
+ *   green  `ok`     — taken and in work, going in time; done well
+ *   amber  `warn`   — time presses or somebody waits: a deadline inside a day; handed-in work on the
+ *                     screen of whoever checks it; an order nobody has taken for half an hour and
+ *                     pushes that do not reach — on the screen of whoever gave it; a question
+ *   red    `danger` — late, refused
+ *   orange `redo`   — returned for rework, on every screen
+ *   gold   `gold`   — closed, points
+ *   grey   `muted`  — waits for the other side and asks the reader for nothing: an order just given
+ *                     (to whoever gave it), work handed in (to its holder); held, recalled
+ *
+ * Six stages of the holder's home dashboard — six colours, so «Принял» always repaints the card:
+ * blue → green, amber or red; «Выполнено» → grey. The accent is the client's brand colour and may be
+ * green itself: it never says a state — a pilot with a green brand would read «не принята» as
+ * «в работе» (lib/brand-color.ts keeps a new brand colour away from the colours of state).
  */
 
-export type Tone = "accent" | "ok" | "warn" | "danger" | "muted" | "gold";
+export type Tone = "accent" | "ok" | "warn" | "danger" | "muted" | "gold" | "fresh" | "redo";
 
 export const TONE_VAR: Record<Tone, string> = {
   accent: "var(--accent)",
@@ -24,14 +35,26 @@ export const TONE_VAR: Record<Tone, string> = {
   danger: "var(--danger)",
   muted: "var(--text-muted)",
   gold: "var(--gold)",
+  fresh: "var(--fresh)",
+  redo: "var(--redo)",
 };
 
 /**
- * `attention` — the not yet taken task needs its reader now: the director's, nobody has taken it
- * for ACCEPT_GRACE_MS or the holder's pushes do not reach (lib/tasks/attention.ts); the holder's,
- * it is their move. Without it a new task is grey — nobody has answered yet, nothing is done.
+ * `mine` — the reader holds the task. Their two stages that wait for a tap wear their own colours —
+ * a new order blue, a return orange — and keep them past the deadline: the deadline's own pill is
+ * red, the stage word stays «новая» / «на доработке» (`statusWord`), and «Принял» then repaints the
+ * card whatever the clock says. Work they handed in is grey: it waits for the other side.
+ *
+ * `attention` — the not yet taken task needs whoever gave it now: nobody has taken it for
+ * ACCEPT_GRACE_MS or the holder's pushes do not reach (lib/tasks/attention.ts). Without it a new
+ * task is grey to them — nobody has answered yet, nothing is done.
  */
-export function toneOf(status: TaskStatus, overdue: boolean, { attention = false }: { attention?: boolean } = {}): Tone {
+export function toneOf(status: TaskStatus, overdue: boolean, { mine = false, attention = false }: { mine?: boolean; attention?: boolean } = {}): Tone {
+  if (mine) {
+    if (status === "sent") return "fresh";
+    if (status === "rework") return "redo";
+    if (status === "pending_review") return "muted";
+  }
   if (overdue) return "danger";
   switch (status) {
     case "sent":
@@ -40,8 +63,9 @@ export function toneOf(status: TaskStatus, overdue: boolean, { attention = false
     case "in_progress":
       return "ok";
     case "pending_review":
-    case "rework":
       return "warn";
+    case "rework":
+      return "redo";
     case "done":
       return "gold";
     case "declined":
@@ -73,7 +97,7 @@ export function pillStyle(tone: Tone): { color: string; borderColor: string; bac
 }
 
 /**
- * A stacked bar's tones: the six, plus `wait` — not answered yet (not accepted, the report not in
+ * A stacked bar's tones: the tones of the map, plus `wait` — not answered yet (not accepted, the report not in
  * yet): grey and HOLLOW, so a bar of nothing but waiting reads as empty, never as full.
  */
 export type BarTone = Tone | "wait";

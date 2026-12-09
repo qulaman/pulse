@@ -418,7 +418,8 @@ type Grouped = ListTask & { closed_at: string | null; updated_at: string };
 const STAGES: { key: string; title: string; statuses: readonly TaskStatus[]; tone: Tone }[] = [
   { key: "stage-sent", title: "Не приняты", statuses: ["sent"], tone: "accent" },
   { key: "stage-work", title: "В работе", statuses: ["accepted", "in_progress"], tone: "ok" },
-  { key: "stage-rework", title: "На доработке", statuses: ["rework"], tone: "warn" },
+  // a return has its own colour in the one map (`toneOf`): orange, never the amber of «your move»
+  { key: "stage-rework", title: "На доработке", statuses: ["rework"], tone: "redo" },
   { key: "stage-review", title: "На проверке", statuses: ["pending_review"], tone: "warn" },
   { key: "stage-scheduled", title: "Отложены", statuses: ["scheduled"], tone: "muted" },
 ];
@@ -437,7 +438,7 @@ function stageSections<T extends Grouped>(tasks: readonly T[]): Section<T>[] {
   return sections.filter((section) => section.tasks.length > 0);
 }
 
-const LOUD: Record<Tone, number> = { danger: 0, warn: 1, accent: 2, ok: 3, gold: 4, muted: 5 };
+const LOUD: Record<Tone, number> = { danger: 0, warn: 1, redo: 2, fresh: 2, accent: 2, ok: 3, gold: 4, muted: 5 };
 
 const closedFirst = (a: Grouped, b: Grouped) => (closedAtOf(a) > closedAtOf(b) ? -1 : closedAtOf(a) < closedAtOf(b) ? 1 : 0);
 

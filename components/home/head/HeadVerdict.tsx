@@ -4,7 +4,7 @@ import { Verdict, type VerdictNews } from "@/components/home/kit";
 import type { TeamVerdict } from "@/lib/home/team/figures";
 
 /** The names the checks find the head's verdict by. */
-const IDS = { root: "head-verdict", headline: "head-headline", news: "head-news", rest: "head-rest" };
+const IDS = { root: "head-verdict", headline: "head-headline", news: "head-news", rest: "head-rest", mark: "head-mark" };
 
 /**
  * The department in one line, in colour (D-264) — the main word of a head's home: «Отдел в порядке»

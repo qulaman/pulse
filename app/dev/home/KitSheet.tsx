@@ -10,6 +10,7 @@ import {
   Countdown,
   DayRing,
   DeadlineCard,
+  Fold,
   HOME_ICON_NAMES,
   HomeIcon,
   Kicker,
@@ -22,6 +23,7 @@ import {
   SectionHead,
   StatTile,
   TimeBar,
+  TimeFoot,
   TimeLeft,
   ToneCard,
   useStamps,
@@ -33,7 +35,17 @@ import type { Tone } from "@/lib/tasks/tone";
 import { useHydrated } from "@/lib/useHydrated";
 
 const H = 3_600_000;
-const TONES: Tone[] = ["warn", "ok", "danger", "gold", "muted"];
+const TONES: Tone[] = ["fresh", "ok", "warn", "danger", "redo", "gold", "muted"];
+const LOUD_TONES: readonly Tone[] = ["fresh", "redo", "danger"];
+const SAMPLE: Partial<Record<Tone, { icon: "inbox" | "work" | "flame" | "alarm" | "rework" | "medal" | "review"; label: string }>> = {
+  fresh: { icon: "inbox", label: "Ожидает принятия" },
+  ok: { icon: "work", label: "Принято · в работе" },
+  warn: { icon: "flame", label: "Срок близко" },
+  danger: { icon: "alarm", label: "Просрочено" },
+  redo: { icon: "rework", label: "Доработка" },
+  gold: { icon: "medal", label: "Принята директором" },
+  muted: { icon: "review", label: "На проверке" },
+};
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -77,17 +89,17 @@ function Sheet() {
           hello="Добрый день, Ерлан."
           parts={[
             { text: "1 просрочена", tone: "danger" },
-            { text: "1 новая задача", tone: "warn" },
+            { text: "1 новая задача", tone: "fresh" },
           ]}
           tone="danger"
           rest="1 на доработке"
         />
         <Verdict hello="Продажи · 7 человек" parts={[{ text: "Отдел в порядке", tone: "ok" }]} tone="ok" detail="5 в работе · все в срок" />
         <Verdict hello="Добрый день, Ерлан." />
-        <Verdict hello="Добрый день, Ерлан." news={{ id: "n1", text: "Директор вернул «Смета по складу» на доработку", tone: "warn" }} />
+        <Verdict hello="Добрый день, Ерлан." news={{ id: "n1", text: "Директор вернул «Смета по складу» на доработку", tone: "redo" }} />
       </Block>
 
-      <Block title="DeadlineCard + TimeLeft + Countdown + TimeBar — срок: число с единицами, полоса оставшегося времени тает к сроку, оба конца подписаны">
+      <Block title="DeadlineCard + TimeLeft + Countdown + TimeBar — срок: число с единицами, полоса оставшегося времени тает к сроку; последняя строка карточки (TimeFoot) — когда выдана и «Нужно больше времени»">
         <Rise i={0}>
           <DeadlineCard
             tone="ok"
@@ -142,7 +154,8 @@ function Sheet() {
         </div>
         <TimeBar startIso={iso(-3)} deadlineIso={iso(1)} tone="warn" height={8} />
         <ToneCard tone="warn" weight="normal" className="p-4">
-          <TimeLeft deadlineIso={iso(0.16)} startIso={iso(-2)} tone="warn" dueCaption="сегодня 15:10" startCaption="выдана сегодня 13:00" loud size={46} barHeight={12} />
+          <TimeLeft deadlineIso={iso(0.16)} startIso={iso(-2)} tone="warn" dueCaption="сегодня 15:10" loud size={46} barHeight={12} />
+          <TimeFoot startCaption="выдана сегодня 13:00" className="mt-2" />
         </ToneCard>
       </Block>
 
@@ -165,11 +178,11 @@ function Sheet() {
 
       <Block title="ToneCard + Badge — карточка состояния: loud / normal / quiet">
         {TONES.map((tone) => (
-          <ToneCard key={tone} tone={tone} weight={tone === "warn" || tone === "danger" ? "loud" : tone === "muted" ? "quiet" : "normal"} sweep={tone === "warn"} className="flex items-center gap-3 p-4">
-            <Badge icon={tone === "warn" ? "inbox" : tone === "ok" ? "work" : tone === "danger" ? "alarm" : tone === "gold" ? "medal" : "review"} tone={tone} ping={tone === "warn"} look={tone === "muted" ? "hollow" : "solid"} />
+          <ToneCard key={tone} tone={tone} weight={LOUD_TONES.includes(tone) ? "loud" : tone === "muted" ? "quiet" : "normal"} sweep={tone === "fresh"} className="flex items-center gap-3 p-4">
+            <Badge icon={SAMPLE[tone]?.icon ?? "review"} tone={tone} ping={tone === "fresh"} look={tone === "muted" ? "hollow" : "solid"} />
             <span className="min-w-0 flex-1">
               <span className="block text-[15px] font-bold leading-[18px]" style={{ color: "var(--tone)" }}>
-                {tone === "warn" ? "Ожидает принятия" : tone === "ok" ? "Принято · в работе" : tone === "danger" ? "Просрочено" : tone === "gold" ? "Принята директором" : "На проверке"}
+                {SAMPLE[tone]?.label}
               </span>
               <span className="block truncate text-[17px] font-semibold leading-[22px]">Проверить счета от «Казхрома»</span>
             </span>
@@ -178,8 +191,8 @@ function Sheet() {
       </Block>
 
       <Block title="CardHead + Quote — шапка карточки работы: одна у поручения и у решения">
-        <ToneCard tone="warn" weight="loud" sweep className="p-4">
-          <CardHead icon="inbox" tone="warn" size="lg" ping kicker={<Kicker>Главное сейчас</Kicker>} label="Ожидает принятия" meta="от директора" title={<p className="mt-1 font-display text-[22px] font-bold leading-[27px] tracking-[-0.02em]">Проверить счета от «Казхрома»</p>} />
+        <ToneCard tone="fresh" weight="loud" sweep className="p-4">
+          <CardHead icon="inbox" tone="fresh" size="lg" ping kicker={<Kicker>Главное сейчас</Kicker>} label="Ожидает принятия" meta="от директора" title={<p className="mt-1 font-display text-[22px] font-bold leading-[27px] tracking-[-0.02em]">Проверить счета от «Казхрома»</p>} />
         </ToneCard>
         <ToneCard tone="warn" className="p-4">
           <CardHead icon="review" tone="warn" label="На приёмку" meta="Айгуль · делает Стас" title={<p className="font-display text-[17px] font-bold leading-[22px]">Отчёт по продажам за неделю</p>} />
@@ -280,6 +293,17 @@ function Sheet() {
       <Block title="SectionHead — заголовок группы">
         <SectionHead title="Ждут вас" count={count} tone="warn" href="#" link="Все дела" />
         <SectionHead title="В работе" count={4} />
+      </Block>
+
+      <Block title="Fold / FoldRow — свёрнутая часть экрана: строка 60 px с числом и намёком, раскрывается на месте; что раскрыто рукой, помнит useOpen">
+        <Fold id="kit:work" icon="work" tone="ok" title="В работе" count={count} hint="срок пт 17:00 · Пропуска для проверяющих на пятницу" testId="kit-fold">
+          <ToneCard tone="ok" className="p-4">
+            <CardHead icon="work" tone="ok" label="Принято · в работе" meta="от Тимура" title={<span className="mt-0.5 block font-display text-[17px] font-bold leading-[22px]">Пропуска для проверяющих на пятницу</span>} />
+          </ToneCard>
+        </Fold>
+        <Fold id="kit:people" icon="people" tone="muted" look="still" title="Люди отдела" count="5 из 8" hint="заняты" defaultOpen={false}>
+          <LineRow plate icon="person" title="Айгуль Нурланова" sub="2 в работе" />
+        </Fold>
       </Block>
 
       <Block title={`HomeIcon — ${HOME_ICON_NAMES.length} значков, одна линия`}>

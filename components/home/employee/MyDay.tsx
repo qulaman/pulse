@@ -1,16 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 
 import { EventRow } from "@/components/calendar/CalendarList";
 import { MessageRow } from "@/components/feed/MessageRow";
 import { ReportDueRow } from "@/components/feed/ReportDueRow";
-import { Follow, LineRow, Rise, SectionHead, StatTile } from "@/components/home/kit";
+import { holdPoints } from "@/components/HeaderPoints";
+import { Fold, Follow, HomeIcon, LineRow, Rise, SectionHead, StatTile } from "@/components/home/kit";
+import kit from "@/components/home/kit/kit.module.css";
+import { HapticSwitch } from "@/components/ui/HapticSwitch";
+import { hmAt } from "@/lib/datetime/calendar";
 import { QuietEventSheet, QuietThreadSheet, useHomeThread } from "@/components/pulse/home/stage";
 import { PointsFlight } from "@/components/pulse/PointsFlight";
 import { useStableActions } from "@/components/pulse/stable";
 import { SetupEntry } from "@/components/setup/SetupEntry";
 import { SetupLaunch } from "@/components/setup/SetupLaunch";
+import { humanAqtobe } from "@/lib/ai/time";
 import { nextEvent } from "@/lib/calendar/agenda";
 import { pendingInvites } from "@/lib/calendar/invites";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
@@ -25,13 +32,23 @@ import { pluralRu } from "@/lib/tasks/status-text";
 import { POINTS_FORMS } from "@/lib/text/plural";
 import { useNow } from "@/lib/useNow";
 
+import { useArrival, useRingSlot } from "./dayPoints";
 import styles from "./home.module.css";
 import { useMyOrders } from "./useMyOrders";
 
 /** How long «+5 очков» stands by the points tile. */
-const PILL_MS = 4_000;
+const PILL_MS = 1_400;
+/** From the arrival of points to the landing of «+N» in the header's counter: the pill's beat and the flight of its copy (`PointsFlight`). The counter's figure waits this long and rolls as the copy lands. */
+const LANDS_AFTER_MS = 350 + 650 - 60;
 /** The meetings the block shows: every invitation waiting for an answer comes first, then the next one. */
 const MEETINGS_MAX = 3;
+
+/** The day of a meeting before its hour, as a hint says it: nothing for today, «завтра », «пт ». */
+function humanDay(at: Date, now: Date): string {
+  const said = humanAqtobe(at, now);
+  const day = said.slice(0, said.lastIndexOf(" ") + 1);
+  return day === "сегодня " ? "" : day;
+}
 
 /** The meetings of the home: what waits for an answer, then what comes next; one declined is not «the next» (D-167). */
 function useMeetings(meId: string, now: Date) {
@@ -73,6 +90,7 @@ const DayWords = memo(function DayWords({ me, i = 0 }: { me: Me; i?: number }) {
               actions={actions}
               onRead={(seq) => actions.markRead({ taskId: task.id, companyId, seq })}
               onOpen={() => openThread(task)}
+              roomy
             />
           ))}
         </Rise>
@@ -119,8 +137,13 @@ const neverOnTop = () => false;
  * moment an invitation waits for an answer (it is then one of the things that call) and for the rest
  * of the visit, `settled` — only while the top part does not hold it; `always` — whenever there is a
  * meeting. Between the two parts the block stands once.
+ *
+ * `fold` — the home folds what does not wait for a tap (its name in the homes' memory): meetings
+ * with no invitation among them stand as one row «Встречи · N» with the next one's hour and name as
+ * its hint, and open in place. A day with no order at all opens them by itself — the meeting is
+ * then what the day holds. An invitation is never folded: it waits for «Буду / Не смогу».
  */
-const DayMeetings = memo(function DayMeetings({ me, i = 0, when = "always" }: { me: Me; i?: number; when?: "always" | "invited" | "settled" }) {
+const DayMeetings = memo(function DayMeetings({ me, i = 0, when = "always", fold, idle = false }: { me: Me; i?: number; when?: "always" | "invited" | "settled"; fold?: string; idle?: boolean }) {
   const meId = me.userId;
   const now = useNow();
   const { invites, meetings } = useMeetings(meId, now);
@@ -134,14 +157,38 @@ const DayMeetings = memo(function DayMeetings({ me, i = 0, when = "always" }: { 
   // the top part leaves with the screen: the next visit decides anew
   useEffect(() => (when === "invited" ? () => onTop.set(false) : undefined), [when]);
   const here = when === "always" || (when === "invited") === (invited || held);
+  const rows = meetings.map((event) => <EventRow key={event.id} event={event} now={now} meId={meId} onOpen={setOpenEvent} />);
+  const next = meetings[0];
   return (
     <>
-      {here && meetings.length > 0 ? (
+      {here && next && fold !== undefined && !invited && !held ? (
+        <Rise i={i} testId="home-meetings">
+          <Fold
+            id={`${fold}:meetings`}
+            defaultOpen={idle}
+            icon="calendar"
+            tone="muted"
+            look="still"
+            title="Встречи"
+            count={meetings.length}
+            hint={`${humanDay(new Date(next.starts_at), now)}${hmAt(new Date(next.starts_at))} · ${next.title}`}
+            testId="home-fold-meetings"
+            bodyTestId="home-meetings-body"
+          >
+            <div className="flex flex-col gap-2">
+              {rows}
+              <Link href="/calendar" prefetch={false} className={`${kit.press} relative flex min-h-[44px] items-center gap-1 self-start px-1 text-[15px] leading-5 text-muted`} data-testid="home-meetings-calendar">
+                Календарь
+                <HomeIcon name="arrow" size={16} />
+                <HapticSwitch />
+              </Link>
+            </div>
+          </Fold>
+        </Rise>
+      ) : here && meetings.length > 0 ? (
         <Rise i={i} className="flex flex-col gap-2" testId="home-meetings">
           <SectionHead title="Встречи" count={invites.length} tone="warn" href="/calendar" link="Календарь" />
-          {meetings.map((event) => (
-            <EventRow key={event.id} event={event} now={now} meId={meId} onOpen={setOpenEvent} />
-          ))}
+          {rows}
         </Rise>
       ) : null}
       <QuietEventSheet event={openEvent} onClose={closeEvent} meId={meId} isDirector={false} />
@@ -178,8 +225,9 @@ export const DayCalls = memo(function DayCalls({ me, i = 0 }: { me: Me; i?: numb
  * `part="rest"` — the home has put what waits for an answer higher (`DayCalls`): the unread word and
  * the meetings with an invitation in them are not repeated here. `setup={false}` — the home has put
  * the phone's line higher too (no push reaches this phone): it is not drawn here a second time.
+ * `fold` — the home folds what does not wait for a tap (`DayMeetings`); without it nothing is folded.
  */
-export const MyDay = memo(function MyDay({ me, i = 0, part = "all", setup = true }: { me: Me; i?: number; part?: "all" | "rest"; setup?: boolean }) {
+export const MyDay = memo(function MyDay({ me, i = 0, part = "all", setup = true, fold }: { me: Me; i?: number; part?: "all" | "rest"; setup?: boolean; fold?: string }) {
   const meId = me.userId;
   const now = useNow();
   const orders = useMyOrders(me);
@@ -191,8 +239,11 @@ export const MyDay = memo(function MyDay({ me, i = 0, part = "all", setup = true
   const pointsEnabled = usePointsEnabled().data === true;
   const balance = useBalance(pointsEnabled ? meId : undefined);
   const streak = useMemo(() => onTimeStreak(orders.all ?? []), [orders.all]);
-  const arrival = usePointsArrival(meId, pointsEnabled);
-  // «+N» by the tile for a few seconds; its copy flies into the counter under the name (D-165)
+  const arrival = useArrival(usePointsArrival(meId, pointsEnabled));
+  // «+N» by the tile for a few seconds; its copy flies into the counter under the name (D-165). On a
+  // day whose ring is closed the same pill stands at the ring instead (`dayPoints`): the reward of a
+  // closed day leaves for the header from the ring
+  const ringSlot = useRingSlot();
   const [pill, setPill] = useState<{ key: number; text: string } | null>(null);
   const [arrivalSeen, setArrivalSeen] = useState(arrival.key);
   if (arrivalSeen !== arrival.key) {
@@ -202,14 +253,29 @@ export const MyDay = memo(function MyDay({ me, i = 0, part = "all", setup = true
   const pillKey = pill?.key ?? 0;
   useEffect(() => {
     if (!pillKey) return;
+    holdPoints(LANDS_AFTER_MS);
     const timer = setTimeout(() => setPill(null), PILL_MS);
     return () => clearTimeout(timer);
   }, [pillKey]);
 
+  // one pill wherever it stands: `PointsFlight` finds it by this name
+  const pillBody = pill ? (
+    <div className="flex" data-testid="face-pill" data-at={ringSlot ? "ring" : "tile"}>
+      <span
+        key={pill.key}
+        className={`${styles.pill} nums whitespace-nowrap rounded-full px-3 py-1 text-[14px] font-semibold leading-5`}
+        style={{ background: "color-mix(in srgb, var(--gold) 22%, var(--surface))", color: "var(--gold)" }}
+      >
+        {pill.text}
+      </span>
+    </div>
+  ) : null;
+
   return (
     <section className="flex flex-col gap-3" data-testid="home-my-day" data-user={meId}>
+      {pillBody && ringSlot ? createPortal(pillBody, ringSlot) : null}
       {part === "all" ? <DayWords me={me} i={i} /> : null}
-      <DayMeetings me={me} i={i + 1} when={part === "all" ? "always" : "settled"} />
+      <DayMeetings me={me} i={i + 1} when={part === "all" ? "always" : "settled"} fold={fold} idle={orders.open.length === 0} />
 
       {!report.evening ? (
         <Follow className="empty:hidden" testId="home-report-day">
@@ -217,21 +283,12 @@ export const MyDay = memo(function MyDay({ me, i = 0, part = "all", setup = true
         </Follow>
       ) : null}
 
-      {pointsEnabled ? (
+      {/* a day with nothing in hand and nothing earned yet shows no row of noughts (DESIGN §5) */}
+      {pointsEnabled && !(orders.open.length === 0 && (balance.data ?? 0) === 0 && streak === 0 && !pill) ? (
         <Rise i={i + 2} className="grid grid-cols-2 gap-3" testId="home-points">
           <div className="relative grid">
             <StatTile icon="coin" value={balance.data ?? 0} label={pluralRu(balance.data ?? 0, POINTS_FORMS)} tone="gold" href="/shop" testId="home-tile-points" />
-            {pill ? (
-              <div className="pointer-events-none absolute -top-3 right-3 flex" data-testid="face-pill">
-                <span
-                  key={pill.key}
-                  className={`${styles.pill} nums rounded-full px-3 py-1 text-[14px] font-semibold leading-5`}
-                  style={{ background: "color-mix(in srgb, var(--gold) 22%, var(--surface))", color: "var(--gold)" }}
-                >
-                  {pill.text}
-                </span>
-              </div>
-            ) : null}
+            {pill && !ringSlot ? <div className="pointer-events-none absolute -top-3 right-3 flex">{pillBody}</div> : null}
           </div>
           <div className="grid">
             <StatTile icon="streak" value={streak} label="подряд в срок" tone="gold" href="/rating" testId="home-tile-streak" />
@@ -248,7 +305,7 @@ export const MyDay = memo(function MyDay({ me, i = 0, part = "all", setup = true
       {/* the phone's own line (D-190), and the first sign-in opens «Подключение» once */}
       {setup ? (
         <Follow className="empty:hidden">
-          <SetupEntry from="feed" />
+          <SetupEntry from="feed" roomy />
         </Follow>
       ) : null}
       <SetupLaunch />

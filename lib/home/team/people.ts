@@ -4,6 +4,7 @@ import { personNow } from "@/lib/desk/tasks";
 import { lookOf, type Look } from "@/lib/idle/look";
 import { crewRowOf, groupByAssignee, tasksOf } from "@/lib/idle/people";
 import { alarmLoad, foldLoads, inHand, loadColor, ownRule, type WorkRow } from "@/lib/people/loads";
+import { shortName } from "@/lib/people/names";
 import { departmentBranch, type Department, type OrgPerson } from "@/lib/people/org";
 import { absenceOf, isTeamMember, type Absence, type PresencePerson } from "@/lib/people/team";
 import type { BoardTask } from "@/lib/pulse/board";
@@ -132,6 +133,18 @@ export function teamPeople<T extends BoardTask>(
         heavy: active >= HEAVY_LOAD,
       };
     });
+}
+
+/**
+ * A name where there is room for one short word — under a circle, on a folded card: a namesake keeps
+ * the first letter of the surname (D-146), and where even that letter is shared the surname is still
+ * cut to it — a surname broken off mid-word tells nobody apart; the person's sheet and the open card
+ * say the whole name.
+ */
+export function briefName(fullName: string | null | undefined): string {
+  const short = shortName(fullName);
+  const [first, surname] = short.split(" ");
+  return surname && surname.length > 2 ? `${first} ${surname[0]}.` : short;
 }
 
 /** A person whose every open task is handed in and waits for somebody else's «Принять». */

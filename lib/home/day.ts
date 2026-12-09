@@ -14,7 +14,7 @@ type DayTask = { id: string; status: TaskStatus; deadline: string | null; comple
 export type DayProgress = {
   /** handed in today — on review now or already accepted */
   done: number;
-  /** what the day asked for: `done` and what is still in hand and due today or earlier */
+  /** what the day asked for: `done` and what it still asks for (`asksToday`) */
   total: number;
   /** done / total, 0..1; 0 with nothing asked */
   share: number;
@@ -25,14 +25,24 @@ export type DayProgress = {
 const handedIn = (task: DayTask) => task.status === "pending_review" || task.status === "done";
 
 /**
+ * Whether an order still in the person's hands is one the day asks for: its deadline is today or
+ * earlier — or it was sent back for rework, whenever it is due: a return waits for the person now,
+ * and a ring that says «на сегодня всё сдано ✓» over a card that says «Доработка» would argue with it.
+ */
+function asksToday(task: DayTask, today: Ymd): boolean {
+  if (!isOpenFor(task)) return false;
+  return task.status === "rework" || (task.deadline !== null && ymdAt(new Date(task.deadline)) <= today);
+}
+
+/**
  * «Сделано N из M» for today. `done` — the orders handed in today («в срок» is the hand-in, not the
  * director's acceptance, D-110: an order handed in yesterday and accepted today is yesterday's).
- * `total` — those plus what is still in the person's hands with a deadline today or earlier: what
- * the day itself asks for. Work due later is not today's debt — the ring would never close on a
- * person with a long order — but handed in today it counts on both sides. Each order once, whatever
- * list it came from (the board and «Мои дела» overlap). The day is closed («всё сдано») only with
- * nothing left in the person's hands, whenever it is due: over two orders in work the words would
- * read as «можно домой» and argue with the cards under it.
+ * `total` — those plus what the day still asks for (`asksToday`): what is in the person's hands with
+ * a deadline today or earlier, and what was sent back. Work due later is not today's debt — the ring
+ * would never close on a person with a long order — but handed in today it counts on both sides.
+ * Each order once, whatever list it came from (the board and «Мои дела» overlap). The day is closed
+ * («всё сдано») only with nothing left in the person's hands, whenever it is due: over two orders in
+ * work the words would read as «можно домой» and argue with the cards under it.
  */
 export function dayProgress(tasks: readonly DayTask[], now: Date): DayProgress {
   const today = todayYmd(now);
@@ -52,7 +62,7 @@ export function dayProgress(tasks: readonly DayTask[], now: Date): DayProgress {
     }
     if (!isOpenFor(task)) continue;
     inHand += 1;
-    if (task.deadline && ymdAt(new Date(task.deadline)) <= today) left += 1;
+    if (asksToday(task, today)) left += 1;
   }
   const total = done + left;
   return { done, total, share: total > 0 ? done / total : 0, closed: total > 0 && inHand === 0 };
@@ -68,6 +78,29 @@ export function dayCaption(progress: DayProgress): string {
   if (progress.closed) return "всё сдано";
   if (progress.done === progress.total) return "на сегодня всё сдано";
   return "сдано на сегодня";
+}
+
+/**
+ * What the ring of the day still asks for — the orders its «из M» counts and that are not handed in:
+ * the ring's tap shows exactly these («На сегодня · осталось 2»). The most pressing first: by
+ * deadline, a return without one last. Each order once.
+ */
+export function dayLeft<T extends DayTask>(tasks: readonly T[], now: Date): T[] {
+  const today = todayYmd(now);
+  const seen = new Set<string>();
+  const left: T[] = [];
+  for (const task of tasks) {
+    if (seen.has(task.id)) continue;
+    seen.add(task.id);
+    if (!handedIn(task) && asksToday(task, today)) left.push(task);
+  }
+  const due = (task: T) => (task.deadline ? new Date(task.deadline).getTime() : Number.POSITIVE_INFINITY);
+  return left.sort((a, b) => due(a) - due(b));
+}
+
+/** The head of the ring's sheet: «На сегодня · осталось 2». */
+export function dayLeftTitle(left: number): string {
+  return `На сегодня · осталось ${left}`;
 }
 
 export type WeekDot = { id: string; tone: Tone };
@@ -87,7 +120,7 @@ export type WeekDay = {
 const WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"] as const;
 
 /** Red before amber before the calm ones: the first dot of a day is the one that matters. */
-const DOT_RANK: Record<Tone, number> = { danger: 0, warn: 1, muted: 2, accent: 2, gold: 3, ok: 3 };
+const DOT_RANK: Record<Tone, number> = { danger: 0, warn: 1, redo: 2, fresh: 2, muted: 2, accent: 2, gold: 3, ok: 3 };
 
 /**
  * The week from Monday with the deadlines of the person's orders on their days. An order still in

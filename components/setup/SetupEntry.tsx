@@ -15,7 +15,7 @@ import { entryLine, progressLabel } from "@/lib/setup/steps";
  * not the line's: QueryProvider registers the worker, PushSync says «увидел» once per coming to the
  * screen — not on every mount of a row.
  */
-export function SetupEntry({ from = "feed" }: { from?: "feed" | "pulse" }) {
+export function SetupEntry({ from = "feed", roomy = false }: { from?: "feed" | "pulse"; roomy?: boolean }) {
   const setup = useSetup();
   // the day is read once per mount: «×» hides the line until the next day's home screen
   const [today] = useState(() => ymdAt(new Date()));
@@ -24,15 +24,15 @@ export function SetupEntry({ from = "feed" }: { from?: "feed" | "pulse" }) {
   const line = entryLine(setup.facts, setup.steps);
   if (!line || setup.marks.later === today) return null;
 
-  return <SetupEntryLine count={progressLabel(setup.progress)} line={line} href={`/setup?from=${from}`} onLater={setup.actions.later} />;
+  return <SetupEntryLine count={progressLabel(setup.progress)} line={line} href={`/setup?from=${from}`} onLater={setup.actions.later} roomy={roomy} />;
 }
 
-/** The line itself — drawn by the sandbox too (/dev/setup?entry). */
-export function SetupEntryLine({ count, line, href, onLater }: { count: string; line: string; href: string; onLater: () => void }) {
+/** The line itself — drawn by the sandbox too (/dev/setup?entry). `roomy` — the way in is 44 px high (the home dashboard, D-264). */
+export function SetupEntryLine({ count, line, href, onLater, roomy = false }: { count: string; line: string; href: string; onLater: () => void; roomy?: boolean }) {
   return (
     <div className="card-in relative flex items-center gap-1 pl-4" data-testid="setup-entry">
-      <span aria-hidden className="absolute left-0 top-[8px] h-2 w-2 rounded-full bg-accent" />
-      <Link href={href} className="min-w-0 flex-1 py-0.5" data-testid="setup-entry-go">
+      <span aria-hidden className={`absolute left-0 h-2 w-2 rounded-full bg-accent ${roomy ? "top-[10px]" : "top-[8px]"}`} />
+      <Link href={href} className={`min-w-0 flex-1 ${roomy ? "py-1" : "py-0.5"}`} data-testid="setup-entry-go">
         <span className="block text-[15px] leading-5">
           Настроить телефон · <span className="nums">{count}</span> <span className="text-accent">›</span>
         </span>

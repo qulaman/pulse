@@ -34,7 +34,9 @@ export function ownSections<T extends Grouped>(tasks: readonly T[], tab: Employe
   const mine = tasks.filter((task) => employeeTabOf(task) === tab);
   if (tab === "closed") return closedSections(mine, now).map((section) => (section.key === "closed-week" ? { ...section, title: "За 7 дней" } : section));
   if (tab === "working") return workingSections(mine, now, { reviewTitle: "На проверке" });
-  return mine.length > 0 ? [{ key: "new", title: "Ждут вас", tone: "warn", tasks: [...mine].sort(compareTasks) }] : [];
+  // the pile's colour is its loudest order's, as the holder reads it: a new one's, else a return's (`toneOf` with `mine`)
+  const tone = mine.some((task) => task.status === "sent") ? "fresh" : "redo";
+  return mine.length > 0 ? [{ key: "new", title: "Ждут вас", tone, tasks: [...mine].sort(compareTasks) }] : [];
 }
 
 /**

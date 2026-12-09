@@ -158,8 +158,11 @@ export function headDay(which: HeadHomeCase, now: number = Date.now()): HeadDay 
   const ownOrders = (): TaskWithPeople[] => [
     make({ to: marat, by: director, dept: null, status: "sent", title: TITLES.contract, created: 0.7, deadline: 24 }),
     make({ to: marat, by: director, dept: null, status: "rework", title: TITLES.debt, created: 48, deadline: 5 }),
-    // in work, with the director's word on it not read yet
-    make({ to: marat, by: director, dept: null, status: "accepted", title: TITLES.bank, created: 25, deadline: 4, board: said("Банк просит выписку за квартал — возьмите с собой", director) }),
+    // in work with its deadline two hours away («Срок близко» calls him), and the director's word on it not read yet
+    make({ to: marat, by: director, dept: null, status: "accepted", title: TITLES.bank, created: 25, deadline: 2, board: said("Банк просит выписку за квартал — возьмите с собой", director) }),
+    // what does not call him — the cards under «Ваши дела»: one going in time, one handed in
+    make({ to: marat, by: director, dept: null, status: "accepted", title: TITLES.kp, created: 30, deadline: 50 }),
+    make({ to: marat, by: director, dept: null, status: "pending_review", title: TITLES.claims, created: 52, deadline: 20 }),
   ];
 
   let rows: BoardTask[] = [];
@@ -245,7 +248,8 @@ export function headDay(which: HeadHomeCase, now: number = Date.now()): HeadDay 
     people: people.map(({ id, is_active, availability, full_name }) => ({ id, is_active, availability, full_name })),
   };
 
-  const dayRows = crew.map((person, index) => {
+  // the day's rows follow the people as this case made them: who is away owes no report
+  const dayRows = people.filter((person) => company.branch.has(person.id)).map((person, index) => {
     const state = person.availability !== "active" ? "away" : reportStates[index % reportStates.length];
     return {
       user_id: person.id,

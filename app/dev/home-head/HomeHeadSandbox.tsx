@@ -7,6 +7,7 @@ import { PulseMark } from "@/components/brand/PulseMark";
 import { HeaderPoints } from "@/components/HeaderPoints";
 import { HeadHomeView, ownOf } from "@/components/home/head/HeadHome";
 import { HeadHomeSkeleton } from "@/components/home/head/HeadHomeSkeleton";
+import type { HomeLook } from "@/components/home/kit/look";
 import { TabBar } from "@/components/TabBar";
 import { toast } from "@/components/ui/Toast";
 import { dailyReportKeys } from "@/lib/daily-report/queries";
@@ -39,7 +40,7 @@ import { shimNetwork } from "./shim";
  * piece of work to accept, as a colleague's phone would («+ пришло 3» — three in one read), «+ своё» —
  * an order of his own from the director.
  */
-export function HomeHeadSandbox(props: { which: HeadHomeCase; bare: boolean; points: boolean; evening?: boolean }) {
+export function HomeHeadSandbox(props: { which: HeadHomeCase; bare: boolean; points: boolean; evening?: boolean; /** how the screen is dressed (`&look=calm`, `kit/look`) */ look?: HomeLook }) {
   // the fixtures are said relative to the browser's clock: nothing is drawn on the server
   return useHydrated() ? <Sandbox {...props} /> : null;
 }
@@ -86,6 +87,9 @@ type World = { now: Date; day: HeadDay; client: QueryClient };
 /** The world of the case on screen. A case is opened by a full load, so one page holds one. */
 let made: { key: string; world: World } | null = null;
 
+/** The cache of the day on screen — for the sandbox that opens one of its tasks on the next route (`/dev/home-task`). */
+export const headWorldClient = (): QueryClient | null => made?.world.client ?? null;
+
 function makeWorld(which: HeadHomeCase, points: boolean, evening: boolean): World {
   // strict mode runs a state initialiser twice and keeps the first answer: one world a case
   const key = `${which}:${points}:${evening}`;
@@ -128,7 +132,7 @@ function makeWorld(which: HeadHomeCase, points: boolean, evening: boolean): Worl
   return made.world;
 }
 
-function Sandbox(props: { which: HeadHomeCase; bare: boolean; points: boolean; evening?: boolean }) {
+function Sandbox(props: { which: HeadHomeCase; bare: boolean; points: boolean; evening?: boolean; look?: HomeLook }) {
   const [world] = useState(() => makeWorld(props.which, props.points, props.evening === true));
   return (
     <QueryClientProvider client={world.client}>
@@ -137,12 +141,14 @@ function Sandbox(props: { which: HeadHomeCase; bare: boolean; points: boolean; e
   );
 }
 
-function Screen({ which, bare, points, world: { now, day } }: { which: HeadHomeCase; bare: boolean; points: boolean; world: World }) {
+function Screen({ which, bare, points, look, world: { now, day } }: { which: HeadHomeCase; bare: boolean; points: boolean; look?: HomeLook; world: World }) {
   const side = useMemo(() => ownOf(day.company.me), [day]);
   // his own orders as the cache holds them: a key pressed on his own card («Принял») is counted at once
   const own = useQuery({ queryKey: taskKeys.mine(day.company.me.userId), queryFn: () => day.own, staleTime: Infinity }).data ?? day.own;
   const [rows, setRows] = useState<BoardTask[]>(day.rows);
   const [reminded, setReminded] = useState<ReadonlySet<string>>(() => new Set());
+  // everybody who still owed today's report has handed it in: the ring of «Отчёты за день» closes
+  const [reportsIn, setReportsIn] = useState(false);
   const patch = (taskId: string, change: Partial<BoardTask>) => setRows((list) => list.map((row) => (row.id === taskId ? { ...row, ...change } : row)));
   const actions = useMemo(
     () =>
@@ -154,10 +160,13 @@ function Screen({ which, bare, points, world: { now, day } }: { which: HeadHomeC
     // the sandbox's patch is one for its life
     [day.rows],
   );
-  const teamDay = useMemo(
-    () => ({ ...day.teamDay, rows: day.teamDay.rows.map((row) => (reminded.has(row.user_id) ? { ...row, reminded: { at: now.toISOString(), by: "manager" as const, by_id: day.company.me.userId, sent_at: null, seen_at: null } } : row)) }),
-    [day, reminded, now],
-  );
+  const teamDay = useMemo(() => {
+    const rows = day.teamDay.rows.map((row) => (reminded.has(row.user_id) ? { ...row, reminded: { at: now.toISOString(), by: "manager" as const, by_id: day.company.me.userId, sent_at: null, seen_at: null } } : row));
+    if (!reportsIn) return { ...day.teamDay, rows };
+    const owed = (state: string) => state === "pending" || state === "missed";
+    const totals = { ...day.teamDay.totals, submitted: day.teamDay.totals.submitted + day.teamDay.totals.pending + day.teamDay.totals.missed, pending: 0, missed: 0 };
+    return { ...day.teamDay, totals, rows: rows.map((row) => (owed(row.state) ? { ...row, state: "submitted" as const } : row)) };
+  }, [day, reminded, now, reportsIn]);
   const { company } = day;
   const client = useQueryClient();
   const [ownSent, setOwnSent] = useState(0);
@@ -191,10 +200,16 @@ function Screen({ which, bare, points, world: { now, day } }: { which: HeadHomeC
           <div className="no-bar flex items-center gap-2 overflow-x-auto whitespace-nowrap text-[13px]">
             <span className="font-display font-bold text-accent">/dev/home-head</span>
             {HEAD_HOME_CASES.map((name) => (
-              <a key={name} className={name === which ? "text-accent" : "text-muted"} href={`?case=${name}${points ? "" : "&points=0"}`}>
+              <a key={name} className={name === which ? "text-accent" : "text-muted"} href={`?case=${name}${points ? "" : "&points=0"}${look === "calm" ? "&look=calm" : ""}`}>
                 {name}
               </a>
             ))}
+            <a className="text-accent" href={`?case=${which}${points ? "" : "&points=0"}${look === "calm" ? "" : "&look=calm"}`} data-testid="sandbox-look">
+              {look === "calm" ? "→ вид «как сейчас»" : "→ плоский вид"}
+            </a>
+            <a className="text-accent" href={`/dev/home-looks?who=head&case=${which}`}>
+              два вида рядом
+            </a>
             <button type="button" className="rounded-[8px] bg-surface-2 px-2 py-1 text-text" onClick={() => arrive()} data-testid="sandbox-arrive">
               + пришло
             </button>
@@ -203,6 +218,9 @@ function Screen({ which, bare, points, world: { now, day } }: { which: HeadHomeC
             </button>
             <button type="button" className="rounded-[8px] bg-surface-2 px-2 py-1 text-text" onClick={arriveOwn} data-testid="sandbox-arrive-own">
               + своё
+            </button>
+            <button type="button" className="rounded-[8px] bg-surface-2 px-2 py-1 text-text" onClick={() => setReportsIn(true)} data-testid="sandbox-reports-in">
+              отчёты сданы
             </button>
           </div>
           <p className="pt-1 text-[12px] leading-4 text-muted">{CASE_CAPTION[which]}</p>
@@ -214,6 +232,7 @@ function Screen({ which, bare, points, world: { now, day } }: { which: HeadHomeC
           <button type="button" className="sr-only" onClick={() => arrive()} data-testid="sandbox-arrive" />
           <button type="button" className="sr-only" onClick={() => arrive(3)} data-testid="sandbox-arrive-3" />
           <button type="button" className="sr-only" onClick={arriveOwn} data-testid="sandbox-arrive-own" />
+          <button type="button" className="sr-only" onClick={() => setReportsIn(true)} data-testid="sandbox-reports-in" />
         </>
       ) : null}
       {/* the brand bar of the home tab, as `AppHeader` draws it for the team */}
@@ -257,6 +276,7 @@ function Screen({ which, bare, points, world: { now, day } }: { which: HeadHomeC
             toast(`Напомнил · ${userIds.length}`);
           }}
           side={side}
+          look={look}
         />
       )}
       {/* the team's tab bar, as a head's phone carries it: «Отчёт» is on it while the company keeps reports */}

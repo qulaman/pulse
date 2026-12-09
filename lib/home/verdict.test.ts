@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { focusOf } from "./focus";
 import { stageOf } from "./stage";
-import { employeeVerdict, leadPiece, soonWords, splitNews } from "./verdict";
+import { clockOf } from "./countdown";
+import { closedWords, employeeVerdict, leadPiece, newsTone, soonWords, splitNews } from "./verdict";
 
 const M = 60_000;
 const H = 60 * M;
@@ -11,7 +12,7 @@ describe("employeeVerdict — the order of the line is the order of the cards", 
   it("a new order leads the line when it is the main deed, the late one keeps its red beside it", () => {
     const verdict = employeeVerdict({ line: "1 новая задача, 1 на доработке, 1 просрочена", tone: "danger", lead: "fresh" });
     expect(verdict.parts).toEqual([
-      { text: "1 новая задача", tone: "warn" },
+      { text: "1 новая задача", tone: "fresh" },
       { text: "1 просрочена", tone: "danger" },
     ]);
     expect(verdict.rest).toBe("1 на доработке");
@@ -21,7 +22,7 @@ describe("employeeVerdict — the order of the line is the order of the cards", 
   it("a return leads when it is the main deed", () => {
     const verdict = employeeVerdict({ line: "1 задача на доработке, 2 просрочены", tone: "danger", lead: "rework" });
     expect(verdict.parts.map((part) => part.text)).toEqual(["1 задача на доработке", "2 просрочены"]);
-    expect(verdict.parts.map((part) => part.tone)).toEqual(["warn", "danger"]);
+    expect(verdict.parts.map((part) => part.tone)).toEqual(["redo", "danger"]);
   });
   it("a late order leads when nothing waits for a first tap", () => {
     const verdict = employeeVerdict({ line: "1 задача просрочена", tone: "danger", lead: "overdue" });
@@ -46,8 +47,8 @@ describe("employeeVerdict — the order of the line is the order of the cards", 
       const lead = leadPiece(focus?.kind ?? null, focus?.task ? stageOf(focus.task, now) : null);
       const verdict = employeeVerdict({ line, tone: rows.includes(late) ? "danger" : "warn", lead });
       expect(verdict.parts[0].text).toBe(words[focus!.task!.id as keyof typeof words]);
-      // red is red wherever it stands
-      for (const part of [...verdict.parts]) expect(part.tone).toBe(part.text.includes("просроч") ? "danger" : "warn");
+      // each piece in the colour of its stage, wherever it stands: red late, blue new, orange returned
+      for (const part of [...verdict.parts]) expect(part.tone).toBe(part.text.includes("просроч") ? "danger" : part.text.includes("нов") ? "fresh" : "redo");
     }
   });
   it("a calm line is green in every piece", () => {
@@ -64,34 +65,76 @@ describe("employeeVerdict — the order of the line is the order of the cards", 
   });
 });
 
-describe("employeeVerdict — a deadline inside a day is said when nothing is louder", () => {
+describe("employeeVerdict — a deadline hours away is said when nothing is louder", () => {
   it("amber and about the deadline instead of green «в работе, нового нет»", () => {
     const verdict = employeeVerdict({ line: "2 задачи в работе, нового нет", tone: "ok", lead: "soon", soonLeftMs: [2 * H + 14 * M] });
     expect(verdict).toEqual({ parts: [{ text: "Срок через 2 ч", tone: "warn" }], rest: null, tone: "warn" });
   });
   it("several close deadlines: the nearest in the line, the others counted under it", () => {
-    expect(employeeVerdict({ line: "3 задачи в работе, нового нет", tone: "ok", lead: "soon", soonLeftMs: [40 * M, 5 * H, 20 * H] })).toEqual({
-      parts: [{ text: "Срок меньше чем через час", tone: "warn" }],
+    expect(employeeVerdict({ line: "3 задачи в работе, нового нет", tone: "ok", lead: "soon", soonLeftMs: [40 * M + 30_000, 2 * H, 2.5 * H] })).toEqual({
+      parts: [{ text: "Срок через 40 мин", tone: "warn" }],
       rest: "2 срока близко",
       tone: "warn",
     });
   });
   it("something louder keeps the line: the deadline is on its card", () => {
     const verdict = employeeVerdict({ line: "1 новая задача", tone: "warn", lead: "fresh", soonLeftMs: [2 * H] });
-    expect(verdict.parts).toEqual([{ text: "1 новая задача", tone: "warn" }]);
+    expect(verdict.parts).toEqual([{ text: "1 новая задача", tone: "fresh" }]);
+    // the light of the day is the first piece's while nothing is late
+    expect(verdict.tone).toBe("fresh");
+    expect(employeeVerdict({ line: "1 задача на доработке", tone: "warn", lead: "rework" }).tone).toBe("redo");
+  });
+  it("the news of an order has the colour of the stage it brought: a new one blue, a return orange", () => {
+    expect(newsTone({ tone: "warn" }, "sent")).toBe("fresh");
+    expect(newsTone({ tone: "warn" }, "rework")).toBe("redo");
+    // the director insists after a refusal: the order is in work again — his words stay amber
+    expect(newsTone({ tone: "warn" }, "accepted")).toBe("warn");
+    // a message is a message, whatever the stage of its order
+    expect(newsTone({ tone: "warn", message: true }, "sent")).toBe("warn");
+    expect(newsTone({ tone: "danger" }, "sent")).toBe("danger");
+    expect(newsTone({ tone: "ok" }, "rework")).toBe("ok");
   });
   it("no close deadline — the calm line stays green", () => {
     expect(employeeVerdict({ line: "2 задачи в работе, нового нет", tone: "ok", lead: null, soonLeftMs: [] }).tone).toBe("ok");
   });
 });
 
-describe("soonWords — whole hours, so the large line stands for an hour", () => {
-  it("hours rounded down, the last hour in words", () => {
+describe("employeeVerdict — a closed day says so", () => {
+  it("«Всё сдано · 4 из 4» in green when the line has nothing else to say", () => {
+    expect(employeeVerdict({ line: "", tone: "ok", lead: null, closed: { done: 4, total: 4 } })).toEqual({ parts: [{ text: "Всё сдано · 4 из 4", tone: "ok" }], rest: null, tone: "ok" });
+    expect(closedWords(1, 1)).toBe("Всё сдано · 1 из 1");
+  });
+  it("anything the line does say stands over it: the evening's report, an order that calls", () => {
+    expect(employeeVerdict({ line: "Отчёт за день ещё не сдан", tone: "warn", lead: null, closed: { done: 2, total: 2 } }).parts).toEqual([{ text: "Отчёт за день ещё не сдан", tone: "warn" }]);
+    expect(employeeVerdict({ line: "1 новая задача", tone: "warn", lead: "fresh", closed: { done: 2, total: 2 } }).parts[0].text).toBe("1 новая задача");
+  });
+  it("a day that is not closed keeps the greeting alone", () => {
+    expect(employeeVerdict({ line: "", tone: "ok", lead: null, closed: null }).parts).toEqual([]);
+  });
+});
+
+describe("soonWords — whole hours, then the minutes of the last hour in figures", () => {
+  it("hours rounded down, the last hour in figures", () => {
     expect(soonWords(23 * H + 59 * M)).toBe("Срок через 23 ч");
     expect(soonWords(2 * H + 14 * M)).toBe("Срок через 2 ч");
-    expect(soonWords(H)).toBe("Срок через 1 ч");
-    expect(soonWords(59 * M)).toBe("Срок меньше чем через час");
-    expect(soonWords(10_000)).toBe("Срок меньше чем через час");
+    expect(soonWords(H + 30_000)).toBe("Срок через 1 ч");
+    expect(soonWords(59 * M + 30_000)).toBe("Срок через 59 мин");
+    expect(soonWords(8 * M + 30_000)).toBe("Срок через 8 мин");
+    expect(soonWords(7 * M + 59_000)).toBe("Срок через 7 мин");
+    expect(soonWords(10_000)).toBe("Срок через 1 мин");
+  });
+  it("written at a mark, it names the minute the card shows for the stretch ahead", () => {
+    // the screen wakes at 50:00 sharp; the card reads «49 мин» a second later and for the whole minute
+    expect(soonWords(50 * M)).toBe("Срок через 49 мин");
+    expect(soonWords(8 * M)).toBe("Срок через 7 мин");
+    expect(soonWords(H)).toBe("Срок через 59 мин");
+    expect(soonWords(2 * H)).toBe("Срок через 1 ч");
+    expect(soonWords(M)).toBe("Срок через 1 мин");
+  });
+  it("the minutes are the ones the card's own figures show a second on", () => {
+    for (const left of [59 * M + 59_000, 50 * M, 42 * M + 30_000, 10 * M, 9 * M + 55_400, 8 * M, 2 * M]) {
+      expect(soonWords(left)).toBe(`Срок через ${clockOf(left - 1_000).big}`);
+    }
   });
 });
 

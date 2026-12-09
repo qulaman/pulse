@@ -6,7 +6,7 @@ import type { HeadTree } from "@/lib/tasks/department";
 import { decisionsOf, departmentLane, headScreen, headWaitingCount, oneCardPerWork } from "@/lib/tasks/head-view";
 import { directorScreen } from "@/lib/tasks/overview";
 
-import { moveGroups, openByItself, ownCalling, teamDesk, teamVerdict } from "./figures";
+import { moveGroups, openByItself, ownCalling, standingInFor, standInNotice, teamDesk, teamVerdict } from "./figures";
 
 const NOW = new Date("2026-12-07T06:00:00Z");
 const HOUR = 3_600_000;
@@ -168,6 +168,35 @@ describe("teamDesk", () => {
     const desk = teamDesk(day(), own, marat, reach, away, NOW);
     expect(desk.reasons.get("group")).toBe("review");
     expect(desk.figures.review).toBe(2);
+    // …and the home says whom he decides for, in the words the away head reads on his own screen
+    expect(desk.standsFor).toEqual([{ id: "erlan", name: "Ерлан Бекмуханов", away: "vacation" }]);
+    expect(standInNotice(desk.standsFor)).toBe("Ерлан в отпуске — решения по отделу сейчас принимаете вы");
+  });
+
+  it("stands in for nobody while every head under him is at work — and for nobody while away himself", () => {
+    expect(teamDesk(day(), own, marat, reach, tree, NOW).standsFor).toEqual([]);
+    expect(standInNotice([])).toBeNull();
+    const both: HeadTree = { ...tree, people: [{ ...tree.people![0], availability: "sick" }, { ...tree.people![1], availability: "vacation" }] };
+    expect(standingInFor(marat, both)).toEqual([]);
+    expect(teamDesk(day(), own, marat, reach, both, NOW).standsFor).toEqual([]);
+  });
+
+  it("a head who has left, or one on a short «не на месте», is not stood in for; two away heads are both named", () => {
+    const left: HeadTree = { ...tree, people: [tree.people![0], { ...tree.people![1], is_active: false, availability: "vacation" }] };
+    expect(standingInFor(marat, left)).toEqual([]);
+    const out: HeadTree = { ...tree, people: [tree.people![0], { ...tree.people![1], availability: "out" }] };
+    expect(standingInFor(marat, out)).toEqual([]);
+    const two: HeadTree = {
+      departments: [...tree.departments, { id: "retail", head_id: "dana", parent_id: "sales" }],
+      people: [tree.people![0], { ...tree.people![1], availability: "vacation" }, { id: "dana", is_active: true, availability: "sick", full_name: "Дана Жумабаева" }],
+    };
+    expect(standInNotice(standingInFor(marat, two))).toBe("Ерлан в отпуске, Дана на больничном — решения по отделам сейчас принимаете вы");
+    // a group two levels down whose own head above is at work is that head's to decide, not his
+    const deep: HeadTree = {
+      departments: [...tree.departments, { id: "north", head_id: "dana", parent_id: "opt" }],
+      people: [...tree.people!, { id: "dana", is_active: true, availability: "sick", full_name: "Дана Жумабаева" }],
+    };
+    expect(standingInFor(marat, deep)).toEqual([]);
   });
 
   it("away himself, nothing calls him and the screen says who decides", () => {
@@ -228,13 +257,24 @@ describe("teamVerdict", () => {
     const desk = teamDesk([], [], marat, reach, tree, NOW);
     expect(teamVerdict(desk)).toMatchObject({ kind: "empty", value: null, label: "У отдела нет открытых задач", headline: "Открытых задач нет" });
   });
+
+  it("an empty department with orders of his own going in time speaks of the department alone", () => {
+    const desk = teamDesk([], [{ id: "mine", status: "accepted", deadline: at(60) }], marat, reach, tree, NOW);
+    expect(desk.figures).toMatchObject({ ownOpen: 1, ownCalls: 0 });
+    expect(teamVerdict(desk)).toMatchObject({ kind: "empty", headline: "У отдела задач нет" });
+    // a closed order of his own is not «дела»
+    expect(teamVerdict(teamDesk([], [{ id: "old", status: "done", deadline: at(-5) }], marat, reach, tree, NOW)).headline).toBe("Открытых задач нет");
+  });
 });
 
 describe("his own orders in the verdict", () => {
   const calmRows = () => [task({ status: "accepted" }), task({ status: "accepted", assignee_id: "madi" })];
   const fresh = { id: "new", status: "sent" as const, deadline: at(30) };
   const back = { id: "back", status: "rework" as const, deadline: at(40) };
-  const near = { id: "near", status: "accepted" as const, deadline: at(5) };
+  // inside three hours of its deadline: «Срок близко» (`SOON_MS`)
+  const near = { id: "near", status: "accepted" as const, deadline: at(2) };
+  // due today, hours away: still «Принято · в работе»
+  const today = { id: "today", status: "accepted" as const, deadline: at(5) };
   const gone = { id: "gone", status: "accepted" as const, deadline: at(-2) };
   const far = { id: "far", status: "accepted" as const, deadline: at(60) };
   const handed = { id: "handed", status: "pending_review" as const, deadline: at(3) };
@@ -243,19 +283,23 @@ describe("his own orders in the verdict", () => {
     const desk = teamDesk(calmRows(), [fresh, far], marat, reach, tree, NOW);
     const verdict = teamVerdict(desk);
     expect(desk.figures).toMatchObject({ ownCalls: 1, ownLate: 0, yours: 0 });
-    expect(verdict).toMatchObject({ kind: "move", tone: "warn", headline: "1 ждёт вас лично", rest: [] });
-    expect(verdict.parts).toEqual([{ text: "1 ждёт вас лично", tone: "warn", key: "own" }]);
+    // a new order of his own: the piece and the light in a new order's colour, never amber
+    expect(verdict).toMatchObject({ kind: "move", tone: "fresh", headline: "1 ждёт вас лично", rest: [] });
+    expect(verdict.parts).toEqual([{ text: "1 ждёт вас лично", tone: "fresh", key: "own" }]);
+    // a return alone is orange, a deadline hours away alone — amber
+    expect(teamVerdict(teamDesk(calmRows(), [back], marat, reach, tree, NOW)).parts[0]).toMatchObject({ tone: "redo", key: "own" });
+    expect(teamVerdict(teamDesk(calmRows(), [near], marat, reach, tree, NOW)).parts[0]).toMatchObject({ tone: "warn", key: "own" });
     // the department's calm is said quietly under it, never in green over his own order
     expect(verdict.under).toBe("Отдел в порядке · 2 задачи у отдела");
   });
 
-  it("a return, a deadline within a day and a late order of his call him too; work in time and work handed in do not", () => {
-    const calling = ownCalling([far, near, handed, gone, back, fresh], NOW);
+  it("a return, a deadline hours away and a late order of his call him too; work in time — due today too — and work handed in do not", () => {
+    const calling = ownCalling([far, today, near, handed, gone, back, fresh], NOW);
     // in the order their cards stand on top: new, returned, late, the deadline near
     expect(calling.map((one) => one.task.id)).toEqual(["new", "back", "gone", "near"]);
     expect(calling.map((one) => one.stage)).toEqual(["waiting", "rework", "overdue", "soon"]);
-    const desk = teamDesk(calmRows(), [far, near, handed, gone, back, fresh], marat, reach, tree, NOW);
-    expect(desk.figures).toMatchObject({ ownCalls: 4, ownLate: 1 });
+    const desk = teamDesk(calmRows(), [far, today, near, handed, gone, back, fresh], marat, reach, tree, NOW);
+    expect(desk.figures).toMatchObject({ ownCalls: 4, ownLate: 1, ownOpen: 7 });
     // his own late order turns the piece and the light red
     expect(teamVerdict(desk)).toMatchObject({ kind: "move", tone: "danger", parts: [{ text: "4 ждут вас лично", tone: "danger", key: "own" }] });
   });

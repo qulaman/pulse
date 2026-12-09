@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dayCaption, dayProgress, isWeekend, weekOf } from "./day";
+import { dayCaption, dayLeft, dayLeftTitle, dayProgress, isWeekend, weekOf } from "./day";
 
 // Monday 7 December 2026, 11:00 in Aqtobe (UTC+5)
 const NOW = new Date("2026-12-07T06:00:00Z");
@@ -57,6 +57,45 @@ describe("dayProgress — «сделано N из M» (D-264)", () => {
   it("counts an order once, whatever list it came from", () => {
     const row = task("in", "pending_review", at(3), at(-1));
     expect(dayProgress([row, { ...row }], NOW).done).toBe(1);
+  });
+  it("a return for rework is today's whenever it is due: the ring is not full over a card that says «Доработка»", () => {
+    const handed = task("in", "pending_review", at(3), at(-1));
+    const progress = dayProgress([handed, task("back", "rework", at(72)), task("later", "accepted", at(72))], NOW);
+    expect(progress).toEqual({ done: 1, total: 2, share: 0.5, closed: false });
+    expect(dayCaption(progress)).toBe("сдано на сегодня");
+    expect(dayProgress([handed, task("back", "rework")], NOW).total).toBe(2);
+  });
+  it("late work of today keeps the ring open too", () => {
+    const progress = dayProgress([task("in", "pending_review", at(3), at(-1)), task("late", "accepted", at(-2))], NOW);
+    expect(progress.share).toBeLessThan(1);
+    expect(dayCaption(progress)).toBe("сдано на сегодня");
+  });
+});
+
+describe("dayLeft — what the ring's tap shows", () => {
+  const tasks = [
+    task("in", "pending_review", at(3), at(-1)),
+    task("today", "accepted", at(6)),
+    task("back", "rework"),
+    task("late", "accepted", at(-30)),
+    task("new", "sent", at(2)),
+    task("later", "accepted", at(72)),
+    task("open", "accepted"),
+    task("gone", "revoked", at(1)),
+  ];
+  it("the orders the day asks for that are not handed in, the most pressing first", () => {
+    expect(dayLeft(tasks, NOW).map((one) => one.id)).toEqual(["late", "new", "today", "back"]);
+  });
+  it("is exactly what the ring's «из M» has left", () => {
+    const progress = dayProgress(tasks, NOW);
+    expect(dayLeft(tasks, NOW)).toHaveLength(progress.total - progress.done);
+    expect(dayLeft([...tasks, ...tasks.map((one) => ({ ...one }))], NOW)).toHaveLength(progress.total - progress.done);
+  });
+  it("nothing left — nothing to show", () => {
+    expect(dayLeft([task("in", "pending_review", at(3), at(-1)), task("later", "accepted", at(72))], NOW)).toEqual([]);
+  });
+  it("the sheet's head counts them", () => {
+    expect(dayLeftTitle(2)).toBe("На сегодня · осталось 2");
   });
 });
 

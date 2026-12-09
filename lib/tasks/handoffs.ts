@@ -144,7 +144,7 @@ const TIMELESS: ReadonlySet<string> = new Set(["untaken", "awaits"]);
 /** The second station of `stepsOf` while the task is simply being done. */
 const IN_WORK = "В работе";
 
-const isWaitingState = (state: StepState) => state === "current" || state === "warn" || state === "bad";
+const isWaitingState = (state: StepState) => state === "current" || state === "warn" || state === "redo" || state === "bad";
 
 /**
  * The path of a task passed down: the four stations of `stepsOf` and «Делегировал» between «В

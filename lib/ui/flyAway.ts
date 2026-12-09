@@ -33,7 +33,7 @@ function openLayer(count: number, z: number): { layer: HTMLDivElement; landed: (
 }
 
 /** A copy of `node` standing exactly over it, without ids or test ids the page could find twice. */
-function copyOf(node: HTMLElement, rect: Box): HTMLElement {
+export function copyOf(node: HTMLElement, rect: Box): HTMLElement {
   const ghost = node.cloneNode(true) as HTMLElement;
   for (const element of [ghost, ...ghost.querySelectorAll<HTMLElement>("[id], [data-testid]")]) {
     element.removeAttribute("id");

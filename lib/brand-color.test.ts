@@ -62,6 +62,10 @@ describe("a brand colour never says a state", () => {
     ["#F0B24A", "warn"],
     ["#FF5A52", "danger"],
     ["#E11D48", "danger"], // a rose-red still reads as «просрочено»
+    ["#4DA3FF", "fresh"],
+    ["#3B82F6", "fresh"], // a corporate blue is a new order's colour
+    ["#FF7A1A", "redo"],
+    ["#F97316", "redo"],
   ])("%s is near %s", (hex, state) => {
     expect(accentClash(hex)?.state).toBe(state);
   });
@@ -73,7 +77,7 @@ describe("a brand colour never says a state", () => {
       expect(effectiveAccent(safe.hex).custom || safe.hex === DEFAULT_ACCENT).toBe(true);
     }
     expect(accentClash(DEFAULT_ACCENT)).toBeNull();
-    expect(accentClash("#3B82F6")).toBeNull();
+    expect(accentClash("#6366F1")).toBeNull(); // an indigo is past the blue of a new order
     expect(accentClash("#B0B0B0")).toBeNull();
     expect(accentClash(null)).toBeNull();
   });
@@ -82,7 +86,9 @@ describe("a brand colour never says a state", () => {
     expect(accentRefusal("#23B33B", null)).toMatch(/зелёному/);
     expect(accentRefusal("#23B33B", "#23b33b")).toBeNull(); // re-saving the pilot's own colour is no change
     expect(accentRefusal("#22C55E", "#23B33B")).toMatch(/зелёному/); // the next change obeys the rule
-    expect(accentRefusal("#4DA3FF", "#23B33B")).toBeNull();
+    expect(accentRefusal("#A78BFA", "#23B33B")).toBeNull();
+    expect(accentRefusal("#4DA3FF", "#23B33B")).toMatch(/синему/);
+    expect(accentRefusal("#FF7A1A", null)).toMatch(/оранжевому/);
     expect(accentRefusal(null, "#23B33B")).toBeNull(); // back to Pulse's own accent is always fine
   });
 });

@@ -62,6 +62,8 @@ export type TaskCardsInput = {
   tailOf?: (task: TaskWithPeople) => ReactNode;
   /** the status the card's ring and stage read — an order passed down, its doer's (`doerStatus`, D-194); the task's own unless said */
   statusOf?: (task: TaskWithPeople) => TaskStatus;
+  /** the reader holds the task: its ring in the holder's colours — a new order blue, handed-in work grey (`toneOf` with `mine`) */
+  mineOf?: (task: TaskWithPeople) => boolean;
   /** the card's own buttons in place of `movesOf` — a holder's «Принял», «Выполнено»; always in sight */
   ownMoves?: (task: TaskWithPeople) => ReactNode;
   /** the mark's checkbox: the card is marked (or not) and becomes the chosen one */
@@ -152,6 +154,7 @@ export function TaskCards({
   markOf,
   tailOf,
   statusOf,
+  mineOf,
   ownMoves,
   onPick,
   movesOf,
@@ -450,7 +453,7 @@ export function TaskCards({
               {/* the stage by its ring, and beside it what is new — never the group's own word again */}
               <p className="tasks-card-fact" title={`${stage.text}${words.fact !== stage.text ? ` · ${words.fact}` : ""}`}>
                 <span className="shrink-0" data-testid="desk-glyph" data-status={shown}>
-                  <StatusGlyph status={shown} overdue={overdue} size={14} />
+                  <StatusGlyph status={shown} overdue={overdue} mine={mineOf?.(task) ?? false} size={14} />
                 </span>
                 <span className="truncate" data-testid="desk-stage" data-late={overdue ? "" : undefined}>
                   {words.fact}

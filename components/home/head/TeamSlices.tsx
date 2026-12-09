@@ -38,7 +38,7 @@ const SIGN: Record<SliceKey, { icon: HomeIconName; tone: Tone }> = {
  * The list behind a tile of the head's home (D-264): a tap on «Просрочено 2» shows those two tasks,
  * not the whole of «Отдел» — the sheet «Ближайшие сроки» opens the same way. The tasks are the very ones
  * the tile counted (`teamDesk().slices`), so the number on the tile is the number of rows; a row
- * opens its task, and «Отдел» with every card and key stays one tap away at the foot.
+ * says the task's title whole — two lines, not cut — and opens its task, and «Отдел» with every card and key stays one tap away at the foot.
  */
 export const SliceSheet = memo(function SliceSheet({
   open,
@@ -99,6 +99,7 @@ export const SliceSheet = memo(function SliceSheet({
               <LineRow
                 key={task.id}
                 plate
+                wrap
                 linkTestId="head-slice-row"
                 icon={blind ? "bellOff" : SIGN[key].icon}
                 tone={waits || blind ? "warn" : SIGN[key].tone}

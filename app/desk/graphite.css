@@ -336,11 +336,6 @@ html[data-surface="desk"][data-graphite] {
     }
   }
 
-  /* a task back on rework is the employee's move, not the director's: not the pen */
-  [data-desk-tasks] [data-status="rework"] svg {
-    --warn: var(--gold) !important;
-  }
-
   /* under the order line a task's ring tells its stage: the pen stays with the director's own moves */
   [data-testid="command-palette"] svg {
     --accent: var(--sky) !important;
@@ -664,12 +659,9 @@ html[data-surface="desk"][data-graphite] {
     border-radius: 2px;
     outline-offset: -2px;
 
-    /* inside a stage ring a task merely sent has its blue and rework is the employee's move — as in the lists */
+    /* inside a stage ring a task merely sent has its blue — as in the lists */
     [data-ring] {
       --accent: var(--sky) !important;
-    }
-    [data-lead="rework"] {
-      --warn: var(--gold) !important;
     }
     &:hover:not(:active) .crew-press {
       transform: scale(1.05);
@@ -795,6 +787,8 @@ html[data-surface="desk"][data-graphite] {
     --warn: var(--phone-warn);
     --danger: var(--phone-danger);
     --gold: var(--phone-gold);
+    --fresh: var(--phone-fresh);
+    --redo: var(--phone-redo);
     color: var(--text);
     border-radius: 2px;
   }
@@ -883,6 +877,10 @@ html[data-surface="desk"][data-graphite] {
     --warn: var(--warn-ink);
     --danger: var(--pencil);
     --gold: var(--gold-ink);
+    /* the two stages that wait for the holder's tap (lib/tasks/tone.ts): a new order has the desk's
+       blue, a return for rework its orange */
+    --fresh: var(--sky);
+    --redo: var(--gold-ink);
     --shadow-raised: var(--shadow-pop);
     /* the phone's face (D-179): Golos Text letters, Inter digits, under every name of a voice */
     --font-body: var(--font-digits), var(--font-golos), system-ui, sans-serif;

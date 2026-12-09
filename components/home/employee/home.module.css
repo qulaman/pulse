@@ -1,10 +1,17 @@
 /* The employee's home dashboard (D-264): what is its own and not the kit's. Transform and opacity
    only. */
 
-/* «+5 очков» by the points tile: in, held, and it leaves as its copy flies to the counter */
+/* «+5 очков» by the points tile or at the closed ring: in, a beat, and it goes out as its copy takes
+   off for the counter (`PointsFlight` lifts the copy 350 ms after the arrival) — one «+N» on the
+   screen at a time. The copy carries this class too; its flight is a script animation of the same
+   two properties, which stands over these. */
 @keyframes pill-in {
   0% { opacity: 0; transform: translateY(8px) scale(0.8); }
   60% { opacity: 1; transform: translateY(-2px) scale(1.06); }
   100% { opacity: 1; transform: none; }
 }
-.pill { animation: pill-in 380ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+@keyframes pill-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-6px) scale(0.9); }
+}
+.pill { animation: pill-in 340ms cubic-bezier(0.2, 0.9, 0.25, 1) both, pill-out 200ms var(--ease-in) 350ms forwards; }

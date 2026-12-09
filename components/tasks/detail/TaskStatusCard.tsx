@@ -98,7 +98,7 @@ export function TaskStatusCard({
     >
       <div className="flex items-center justify-between gap-3">
         <span className="inline-flex min-w-0 items-center gap-2">
-          <StatusGlyph status={task.status} overdue={model.overdue} size={18} />
+          <StatusGlyph status={task.status} overdue={model.overdue} mine={mine && !runs && !doing} size={18} />
           <span className="truncate font-display text-[12px] font-semibold uppercase leading-4 tracking-[0.09em]" style={{ color: TONE_VAR[tone] }}>
             {model.word}
           </span>
@@ -188,7 +188,7 @@ export function TaskStatusCard({
         </Note>
       ) : null}
       {task.status === "rework" ? (
-        <Note tone="warn" icon={<Icon name="rotate" size={15} />}>
+        <Note tone="redo" icon={<Icon name="rotate" size={15} />}>
           {runs ? (
             "На доработке — ждём новый отчёт"
           ) : (

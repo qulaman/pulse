@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 
-import { ActionButton, Badge, Glide, GlideList, Kicker, ToneCard, useStamps } from "@/components/home/kit";
+import { ActionButton, Badge, Glide, GlideList, Kicker, ToneCard, usePick, useStamps } from "@/components/home/kit";
 import { markSound } from "@/components/home/kit/feel";
 import { AudioOriginal } from "@/components/tasks/AudioOriginal";
 import { HapticSwitch } from "@/components/ui/HapticSwitch";
@@ -28,13 +28,15 @@ import { useNow } from "@/lib/useNow";
  *
  * `compact` — something under it waits for the person's own tap (an order to take, a decision): the
  * card stays first and whole in meaning, but takes less of the first screen — «Ознакомился» moves up
- * into its head beside who said the word, the word keeps three lines. On either card a tap on the
- * word unfolds what its lines cut.
+ * into its head beside who said the word, the word keeps three lines. `compact="tight"` — the screen
+ * under it is at its heaviest (a head's late tasks and a decision at once): the word keeps one line,
+ * the card is under 100 px. On any card a tap on the word unfolds what its lines cut.
  *
- * `quiet` — the screen has a main deed with its own key: «Ознакомился» is drawn in the card's gold,
+ * `quiet` — the screen has a main deed with its own key: «Ознакомился» is drawn as the neutral plate,
  * not in the accent, which is that one key's (on a compact card always — the deed under it calls).
  */
-export function EtherNews({ me, compact = false, quiet = false }: { me: Me; compact?: boolean; quiet?: boolean }) {
+export function EtherNews({ me, compact = false, quiet = false }: { me: Me; compact?: boolean | "tight"; quiet?: boolean }) {
+  const tight = compact === "tight";
   const meId = me.userId;
   const ether = useEther();
   const acknowledge = useAcknowledge(meId);
@@ -47,8 +49,9 @@ export function EtherNews({ me, compact = false, quiet = false }: { me: Me; comp
   const { stamp, layer } = useStamps();
   const item = unread[0] ?? null;
   const more = unread.length - 1;
-  // the word opened in full on a compact card; a new word starts folded
-  const [opened, setOpened] = useState<string | null>(null);
+  // the word opened in full; a new word starts folded. Kept in the homes' memory: the way to an order's
+  // screen and back finds the word as it was left, in the first frame (`kit/memory`)
+  const [opened, setOpened] = usePick("home:ether", null);
   const said = item ? humanAqtobe(new Date(item.created_at), now) : "";
   // beside the key of a compact card there is room for the hour alone: «сегодня» is what a bare hour means
   const whoWhen = item ? `${shortName(item.author?.full_name) || "Директор"} · ${compact ? said.replace(/^сегодня /, "") : said}` : "";
@@ -103,8 +106,8 @@ export function EtherNews({ me, compact = false, quiet = false }: { me: Me; comp
         {item ? (
           <Glide key={item.id} ref={card} testId="home-ether">
           {compact ? (
-            <ToneCard tone="gold" weight="quiet" className="px-3.5 py-3">
-              <div className="flex items-center gap-2.5" data-announcement={item.id} data-compact="">
+            <ToneCard tone="gold" weight="quiet" className={tight ? "px-3.5 py-2.5" : "px-3.5 py-3"}>
+              <div className="flex items-center gap-2.5" data-announcement={item.id} data-compact={tight ? "tight" : ""}>
                 <Badge icon="megaphone" tone="gold" size={36} ping />
                 <div className="min-w-0 flex-1">
                   <Kicker tone="gold">
@@ -114,7 +117,7 @@ export function EtherNews({ me, compact = false, quiet = false }: { me: Me; comp
                 </div>
                 {ack}
               </div>
-              <div className="mt-2.5">{word("line-clamp-3", "text-[16px] leading-[22px]")}</div>
+              <div className={tight ? "mt-1.5" : "mt-2.5"}>{word(tight ? "line-clamp-1" : "line-clamp-3", "text-[16px] leading-[22px]")}</div>
               {item.audio_path ? <AudioOriginal path={item.audio_path} /> : null}
               {rest ? <div className="mt-2 flex justify-end">{rest}</div> : null}
             </ToneCard>

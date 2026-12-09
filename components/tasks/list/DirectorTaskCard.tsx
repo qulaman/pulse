@@ -504,7 +504,7 @@ export function DirectorTaskCard({
           </Note>
         ) : null}
         {task.status === "rework" ? (
-          <Note tone="warn" icon={<Icon name="rotate" size={15} />}>
+          <Note tone="redo" icon={<Icon name="rotate" size={15} />}>
             На доработке — ждём новый отчёт
           </Note>
         ) : null}

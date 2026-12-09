@@ -10,8 +10,9 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * The clock of a home dashboard (D-264): the app's minute clock, and besides it a wake-up at every
- * moment the clock alone changes a card — a deadline passing, a deadline coming within a day or
- * within the hour (`nextEdgeMs`). The figures of a deadline count by the second on their own clock;
+ * moment the clock alone changes a card — a deadline passing, a deadline coming within a day,
+ * within three hours, within each hour under that and every minute of the last one (`nextEdgeMs`).
+ * The figures of a deadline count on their own clock;
  * on the minute clock alone the card under them would stay amber and say «до срока» for up to a
  * minute while they already count up. With this the stage, the colour, the words and the figures
  * turn together, with no reload.

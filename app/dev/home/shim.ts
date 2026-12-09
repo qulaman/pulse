@@ -277,6 +277,20 @@ export function installShim(day: HomeDay, { hang = false, fail = false, push = f
   };
 }
 
+/** The person's own hand-in as it lands from their other phone, for the sandbox's «события»: the order in hand that today asks for first. */
+export function handInNext(day: HomeDay): Row | null {
+  const inHand = day.tasks.filter((row) => row.status === "accepted" || row.status === "rework");
+  const task = inHand.filter((row) => typeof row.deadline === "string").sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)))[0] ?? inHand[0];
+  if (!task) return null;
+  Object.assign(task, { status: "pending_review", completed_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+  return task;
+}
+
+/** Points awarded to the person, as the day's balance has them after the socket's word. */
+export function awardPoints(day: HomeDay, amount: number): void {
+  Object.assign(day, { balance: day.balance + amount });
+}
+
 /** What the director's side does to the day, for the sandbox's «события»: each returns the changed row. */
 export const fromDirector = {
   rework: (day: HomeDay): Row | null => {

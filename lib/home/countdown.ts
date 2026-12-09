@@ -31,62 +31,104 @@ export function countdownWords(leftMs: number): string {
   return leftMs > 0 ? spanShort(leftMs) : `просрочено на ${spanShort(leftMs)}`;
 }
 
+/** The last ten minutes before a deadline: only here the figures run by the second. */
+export const FINAL_MS = 10 * MINUTE;
+/** The last three hours before a deadline — the stage «Срок близко» (`SOON_MS` of `./stage`). */
+const SOON_MARK_MS = 3 * HOUR;
+
 export type Clock = {
   /** the deadline has passed: the figures count up from it */
   late: boolean;
-  /** the large figures with their units: «3 ч 59 мин», «9 мин» in the last hour, «40 с» in the last minute, «1 д 3 ч» past a day */
+  /** the large figures with their units: «3 ч 59 мин», «42 мин» in the last hour, «40 с» in the last minute, «1 д 3 ч» past a day */
   big: string;
-  /** the seconds beside the minutes of the last hour — «55» of «9 мин 55 с»; null everywhere else */
+  /** the seconds beside the minutes of the last ten minutes — «55» of «9 мин 55 с»; null everywhere else */
   seconds: string | null;
-  /** whether a second changes what is shown — the counter ticks only then */
+  /** whether the figures change with time at all — past a day they stand still */
   ticks: boolean;
+  /** the last ten minutes before the deadline: the figures run by the second */
+  final: boolean;
 };
 
 /**
  * The figures of the deadline card, every number with its unit — «9:55» would read as ten hours.
- * Inside a day the clock runs: «3 ч 59 мин»; in the last hour the seconds come in, «9 мин 55 с»;
- * in the last minute they are all there is, «40 с». Past a day a clock would be noise — «1 д 3 ч»
- * stands still and changes by the hour. Past the deadline the same figures count up.
+ * Inside a day the clock runs by the minute: «3 ч 59 мин», and «42 мин» in the last hour. Only the
+ * last ten minutes (`FINAL_MS`) run by the second — «9 мин 55 с», and «40 с» in the last minute: an
+ * hour of beating seconds is a nervous tic, ten minutes of them is a deadline at the door. Past a
+ * day a clock would be noise — «1 д 3 ч» stands still and changes by the hour. Past the deadline
+ * nothing runs by the second: the minutes gone, «1 мин» from the first one («просрочено на 1 мин»,
+ * never «0 мин»), then «1 ч 05 мин».
  */
 export function clockOf(leftMs: number): Clock {
   const late = leftMs <= 0;
   const abs = Math.abs(leftMs);
-  if (abs >= DAY) return { late, big: spanShort(abs), seconds: null, ticks: false };
-  // a countdown shows the second it is in («1 с» until the deadline itself); time past it counts whole seconds
-  const total = late ? Math.floor(abs / SECOND) : Math.ceil(abs / SECOND);
+  if (abs >= DAY) return { late, big: spanShort(abs), seconds: null, ticks: false, final: false };
+  if (late) {
+    // whole minutes gone; the first minute past the deadline already says «1 мин»
+    const gone = Math.max(1, Math.floor(abs / MINUTE));
+    const hours = Math.floor(gone / 60);
+    return { late, big: hours > 0 ? `${hours} ч ${two(gone % 60)} мин` : `${gone} мин`, seconds: null, ticks: true, final: false };
+  }
+  // a countdown shows the second it is in («1 с» until the deadline itself)
+  const total = Math.ceil(abs / SECOND);
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
   // the minutes keep two figures beside the hours, so the line does not change its width every ten minutes
-  if (hours > 0) return { late, big: `${hours} ч ${two(minutes)} мин`, seconds: null, ticks: true };
-  if (minutes > 0) return { late, big: `${minutes} мин`, seconds: two(seconds), ticks: true };
-  return { late, big: `${seconds} с`, seconds: null, ticks: true };
+  if (hours > 0) return { late, big: `${hours} ч ${two(minutes)} мин`, seconds: null, ticks: true, final: false };
+  const final = total * SECOND <= FINAL_MS;
+  if (!final) return { late, big: `${minutes} мин`, seconds: null, ticks: true, final };
+  if (minutes > 0) return { late, big: `${minutes} мин`, seconds: two(seconds), ticks: true, final };
+  return { late, big: `${seconds} с`, seconds: null, ticks: true, final };
 }
 
 /**
  * How long until the figures of `clockOf` change: the counter sleeps till that moment and not a
  * tick longer, so «просрочено» comes at the deadline itself and not at the next whole second of
  * the phone's own clock. Past a day the figures change by the hour — a minute is often enough.
+ * Further than ten minutes away the figures are minutes («3 ч 59 мин», «42 мин»): the counter
+ * sleeps till the minute turns — or till the last ten minutes begin and the seconds come in — not
+ * through the fifty-nine seconds that change nothing on the screen. Past the deadline it wakes with
+ * every minute gone.
  */
 export function nextTickMs(leftMs: number): number {
-  if (Math.abs(leftMs) >= DAY) return MINUTE;
-  // counting down, the figure changes when a whole second is left; counting up, when one more is gone
-  return leftMs > 0 ? ((leftMs - 1) % SECOND) + 1 : SECOND - (-leftMs % SECOND);
+  const abs = Math.abs(leftMs);
+  if (abs >= DAY) return MINUTE;
+  // counting up: the figure changes when one more minute is gone
+  if (leftMs <= 0) return MINUTE - (abs % MINUTE);
+  // counting down, the figure changes when a whole second is left
+  const toSecond = ((leftMs - 1) % SECOND) + 1;
+  // the seconds `clockOf` counts in
+  const total = Math.ceil(abs / SECOND);
+  if (total * SECOND <= FINAL_MS) return toSecond;
+  // the minute turns when the count steps under a whole minute; the seconds come in at ten minutes sharp
+  return Math.min(toSecond + (total % 60) * SECOND, leftMs - FINAL_MS);
 }
 
 /**
  * The next moment the clock alone changes how a card looks — the stage, the colour, the words
  * beside the figures: a deadline itself («просрочено») and the marks before it (`marksMs` — a day
- * for «срок близко», an hour for what burns). The screen's minute clock would be up to a minute
- * late for each; the screen wakes at this moment instead. null — nothing ahead.
+ * for the deadline's amber, three hours for «срок близко», each whole hour under it for the words
+ * «Срок через 2 ч», the last one for what burns). Inside the last
+ * hour (`minutesWithinMs`) every whole minute left is a mark too: the large line counts them («Срок
+ * через 8 мин») in step with the figures of the card under it. The screen's minute clock would be
+ * up to a minute late for each; the screen wakes at this moment instead. null — nothing ahead.
  */
-export function nextEdgeMs(deadlines: readonly (string | null | undefined)[], nowMs: number, marksMs: readonly number[] = [DAY, HOUR]): number | null {
+export function nextEdgeMs(
+  deadlines: readonly (string | null | undefined)[],
+  nowMs: number,
+  marksMs: readonly number[] = [DAY, SOON_MARK_MS, 2 * HOUR, HOUR],
+  minutesWithinMs: number = HOUR,
+): number | null {
   let next: number | null = null;
   for (const iso of deadlines) {
     if (!iso) continue;
     const due = new Date(iso).getTime();
     if (Number.isNaN(due)) continue;
-    for (const edge of [due, ...marksMs.map((mark) => due - mark)]) {
+    const edges = [due, ...marksMs.map((mark) => due - mark)];
+    const left = due - nowMs;
+    // the whole minute the clock is about to step under
+    if (left > 0 && left <= minutesWithinMs) edges.push(due - Math.floor(left / MINUTE) * MINUTE);
+    for (const edge of edges) {
       // a mark the clock stands on has not been stepped over yet: the look changes just past it
       if (edge >= nowMs && (next === null || edge < next)) next = edge;
     }

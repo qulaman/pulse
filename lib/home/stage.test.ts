@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupsOf, nearestDeadline, stageCalls, stageOf, stageTone, STAGE_LABEL, summaryOf, waitingHint, waitingLabel, type HomeStage } from "./stage";
+import { groupsOf, nearestDeadline, stageCalls, stageOf, stageTone, STAGE_LABEL, summaryOf, waitingHint, waitingLabel, waitingTone, type HomeStage } from "./stage";
 
 const NOW = new Date("2026-12-07T06:00:00Z"); // 11:00 in Aqtobe
 const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000).toISOString();
@@ -17,7 +17,10 @@ describe("stageOf — the six looks of an order on the home dashboard (D-264)", 
     expect(stageOf(task("a", "accepted"), NOW)).toBe("working");
     expect(stageOf(task("a", "accepted", at(48)), NOW)).toBe("working");
     expect(stageOf(task("a", "accepted", at(24)), NOW)).toBe("working");
-    expect(stageOf(task("a", "accepted", at(23.9)), NOW)).toBe("soon");
+    // an order due today is green until its last three hours: «Принял» must not paint it amber
+    expect(stageOf(task("a", "accepted", at(23.9)), NOW)).toBe("working");
+    expect(stageOf(task("a", "accepted", at(3)), NOW)).toBe("working");
+    expect(stageOf(task("a", "accepted", at(2.99)), NOW)).toBe("soon");
     expect(stageOf(task("a", "in_progress", at(0.01)), NOW)).toBe("soon");
     expect(stageOf(task("a", "accepted", at(-0.01)), NOW)).toBe("overdue");
   });
@@ -30,9 +33,41 @@ describe("stageOf — the six looks of an order on the home dashboard (D-264)", 
 });
 
 describe("stageTone — colours from the one map of states (D-194)", () => {
-  it("amber calls for the holder's move, green is work, red is late", () => {
-    const tones: Record<HomeStage, string> = { waiting: "warn", rework: "warn", working: "ok", soon: "warn", overdue: "danger", review: "muted" };
+  it("a new order is blue, a return orange, work green, a close deadline amber, late red, handed in grey", () => {
+    const tones: Record<HomeStage, string> = { waiting: "fresh", rework: "redo", working: "ok", soon: "warn", overdue: "danger", review: "muted" };
     for (const stage of Object.keys(tones) as HomeStage[]) expect(stageTone(stage)).toBe(tones[stage]);
+  });
+  it("six stages — six colours: no two stages read alike", () => {
+    const stages = Object.keys(STAGE_LABEL) as HomeStage[];
+    expect(stages).toHaveLength(6);
+    expect(new Set(stages.map(stageTone)).size).toBe(6);
+  });
+  it("«Принял» always repaints the card: whatever the deadline, the stage after it has another colour", () => {
+    for (const deadline of [null, at(72), at(8), at(2), at(-2)]) {
+      const before = stageOf(task("a", "sent", deadline), NOW);
+      const after = stageOf(task("a", "accepted", deadline), NOW);
+      expect(before).toBe("waiting");
+      expect(after).not.toBeNull();
+      expect(stageTone(after!)).not.toBe(stageTone(before!));
+    }
+  });
+  it("«Принял» on an order due later today turns it green, not amber", () => {
+    expect(stageTone(stageOf(task("a", "accepted", at(4)), NOW)!)).toBe("ok");
+    expect(stageTone(stageOf(task("a", "accepted", at(2)), NOW)!)).toBe("warn");
+  });
+  it("every tap of the holder repaints it: a return taken up again, work handed in", () => {
+    for (const deadline of [null, at(72), at(8), at(2), at(-2)]) {
+      const back = stageTone(stageOf(task("a", "rework", deadline), NOW)!);
+      const going = stageTone(stageOf(task("a", "accepted", deadline), NOW)!);
+      const handed = stageTone(stageOf(task("a", "pending_review", deadline), NOW)!);
+      expect(new Set([back, going, handed]).size).toBe(3);
+    }
+  });
+  it("the tile of what waits takes the colour of its loudest card", () => {
+    expect(waitingTone({ mine: 3, overdue: 1, fresh: 1 })).toBe("danger");
+    expect(waitingTone({ mine: 2, overdue: 0, fresh: 1 })).toBe("fresh");
+    expect(waitingTone({ mine: 1, overdue: 0, fresh: 0 })).toBe("redo");
+    expect(waitingTone({ mine: 0, overdue: 0, fresh: 0 })).toBe("warn");
   });
   it("never the brand colour", () => {
     for (const stage of Object.keys(STAGE_LABEL) as HomeStage[]) expect(stageTone(stage)).not.toBe("accent");
@@ -47,7 +82,8 @@ describe("summaryOf — the numbers of the tiles", () => {
     task("new", "sent", at(4)),
     task("back", "rework", at(26)),
     task("late", "accepted", at(-2)),
-    task("soon", "accepted", at(3)),
+    task("soon", "accepted", at(2)),
+    task("today", "accepted", at(8)),
     task("calm", "accepted", at(72)),
     task("open", "in_progress"),
     task("in", "pending_review", at(3)),
@@ -55,7 +91,7 @@ describe("summaryOf — the numbers of the tiles", () => {
     task("no", "declined"),
   ];
   it("counts what waits by the tab badge's rule, the work going in time and the handed in", () => {
-    expect(summaryOf(tasks, NOW)).toEqual({ mine: 3, work: 3, review: 1, overdue: 1, soon: 1, fresh: 1 });
+    expect(summaryOf(tasks, NOW)).toEqual({ mine: 3, work: 4, review: 1, overdue: 1, soon: 1, fresh: 1 });
   });
   it("every order is in exactly one tile: a late one waits for the person and is not «в работе» too", () => {
     const summary = summaryOf(tasks, NOW);
@@ -114,7 +150,7 @@ describe("nearestDeadline — the deadline card's subject", () => {
 });
 
 describe("groupsOf — the cards in their three groups", () => {
-  it("what waits for a tap first (new, returned, late), then work by deadline, then handed in", () => {
+  it("what waits for a tap first (late, new, returned — the order the tile names them), then work by deadline, then handed in", () => {
     const groups = groupsOf(
       [
         task("calm", "accepted", at(72)),
@@ -122,14 +158,14 @@ describe("groupsOf — the cards in their three groups", () => {
         task("late", "accepted", at(-2)),
         task("open", "accepted"),
         task("back", "rework", at(26)),
-        task("soon", "accepted", at(3)),
+        task("soon", "accepted", at(2)),
         task("new2", "sent"),
         task("new", "sent", at(4)),
         task("gone", "revoked"),
       ],
       NOW,
     );
-    expect(groups.mine.map((t) => t.id)).toEqual(["new", "new2", "back", "late"]);
+    expect(groups.mine.map((t) => t.id)).toEqual(["late", "new", "new2", "back"]);
     expect(groups.work.map((t) => t.id)).toEqual(["soon", "calm", "open"]);
     expect(groups.review.map((t) => t.id)).toEqual(["in"]);
   });

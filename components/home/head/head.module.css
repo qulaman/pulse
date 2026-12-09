@@ -14,6 +14,51 @@
 .ownSlot:not(:has([data-task])),
 .reportSlot:not(:has([data-testid="report-due"])) { display: none; }
 
+/* ---- a decision's answer ---------------------------------------------------------------------------- */
+/* The sign of what was done, on the very card it was done on: the card steps back under a veil of its
+   own surface and the sign pops in its middle; both stand while the card does and leave with it. A
+   card that stays after its move (`data-off`) lets the answer go. Opacity and transform only. */
+@keyframes decided-veil {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes decided-off {
+  to { opacity: 0; }
+}
+@keyframes decided-sign {
+  0% { transform: scale(0.3) rotate(-18deg); opacity: 0; }
+  55% { transform: scale(1.16) rotate(4deg); opacity: 1; }
+  80% { transform: scale(0.97); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+.decided {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--surface) 72%, transparent);
+  animation: decided-veil 140ms var(--ease-out) both;
+}
+.decided[data-off] { animation: decided-off 240ms var(--ease-out) both; }
+.decidedSign {
+  position: relative;
+  display: block;
+  animation: decided-sign 300ms var(--ease-out) both;
+}
+/* the keys of a card that opened by itself in a decided one's place: there, muted, not taking a tap
+   yet — bright the moment they do (the look of a quiet key, lib/ui/pressGuard) */
+@keyframes keys-wake {
+  0%, 85% { opacity: 0.55; }
+  100% { opacity: 1; }
+}
+.waits {
+  pointer-events: none;
+  animation: keys-wake 600ms linear both;
+}
+
 /* ---- people -------------------------------------------------------------------------------------- */
 .strip {
   display: grid;
@@ -54,6 +99,9 @@
 }
 /* the circles come one by one inside their block's own rise: a short run, over before the eye waits for it */
 .personIn { animation: person-in 320ms cubic-bezier(0.2, 0.9, 0.25, 1) both; animation-delay: calc(min(var(--p, 0), 6) * 24ms + 80ms); }
+/* a home come back to by the history stands ready (`useStand`, kit/motion): the circles and the steps are there at once */
+[data-stand] .personIn,
+[data-stand] .podium { animation-delay: -10s; }
 /* pushes do not reach this person: a small crossed bell on the circle's edge */
 .mute {
   position: absolute;

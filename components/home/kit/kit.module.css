@@ -11,6 +11,8 @@
 
 /* ---- tone: an element with data-tone carries its colour in --tone ---------------------------- */
 .tone { --tone: var(--state-wait); }
+.tone[data-tone="fresh"] { --tone: var(--state-new); }
+.tone[data-tone="redo"] { --tone: var(--state-rework); }
 .tone[data-tone="ok"] { --tone: var(--state-done); }
 .tone[data-tone="warn"] { --tone: var(--state-attention); }
 .tone[data-tone="danger"] { --tone: var(--state-bad); }
@@ -192,6 +194,32 @@
 .press:active { transform: scale(0.97); }
 .chev { transition: transform var(--t-instant) var(--ease-out); }
 .chev[data-open] { transform: rotate(90deg); }
+/* «⌄» — the sign of what opens in place (a folded row, a card that unfolds): it points down and turns
+   over when the part is open. «›» stays the sign of what leads away or brings up a sheet. */
+.chevDown { transform: rotate(90deg); transition: transform var(--t-screen) var(--ease-out); }
+.chevDown[data-open] { transform: rotate(-90deg); }
+/* a folded part of a home as one large row: the quiet stands back as rows with a number, and a tap
+   opens the part in place. Flat — a hairline, no wash: it must not call over the cards that do.
+   The row is the head of its part open or folded and never changes its height. Its words stand in
+   two lines: what it is with the number at the line's end, and under them the hint, which runs the
+   whole width to the chevron — under the number too. */
+.fold {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-content: center;
+  width: 100%;
+  min-height: 60px;
+  align-items: center;
+  column-gap: 12px;
+  border-radius: 22px;
+  padding: 10px 12px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 80%, transparent);
+  text-align: left;
+  transition: transform var(--t-instant) var(--ease-out);
+}
+.fold:active { transform: scale(0.98); }
 
 /* ---- the answer to a tap ---------------------------------------------------------------------- */
 /* the receipt: what the tap did, standing where the key was — «Принято · в работе», «Напомнил» */
@@ -290,20 +318,116 @@
   animation-play-state: var(--loops, running);
 }
 
+/* ---- the live deadline: the last hour -----------------------------------------------------------
+   Through the last hour what says the time warms, and nothing twitches till the last ten minutes.
+   The figures stand amber from the hour's first minute (`.clock[data-warm]`) and a red copy over them
+   comes through; the deadline's hour beside them has the same copy; and on the bar the time gone —
+   its track — fills with red while the time left stays the bright end the red closes on. The opacity
+   of each red layer runs from nothing to full across the hour: one animation an hour long, started as
+   far in as the hour already is (`--heat-delay`, negative). No colour is animated: the compositor
+   blends two layers. */
+@keyframes heat {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.barHeatTrack {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: color-mix(in srgb, var(--state-bad) 80%, var(--surface-2));
+  background-image: linear-gradient(90deg, rgba(4, 8, 12, 0.34), rgba(4, 8, 12, 0.08));
+  animation: heat 3600s linear var(--heat-delay, 0s) both;
+}
+/* the time left over the red: lit a little, so the end the red closes on is the brightest thing of the bar */
+.barFill[data-ember] { background-image: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.28)); }
+.clockHeat {
+  color: var(--state-bad);
+  pointer-events: none;
+  animation: heat 3600s linear var(--heat-delay, 0s) both;
+}
+/* …and in the last ten minutes the bar beats like a pulse — two beats and a rest, by `transform`
+   alone: the whole bar swells across its height. Quicker in the last minute. */
+@keyframes pulse {
+  0% { transform: scaleY(1); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  9% { transform: scaleY(1.5); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  20% { transform: scaleY(1); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  29% { transform: scaleY(1.28); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  42%, 100% { transform: scaleY(1); }
+}
+.bar[data-hot] {
+  animation: pulse 1.6s linear infinite;
+  animation-play-state: var(--loops, running);
+}
+.bar[data-hot="2"] { animation-duration: 0.9s; }
+/* an order handed in has no clock: the bar and what warms stand where they were */
+.bar[data-stopped] *,
+.clock[data-stopped] * { animation-play-state: paused; }
+
+/* ---- the turn at the deadline --------------------------------------------------------------------
+   In the second the countdown comes to nought the card falls back like a flap of a departure board —
+   hinged on its top edge, its bottom going away till the card stands edge-on (`out`) — and drops
+   back with its other face and one small overshoot (`in`). The second move starts with the very
+   commit that brings the new face (`useTurn`), so the old face never comes back; between the two the
+   card stands edge-on, and where it stood a red plate shows through — the box the card turns in, in
+   the colour of what it is turning to — not a hole in the page. `transform` only; hinged on top the
+   card only ever goes away from the eye, so it never grows past its place. */
+@keyframes turn-out {
+  from { transform: perspective(1200px) rotateX(0deg); }
+  to { transform: perspective(1200px) rotateX(-90deg); }
+}
+@keyframes turn-in {
+  0% { transform: perspective(1200px) rotateX(-90deg); animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1); }
+  66% { transform: perspective(1200px) rotateX(4deg); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  100% { transform: perspective(1200px) rotateX(0deg); }
+}
+.turn { position: relative; }
+.turn[data-turn]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 24px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--state-bad) 30%, var(--surface)), color-mix(in oklab, var(--state-bad) 14%, var(--surface)));
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--state-bad) 62%, var(--border));
+}
+.turn[data-turn] > * { transform-origin: 50% 0; }
+.turn[data-turn="out"] > * { animation: turn-out 170ms cubic-bezier(0.5, 0, 1, 1) both; }
+.turn[data-turn="in"] > * { animation: turn-in 430ms linear both; }
+/* the other face comes back already in its colours: nothing inside crosses over behind the turn —
+   the change is hidden by the edge-on moment, and a colour in transition would repaint the card
+   on every frame of its move */
+.turn[data-turn] *,
+.turn[data-turn] *::before,
+.turn[data-turn] *::after { transition-duration: 0s !important; }
+.turn[data-turn] :is(.tintIn, .badgeGlyph) { animation-duration: 1ms; animation-delay: 0s; }
+
 /* ---- the deadline card's figures ------------------------------------------------------------- */
 .clock {
   font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
   font-weight: 800;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   line-height: 1;
+  /* the figures turn red with «просрочено» */
+  transition: color var(--t-effect) var(--ease-out);
 }
-/* the seconds beat: the colon of time passing, on opacity only */
-@keyframes beat {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+/* a unit beside its number: under half of it, so the number is what is read */
+.clockUnit {
+  margin-left: 0.1em;
+  margin-right: 0.32em;
+  font-size: 0.44em;
+  font-weight: 700;
+  letter-spacing: 0;
 }
-.seconds { animation: beat 2s var(--ease-in-out) infinite; animation-play-state: var(--loops, running); }
+.clockUnit:last-child { margin-right: 0; }
+/* the last hour: the figures stand amber under the red that comes through them (`.clockHeat`) —
+   warm all the way to red, never a washed-out pink of red over white */
+.clock[data-warm] { color: var(--state-attention); }
+/* the seconds of the last ten minutes: smaller than the minutes, in their colour. They change by
+   themselves once a second — that is all the beat they need */
+.seconds { margin-left: 0.12em; font-size: 0.56em; }
+.seconds .clockUnit { font-size: 0.6em; }
+/* a deadline said as a figure on a card of a list: the hour, or how late */
+.dueFigure .clockUnit { font-size: 0.62em; margin-right: 0.22em; }
 /* something changed on the card (the deadline moved, news came): one soft flash of its colour */
 @keyframes flash {
   0% { opacity: 0; }
@@ -361,6 +485,10 @@
 }
 .spark:nth-child(odd) { border-radius: 50%; }
 
+/* the number beside a section's name: filled with the state's colour, grey when the section has none */
+.count { background: var(--tone); color: var(--bg); }
+.count[data-tone="muted"] { background: var(--surface-2); color: var(--text); }
+
 /* ---- a tile with a large number --------------------------------------------------------------- */
 .tile {
   position: relative;
@@ -377,11 +505,15 @@
   transition: transform var(--t-instant) var(--ease-out);
 }
 .tile:is(a, button):active { transform: scale(0.97); }
-/* a tile at zero steps back: no surface, a hairline — the eye goes to the tiles that hold something */
+/* a tile at zero steps back, but stays a tile of the same row: half of the surface under a hairline,
+   no wash, no shadow — the eye goes to the tiles that hold something and the row still reads as one */
 .tile[data-zero] {
-  background: transparent;
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 70%, transparent);
 }
+/* the number of a narrow tile (the head's row of five): white while it counts something, grey at zero */
+.tileNumber { color: var(--text); }
+.tile[data-zero] .tileNumber { color: var(--text-muted); font-weight: 500; }
 /* a number has just changed: the tile answers with one beat. Two names for one beat — the next
    change swaps the name, which restarts the animation without remounting the number inside (a
    remounted number would not roll) */
@@ -423,12 +555,94 @@
 }
 .ringHalf[data-side="right"] .ringArc { right: 0; }
 .ringHalf[data-side="left"] .ringArc { left: 0; }
+/* The closing of a ring is celebrated once, by its key (`Ring party`) — never a ring that is simply
+   full: as the arc comes round the ring beats twice — a large beat and a smaller one after it — a
+   light flashes along it and leaves it wide, and sparks fly off its edge in two rounds. About 1,4 s,
+   transform and opacity only; the layer is taken off the page by its last spark. */
 @keyframes ring-closed-a {
-  0% { transform: scale(1); }
-  40% { transform: scale(1.08); }
+  0% { transform: scale(1); animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1); }
+  26% { transform: scale(1.18); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  48% { transform: scale(0.96); animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1); }
+  68% { transform: scale(1.08); animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1); }
   100% { transform: scale(1); }
 }
-.ringClosed { animation: ring-closed-a 600ms cubic-bezier(0.2, 0.9, 0.25, 1) 620ms both; }
+.ringClosed { animation: ring-closed-a 900ms linear 480ms both; }
+.ringParty {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+@keyframes ring-flash {
+  0% { opacity: 0; transform: scale(1); animation-timing-function: linear; }
+  18% { opacity: 1; transform: scale(1.06); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  60% { opacity: 0.3; transform: scale(1.3); animation-timing-function: linear; }
+  100% { opacity: 0; transform: scale(1.4); }
+}
+.ringFlash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  stroke: color-mix(in oklab, var(--tone) 50%, white);
+  animation: ring-flash 780ms linear 480ms both;
+}
+@keyframes ring-spark {
+  0% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--r) * -1)) scale(0.4); }
+  16% { opacity: 1; transform: rotate(var(--a)) translateY(calc(var(--r) * -1 - 4px)) scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(calc((var(--r) + var(--d)) * -1)) scale(0.25); }
+}
+.ringSpark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  /* `--s` — its size, by the ring's */
+  width: var(--s, 6px);
+  height: var(--s, 6px);
+  margin: calc(var(--s, 6px) / -2) 0 0 calc(var(--s, 6px) / -2);
+  border-radius: 50%;
+  background: var(--tone);
+  opacity: 0;
+  animation: ring-spark 760ms cubic-bezier(0.15, 0.7, 0.3, 1) both;
+}
+.ringSpark:nth-child(odd) { background: color-mix(in oklab, var(--tone) 55%, white); }
+/* the ring of the day, closed: the tick stands where the figure stood. At the closing the figure
+   steps back and the tick pops in, in step with the ring's own beat; a day found closed has it standing */
+@keyframes day-figure-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.6); }
+}
+.dayFigureGone { opacity: 0; }
+.dayFigureOut { animation: day-figure-out 180ms var(--ease-in) 420ms both; }
+@keyframes day-tick-in {
+  0% { opacity: 0; transform: scale(0.3) rotate(-16deg); }
+  55% { opacity: 1; transform: scale(1.18) rotate(3deg); }
+  78% { transform: scale(0.95); }
+  100% { opacity: 1; transform: none; }
+}
+.dayTickIn { animation: day-tick-in 540ms cubic-bezier(0.2, 0.9, 0.25, 1) 560ms both; }
+/* the count under it («из 4» → «4 из 4») changes with the figure, one writing over the other */
+@keyframes day-count-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.dayCountIn { animation: day-count-in 220ms var(--ease-out) 560ms both; }
+
+/* ---- a home that came back by the history stands ready (`useStand`, kit/motion) -------------------
+   For a moment after a step back the home's root wears `data-stand`: whatever plays when a block
+   first comes — the cascade, a bar pouring, a sign popping, the words rising — is over at once, so
+   the screen that was left is the screen that is found, and the order's screen folds into a card
+   that stands in its place (lib/ui/cardScreen). Entrances only: the clock of a bar and the loops are
+   not touched. Over by a delay far in the past, not by a length of nothing: the very first frame is
+   already the last keyframe, and when the attribute goes the entrance is still long over — it does not
+   play then either. The attribute is gone before anything on the screen changes by itself. The picture
+   of a screen being left (`ghostOf` there) wears it too. */
+[data-stand] .rise,
+[data-stand] .tintIn,
+[data-stand] .receipt,
+[data-stand] .barEnter,
+[data-stand] .barPour,
+[data-stand] .badgeGlyph,
+[data-stand] .wordsIn { animation-delay: -10s; }
 
 /* ---- the week --------------------------------------------------------------------------------- */
 .dayCell { transition: transform var(--t-instant) var(--ease-out); }
@@ -452,30 +666,27 @@
 .action[data-home-size="lg"] { min-height: 52px !important; font-size: 16px !important; line-height: 22px !important; }
 .action[data-home-size="md"] { min-height: 48px !important; font-size: 15px !important; line-height: 20px !important; }
 
-/* ---- how strong a key is --------------------------------------------------------------------------
-   A screen has one key in the brand's accent — the main deed's. Every other main key of a card is
-   drawn in its card's own colour (`--tone`): `tonal` — a tinted plate with the words in the tone,
-   it is there but does not call across the screen; `strong` — filled with the tone, for the one
-   card whose deadline burns. The look is laid on the kit's own button (`.action[data-key]`) or, for
-   the product's shared keys, on a wrapper round them (`.keys[data-key]`) that reaches their main key
-   («Принял», «Выполнено», «Сдать», «Написать отчёт»). */
-.action.action[data-key="tonal"],
-.keys[data-key="tonal"] :global(.btn-primary) {
-  background-color: color-mix(in oklab, var(--tone) 15%, var(--surface-2));
-  background-image: none;
+/* ---- the look of a key ----------------------------------------------------------------------------
+   A deed is drawn one way whatever the stage of its card: the stage is said by the card's sign, its
+   word and the figure of its deadline — never by the key. A screen has one key in the brand's accent,
+   the main deed's (no `data-key`). Every other main key — on a card of a list, on the deadline card,
+   in a sheet, a decision that does not lead — is `plain`: one strong neutral plate, light on the
+   card's surface, white words, an outline; the same in every stage and in both looks. The look is
+   laid on the kit's own button (`.action[data-key]`) or, for the product's shared keys, on a wrapper
+   round them (`.keys[data-key]`, `KeyLook`) that reaches their main key: whatever is drawn in the
+   accent inside («Принял», «Выполнено», «Принять», «Сдать», «Написать отчёт») and the first key of a
+   one-row set (`[data-keys-size="md"]`, whose «Выполнено» the product draws as a side key). Nothing
+   here hangs on a `data-testid`: the copy of a card that flies to its screen (lib/ui/cardScreen)
+   loses those and must look the same. */
+.action.action[data-key],
+.keys[data-key] :global(.btn-primary),
+.keys[data-key] [data-keys-size="md"] > :first-child {
+  background-color: color-mix(in srgb, var(--text) 15%, var(--surface-2));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0));
   border-color: transparent;
-  color: var(--tone);
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--tone) 48%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-.action.action[data-key="strong"],
-.keys[data-key="strong"] :global(.btn-primary),
-.keys[data-key="strong"] [data-testid="task-action-complete"],
-.keys[data-key="strong"] [data-testid="task-action-accept"] {
-  background-color: var(--tone);
-  background-image: none;
-  border-color: transparent;
-  color: var(--bg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -10px 16px rgba(4, 8, 12, 0.14), 0 8px 20px color-mix(in oklab, var(--tone) 26%, transparent);
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 /* ---- the words on top: the verdict ------------------------------------------------------------- */
@@ -485,15 +696,26 @@
   50% { opacity: 1; transform: scale(1.06); }
 }
 .verdict { position: relative; isolation: isolate; }
+/* The light reaches past the page's left edge, and it breathes by `scale`. A box that grows and
+   shrinks across the edge of the page changes the page's own painted bounds, and Chrome then
+   repaints the page's background and four tiles of it on every frame its main thread makes
+   (measured: 70 repaints a second while anything redraws, none with the light still). So the box
+   that crosses the edge stands still — `.glow`, as large as the light at its fullest — and the light
+   itself breathes inside it: the same 300×200 in the same place. */
 .glow {
   position: absolute;
   z-index: -1;
-  left: -40px;
-  top: -70px;
-  width: 300px;
-  height: 200px;
-  border-radius: 50%;
+  left: -52px;
+  top: -78px;
+  width: 324px;
+  height: 216px;
   pointer-events: none;
+}
+.glow::before {
+  content: "";
+  position: absolute;
+  inset: 8px 12px;
+  border-radius: 50%;
   background: radial-gradient(closest-side, color-mix(in oklab, var(--tone) 22%, transparent), transparent);
   animation: glow 6.5s var(--ease-in-out) infinite;
   animation-play-state: var(--loops, running);
@@ -512,25 +734,230 @@
 /* …but a line said in one piece wraps as any sentence does */
 .part[data-solo] { white-space: normal; }
 .part[data-tone="muted"] { color: var(--text); }
-/* the light beside the line: breathes while something asks for the person, still when calm */
-@keyframes lamp {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(0.62); opacity: 0.55; }
-}
-.lamp {
+/* The mascot's mark beside the words (`MiniMark`, D-209) in the colour of the state: 40 px, as tall
+   as the quiet line and the first large one. Calm, it stands; while something asks for the person a
+   wave leaves its ring and its light breathes — two loops of opacity and transform on boxes round
+   the mark, which read `--loops` and rest with the block (the mark's own pulse moves parts of an
+   SVG: a layout a frame, so the mark itself always stands). A piece of news it answers by itself,
+   with no words round it, in a gesture of 0,8 s one cannot miss: the whole sign hops, the pupil
+   blinks and then looks at the words while they stand, two waves leave the ring and its light
+   flashes (the big mark's gestures: a hop, a blink, a glance). The gesture restarts by its name
+   (`a` / `b`): the mark is never remounted, so its colour crosses over. Every measure hangs on
+   `--s`, the side of the mark, so the large mark of a calm day (`.restMark`) is the same drawing. */
+.sign,
+.restMark {
+  --s: 40px;
   position: relative;
-  width: 10px;
-  height: 10px;
+  display: flex;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--tone);
-  box-shadow: 0 0 14px 2px color-mix(in oklab, var(--tone) 55%, transparent);
+  width: var(--s);
+  height: var(--s);
+  color: var(--tone);
 }
-.lamp[data-live] { animation: lamp 1.9s var(--ease-in-out) infinite; animation-play-state: var(--loops, running); }
-.lamp[data-tone="muted"] { box-shadow: none; }
+/* its light: a still halo of the state's colour — only news makes it flash */
+.sign::before,
+.restMark::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--s) * -0.3);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--tone) 40%, transparent), transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.sign[data-tone="muted"]::before { display: none; }
+/* something calls: the light breathes and a wave leaves the ring — the size of the mark's own ring (r 8,6 of 24) */
+@keyframes sign-breath {
+  0%, 100% { opacity: 0.42; transform: scale(0.94); }
+  50% { opacity: 0.85; transform: scale(1.1); }
+}
+@keyframes sign-ring {
+  0% { opacity: 0; transform: scale(1); }
+  12% { opacity: 0.75; }
+  70%, 100% { opacity: 0; transform: scale(1.8); }
+}
+.sign[data-live]::before { animation: sign-breath 3.4s var(--ease-in-out) infinite; animation-play-state: var(--loops, running); }
+.sign::after,
+.restMark::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--s) * 0.118);
+  border-radius: 50%;
+  border: calc(var(--s) * 0.05) solid currentColor;
+  opacity: 0;
+  pointer-events: none;
+}
+.sign[data-live]::after { animation: sign-ring 3.4s var(--ease-out) infinite; animation-play-state: var(--loops, running); }
+/* the pupil goes where it looks with a little overshoot and comes back the same way (the measure is the drawing's own: 24 a side) */
+.sign :global(.mm-dot) { transition: transform 260ms cubic-bezier(0.3, 1.6, 0.5, 1), opacity 160ms var(--ease-out); }
+.sign[data-news] :global(.mm-dot) { transform: translateX(2.7px); }
+@keyframes sign-hop-a {
+  0% { transform: none; }
+  20% { transform: translateY(-10px) scale(1.16); }
+  42% { transform: translateY(0) scale(0.92, 0.9); }
+  60% { transform: translateY(-4px) scale(1.04); }
+  78% { transform: translateY(0) scale(0.98); }
+  100% { transform: none; }
+}
+@keyframes sign-hop-b {
+  0% { transform: none; }
+  20% { transform: translateY(-10px) scale(1.16); }
+  42% { transform: translateY(0) scale(0.92, 0.9); }
+  60% { transform: translateY(-4px) scale(1.04); }
+  78% { transform: translateY(0) scale(0.98); }
+  100% { transform: none; }
+}
+/* the blink on the way down, then the glance: the pupil ends where the rule above keeps it */
+@keyframes sign-blink-a {
+  0%, 30% { transform: none; }
+  40% { transform: scaleY(0.1); }
+  52% { transform: none; }
+  74% { transform: translateX(3.4px); }
+  100% { transform: translateX(2.7px); }
+}
+@keyframes sign-blink-b {
+  0%, 30% { transform: none; }
+  40% { transform: scaleY(0.1); }
+  52% { transform: none; }
+  74% { transform: translateX(3.4px); }
+  100% { transform: translateX(2.7px); }
+}
+@keyframes sign-wave-a {
+  0% { opacity: 0; transform: scale(1); }
+  14% { opacity: 0.9; }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+@keyframes sign-wave-b {
+  0% { opacity: 0; transform: scale(1); }
+  14% { opacity: 0.9; }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+@keyframes sign-flash-a {
+  0% { opacity: 0.55; transform: scale(1); }
+  24% { opacity: 1; transform: scale(1.32); }
+  100% { opacity: 0.55; transform: scale(1); }
+}
+@keyframes sign-flash-b {
+  0% { opacity: 0.55; transform: scale(1); }
+  24% { opacity: 1; transform: scale(1.32); }
+  100% { opacity: 0.55; transform: scale(1); }
+}
+.sign[data-news="a"] :global(.mini-mark) { animation: sign-hop-a 760ms cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+.sign[data-news="b"] :global(.mini-mark) { animation: sign-hop-b 760ms cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+.sign[data-news="a"] :global(.mm-dot) { animation: sign-blink-a 760ms var(--ease-out) both; }
+.sign[data-news="b"] :global(.mm-dot) { animation: sign-blink-b 760ms var(--ease-out) both; }
+.sign[data-news="a"] :global(.mm-wave) { animation: sign-wave-a 700ms var(--ease-out) 90ms both; }
+.sign[data-news="b"] :global(.mm-wave) { animation: sign-wave-b 700ms var(--ease-out) 90ms both; }
+/* the second wave is the box's own ring, a beat after the first */
+.sign[data-news="a"]::after { animation: sign-wave-a 640ms var(--ease-out) 260ms both; }
+.sign[data-news="b"]::after { animation: sign-wave-b 640ms var(--ease-out) 260ms both; }
+.sign[data-news="a"]::before { animation: sign-flash-a 820ms var(--ease-out) both; }
+.sign[data-news="b"]::before { animation: sign-flash-b 820ms var(--ease-out) both; }
+/* the block celebrates (the day closed away from its ring): the mark hops twice, its light flashes
+   twice and sparks fly off its ring — 1,3 s over data already written */
+@keyframes sign-cheer {
+  0% { transform: none; }
+  14% { transform: translateY(-12px) scale(1.2); }
+  30% { transform: translateY(0) scale(0.9, 0.86); }
+  46% { transform: translateY(-8px) scale(1.12); }
+  62% { transform: translateY(0) scale(0.95); }
+  78% { transform: translateY(-2px) scale(1.02); }
+  100% { transform: none; }
+}
+@keyframes sign-cheer-light {
+  0% { opacity: 0.55; transform: scale(1); }
+  16% { opacity: 1; transform: scale(1.5); }
+  36% { opacity: 0.7; transform: scale(1.1); }
+  50% { opacity: 1; transform: scale(1.36); }
+  100% { opacity: 0.55; transform: scale(1); }
+}
+@keyframes sign-spark {
+  0% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--s) * -0.36)) scale(0.4); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--s) * -0.36 - var(--d))) scale(1); }
+}
+.sign[data-cheer] :global(.mini-mark) { animation: sign-cheer 1100ms cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+.sign[data-cheer]::before { animation: sign-cheer-light 1200ms var(--ease-out) both; }
+.sign[data-cheer]::after { animation: sign-wave-a 760ms var(--ease-out) 120ms both; }
+.signCheer { position: absolute; inset: 0; pointer-events: none; }
+.signSpark {
+  position: absolute;
+  left: calc(50% - 2.5px);
+  top: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  animation: sign-spark 620ms var(--ease-out) both;
+}
+/* The mark of a day with nothing in hand: large, at rest where the main deed would stand. It stands;
+   its light breathes slowly and a slow wave leaves its ring — a calm pulse, not a call. One mark a
+   screen: while it is on, the small one of the line on top steps aside and the line gives its spare
+   room back (the words of the calm stand by the large mark). */
+@keyframes rest-breath {
+  0%, 100% { opacity: 0.4; transform: scale(0.92); }
+  50% { opacity: 0.78; transform: scale(1.06); }
+}
+@keyframes rest-ring {
+  0% { opacity: 0; transform: scale(1); }
+  10% { opacity: 0.5; }
+  62%, 100% { opacity: 0; transform: scale(1.42); }
+}
+.restMark::before { inset: calc(var(--s) * -0.2); animation: rest-breath 5.6s var(--ease-in-out) infinite; animation-play-state: var(--loops, running); }
+.restMark::after { border-width: calc(var(--s) * 0.035); animation: rest-ring 5.6s var(--ease-out) infinite; animation-play-state: var(--loops, running); }
+.look:has(.restMark) .verdict > .sign { display: none; }
+.look:has(.restMark) .verdict,
+.look:has(.restMark) :has(> .verdict) { min-height: 0; }
 /* a line of words that has just come: the verdict, or news in its place */
 @keyframes words-in {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
 }
 .wordsIn { animation: words-in 320ms var(--ease-out) both; }
+
+/* ---- the calm look (kit/look) -------------------------------------------------------------------
+   One attribute on a screen's root — `data-look="calm"` — and these rules; the markup is the look
+   «glow»'s own. Colour and light stay with two things: the line of the state on top (untouched
+   here) and the one card that leads the screen (`.card[data-lead]`, untouched here). Every other
+   block is a flat plate — no wash, no tinted edge, no light — and its stage is said by the sign (a
+   chip in the stage's colour), the word of the stage and the figure of its deadline; only trouble
+   (red) leaves a faint wash on its plate. What is data keeps its colour in both looks — the bar of a
+   deadline, the arc of a ring, the dots of the week, a number.
+   `--look-glow` — 1 or 0: a decoration of one's own multiplies its opacity by it. The root of a look
+   carries `.look` beside the attribute (`lookRoot` of kit/look): a rule of a CSS module needs a class. */
+.look[data-look="calm"],
+[data-look="calm"] .card,
+[data-look="calm"] .tile {
+  /* said on a card and a tile too: the copy of a card that flies to its screen lives outside the root */
+  --look-glow: 0;
+  --card-bg: var(--surface);
+  --card-edge: color-mix(in srgb, var(--border) 78%, transparent);
+}
+/* a plate: no wash, no tinted edge, no shadow of its own */
+[data-look="calm"] .card:not([data-lead]) { background: var(--card-bg); box-shadow: none; }
+[data-look="calm"] .card:not([data-lead]) > .tint {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--card-edge);
+}
+[data-look="calm"] .card:not([data-lead]) > .sweep { display: none; }
+/* trouble is the one state a plate still wears: a late order, a refusal — a faint red wash and edge,
+   so the eye finds it in a column of plates */
+[data-look="calm"] .card:not([data-lead])[data-tone="danger"]:not([data-weight="quiet"]) > .tint {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--state-bad) 13%, transparent), color-mix(in oklab, var(--state-bad) 6%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--state-bad) 34%, var(--border));
+}
+/* the sign keeps its colour — it is the chip that says the stage on a plate — but not its light */
+[data-look="calm"] .badge[data-look="solid"]:not(.card[data-lead] *) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28); }
+[data-look="calm"] .ping:not(.card[data-lead] *) { display: none; }
+/* the number beside a section's name is not filled either: the state's colour is in its figure */
+[data-look="calm"] .count:not([data-tone="muted"]) { background: var(--surface-2); color: var(--tone); }
+/* a tile is a plate too — and every tile of a row is the same plate, at zero or not: what a tile
+   holds is said by its number alone, in the colour of a state that asks for the person */
+[data-look="calm"] .tile,
+[data-look="calm"] .tile[data-zero] {
+  background: var(--card-bg);
+  box-shadow: inset 0 0 0 1px var(--card-edge);
+}
+[data-look="calm"] .tile > .tint { display: none; }
+[data-look="calm"] .tile:is([data-tone="danger"], [data-tone="warn"], [data-tone="redo"], [data-tone="fresh"]) .tileNumber { color: var(--tone); }

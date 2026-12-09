@@ -174,8 +174,13 @@ describe("the tone of a new task on its screen", () => {
     expect(taskDetailModel(fresh, [], DIRECTOR, NOW, undefined).tone).toBe("muted");
     expect(taskDetailModel(fresh, [], DIRECTOR, NOW, undefined, { noPush: new Set(["u-emp"]) }).tone).toBe("warn");
     expect(taskDetailModel(task({ status: "sent" }), [], DIRECTOR, NOW, undefined).tone).toBe("warn");
-    // the holder: a new task is their move
-    expect(taskDetailModel(fresh, [], EMPLOYEE, NOW, 0).tone).toBe("warn");
+    // the holder: a new task is their move, in its own colour — and a return in its own
+    expect(taskDetailModel(fresh, [], EMPLOYEE, NOW, 0).tone).toBe("fresh");
+    expect(taskDetailModel(task({ status: "rework" }), [], EMPLOYEE, NOW, 0).tone).toBe("redo");
+    expect(taskDetailModel(task({ status: "rework" }), [], DIRECTOR, NOW, undefined).tone).toBe("redo");
+    // handed in: grey for whoever did the work, amber for whoever checks it
+    expect(taskDetailModel(task({ status: "pending_review" }), [], EMPLOYEE, NOW, 0).tone).toBe("muted");
+    expect(taskDetailModel(task({ status: "pending_review" }), [], DIRECTOR, NOW, undefined).tone).toBe("warn");
   });
 });
 

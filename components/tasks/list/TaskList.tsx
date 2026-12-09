@@ -185,7 +185,7 @@ export function TaskColumn<T extends { id: string }>({
 }
 
 export function SectionHead({ title, tone, count }: { title: string; tone: Tone; count: number }) {
-  const loud = tone === "danger" || tone === "warn";
+  const loud = tone === "danger" || tone === "warn" || tone === "fresh" || tone === "redo";
   return (
     <h2 className="flex items-center gap-2 px-1 pb-0.5 pt-4 font-display text-[12px] font-semibold uppercase leading-4 tracking-[0.09em]">
       {loud ? <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: TONE_VAR[tone] }} /> : null}
@@ -384,6 +384,7 @@ export function CardHead({
   unread = false,
   closed = false,
   attention = false,
+  mine = false,
   byline = null,
 }: {
   task: {
@@ -407,8 +408,10 @@ export function CardHead({
   unread?: boolean;
   /** History for this reader: the title dims and «when» is the closing time. */
   closed?: boolean;
-  /** A new task that needs its reader now — the glyph turns amber (`toneOf`). */
+  /** A new task that needs whoever gave it now — the glyph turns amber (`toneOf`). */
   attention?: boolean;
+  /** The reader holds the task — the glyph wears the holder's colours: a new one blue, a return orange, handed-in work grey (`toneOf`). */
+  mine?: boolean;
   /**
    * The words in place of the person's name, when there is more to say (lib/tasks/issued.ts):
    * «Асхат → Ерлан», «Марат · делает Мади», «от Марата». The face stays the person's. In parts
@@ -440,7 +443,7 @@ export function CardHead({
   return (
     <>
       <span className="mt-[1px]">
-        <StatusGlyph status={task.status} overdue={overdue} attention={attention} />
+        <StatusGlyph status={task.status} overdue={overdue} attention={attention} mine={mine} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-start gap-3">

@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 
 import { PulseMark } from "@/components/brand/PulseMark";
 import { HeaderPoints } from "@/components/HeaderPoints";
+import { landPoints } from "@/components/home/employee/dayPoints";
 import { EmployeeHome } from "@/components/home/employee/EmployeeHome";
+import { HOME_LOOK, type HomeLook } from "@/components/home/kit/look";
 import { TabBar } from "@/components/TabBar";
 import { FeedSkeleton } from "@/components/ui/PageSkeletons";
 import { etherKeys } from "@/lib/ether/queries";
@@ -14,7 +16,7 @@ import { firstNameOf, initialsOf } from "@/lib/text/normalize";
 import { useHydrated } from "@/lib/useHydrated";
 
 import { BOSS_ID, CASE_CAPTION, COMPANY_ID, HOME_CASES, homeDay, incomingTask, ME_ID, type HomeCase, type HomeDay, type Row } from "./fixtures";
-import { fromDirector, installShim, type Shim } from "./shim";
+import { awardPoints, fromDirector, handInNext, installShim, type Shim } from "./shim";
 
 declare global {
   interface Window {
@@ -35,7 +37,7 @@ declare global {
  * `push` — the phone is subscribed and the server knows it; without it the phone is as on the first
  * day: no push reaches it, and the screen says so.
  */
-export function HomeSandbox(props: { which: HomeCase; bare: boolean; role: "employee" | "manager"; skeleton: boolean; push: boolean }) {
+export function HomeSandbox(props: SandboxProps) {
   // the day is said relative to the browser's clock: nothing is drawn on the server
   return useHydrated() ? <Sandbox key={`${props.which}:${props.role}`} {...props} /> : null;
 }
@@ -56,13 +58,16 @@ type World = { day: HomeDay; shim: Shim; client: QueryClient };
 /** The world of the case on screen. A case is opened by a full load, so one page holds one. */
 let made: { key: string; world: World } | null = null;
 
-function makeWorld(which: HomeCase, role: "employee" | "manager", push: boolean): World {
+/** The cache of the day on screen — for the sandbox that opens one of its orders on the next route (`/dev/home-task`). */
+export const homeWorldClient = (): QueryClient | null => made?.world.client ?? null;
+
+function makeWorld(which: HomeCase, role: "employee" | "manager", push: boolean, due: number | null): World {
   // strict mode runs a state initialiser twice and keeps the first answer: with a world made anew
   // each time the screen would read one day while the strip's events change another
   const key = `${which}:${role}`;
   if (made?.key === key) return made.world;
   window.__homeShim?.restore();
-  const day = homeDay(which, role);
+  const day = homeDay(which, role, Date.now(), due);
   if (push) fakePush();
   const shim = installShim(day, { hang: which === "loading", fail: which === "failed", push });
   window.__homeShim = shim;
@@ -85,8 +90,14 @@ function makeWorld(which: HomeCase, role: "employee" | "manager", push: boolean)
   return made.world;
 }
 
-function Sandbox({ which, bare, role, skeleton, push }: { which: HomeCase; bare: boolean; role: "employee" | "manager"; skeleton: boolean; push: boolean }) {
-  const [world] = useState(() => makeWorld(which, role, push));
+/**
+ * `look` — how the screen is dressed (`&look=calm`, `kit/look`); `due` — the leading order's deadline
+ * is this far from now, in ms (`&due=90s`, `&due=50m`): the last hour of a deadline and its turn seen without the wait.
+ */
+type SandboxProps = { which: HomeCase; bare: boolean; role: "employee" | "manager"; skeleton: boolean; push: boolean; look?: HomeLook; due?: number | null };
+
+function Sandbox({ which, bare, role, skeleton, push, look = HOME_LOOK, due = null }: SandboxProps) {
+  const [world] = useState(() => makeWorld(which, role, push, due));
   const { day, shim, client } = world;
   const [sent, setSent] = useState(0);
 
@@ -118,7 +129,7 @@ function Sandbox({ which, bare, role, skeleton, push }: { which: HomeCase; bare:
     client.setQueryData<Row[]>(taskKeys.board(), (rows) =>
       rows?.map((item) =>
         item.id === row.id
-          ? { ...item, status: row.status, deadline: row.deadline, closed_at: row.closed_at, updated_at: row.updated_at, rework_comment: row.status === "rework" ? ((row.notes as Row[])[0]?.content ?? null) : (item.rework_comment ?? null) }
+          ? { ...item, status: row.status, deadline: row.deadline, completed_at: row.completed_at, closed_at: row.closed_at, updated_at: row.updated_at, rework_comment: row.status === "rework" ? ((row.notes as Row[])[0]?.content ?? null) : (item.rework_comment ?? null) }
           : item,
       ),
     );
@@ -146,6 +157,17 @@ function Sandbox({ which, bare, role, skeleton, push }: { which: HomeCase; bare:
     { label: "принял", run: () => land(fromDirector.approve(day)) },
     { label: "отозвал", run: () => land(fromDirector.revoke(day)) },
     { label: "срок +3 ч", run: () => land(fromDirector.moveDeadline(day)) },
+    // the person's own hand-in, landed from their other phone: in `?case=last` it is the one that closes the day
+    { label: "сдал", run: () => land(handInNext(day)) },
+    {
+      // points come in as the socket lands them: «+5» by the points tile, or at the ring of a closed day
+      label: "очки +5",
+      run: () => {
+        awardPoints(day, 5);
+        landPoints(5);
+        void client.invalidateQueries({ queryKey: ["points"] });
+      },
+    },
     {
       label: "+ эфир",
       run: () => {
@@ -156,8 +178,8 @@ function Sandbox({ which, bare, role, skeleton, push }: { which: HomeCase; bare:
     },
   ];
 
-  const query = (next: { case?: HomeCase; role?: "employee" | "manager"; push?: boolean }) =>
-    `?case=${next.case ?? which}${(next.role ?? role) === "manager" ? "&role=manager" : ""}${(next.push ?? push) ? "&push=on" : ""}`;
+  const query = (next: { case?: HomeCase; role?: "employee" | "manager"; push?: boolean; look?: HomeLook }) =>
+    `?case=${next.case ?? which}${(next.role ?? role) === "manager" ? "&role=manager" : ""}${(next.push ?? push) ? "&push=on" : ""}${(next.look ?? look) === HOME_LOOK ? "" : `&look=${next.look ?? look}`}`;
 
   return (
     <QueryClientProvider client={client}>
@@ -175,6 +197,12 @@ function Sandbox({ which, bare, role, skeleton, push }: { which: HomeCase; bare:
               </a>
               <a href={query({ push: !push })} className="text-accent" data-testid="sandbox-push">
                 {push ? "→ пуши выключены" : "→ пуши включены"}
+              </a>
+              <a href={query({ look: look === "calm" ? "glow" : "calm" })} className="text-accent" data-testid="sandbox-look">
+                {look === "calm" ? "→ вид «как сейчас»" : "→ плоский вид"}
+              </a>
+              <a href={`/dev/home-looks?case=${which}`} className="text-accent">
+                два вида рядом
               </a>
               <a href="?view=kit" className="text-accent">
                 кит
@@ -208,7 +236,7 @@ function Sandbox({ which, bare, role, skeleton, push }: { which: HomeCase; bare:
             </span>
           </div>
         </header>
-        {skeleton ? <FeedSkeleton /> : <EmployeeHome me={day.me} />}
+        {skeleton ? <FeedSkeleton /> : <EmployeeHome me={day.me} look={look} />}
         <TabBar role="employee" />
       </div>
     </QueryClientProvider>

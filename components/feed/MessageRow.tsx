@@ -20,6 +20,7 @@ export function MessageRow({
   actions,
   onRead,
   onOpen,
+  roomy = false,
 }: {
   task: BoardTask;
   companyId: string;
@@ -27,13 +28,15 @@ export function MessageRow({
   actions: TaskActions;
   onRead: (seq: number) => void;
   onOpen: () => void;
+  /** the title's tap target is 44 px high even on one line (the home dashboard, D-264); the row looks the same */
+  roomy?: boolean;
 }) {
   const last = task.last_message!;
   return (
     <article className="relative overflow-hidden rounded-[20px] border border-border bg-surface p-4 pl-5" data-testid="message-row">
       <span aria-hidden className="absolute inset-y-3 left-0 w-[3px] rounded-r-full" style={{ background: "var(--warn)" }} />
       <span className="block text-[13px] leading-4 text-muted">{otherSideOf(task)}</span>
-      <button type="button" onClick={onOpen} className="mt-1 block w-full text-left">
+      <button type="button" onClick={onOpen} className={roomy ? "relative -mb-[11px] -mt-[7px] block w-full py-[11px] text-left" : "mt-1 block w-full text-left"}>
         <span className="line-clamp-2 text-[17px] font-semibold leading-[22px] text-text">{task.title}</span>
       </button>
       <ThreadTail taskId={task.id} meId={meId} enabled />

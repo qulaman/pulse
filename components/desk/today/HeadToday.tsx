@@ -265,7 +265,7 @@ export function HeadTodayView({
       title: task.title,
       line: [`ваше поручение · ${statusWord(task, "employee", now)}`, task.deadline ? deadlineLabel(task, now).text : null].filter(Boolean).join(" · "),
       href,
-      glyph: <StatusGlyph status={task.status} overdue={late} size={16} />,
+      glyph: <StatusGlyph status={task.status} overdue={late} mine size={16} />,
       moves:
         task.status === "sent"
           ? [{ key: "accept", label: "Принял", main: true, busy: false, onPress: () => actions.transition({ taskId: task.id, toStatus: "accepted" }) }]

@@ -60,6 +60,10 @@
 .page-sky-layer[data-tone="accent"] { --c: oklch(0.78 0.15 178); --c2: oklch(0.74 0.15 222); --drift: 15s; --breath: 4s; }
 .page-sky-layer[data-tone="warn"] { --c: oklch(0.8 0.165 75); --c2: oklch(0.7 0.19 50); --drift: 12s; --breath: 3.2s; --breathe: sky-breath; }
 .page-sky-layer[data-tone="danger"] { --c: oklch(0.66 0.23 25); --c2: oklch(0.6 0.25 8); --drift: 9s; --breath: 1.9s; --breathe: sky-breath-deep; }
+/* the holder's two stages that wait for a tap (lib/tasks/tone.ts): a new order — blue into azure, steady like
+   the brand's; a return for rework — orange into vermilion, stirring like amber */
+.page-sky-layer[data-tone="fresh"] { --c: oklch(0.71 0.16 252); --c2: oklch(0.76 0.13 228); --drift: 14s; --breath: 3.6s; --breathe: sky-breath; }
+.page-sky-layer[data-tone="redo"] { --c: oklch(0.72 0.19 50); --c2: oklch(0.66 0.21 36); --drift: 12s; --breath: 3.2s; --breathe: sky-breath; }
 /* a head mounted after another — the screen after its skeleton, a tab after a tab — is a new
    sky: its first frame is the light that was up (PageHead's `data-from`, the layer `data-was`),
    and the crossfade above runs from there instead of the new colour switching on. The lights
@@ -236,6 +240,8 @@ body:has(.page-sky:not([data-tone="none"]):not([data-tone="iris"])) .status-scre
 .nav-bar[data-tone="ok"] { --c: var(--ok); }
 .nav-bar[data-tone="warn"] { --c: var(--warn); }
 .nav-bar[data-tone="danger"] { --c: var(--danger); }
+.nav-bar[data-tone="fresh"] { --c: var(--fresh); }
+.nav-bar[data-tone="redo"] { --c: var(--redo); }
 .nav-bar-glass {
   position: absolute;
   inset: 0;
@@ -339,6 +345,8 @@ body:has(.page-sky:not([data-tone="none"]):not([data-tone="iris"])) .status-scre
 .page-head[data-tone="ok"] { --c: var(--ok); }
 .page-head[data-tone="warn"] { --c: var(--warn); }
 .page-head[data-tone="danger"] { --c: var(--danger); }
+.page-head[data-tone="fresh"] { --c: var(--fresh); }
+.page-head[data-tone="redo"] { --c: var(--redo); }
 .page-head-eyebrow {
   display: flex;
   min-height: 16px;

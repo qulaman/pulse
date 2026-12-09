@@ -49,14 +49,17 @@ export function effectiveAccent(candidate: string | null | undefined): { accent:
 
 /**
  * The state colours a client's brand must keep away from (docs/DESIGN.md §1.3, the product's one
- * map of states, lib/tasks/tone.ts): green «done / in work», amber «needs attention», red «late».
- * A green brand beside a green «в работе» reads as a state — the pilot's own accent did. The hexes
- * are the phone's tokens (app/globals.css `--phone-ok/-warn/-danger`).
+ * map of states, lib/tasks/tone.ts): green «done / in work», amber «needs attention», red «late»,
+ * blue «a new order», orange «back for rework». A green brand beside a green «в работе» reads as a
+ * state — the pilot's own accent did. The hexes are the phone's tokens (app/globals.css
+ * `--phone-ok/-warn/-danger/-fresh/-redo`).
  */
 export const STATE_COLORS = [
   { state: "ok", hex: "#34C759", word: "зелёному «готово, в работе»" },
   { state: "warn", hex: "#FFB020", word: "янтарному «требует внимания»" },
   { state: "danger", hex: "#FF5A52", word: "красному «просрочено»" },
+  { state: "fresh", hex: "#4DA3FF", word: "синему «новая задача»" },
+  { state: "redo", hex: "#FF7A1A", word: "оранжевому «на доработке»" },
 ] as const;
 
 export type StateColor = (typeof STATE_COLORS)[number]["state"];
@@ -106,14 +109,13 @@ export function accentClash(hex: string | null | undefined): AccentClash | null 
 /** Brand colours that say no state and stand out on the dark background — the picker offers them. */
 export const SAFE_ACCENTS = [
   { hex: DEFAULT_ACCENT, name: "бирюзовый" },
-  { hex: "#4DA3FF", name: "синий" },
   { hex: "#A78BFA", name: "фиолетовый" },
   { hex: "#F472B6", name: "розовый" },
 ] as const;
 
 /** What the picker says of a colour too near a state, one sentence with the way out. */
 export function clashWords(clash: AccentClash): string {
-  return `Слишком близко к ${clash.word}: в Pulse этот цвет значит состояние задачи. Подойдут бирюзовый, синий, фиолетовый или розовый`;
+  return `Слишком близко к ${clash.word}: в Pulse этот цвет значит состояние задачи. Подойдут бирюзовый, фиолетовый или розовый`;
 }
 
 /** The same of a colour saved before the rule: it stays until the next change. */

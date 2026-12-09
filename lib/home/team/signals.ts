@@ -9,7 +9,7 @@ import { pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
  * the tile is then not there, never a zero.
  */
 
-type DayTotals = { workday: boolean; totals: { submitted: number; pending: number; missed: number; excused: number } };
+type DayTotals = { workday: boolean; totals: { submitted: number; pending: number; missed: number; excused: number; away?: number } };
 
 /** «Отчёты отдела» today: how many are in of how many were due. */
 export type ReportsFigure = {
@@ -22,6 +22,8 @@ export type ReportsFigure = {
   done: boolean;
   /** a day off: nothing is due, the tile says so */
   off: boolean;
+  /** people of the branch who are not at work today and owe no report: why «из N» is fewer than the people */
+  away: number;
 };
 
 /**
@@ -33,9 +35,10 @@ export function reportsFigure(day: DayTotals | null | undefined): ReportsFigure 
   if (!day) return null;
   const { submitted, pending, missed, excused } = day.totals;
   const due = submitted + pending + missed + excused;
-  if (!day.workday) return { submitted, due: 0, share: 0, done: false, off: true };
+  const away = day.totals.away ?? 0;
+  if (!day.workday) return { submitted, due: 0, share: 0, done: false, off: true, away };
   if (due === 0) return null;
-  return { submitted, due, share: Math.min(1, submitted / due), done: submitted >= due, off: false };
+  return { submitted, due, share: Math.min(1, submitted / due), done: submitted >= due, off: false, away };
 }
 
 /** Whether the pushes reach the people at work: the names of those they do not, in the strip's order. */
