@@ -7,9 +7,11 @@ import { MiniMark } from "@/components/brand/MiniMark";
 import { CARD_SPRING, CardShell } from "@/components/tasks/list/TaskList";
 import { dayName, historyLine, pointsText, rangeText, reviewFacts, reviewMark } from "@/lib/daily-report/format";
 import { finedMiss, foldHistory, gapLine, type HistoryItem } from "@/lib/daily-report/history";
+import { dayLoadOf, inWorkOf } from "@/lib/daily-report/read";
 import type { DailyReport } from "@/lib/daily-report/types";
 
 import { DayTasks } from "./DayTasks";
+import { InWorkList } from "./InWorkLine";
 import { CheckedWord, ReviewFacts } from "./ReviewFacts";
 
 /** «Показать ещё» under the past days (D-198): the page before the loaded ones. */
@@ -27,7 +29,8 @@ export type MoreHistory = {
  * person's words and the points once beside the day; «✓ проверен» or «просмотрен» at the end of the
  * line when the director has done it (nothing when not). A tap opens it in place (the card language
  * of «Мои дела», one open at a time): what happened to it («сдан 18:20 · просмотрен 18:41 · ✓
- * проверен 19:05»), the words in full, the tasks of that day. Three misses and more in a row are one
+ * проверен 19:05» and the person's own word for the day, «день: трудный» — D-270), the words in
+ * full, the tasks of that day and, under them, the tasks that were in work. Three misses and more in a row are one
  * card (`foldHistory`); a miss is red only when it cost points; an excused one says the director's
  * reason. «Показать ещё» brings the days before.
  */
@@ -116,7 +119,7 @@ function HistoryHead({ report, now, open }: { report: DailyReport; now: Date; op
           {dayName(report.report_date, now)}
         </span>
         {facts.length ? (
-          <ReviewFacts facts={facts} className="block text-[13px] leading-[18px] text-muted" />
+          <ReviewFacts facts={facts} load={dayLoadOf(report)} className="block text-[13px] leading-[18px] text-muted" />
         ) : (
           <span className="flex min-w-0 items-baseline gap-2 text-[13px] leading-[18px] text-muted">
             <span className="min-w-0 flex-1 truncate" data-testid="report-history-line">
@@ -208,6 +211,7 @@ function HistoryBody({ report }: { report: DailyReport }) {
     <div className="flex flex-col gap-3">
       {report.summary?.trim() ? <p className="whitespace-pre-wrap text-[15px] leading-[22px]">{report.summary.trim()}</p> : null}
       <DayTasks tasks={report.tasks} flat />
+      <InWorkList tasks={inWorkOf(report)} reportDate={report.report_date} />
     </div>
   );
 }

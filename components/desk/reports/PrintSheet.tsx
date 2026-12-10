@@ -71,7 +71,7 @@ export function PrintSheet({
         {/* the widths are the paper's (reports-tabel.css): a fixed table, the words get what is left */}
         <colgroup>
           {sheet.columns.map((column, index) => (
-            <col key={index} data-col={index === 0 ? "name" : column.day ? "day" : column.words ? "words" : tabel ? "total" : "text"} />
+            <col key={index} data-col={index === 0 ? "name" : column.day ? "day" : column.words ? "words" : tabel ? "total" : "text"} data-key={column.key} />
           ))}
         </colgroup>
         <thead>

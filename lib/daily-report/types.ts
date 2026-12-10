@@ -20,6 +20,23 @@ export type DailyReportTask = {
   on_time: boolean | null;
 };
 
+/**
+ * D-270: the person's own word for the day's load, one of four or none — «Мало дел», «Обычный»,
+ * «Трудный», «Аврал» (lib/daily-report/load.ts). Asked for, never required.
+ */
+export type DayLoad = "light" | "normal" | "hard" | "rush";
+
+/**
+ * D-270: a task in the person's hands when the report went — taken and not handed in yet. A task
+ * passed down to somebody (an open subtask) is that person's, not the holder's.
+ */
+export type DailyReportWorkTask = {
+  id: string;
+  title: string;
+  status: "accepted" | "in_progress" | "rework";
+  deadline: string | null;
+};
+
 export type DailyReport = {
   id: string;
   user_id: string;
@@ -31,6 +48,14 @@ export type DailyReport = {
   summary: string | null;
   /** Snapshot taken at the last submit; [] on a missed day. */
   tasks: DailyReportTask[];
+  /**
+   * D-270: what was in the person's hands at the last submit — the day of a long task is a day of
+   * work even when nothing was handed in. Optional: a cache or a base from before the migration has
+   * none — read a missing field as [].
+   */
+  in_work?: DailyReportWorkTask[];
+  /** D-270: the person's word for the day; null — not said. Optional as `in_work`. */
+  day_load?: DayLoad | null;
   submitted_at: string | null;
   updated_at: string;
   /**
@@ -74,6 +99,8 @@ export type MyDailyReportDay = {
   report: DailyReport | null;
   /** Live: what the day holds now (the form shows these before the first submit). */
   tasks: DailyReportTask[];
+  /** D-270, live: the tasks in the person's hands now; today only, absent before the migration. */
+  in_work?: DailyReportWorkTask[];
   /** Prefill: arrival — the last report's time of day or `work_start`; leaving — now. */
   suggest: { arrived_at: string; left_at: string };
   /**
@@ -97,6 +124,11 @@ export type SubmitDailyReportInput = {
    */
   date?: string;
   summary: string;
+  /**
+   * D-270: the day's load. A value sets it, "" takes it off, null or absent leaves what is stored
+   * (the one-tap «Сдать» of the home screen and an older build send none).
+   */
+  day_load?: DayLoad | "" | null;
   client_request_id: string;
 };
 
@@ -381,4 +413,6 @@ export type DailyReportError =
   | "disputed"
   | "reason_required"
   /** D-198: check_daily_reports got no ids or more than 200. */
-  | "bad_ids";
+  | "bad_ids"
+  /** D-270: submit_daily_report got a day's load outside the four. */
+  | "bad_day_load";

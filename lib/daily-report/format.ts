@@ -236,11 +236,12 @@ export const SUMMARY_MAX = 4000;
  * What stops the form from going, in the words the person needs — checked on the phone so the
  * common slips never cost a round trip. The report is the person's words, the day's tasks and the
  * moment it went (D-198: no «Пришёл / Ушёл»). The words are asked for always (D-183: the director
- * reads them; a day of tasks alone told him nothing) — one line is enough. The database still takes
- * a day of tasks without words (D-155 §7), so a report queued by an older build is not lost.
+ * reads them; a day of tasks alone told him nothing) — how many is the person's own: no length is
+ * judged (D-270). The database still takes a day of tasks without words (D-155 §7), so a report
+ * queued by an older build is not lost.
  */
 export function formProblem(summary: string): string | null {
-  if (!summary.trim()) return "Напишите одной строкой, что сделали";
+  if (!summary.trim()) return "Напишите, что сделали";
   if (summary.trim().length > SUMMARY_MAX) return `Слишком длинно: до ${SUMMARY_MAX} знаков`;
   return null;
 }
@@ -252,7 +253,7 @@ export const DAILY_REPORT_ERROR_TEXT: Record<DailyReportError | "forbidden", str
   // D-198: no times on the form any more — the refusal now means the day is closed (or an old
   // build sent one time without the other)
   bad_times: "Этот день уже закрыт — отчёт за него не принимается",
-  summary_required: "Напишите, чем занимались",
+  summary_required: "Напишите, что сделали",
   summary_too_long: `Слишком длинно: до ${SUMMARY_MAX} знаков`,
   bad_period: `Период — не длиннее ${PERIOD_MAX_DAYS} дней`,
   not_missed: "Этот отчёт сдан — снимать нечего",
@@ -260,6 +261,7 @@ export const DAILY_REPORT_ERROR_TEXT: Record<DailyReportError | "forbidden", str
   disputed: "Человек оспорил минус — ответьте на спор",
   reason_required: "Напишите причину",
   bad_ids: "Не получилось отметить отчёты. Попробуйте ещё раз",
+  bad_day_load: "Не понял оценку дня — выберите ещё раз",
   forbidden: "Нет доступа",
 };
 

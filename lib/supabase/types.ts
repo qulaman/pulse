@@ -185,6 +185,48 @@ export type Database = {
           },
         ]
       }
+      availability_log: {
+        Row: {
+          availability: Database["public"]["Enums"]["availability_t"]
+          changed_by: string | null
+          company_id: string
+          id: number
+          since: string
+          user_id: string
+        }
+        Insert: {
+          availability: Database["public"]["Enums"]["availability_t"]
+          changed_by?: string | null
+          company_id: string
+          id?: never
+          since?: string
+          user_id: string
+        }
+        Update: {
+          availability?: Database["public"]["Enums"]["availability_t"]
+          changed_by?: string | null
+          company_id?: string
+          id?: never
+          since?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "availability_log_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "availability_log_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       companies: {
         Row: {
           created_at: string
@@ -218,11 +260,16 @@ export type Database = {
           client_request_id: string | null
           company_id: string
           created_at: string
+          day_load: string | null
+          department_id: string | null
+          department_name: string | null
           excused_at: string | null
           excused_by: string | null
           excused_reason: string | null
           id: string
+          in_work: Json
           left_at: string | null
+          position: string | null
           report_date: string
           seen_at: string | null
           seen_by: string | null
@@ -241,11 +288,16 @@ export type Database = {
           client_request_id?: string | null
           company_id: string
           created_at?: string
+          day_load?: string | null
+          department_id?: string | null
+          department_name?: string | null
           excused_at?: string | null
           excused_by?: string | null
           excused_reason?: string | null
           id?: string
+          in_work?: Json
           left_at?: string | null
+          position?: string | null
           report_date: string
           seen_at?: string | null
           seen_by?: string | null
@@ -264,11 +316,16 @@ export type Database = {
           client_request_id?: string | null
           company_id?: string
           created_at?: string
+          day_load?: string | null
+          department_id?: string | null
+          department_name?: string | null
           excused_at?: string | null
           excused_by?: string | null
           excused_reason?: string | null
           id?: string
+          in_work?: Json
           left_at?: string | null
+          position?: string | null
           report_date?: string
           seen_at?: string | null
           seen_by?: string | null
@@ -292,6 +349,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "daily_reports_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "departments"
             referencedColumns: ["id"]
           },
           {
@@ -2775,6 +2839,10 @@ export type Database = {
         Args: { p_day: string; p_settings: Json }
         Returns: boolean
       }
+      daily_report_in_work: {
+        Args: { p_company: string; p_user: string }
+        Returns: Json
+      }
       daily_report_json: {
         Args: { p_report: Database["public"]["Tables"]["daily_reports"]["Row"] }
         Returns: Json
@@ -3467,6 +3535,7 @@ export type Database = {
           client_request_id?: string
           p_arrived_at?: string
           p_day?: string
+          p_day_load?: string
           p_left_at?: string
           p_summary?: string
         }

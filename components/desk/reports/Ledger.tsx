@@ -2,16 +2,18 @@
 
 import { Check, Eye } from "lucide-react";
 import Link from "next/link";
-import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { Face } from "@/components/desk/ui/Face";
 import { Tooltip } from "@/components/desk/ui/Tooltip";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { rangeText, taskMeta, tasksCount, timeOf } from "@/lib/daily-report/format";
+import { DAY_LOAD_QUESTION } from "@/lib/daily-report/load";
+import { dayLoadOf, dayLoadWords, heavyLoad, inWorkHead, inWorkMeta, inWorkOf, inWorkSplit } from "@/lib/daily-report/read";
 import { useSeenOnScreen } from "@/lib/daily-report/review";
-import type { DailyReport, DailyReportTask, FeedReport } from "@/lib/daily-report/types";
-import { aqtobeIsoToYmdHm } from "@/lib/datetime/calendar";
+import type { DailyReport, DailyReportTask, DailyReportWorkTask, FeedReport } from "@/lib/daily-report/types";
+import { aqtobeIsoToYmdHm, type Ymd } from "@/lib/datetime/calendar";
 import { firstLine, highlightParts, isChecked, isSeen } from "@/lib/desk/reports-feed";
 
 /** «Только что» stays teal this long after the report came. */
@@ -113,6 +115,74 @@ function TaskLines({ tasks, query }: { tasks: readonly DailyReportTask[]; query:
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The desk's line names this many titles before «и ещё K»: the sheet is wide. */
+const IN_WORK_TITLES_DESK = 3;
+
+/**
+ * D-270: the tasks in the person's hands when the report went, one quiet line under the day's
+ * closed tasks — «В работе 5: Смета, Акт сверки, Договор и ещё 2»; each title opens its task (its
+ * deadline as the report's day reads it is in the hint), «ещё 2» names the rest in place. A search
+ * marks what it found here too. Nothing in the hands — no line.
+ */
+export function InWorkLine({ tasks, reportDate, query = "" }: { tasks: readonly DailyReportWorkTask[]; reportDate: Ymd; query?: string }) {
+  const [all, setAll] = useState(false);
+  if (tasks.length === 0) return null;
+  const { shown, more } = all ? { shown: tasks, more: 0 } : inWorkSplit(tasks, IN_WORK_TITLES_DESK);
+  return (
+    <p className="rep-inwork" data-testid="desk-in-work">
+      <span className="rep-inwork-head nums">{inWorkHead(tasks.length)}:</span>{" "}
+      {shown.map((task, index) => {
+        const meta = inWorkMeta(task, reportDate);
+        return (
+          <Fragment key={task.id}>
+            {index > 0 ? ", " : ""}
+            <Link href={`/desk/tasks?id=${task.id}`} className="rep-inwork-task desk-focus" title={meta ? `${task.title} · ${meta}` : task.title}>
+              <Marked text={task.title} query={query} />
+            </Link>
+          </Fragment>
+        );
+      })}
+      {more > 0 ? (
+        <>
+          {" и "}
+          <button type="button" className="rep-inwork-more desk-focus nums" onClick={() => setAll(true)} data-testid="desk-in-work-more">
+            ещё {more}
+          </button>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+/**
+ * D-270: the person's own word for the day beside the hand-in time — «день: трудный», a quiet
+ * outlined word; «Трудный» and «Аврал» a shade darker, never the colour of an error. Not said —
+ * nothing drawn.
+ */
+export function LoadMark({ report }: { report: Pick<DailyReport, "day_load"> }) {
+  const load = dayLoadOf(report);
+  const words = dayLoadWords(load);
+  if (!words) return null;
+  return (
+    <span className="rep-load" data-heavy={heavyLoad(load) ? "" : undefined} data-testid="desk-day-load" title={`Ответ человека на «${DAY_LOAD_QUESTION}»`}>
+      {words}
+    </span>
+  );
+}
+
+/**
+ * A one-tap report from «Пульс» has no words: its tasks, one line; none closed that day — «без слов
+ * и задач», or «без слов» when the line of the work in hand follows it (D-270).
+ */
+function Compact({ report, query }: { report: FeedReport; query: string }) {
+  const line = tasksLine(report.tasks);
+  return (
+    <p className="rep-day-compact" title={line || undefined}>
+      {line ? <Marked text={line} query={query} /> : inWorkOf(report).length > 0 ? "без слов" : "без слов и задач"}
+    </p>
   );
 }
 
@@ -237,8 +307,9 @@ export type EntryProps = {
 
 /**
  * One report of the feed (D-198): who on the left (a teal dot while nobody has looked at
- * it yet), the person's words in full at reading size and the day's tasks under them, and on the
- * right when it came, «просмотрено 17:41», «Проверить» / «Проверено 16:30». A press on the row
+ * it yet), the person's words in full at reading size, the day's tasks under them and the line of
+ * the tasks in work (D-270), and on the right when it came, the person's word for the day («день:
+ * трудный», D-270), «просмотрено 17:41», «Проверить» / «Проверено 16:30». A press on the row
  * opens the person's «Дневник» on that day; the choice stays for the keys (↑ ↓, A). The report
  * counts as seen once it stayed whole on screen (`useSeenOnScreen`). A checked report folds in
  * place into one line «✓ Имя · первая строка слов · проверено 19:05» (D-201): the day gets shorter
@@ -294,10 +365,12 @@ export function LedgerEntry({ report, now, query, director, selected, opened, fo
   }
 
   const face = <Face person={{ id: report.user_id, full_name: report.full_name, avatar_url: report.avatar_url }} size={words ? 32 : 24} />;
+  const inWork = inWorkOf(report);
   // the director marks; a head reads the marks as they stand, with no button (Q6b)
   const marks: ReactNode = (
     <div className="rep-feed-marks">
       <Stamp report={report} now={now} />
+      <LoadMark report={report} />
       {!checked ? <SeenLine report={report} byDirector={!director} /> : null}
       <ChangedLine report={report} />
       {director ? <CheckButton report={report} checker={checker} onCheck={(on) => onCheck([report.id], on)} /> : <CheckedMark report={report} />}
@@ -337,12 +410,16 @@ export function LedgerEntry({ report, now, query, director, selected, opened, fo
         <div className="rep-day-body">
           <Words text={words} query={query} open={open || Boolean(query)} onMore={() => setOpen(true)} />
           <TaskLines tasks={report.tasks} query={query} />
+          <InWorkLine tasks={inWork} reportDate={report.report_date} query={query} />
+        </div>
+      ) : inWork.length > 0 ? (
+        // no words, but tasks in the hands: the day's tasks in one line, the work under it
+        <div className="rep-day-body">
+          <Compact report={report} query={query} />
+          <InWorkLine tasks={inWork} reportDate={report.report_date} query={query} />
         </div>
       ) : (
-        // a one-tap report from «Пульс» has no words: its tasks, one line
-        <p className="rep-day-compact" title={tasksLine(report.tasks) || undefined}>
-          {report.tasks.length ? <Marked text={tasksLine(report.tasks)} query={query} /> : "без слов и задач"}
-        </p>
+        <Compact report={report} query={query} />
       )}
       {marks}
     </li>

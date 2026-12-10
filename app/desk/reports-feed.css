@@ -640,6 +640,67 @@ html[data-surface="desk"][data-graphite] {
   .rep-diary-entry[data-new] .rep-diary-date {
     font-weight: 500;
   }
+
+  /* ---- D-270: the person's word for the day and the tasks in their hands (Ledger.tsx, Diary.tsx) ----
+     The word is theirs, not an alarm: an outlined grey word, «Трудный» and «Аврал» a shade darker —
+     never red, never a sign. The work in hand is one quiet line under the day's closed tasks. */
+  .rep-load {
+    display: inline-flex;
+    height: 20px;
+    flex-shrink: 0;
+    align-items: center;
+    padding: 0 6px;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--rule-soft, var(--border));
+    color: var(--ink-3, var(--ink-2, var(--text-muted)));
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+
+    &[data-heavy] {
+      box-shadow: inset 0 0 0 1px var(--rule, var(--border));
+      color: var(--ink-2, var(--text-muted));
+      font-weight: 500;
+    }
+  }
+  /* by the diary's date: the hand-in time keeps the right edge */
+  .rep-diary-entry-head > .rep-load {
+    align-self: center;
+    margin-right: auto;
+  }
+  .rep-inwork {
+    margin-top: 8px;
+    color: var(--ink-3, var(--ink-2, var(--text-muted)));
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .rep-feed-entry .rep-inwork {
+    max-width: 820px;
+  }
+  .rep-diary-entry .rep-inwork {
+    margin-top: 6px;
+    line-height: 18px;
+  }
+  .rep-inwork-head {
+    color: var(--ink-2, var(--text-muted));
+    font-weight: 500;
+  }
+  .rep-inwork-task,
+  .rep-inwork-more {
+    border-radius: 4px;
+    color: var(--ink-2, var(--text-muted));
+
+    &:hover {
+      color: var(--ink, var(--text));
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+  .rep-inwork-more {
+    padding: 0 2px;
+    font-weight: 500;
+  }
 }
 
 /* ---- «Графит» --------------------------------------------------------------------------------- */

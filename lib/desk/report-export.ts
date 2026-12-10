@@ -1,4 +1,6 @@
 import { dayTitle, rangeText, taskMeta, timeOf } from "@/lib/daily-report/format";
+import { dayLoadLabel } from "@/lib/daily-report/load";
+import { dayLoadOf, inWorkOf, inWorkTitles } from "@/lib/daily-report/read";
 import { cellCode, TABEL_CODES_LEGEND, tabelPeriodWords, type Tabel, type TabelPerson } from "@/lib/daily-report/tabel";
 import type { DailyReport, FeedDay, FeedMissed, FeedReport } from "@/lib/daily-report/types";
 import { aqtobeIsoToYmdHm, isoWeekday, MONTHS_RU_OF, parseYmd, WEEKDAYS_SHORT_RU, type Ymd } from "@/lib/datetime/calendar";
@@ -32,6 +34,8 @@ export type SheetColumn = {
   dim?: boolean;
   /** Short words that read on one line on paper (a time, a state): never wrapped. */
   tight?: boolean;
+  /** Which column it is, for the paper's widths (`col[data-key]`, reports-tabel.css); a табель's has none. */
+  key?: string;
 };
 
 export type ReportSheet = {
@@ -200,22 +204,38 @@ function checkWords(report: FeedReport): string | null {
   return report.checked_at ? `проверено ${timeOf(report.checked_at)}` : null;
 }
 
+type FeedKey = "date" | "person" | "load" | "state" | "when" | "tasks" | "work" | "words";
+
+/** The columns of «Подряд», in the file's order; the paper leaves some out (`feedSheet`). */
+const FEED_COLUMNS: (SheetColumn & { key: FeedKey })[] = [
+  { key: "date", title: "Дата", tight: true },
+  { key: "person", title: "Сотрудник" },
+  // D-270: the person's own word for the day, beside them; never a count of it
+  { key: "load", title: "День", tight: true },
+  { key: "state", title: "Состояние" },
+  { key: "when", title: "Сдан в", tight: true },
+  { key: "tasks", title: "Задачи", words: true },
+  // D-270: the tasks in the person's hands when the report went, by title
+  { key: "work", title: "В работе", words: true },
+  { key: "words", title: "Что сделано", words: true },
+];
+
 /**
  * «Подряд» for Excel and paper (D-198): the days on screen, newest first — every report shown (the
  * words in full, the tasks by title, when it came, whether it is checked), then who of that day
  * did not hand one in. No times of arrival or leaving and no hours (D-194, D-198), nobody's
  * points. The reports are the shown ones (one person, words, «Не проверены»).
+ *
+ * D-270: «День» — the person's word for the day («Трудный») or empty, «В работе» — the titles of
+ * the tasks in their hands through «; ». The file keeps every column on every export (a sheet one
+ * adds up must not move); `paper` — the printed sheet, narrower: «День» only when somebody said it,
+ * and the work in hand closes the «Задачи» cell as a line «В работе: …» instead of a column.
  */
-export function feedSheet(days: readonly FeedDay[]): ReportSheet {
-  const columns: SheetColumn[] = [
-    { title: "День", tight: true },
-    { title: "Сотрудник" },
-    { title: "Состояние", tight: true },
-    { title: "Сдан в", tight: true },
-    { title: "Задачи", words: true },
-    { title: "Что сделано", words: true },
-  ];
+export function feedSheet(days: readonly FeedDay[], { paper = false }: { paper?: boolean } = {}): ReportSheet {
   const ordered = [...days].sort((a, b) => b.date.localeCompare(a.date));
+  const said = ordered.some((day) => day.reports.some((report) => dayLoadOf(report) !== null));
+  const columns = FEED_COLUMNS.filter((column) => !paper || (column.key !== "work" && (column.key !== "load" || said)));
+  const line = (cells: Partial<Record<FeedKey, Cell>>): Cell[] => columns.map((column) => cells[column.key] ?? null);
   const rows: Cell[][] = [];
   let reports = 0;
   let tasks = 0;
@@ -223,24 +243,30 @@ export function feedSheet(days: readonly FeedDay[]): ReportSheet {
     for (const report of day.reports) {
       reports += 1;
       tasks += report.tasks.length;
-      rows.push([
-        shortDate(day.date),
-        report.full_name,
-        ["сдан", checkWords(report)].filter(Boolean).join(", "),
-        submittedWhen(report),
-        report.tasks.length ? report.tasks.map((task) => `${task.title} — ${taskMeta(task)}`).join("\n") : null,
-        report.summary?.trim() || null,
-      ]);
+      const closed = report.tasks.map((task) => `${task.title} — ${taskMeta(task)}`);
+      const work = inWorkTitles(inWorkOf(report));
+      rows.push(
+        line({
+          date: shortDate(day.date),
+          person: report.full_name,
+          load: dayLoadLabel(dayLoadOf(report)),
+          state: ["сдан", checkWords(report)].filter(Boolean).join(", "),
+          when: submittedWhen(report),
+          tasks: (paper && work ? [...closed, `В работе: ${work}`] : closed).join("\n") || null,
+          work,
+          words: report.summary?.trim() || null,
+        }),
+      );
     }
-    for (const person of day.missed_people) rows.push(missedRow(day.date, person));
+    for (const person of day.missed_people) rows.push(line(missedCells(day.date, person)));
   }
   return {
     columns,
     rows,
-    total: ["Итого", null, `отчётов ${reports}`, null, tasks ? `задач ${tasks}` : null, null],
+    total: line({ date: "Итого", state: `отчётов ${reports}`, tasks: tasks ? `задач ${tasks}` : null }),
   };
 }
 
-function missedRow(date: Ymd, person: FeedMissed): Cell[] {
-  return [shortDate(date), person.full_name, person.excused ? "уважительная" : "не сдан", null, null, null];
+function missedCells(date: Ymd, person: FeedMissed): Partial<Record<FeedKey, Cell>> {
+  return { date: shortDate(date), person: person.full_name, state: person.excused ? "уважительная" : "не сдан" };
 }

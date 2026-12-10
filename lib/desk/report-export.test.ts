@@ -260,7 +260,7 @@ describe("feedSheet", () => {
   const sheet = feedSheet(days);
 
   it("the columns of «Подряд»: no arrival, no leaving, no hours, no points", () => {
-    expect(sheet.columns.map((column) => column.title)).toEqual(["День", "Сотрудник", "Состояние", "Сдан в", "Задачи", "Что сделано"]);
+    expect(sheet.columns.map((column) => column.title)).toEqual(["Дата", "Сотрудник", "День", "Состояние", "Сдан в", "Задачи", "В работе", "Что сделано"]);
     expect(sheet.rows.flat()).not.toContain(1);
     expect(sheet.rows.flat().join(" ")).not.toMatch(/9:20|18:02|\d,\d ч/);
   });
@@ -270,14 +270,64 @@ describe("feedSheet", () => {
   });
 
   it("a report: when it came (another day says it), the director's check, the words whole", () => {
-    expect(sheet.rows[1]).toEqual(["04.11", "Айгуль Сапарова", "сдан", "18:04", null, "Смета\nИ акт сверки"]);
-    expect(sheet.rows[0]).toEqual(["04.11", "Жанна", "сдан, проверено 9:10", "05.11 8:05", "Акт сверки — принята · в срок", null]);
+    expect(sheet.rows[1]).toEqual(["04.11", "Айгуль Сапарова", null, "сдан", "18:04", null, null, "Смета\nИ акт сверки"]);
+    expect(sheet.rows[0]).toEqual(["04.11", "Жанна", null, "сдан, проверено 9:10", "05.11 8:05", "Акт сверки — принята · в срок", null, null]);
   });
 
   it("a missed day in plain words; the total counts the reports and their tasks", () => {
-    expect(sheet.rows[2].slice(2)).toEqual(["не сдан", null, null, null]);
-    expect(sheet.rows[3][2]).toBe("уважительная");
-    expect(sheet.total).toEqual(["Итого", null, "отчётов 3", null, "задач 1", null]);
+    expect(sheet.rows[2].slice(2)).toEqual([null, "не сдан", null, null, null, null]);
+    expect(sheet.rows[3][3]).toBe("уважительная");
+    expect(sheet.total).toEqual(["Итого", null, null, "отчётов 3", null, "задач 1", null, null]);
+  });
+
+  describe("D-270: the day's word and the work in hand", () => {
+    const work = (title: string) => ({ id: title, title, status: "accepted" as const, deadline: null });
+    const said = [
+      feedDay({
+        reports: [
+          feedReport({ id: "a", day_load: "rush", in_work: [work("Смета по Северному"), work("Акт сверки")] }),
+          feedReport({
+            id: "b",
+            full_name: "Жанна",
+            day_load: "light",
+            tasks: [{ id: "t", title: "Пропуск", status: "done", completed_at: null, closed_at: null, on_time: null }],
+            in_work: [work("Договор")],
+          }),
+          // a report from before the migration: neither field
+          feedReport({ id: "c", full_name: "Дана" }),
+        ],
+        missed_people: [{ user_id: "m", full_name: "Арман", avatar_url: null, excused: false, report_id: "rm" }],
+      }),
+    ];
+
+    it("the file: «День» — the person's own word or empty, «В работе» — every title through «; »", () => {
+      const file = feedSheet(said);
+      expect(file.rows.map((row) => [row[2], row[6]])).toEqual([
+        ["Аврал", "Смета по Северному; Акт сверки"],
+        ["Мало дел", "Договор"],
+        [null, null],
+        [null, null],
+      ]);
+      expect(file.rows[1][5]).toBe("Пропуск — принята");
+      // nothing counts the words of the day, and no points come with them
+      expect(file.total).toEqual(["Итого", null, null, "отчётов 3", null, "задач 1", null, null]);
+      expect(toCsv(file).split("\r\n")[1]).toBe('04.11;Айгуль Сапарова;Аврал;сдан;18:04;;"Смета по Северному; Акт сверки";"Смета\nИ акт сверки"');
+    });
+
+    it("the paper: «День» beside the person, the work in hand as the last line of «Задачи»", () => {
+      const paper = feedSheet(said, { paper: true });
+      expect(paper.columns.map((column) => column.title)).toEqual(["Дата", "Сотрудник", "День", "Состояние", "Сдан в", "Задачи", "Что сделано"]);
+      expect(paper.columns.map((column) => column.key)).toEqual(["date", "person", "load", "state", "when", "tasks", "words"]);
+      expect(paper.rows[0].slice(2)).toEqual(["Аврал", "сдан", "18:04", "В работе: Смета по Северному; Акт сверки", "Смета\nИ акт сверки"]);
+      expect(paper.rows[1][5]).toBe("Пропуск — принята\nВ работе: Договор");
+      expect(paper.rows[2][5]).toBeNull();
+      expect(paper.total).toHaveLength(7);
+    });
+
+    it("the paper without anybody's word for the day has no «День» column; the file keeps it", () => {
+      expect(feedSheet(days, { paper: true }).columns.map((column) => column.title)).toEqual(["Дата", "Сотрудник", "Состояние", "Сдан в", "Задачи", "Что сделано"]);
+      expect(feedSheet(days).columns).toHaveLength(8);
+    });
   });
 
   it("names the file and the paper by the days on screen", () => {
@@ -290,6 +340,6 @@ describe("feedSheet", () => {
   it("a multi-line report stays one row of the file", () => {
     const lines = toCsv(feedSheet([feedDay({ reports: [feedReport({})] })])).split("\r\n");
     expect(lines).toHaveLength(4);
-    expect(lines[1]).toBe('04.11;Айгуль Сапарова;сдан;18:04;;"Смета\nИ акт сверки"');
+    expect(lines[1]).toBe('04.11;Айгуль Сапарова;;сдан;18:04;;;"Смета\nИ акт сверки"');
   });
 });

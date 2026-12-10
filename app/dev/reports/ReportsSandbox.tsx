@@ -33,7 +33,7 @@ import { settingsKey, settingsRowKey } from "@/lib/settings-query";
 import { taskKeys } from "@/lib/tasks/queries";
 import { useHydrated } from "@/lib/useHydrated";
 
-import { companyPeople, DEPARTMENTS, feedPage, ME, periodMarks, personReports, teamDay, teamPeriod, type Case } from "./fixtures";
+import { companyPeople, DEPARTMENTS, feedPage, ME, myHistory, periodMarks, personReports, teamDay, teamPeriod, type Case } from "./fixtures";
 
 export type SandboxProps = Case & { view: "desk" | "phone" | "entry"; refused: boolean };
 
@@ -85,7 +85,9 @@ function Sandbox({ as, n, long, view, refused }: SandboxProps) {
       suggest: { arrived_at: "09:00", left_at: "18:00" },
       points: { enabled: true, reward: 1, penalty: 10 },
     });
-    queryClient.setQueryData(dailyReportKeys.historyPages(), { pages: [[]], pageParams: [null] });
+    // the reader's own past days (D-270: a word for the day, the work in hand, a report from before it)
+    const self = people.find((person) => person.id === me.userId);
+    queryClient.setQueryData(dailyReportKeys.historyPages(), { pages: [self ? myHistory(self, today) : []], pageParams: [null] });
     if (refused) return null;
     queryClient.setQueryData(reviewKeys.feed({ who: null, q: "", unchecked: false }), { pages: [feedPage(readers, today)], pageParams: [null] });
     queryClient.setQueryData(dailyReportKeys.teamDay(today), teamDay(readers, today));

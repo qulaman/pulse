@@ -96,15 +96,15 @@ select results_eq(
            has_function_privilege('authenticated', 'mark_daily_reports_seen(uuid[])', 'execute'),
            has_function_privilege('authenticated', 'check_daily_reports(uuid[],boolean,uuid)', 'execute'),
            has_function_privilege('authenticated', 'team_daily_reports_feed(date,integer,uuid,text,boolean)', 'execute'),
-           has_function_privilege('authenticated', 'submit_daily_report(timestamptz,timestamptz,text,uuid,date)', 'execute'),
+           has_function_privilege('authenticated', 'submit_daily_report(timestamptz,timestamptz,text,uuid,date,text)', 'execute'),
            has_function_privilege('authenticated', 'my_daily_report_history(integer,date)', 'execute'),
            has_function_privilege('authenticated', 'daily_report_review_json(daily_reports)', 'execute'),
-           has_function_privilege('anon', 'submit_daily_report(timestamptz,timestamptz,text,uuid,date)', 'execute')$$,
+           has_function_privilege('anon', 'submit_daily_report(timestamptz,timestamptz,text,uuid,date,text)', 'execute')$$,
   $$values (false, false, false, true, true, true, true, true, false, false)$$,
   'the new RPCs are for a signed-in caller; the review shape is not callable'
 );
 select ok(
-  (select position('Что сделали сегодня' in p.prosrc) > 0 and position('пришли' in p.prosrc) = 0
+  (select position('что сделали сегодня' in p.prosrc) > 0 and position('пришли' in p.prosrc) = 0
      from pg_proc p where p.proname = 'daily_report_reminders_due'),
   'the evening push asks what was done, not when the person came and left'
 );

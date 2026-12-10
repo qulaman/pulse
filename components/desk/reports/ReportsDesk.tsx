@@ -432,8 +432,17 @@ export function ReportsDesk() {
   );
   const feedShown = days.reduce((sum, day) => sum + day.reports.length, 0);
   const narrowedBy = [whoPerson?.full_name, filter.q ? `«${filter.q}»` : "", filter.unchecked ? "не проверенные" : ""].filter(Boolean).join(" · ");
+  // the file keeps every column; the paper folds «В работе» into «Задачи» and says «День» only when said (D-270)
   const feedPaper = feed.days
-    ? { kind: "day" as const, file: feedFileName(days), title: feedSheetTitle(days), sheet: feedSheet(days), note: narrowedBy ? `Только: ${narrowedBy}` : null, empty: feedShown === 0 }
+    ? {
+        kind: "day" as const,
+        file: feedFileName(days),
+        title: feedSheetTitle(days),
+        sheet: feedSheet(days, { paper: true }),
+        fileSheet: feedSheet(days),
+        note: narrowedBy ? `Только: ${narrowedBy}` : null,
+        empty: feedShown === 0,
+      }
     : null;
   const tabelPaper = tabel.data
     ? {
@@ -461,8 +470,9 @@ export function ReportsDesk() {
     { key: "tabel", label: tabelWords ? `Табель · ${tabelWords}` : "Табель", disabled: !tabelPaper || tabelPaper.empty, onSelect: () => act("tabel") },
   ];
   const save = (kind: PaperKind) => {
-    const one = kind === "tabel" ? tabelPaper : feedPaper;
-    if (one) saveCsv(one.file, toCsv(one.sheet));
+    if (kind === "tabel") {
+      if (tabelPaper) saveCsv(tabelPaper.file, toCsv(tabelPaper.sheet));
+    } else if (feedPaper) saveCsv(feedPaper.file, toCsv(feedPaper.fileSheet));
   };
 
   const head = (

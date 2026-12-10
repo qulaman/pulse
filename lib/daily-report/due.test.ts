@@ -164,6 +164,16 @@ describe("oneTapInput — what «Сдать» from Лента sends", () => {
     expect(oneTapInput(day(), at("17:42"), "k", old)).toEqual({ arrived_at: null, left_at: null, date: "2026-10-28", summary: "Объект", client_request_id: "k" });
   });
 
+  it("a load picked on /report goes with the words; none picked — no load at all (D-270)", () => {
+    expect(oneTapInput(day(), at("17:42"), "k", { ...WORDS, day_load: "rush" })).toMatchObject({ summary: WORDS.summary.trim(), day_load: "rush" });
+    expect(oneTapInput(day(), at("17:42"), "k", { ...WORDS, day_load: null })).not.toHaveProperty("day_load");
+    expect(oneTapInput(day(), at("17:42"), "k", WORDS)).not.toHaveProperty("day_load");
+    // a code this build does not know is not sent
+    expect(oneTapInput(day(), at("17:42"), "k", { ...WORDS, day_load: "chill" } as unknown as Draft)).not.toHaveProperty("day_load");
+    // a load alone is no report: the words are still asked for
+    expect(oneTapInput(day(), at("17:42"), "k", { ...WORDS, summary: " ", day_load: "hard" })).toBeNull();
+  });
+
   it("a draft is no way round the rules: no tasks or another day — nothing", () => {
     expect(oneTapInput(day({ tasks: [] }), at("17:42"), "k", WORDS)).toBeNull();
     expect(oneTapInput(day(), at("00:05", "2026-10-29"), "k", { ...WORDS, date: "2026-10-29" })).toBeNull();

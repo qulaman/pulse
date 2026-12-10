@@ -123,6 +123,7 @@ export const OPS_EXPORT_TABLES: readonly string[] = [
   "tv_events",
   "voice_kept",
   "notification_prefs",
+  "availability_log",
 ];
 
 /**

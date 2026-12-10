@@ -3,8 +3,11 @@ import { z } from "zod";
 import { userSupabase, withAuth } from "@/lib/api/handler";
 import { apiError, apiOk } from "@/lib/api/respond";
 import { DAILY_REPORT_ERROR_TEXT, errorCodeOf } from "@/lib/daily-report/format";
-import { DAILY_REPORT_RPC } from "@/lib/daily-report/types";
+import { DAILY_REPORT_RPC, type DayLoad } from "@/lib/daily-report/types";
 import { TEAM_ROLES } from "@/lib/routes";
+
+/** D-270: the loads the base keeps — the codes of `DAY_LOADS` (lib/daily-report/load.ts). */
+const DAY_LOAD_CODES = ["light", "normal", "hard", "rush"] as const satisfies readonly DayLoad[];
 
 const BodySchema = z.strictObject({
   // D-198: the report asks no «Пришёл / Ушёл» — a new client sends neither; a submit of an older
@@ -18,6 +21,11 @@ const BodySchema = z.strictObject({
    * made while that day is still open (without times the arrival no longer says it).
    */
   date: z.iso.date().optional(),
+  /**
+   * D-270: the day's load — a value sets it, "" takes it off, null or absent leaves the stored one
+   * (the one-tap «Сдать» and an older build send none).
+   */
+  day_load: z.union([z.enum(DAY_LOAD_CODES), z.literal("")]).nullish(),
 });
 
 /** The RPC's times default to null; the generated args do not spell null, the SQL takes it. */
@@ -33,13 +41,17 @@ export const POST = withAuth<z.infer<typeof BodySchema>>(
   [...TEAM_ROLES],
   async ({ req, body }) => {
     const supabase = await userSupabase(req);
-    const { data, error } = await supabase.rpc(DAILY_REPORT_RPC.submit, {
+    const args = {
       p_arrived_at: body.arrived_at ?? NO_TIME,
       p_left_at: body.left_at ?? NO_TIME,
       p_summary: body.summary,
       client_request_id: body.client_request_id,
       ...(body.date ? { p_day: body.date } : {}),
-    });
+    };
+    // D-270: `p_day_load` goes only when there is something to say about the load — a report
+    // without one is the five-argument call, which a base before the migration still answers.
+    const withLoad = typeof body.day_load === "string" ? { ...args, p_day_load: body.day_load } : args;
+    const { data, error } = await supabase.rpc(DAILY_REPORT_RPC.submit, withLoad);
 
     if (error) {
       const code = errorCodeOf(error.message);

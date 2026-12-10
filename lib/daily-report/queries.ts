@@ -25,7 +25,7 @@ import { settingsKey, useSettingsOf } from "@/lib/settings-query";
 import { rpcJson } from "@/lib/supabase/rpc";
 import { useMe } from "@/lib/tasks/queries";
 
-import { readDraft } from "./draft";
+import { bindDraftReader, readDraft } from "./draft";
 import { askFromOf, ASK_FROM_DEFAULT, reportDue, type ReportDue } from "./due";
 // a cycle (review.ts takes DailyReportFailure from here): both are used inside functions only
 import { patchIfReviewOnly } from "./review";
@@ -181,6 +181,9 @@ function useMyReportsLive(): void {
   const me = useMe();
   const userId = me.data?.userId;
   const client = useQueryClient();
+  // D-270: the report's draft is this person's only (lib/daily-report/draft.ts) — every reader of the
+  // day (the form, «Сдать» on the home screen) tells who is signed in; not known yet — nobody
+  useEffect(() => bindDraftReader(userId ?? null), [userId]);
   useRealtimeListener<ReportRow>(
     { table: "daily_reports", filter: userId ? `user_id=eq.${userId}` : undefined },
     (payload) => patchMine(client, payload),
@@ -339,16 +342,19 @@ async function postSubmit(input: SubmitDailyReportInput): Promise<SubmitDailyRep
 /**
  * The report as the screen shows it the moment «Сдать» is tapped — the server's answer replaces it.
  * New words take the director's marks off as the server does (D-198): «просмотрен» goes, a check
- * comes off and the report says «изменён после проверки».
+ * comes off and the report says «изменён после проверки»; the same words keep them — a new day's
+ * load alone changes nothing for the director (D-270). The load follows the submit's rule: a value
+ * sets it, "" takes it off, none leaves the saved one; the tasks in hand are the day's live ones.
  */
 function provisional(day: MyDailyReportDay, input: SubmitDailyReportInput): DailyReport {
   const now = new Date().toISOString();
   const was = day.report?.status === "submitted" ? day.report : null;
+  const kept = was && (was.summary ?? "").trim() === input.summary.trim() ? was : null;
   return {
-    seen_at: null,
-    checked_at: null,
-    checked_by: null,
-    changed_after_check_at: was?.checked_at ? now : (was?.changed_after_check_at ?? null),
+    seen_at: kept?.seen_at ?? null,
+    checked_at: kept?.checked_at ?? null,
+    checked_by: kept?.checked_by ?? null,
+    changed_after_check_at: kept ? (kept.changed_after_check_at ?? null) : was?.checked_at ? now : (was?.changed_after_check_at ?? null),
     id: was?.id ?? `pending-${input.client_request_id}`,
     user_id: was?.user_id ?? day.report?.user_id ?? "",
     report_date: day.date,
@@ -357,6 +363,8 @@ function provisional(day: MyDailyReportDay, input: SubmitDailyReportInput): Dail
     left_at: input.left_at ?? null,
     summary: input.summary,
     tasks: day.tasks,
+    in_work: day.in_work ?? [],
+    day_load: input.day_load === "" ? null : (input.day_load ?? was?.day_load ?? null),
     submitted_at: was?.submitted_at ?? now,
     updated_at: now,
     // the points are the server's to say: a first submit shows them when it lands
@@ -463,8 +471,10 @@ export function useReportDue(now: Date): ReportDue {
   // a submit of this very day only: yesterday's that never got through is not today's (D-266)
   const waiting = useSubmitWaiting(day.data?.date);
   // the words typed on /report and not handed in: with them «Сдать» goes in one tap (D-183); read
-  // every render (a small localStorage read), so the row follows the draft without waiting a minute
-  const draft = day.data ? readDraft(day.data.date) : null;
+  // every render (a small localStorage read), so the row follows the draft without waiting a minute;
+  // the person's own only (D-270) — said here, not left to the binding of an effect yet to run
+  const me = useMe();
+  const draft = day.data ? readDraft(day.data.date, me.data?.userId ?? null) : null;
   const draftKey = draft ? `${draft.date}|${draft.summary}` : "";
   return useMemo(() => {
     const due = reportDue(day.data, now, askFrom, away, draftKey ? draft : null);

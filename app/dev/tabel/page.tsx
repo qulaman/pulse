@@ -4,15 +4,16 @@ import { useState, useSyncExternalStore } from "react";
 
 import { MyTabelCard } from "@/components/daily-report/MyTabel";
 import { monthOfDay, monthSteps, myTabelMonth } from "@/lib/daily-report/my-tabel";
-import type { DailyReport, DailyReportTask } from "@/lib/daily-report/types";
+import type { DailyReport, DailyReportTask, DailyReportWorkTask } from "@/lib/daily-report/types";
 import { addDays, ymdOf, type Month, type Ymd } from "@/lib/datetime/calendar";
 import type { ReportPerson, ReportRules } from "@/lib/people/stats";
 
 /**
  * Component sandbox (D-219): «Табель» of /report on a made-up month — every state a day can have:
  * handed in (seen, checked, on a day off), missed with and without a fine, excused, away, a
- * holiday, today, days to come. Nothing is read or written. `?blank` — the card before its data,
- * `?failed` — the reports did not load.
+ * holiday, today, days to come; D-270 — the day's load and the tasks in work on 2, 7, 9, 12 and 16
+ * November (13 and 17 — reports from before them). Nothing is read or written. `?blank` — the card
+ * before its data, `?failed` — the reports did not load.
  */
 
 const TODAY: Ymd = "2026-11-18";
@@ -52,20 +53,44 @@ function handedIn(day: Ymd, summary: string, over: Partial<DailyReport> = {}): D
 const missed = (day: Ymd, over: Partial<DailyReport> = {}): DailyReport =>
   handedIn(day, "", { status: "missed", summary: null, submitted_at: null, points: -10, ...over });
 
+// D-270: what was in the hands the evening the report went in
+const work = (id: string, title: string, status: DailyReportWorkTask["status"], deadline: string | null = null): DailyReportWorkTask => ({
+  id,
+  title,
+  status,
+  deadline,
+});
+
 const REPORTS: DailyReport[] = [
   handedIn("2026-11-02", "Сверил объёмы по кровле с подрядчиком, расхождение 14 м² — акт переделывают.\nЗаказал крепёж на склад.", {
     seen_at: "2026-11-02T18:40:00+05:00",
     checked_at: "2026-11-02T19:05:00+05:00",
     tasks: [task("t1", "Акт сверки с «Кровля-Сервис»"), task("t2", "Заявка на крепёж", false)],
+    day_load: "hard",
+    in_work: [
+      work("w1", "Смета по второму корпусу", "accepted", "2026-11-05T13:00:00Z"),
+      work("w2", "Акт скрытых работ, кровля", "rework", "2026-11-02T13:00:00Z"),
+      work("w3", "График поставок на декабрь", "accepted"),
+    ],
   }),
   missed("2026-11-03"),
   missed("2026-11-04", { points: 0 }),
   missed("2026-11-06", { points: 0, excused_at: "2026-11-07T10:00:00+05:00", excused_reason: "Был у врача, предупредил заранее" }),
-  handedIn("2026-11-07", "Вышел в субботу принять бетон", { points: 0 }),
-  handedIn("2026-11-09", "Приёмка цемента, склад", { seen_at: "2026-11-09T19:12:00+05:00" }),
-  handedIn("2026-11-12", "Смета по второму корпусу"),
+  handedIn("2026-11-07", "Вышел в субботу принять бетон", { points: 0, day_load: "rush" }),
+  handedIn("2026-11-09", "Приёмка цемента, склад", { seen_at: "2026-11-09T19:12:00+05:00", day_load: "normal", in_work: [] }),
+  // no words, nothing closed — only the hands' work
+  handedIn("2026-11-12", "", {
+    summary: null,
+    day_load: "light",
+    in_work: [work("w1", "Смета по второму корпусу", "accepted", "2026-11-12T13:00:00Z")],
+  }),
   handedIn("2026-11-13", "Объезд объектов"),
-  handedIn("2026-11-16", "Планёрка, заявки на технику"),
+  handedIn("2026-11-16", "Планёрка, заявки на технику", {
+    day_load: null,
+    in_work: ["Смета по второму корпусу", "Акт скрытых работ, кровля", "График поставок на декабрь", "Заявка на кран", "Пропуска на объект", "Сверка с бухгалтерией", "Фотоотчёт по фасаду"].map(
+      (title, i) => work(`w${i + 1}`, title, i === 1 ? "rework" : "accepted", i % 3 === 2 ? null : addDays("2026-11-17", i) + "T13:00:00Z"),
+    ),
+  }),
   handedIn("2026-11-17", "Документы по приёмке", { checked_at: "2026-11-18T09:20:00+05:00", seen_at: "2026-11-18T09:19:00+05:00" }),
   // October: the reports started on the 12th
   handedIn("2026-10-12", "Первый день: знакомство с объектами"),

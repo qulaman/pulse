@@ -4,6 +4,7 @@ import { addDays, isoWeekday } from "@/lib/datetime/calendar";
 
 import {
   activityLine,
+  DAILY_REPORT_ERROR_TEXT,
   dayState,
   dayTitle,
   entryState,
@@ -166,9 +167,12 @@ describe("the employee's day", () => {
     expect(formProblem(` ${"x".repeat(4000)} `)).toBeNull();
   });
 
-  it("asks for one line of words always, tasks or not (D-183)", () => {
-    expect(formProblem("")).toBe("Напишите одной строкой, что сделали");
-    expect(formProblem("  \n ")).toBe("Напишите одной строкой, что сделали");
+  it("asks for words always, tasks or not (D-183) — and never judges how many (D-270)", () => {
+    expect(formProblem("")).toBe("Напишите, что сделали");
+    expect(formProblem("  \n ")).toBe("Напишите, что сделали");
+    // a word is a report: no «слишком коротко», no threshold
+    expect(formProblem("ок")).toBeNull();
+    expect(formProblem("·")).toBeNull();
   });
 });
 
@@ -228,6 +232,15 @@ describe("the database's refusals", () => {
     expect(errorCodeOf('P0001: daily_report_disabled')).toBe("daily_report_disabled");
     expect(errorCodeOf("summary_too_long")).toBe("summary_too_long");
     expect(errorCodeOf("connection reset")).toBeNull();
+  });
+
+  it("a load the base does not know has words of its own (D-270)", () => {
+    expect(errorCodeOf("P0001: bad_day_load")).toBe("bad_day_load");
+    expect(DAILY_REPORT_ERROR_TEXT.bad_day_load).toBe("Не понял оценку дня — выберите ещё раз");
+  });
+
+  it("no refusal asks for «одной строкой» (D-270)", () => {
+    for (const text of Object.values(DAILY_REPORT_ERROR_TEXT)) expect(text).not.toMatch(/одной строкой/);
   });
 });
 

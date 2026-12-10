@@ -1,6 +1,20 @@
 import type { Department } from "@/lib/people/org";
 import type { Person } from "@/lib/people/queries";
-import type { DailyReport, DailyReportReminder, DailyReportTask, FeedDay, FeedReport, PersonDailyReport, ReportsFeedPage, TeamDay, TeamDayRow, TeamPeriod, TeamPeriodRow } from "@/lib/daily-report/types";
+import type {
+  DailyReport,
+  DailyReportReminder,
+  DailyReportTask,
+  DailyReportWorkTask,
+  DayLoad,
+  FeedDay,
+  FeedReport,
+  PersonDailyReport,
+  ReportsFeedPage,
+  TeamDay,
+  TeamDayRow,
+  TeamPeriod,
+  TeamPeriodRow,
+} from "@/lib/daily-report/types";
 import type { TabelMark } from "@/lib/daily-report/tabel";
 import { addDays, weekdayOf, type Ymd } from "@/lib/datetime/calendar";
 import type { Me } from "@/lib/tasks/queries";
@@ -97,12 +111,38 @@ function at(day: Ymd, hm: string): string {
   return new Date(`${day}T${hm}:00+05:00`).toISOString();
 }
 
+/**
+ * D-270: the person's word for the day by the roll — every one of the four, none said, and
+ * `undefined` for a report from before the migration (neither field at all).
+ */
+const LOADS: (DayLoad | null | undefined)[] = [null, "normal", "hard", null, "rush", "light", undefined, "normal", "hard", null];
+
+const WORK_TITLES = ["Смета по Северному", "КП для «Казцинка»", "Акт сверки с «Арман-Металл»", "Договор поставки цемента на 2027 год — согласовать с юристом", "Пропуска на объект", "Заявка на технику"];
+
+/**
+ * D-270: the tasks in hand by the roll — none, one due that evening, or six (a return among them, one
+ * without a deadline). Roll 3 — no words and no day's tasks — holds one: the card's «только задачи в
+ * работе» (the server takes no such report — D-155 §7 — the line is a guard, drawn here to be seen).
+ */
+function inWork(day: Ymd, r: number): DailyReportWorkTask[] {
+  if (r % 3 === 1 || r === 3) return [{ id: `w-${day}-0`, title: WORK_TITLES[0], status: "accepted", deadline: at(day, "18:00") }];
+  if (r % 3 === 0) return [];
+  return WORK_TITLES.map((title, i) => ({
+    id: `w-${day}-${i}`,
+    title,
+    status: i === 2 ? "rework" : i === 1 ? "in_progress" : "accepted",
+    deadline: i === 3 ? null : at(addDays(day, i), "18:00"),
+  }));
+}
+
 function report(p: Person, day: Ymd, index: number, today: Ymd): DailyReport {
   const r = roll(day, index);
   const words = WORDS[r % WORDS.length];
   const checked = day < today && r % 3 === 0;
   const seen = checked || (day < today && r % 2 === 0) || (day === today && r === 4);
+  const load = LOADS[r];
   return {
+    ...(load === undefined ? {} : { day_load: load, in_work: inWork(day, r) }),
     id: `r-${p.id.slice(-4)}-${day}`,
     user_id: p.id,
     report_date: day,
@@ -274,6 +314,9 @@ export function personReports(p: Person, index: number, from: Ymd, to: Ymd, toda
         status: "missed",
         summary: null,
         tasks: [],
+        // D-270: a missed day says no word and holds no snapshot
+        day_load: null,
+        in_work: [],
         submitted_at: null,
         points: -10,
         seen_at: null,
@@ -291,6 +334,14 @@ export function personReports(p: Person, index: number, from: Ymd, to: Ymd, toda
     }
   }
   return rows.sort((a, b) => b.report_date.localeCompare(a.report_date));
+}
+
+/**
+ * The reader's own «Прошлые отчёты» (`view=entry`): the ten days before today, newest first — words,
+ * tasks of the day, a word for the day or none, the work in hand (D-270), a miss among them.
+ */
+export function myHistory(p: Person, today: Ymd): DailyReport[] {
+  return personReports(p, 3, addDays(today, -10), addDays(today, -1), today);
 }
 
 /** The табель's cells: person → day → its report. */

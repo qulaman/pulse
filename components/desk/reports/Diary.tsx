@@ -40,6 +40,7 @@ import {
 } from "@/lib/daily-report/diary";
 import { taskMeta } from "@/lib/daily-report/format";
 import { dailyReportKeys, useReportSettings } from "@/lib/daily-report/queries";
+import { inWorkOf } from "@/lib/daily-report/read";
 import { useCheckReports, useSeenOnScreen } from "@/lib/daily-report/review";
 import { cellSymbol } from "@/lib/daily-report/tabel";
 import type { PersonDailyReport } from "@/lib/daily-report/types";
@@ -48,7 +49,7 @@ import { usePeople, type Person } from "@/lib/people/queries";
 import { useResolveDispute } from "@/lib/points/game";
 import { useNow } from "@/lib/useNow";
 
-import { ChangedLine, CheckButton, CheckedMark, SeenLine } from "./Ledger";
+import { ChangedLine, CheckButton, CheckedMark, InWorkLine, LoadMark, SeenLine } from "./Ledger";
 
 /** What the page mounts it with, in the shell's right-hand panel — from the feed and from the «Табель» card alike. */
 export type DiaryProps = {
@@ -90,7 +91,9 @@ const personKey = (userId: string, from: Ymd, to: Ymd) => ["daily-report", "team
  * move: answer the person's dispute of the minus, or write a good reason (the minus comes back).
  * A click on a day of the calendar rings its entry and brings it into view, a double click opens
  * that day in the feed. No arrival, leaving or hours (D-198); the director's marks on each
- * handed-in report: «новый», «просмотрено 17:41», «Проверить» / «Проверено 16:30».
+ * handed-in report: «новый», «просмотрено 17:41», «Проверить» / «Проверено 16:30». D-270: the
+ * person's word for the day by the date («день: трудный») and the line of the tasks in work under
+ * the day's tasks.
  */
 export function Diary({ userId, focus, today, onDay, director, settle = director, branch = null, onAll }: DiaryProps) {
   const { pointsEnabled } = useDeskScope();
@@ -350,6 +353,7 @@ function Entry({
   const words = wordsOf(report);
   const stamp = stampOf(report, now);
   const submitted = report.status === "submitted";
+  const inWork = inWorkOf(report);
   const state = submitted ? "submitted" : move === "excused" ? "excused" : "missed";
   // «Просмотрено» by sight and «Проверено» by hand — a handed-in report only, the director's (D-198);
   // a head reads the marks as they stand (Q6b)
@@ -380,6 +384,8 @@ function Entry({
             {entryDay(report.report_date)}
           </button>
         </Tooltip>
+        {/* D-270: the person's word for the day stands by the date, the hand-in time keeps the right edge */}
+        {submitted ? <LoadMark report={report} /> : null}
         {submitted ? (
           stamp ? (
             <span className="rep-diary-stamp nums" data-late={stamp.late ? "" : undefined}>
@@ -418,7 +424,7 @@ function Entry({
         ) : (
           // no words (a one-tap report from «Пульс»): the day's tasks, one line
           <p className="rep-diary-compact nums" title={tasksLine(report) || undefined}>
-            {report.tasks.length > 0 ? tasksLine(report) : <span className="rep-diary-compact-time">без слов и задач</span>}
+            {report.tasks.length > 0 ? tasksLine(report) : <span className="rep-diary-compact-time">{inWork.length > 0 ? "без слов" : "без слов и задач"}</span>}
           </p>
         )
       ) : settle && move === "dispute" && report.dispute ? (
@@ -434,6 +440,8 @@ function Entry({
           {disputeLine(report.dispute)}
         </p>
       ) : null}
+      {/* D-270: what was in the person's hands, under the day's closed tasks */}
+      {submitted ? <InWorkLine tasks={inWork} reportDate={report.report_date} /> : null}
       {marked ? (
         <div className="rep-diary-marks" data-testid="desk-diary-marks">
           {report.checked_at ? null : <SeenLine report={report} />}

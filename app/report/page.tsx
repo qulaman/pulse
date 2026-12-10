@@ -11,6 +11,7 @@ import { LoadFailed } from "@/components/daily-report/TeamDayPanel";
 import { PageHead } from "@/components/ui/PageHead";
 import { useMyDailyReport, useMyDailyReportHistory, useRefreshAfterReplay, useSubmitDailyReport } from "@/lib/daily-report/queries";
 import { isNetworkError } from "@/lib/net";
+import { useMe } from "@/lib/tasks/queries";
 import { useNow } from "@/lib/useNow";
 
 /**
@@ -23,11 +24,14 @@ export default function ReportPage() {
   const day = useMyDailyReport();
   const history = useMyDailyReportHistory();
   const submit = useSubmitDailyReport();
+  // who is signed in: the report's draft is theirs only (D-270, one phone for the office) — the form
+  // waits for it, or a draft of their own would not be read back (cached app-wide, so no wait in practice)
+  const me = useMe();
   useRefreshAfterReplay();
   const now = useNow();
   const [pop, setPop] = useState<Pop | null>(null);
 
-  if (day.isPending) return <ReportSkeleton />;
+  if (day.isPending || me.isPending) return <ReportSkeleton />;
   if (!day.data) {
     return (
       <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-36">
@@ -47,6 +51,7 @@ export default function ReportPage() {
   return (
     <MyReportView
       day={day.data}
+      userId={me.data?.userId ?? null}
       history={history.isError ? [] : history.items}
       more={{ hasMore: history.hasMore, onMore: history.loadMore, loading: history.loadingMore, failed: history.moreFailed }}
       now={now}

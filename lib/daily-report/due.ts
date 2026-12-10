@@ -7,6 +7,7 @@
 import { nowHm, parseHm, todayYmd, type Hm } from "@/lib/datetime/calendar";
 
 import type { Draft } from "./draft";
+import { asDayLoad } from "./load";
 import type { MyDailyReportDay, SubmitDailyReportInput } from "./types";
 
 /** `settings.daily_report.ask_from` when the company has not set it (lib/settings.ts). */
@@ -62,9 +63,11 @@ export const NO_REPORT_DUE: ReportDue = {
 /**
  * What «Сдать» from Лента sends: the words of a draft of the same day typed on /report
  * (`lib/daily-report/draft.ts`; the draft is dropped after the submit). The report is the words,
- * the day's tasks and the moment it went — no «Пришёл / Ушёл» (D-198): both go as null. null — one
- * tap cannot: the day is not today any more, it has no tasks, or there are no words yet (D-183: the
- * row then says «Написать ›»).
+ * the day's tasks and the moment it went — no «Пришёл / Ушёл» (D-198): both go as null. D-270: a
+ * load picked on /report goes with the words — dropping the draft would lose it otherwise; none
+ * picked — no `day_load` at all (one tap is a first submit: there is no stored load to take off).
+ * null — one tap cannot: the day is not today any more, it has no tasks, or there are no words yet
+ * (D-183: the row then says «Написать ›»).
  */
 export function oneTapInput(
   day: MyDailyReportDay,
@@ -76,8 +79,9 @@ export function oneTapInput(
   const own = draft?.date === day.date ? draft : null;
   const summary = own && typeof own.summary === "string" ? own.summary.trim() : "";
   if (!summary) return null;
+  const load = asDayLoad(own?.day_load);
   // `date` — the day of the tap: only it tells a report sent offline before midnight from the next day's
-  return { arrived_at: null, left_at: null, date: day.date, summary, client_request_id: clientRequestId };
+  return { arrived_at: null, left_at: null, date: day.date, summary, ...(load ? { day_load: load } : {}), client_request_id: clientRequestId };
 }
 
 /**

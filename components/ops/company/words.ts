@@ -69,6 +69,7 @@ const TABLE_TEXT: Record<string, string> = {
   ai_logs: "Журнал разбора",
   announcement_acks: "Отметки об объявлениях",
   announcements: "Объявления",
+  availability_log: "Журнал отпусков и больничных",
   companies: "Карточка компании",
   daily_reports: "Отчёты за день",
   departments: "Отделы",
@@ -104,7 +105,7 @@ const TABLE_TEXT: Record<string, string> = {
 
 /** What `ops_wipe_activity` leaves in place (tasks/029 «Чистка активности»); anything else goes. The structure
  * stays with the people (D-221). */
-const SURVIVES_WIPE = new Set(["companies", "profiles", "departments", "login_codes", "push_subscriptions", "notification_prefs", "voice_kept", "shop_items", "tv_state"]);
+const SURVIVES_WIPE = new Set(["companies", "profiles", "departments", "login_codes", "push_subscriptions", "notification_prefs", "voice_kept", "shop_items", "tv_state", "availability_log"]);
 
 export type FootprintRow = { table: string; label: string; count: number; survivesWipe: boolean };
 

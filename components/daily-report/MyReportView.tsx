@@ -8,10 +8,14 @@ import { Button } from "@/components/ui/Button";
 import { PageHead } from "@/components/ui/PageHead";
 import { dayState, dayTitle, formProblem, pointsHint, reviewFacts, SUMMARY_MAX, timeOf } from "@/lib/daily-report/format";
 import { readDraft, writeDraft } from "@/lib/daily-report/draft";
-import type { DailyReport, MyDailyReportDay, SubmitDailyReportInput } from "@/lib/daily-report/types";
+import { dayLoadToSend, loadChanged, shownLoad, withTaskLine } from "@/lib/daily-report/form";
+import { AI_NOTICE, asDayLoad } from "@/lib/daily-report/load";
+import type { DailyReport, DailyReportWorkTask, DayLoad, MyDailyReportDay, SubmitDailyReportInput } from "@/lib/daily-report/types";
 import { fitHeight } from "@/lib/ui/fitHeight";
 
+import { DayLoadPick } from "./DayLoadPick";
 import { DayTasks } from "./DayTasks";
+import { InWorkTasks } from "./InWorkTasks";
 import { PointsPop, type Pop } from "./PointsPop";
 import { ReportHistory, type MoreHistory } from "./ReportHistory";
 import { ReviewFacts } from "./ReviewFacts";
@@ -23,8 +27,9 @@ const FIELD =
 const MAX_FIELD_PX = 360;
 
 /**
- * «Отчёт за день» (D-152, D-198): the day and its state in the head, the tasks the day closed
- * (written in by themselves), «Что сделали», one button — «Сдать отчёт», later «Сохранить» while
+ * «Отчёт за день» (D-152, D-198, D-270): the day and its state in the head, the tasks the day closed
+ * and the ones in hand (both written in by themselves), «Что сделали» under the line that the words
+ * are read by AI, «Каким был день», one button — «Сдать отчёт», later «Сохранить» while
  * the day lasts — then the month's «Табель» (D-219) and the past days. No «Пришёл / Ушёл»: the report
  * is the words, the tasks and the moment it went (D-198). After the hand-in the director's marks stand under it, only those
  * that happened. The data is the page's (`useMyDailyReport`).
@@ -39,8 +44,14 @@ export function MyReportView({
   pop = null,
   tabel,
   branch,
+  userId,
 }: {
   day: MyDailyReportDay;
+  /**
+   * Who is signed in (`useMe`): the draft is signed with it and only theirs is read back (D-270, one
+   * phone for the office). Absent — the draft's own reader binding decides (lib/daily-report/draft.ts).
+   */
+  userId?: string | null;
   /** «Табель» — the person's month, between the form and the past days (D-219); the page's `MyTabel`. */
   tabel?: ReactNode;
   /** A head's way into his branch's reports (Q6b), under his own form; the page's `BranchReportsRow`. */
@@ -71,7 +82,16 @@ export function MyReportView({
       />
 
       {day.enabled ? (
-        <ReportForm key={day.date} day={day} handedInBefore={handedInBefore} onSubmit={onSubmit} waiting={waiting} pop={pop} />
+        <ReportForm
+          key={day.date}
+          day={day}
+          now={now}
+          userId={userId}
+          handedInBefore={handedInBefore}
+          onSubmit={onSubmit}
+          waiting={waiting}
+          pop={pop}
+        />
       ) : (
         <div className="card-in mt-3 flex flex-col items-center rounded-[20px] border border-border/70 px-6 py-9 text-center" data-testid="reports-off">
           <Mascot state="calm" size={56} />
@@ -98,12 +118,18 @@ export function MyReportView({
 
 function ReportForm({
   day,
+  now,
+  userId,
   handedInBefore,
   onSubmit,
   waiting,
   pop,
 }: {
   day: MyDailyReportDay;
+  /** The screen's clock — what the deadlines of the tasks in hand are said against. */
+  now: Date;
+  /** Whose draft this form reads and writes; absent — the draft's reader binding. */
+  userId: string | null | undefined;
   /** A report handed in on an earlier day; undefined while the past days load. */
   handedInBefore: boolean | undefined;
   onSubmit: (input: SubmitDailyReportInput) => void;
@@ -111,28 +137,39 @@ function ReportForm({
   pop: Pop | null;
 }) {
   const saved = day.report?.status === "submitted" ? day.report : null;
-  // a draft of this day wins over what is handed in — it is what the person typed since
-  const [initial] = useState<{ summary: string; restored: boolean }>(() => {
-    const draft = typeof window === "undefined" ? null : readDraft(day.date);
-    if (draft) return { summary: draft.summary, restored: true };
-    return { summary: saved?.summary ?? "", restored: false };
+  // a cache or a base from before D-270 has no load: read as none
+  const savedLoad = asDayLoad(saved?.day_load);
+  // a draft of this day wins over what is handed in — it is what the person typed since; the
+  // person's own only (D-270: one phone may serve the whole office)
+  const [initial] = useState<{ summary: string; picked: DayLoad | null | undefined; restored: boolean }>(() => {
+    const draft = typeof window === "undefined" ? null : readDraft(day.date, userId);
+    if (draft) return { summary: draft.summary, picked: draft.day_load, restored: true };
+    return { summary: saved?.summary ?? "", picked: undefined, restored: false };
   });
   const [summary, setSummary] = useState(initial.summary);
+  // D-270: what the person did to the load here or in their draft — a load, null (taken off by a tap)
+  // or undefined (untouched): untouched, the form shows the saved load, whenever the report comes
+  const [picked, setPicked] = useState<DayLoad | null | undefined>(initial.picked);
+  const load = shownLoad(picked, savedLoad);
   const [tried, setTried] = useState(false);
   // a draft is what the person did: an untouched form writes none
   const [touched, setTouched] = useState(initial.restored);
   const field = useRef<HTMLTextAreaElement>(null);
+  // where the caret goes once a task's line is in the field (`pickTask`)
+  const caret = useRef<number | null>(null);
 
-  // D-183: one line of the person's own words always — the director reads them; the tasks go in by themselves
-  const hasTasks = day.tasks.length > 0;
+  // D-183: the person's own words always — the director reads them; the tasks go in by themselves.
+  // D-270: how many words is theirs — nothing judges the length
   const problem = formProblem(summary);
   const wordsMissing = !summary.trim();
-  const dirty = !saved || (saved.summary ?? "").trim() !== summary.trim();
+  const wordsChanged = !saved || (saved.summary ?? "").trim() !== summary.trim();
+  // the day's load is part of the report: the person changing it alone is something to save
+  const dirty = wordsChanged || loadChanged(picked, savedLoad);
 
-  // the words survive a reload until the server has them
+  // the words and the load survive a reload until the server has them — signed by whose they are
   useEffect(() => {
-    if (touched) writeDraft(dirty ? { date: day.date, summary } : null);
-  }, [touched, dirty, day.date, summary]);
+    if (touched) writeDraft(dirty ? { date: day.date, summary, day_load: picked, user_id: userId ?? undefined } : null);
+  }, [touched, dirty, day.date, summary, picked, userId]);
 
   useLayoutEffect(() => {
     const node = field.current;
@@ -144,15 +181,52 @@ function ReportForm({
     fitHeight(node, MAX_FIELD_PX, 2);
   }, [summary]);
 
+  // after the field has grown for a task's line: the caret at its end, where the person writes on
+  useLayoutEffect(() => {
+    const node = field.current;
+    const at = caret.current;
+    if (!node || at === null) return;
+    caret.current = null;
+    node.setSelectionRange(at, at);
+  }, [summary]);
+
+  /**
+   * A task «В работе» tapped (D-270): its line at the end of the words, the field focused inside the
+   * tap (that is what lets the phone raise the keyboard), the caret after the line. Written already —
+   * the words stay, the caret goes to that line.
+   */
+  const pickTask = (task: DailyReportWorkTask) => {
+    // a line fitting two titles in hand is the longer one's (`taskLineEnd`)
+    const next = withTaskLine(summary, task.title, (day.in_work ?? []).map((one) => one.title));
+    const node = field.current;
+    node?.focus();
+    if (next.text === summary) {
+      node?.setSelectionRange(next.caret, next.caret);
+      return;
+    }
+    caret.current = next.caret;
+    setTouched(true);
+    setSummary(next.text);
+  };
+
   const submit = () => {
     setTried(true);
     if (problem) {
       if (wordsMissing) field.current?.focus();
       return;
     }
+    // D-270: the picked load, "" only for one the person took off, nothing when untouched
+    const dayLoad = dayLoadToSend(picked, savedLoad);
     // D-198: the report asks no «Пришёл / Ушёл» — the moment it goes is the server's; `date` is the
     // Aqtobe day of the tap, which alone tells a report sent offline before midnight from the next day's
-    onSubmit({ arrived_at: null, left_at: null, date: day.date, summary: summary.trim(), client_request_id: crypto.randomUUID() });
+    onSubmit({
+      arrived_at: null,
+      left_at: null,
+      date: day.date,
+      summary: summary.trim(),
+      ...(dayLoad === undefined ? {} : { day_load: dayLoad }),
+      client_request_id: crypto.randomUUID(),
+    });
   };
 
   const tooLong = summary.trim().length > SUMMARY_MAX;
@@ -176,15 +250,17 @@ function ReportForm({
         />
       </div>
 
+      {/* D-270: the tasks in hand — in the report by themselves; a tap writes one into the words */}
+      <InWorkTasks tasks={day.in_work ?? []} words={summary} now={now} onPick={pickTask} />
+
       <label htmlFor="report-summary" className="eyebrow mt-6 block px-1">
         Что сделали
-        {hasTasks ? (
-          <span className="font-normal normal-case tracking-normal text-muted" data-testid="report-summary-tasks">
-            {" "}
-            · одной строкой — задачи дня уже в отчёте
-          </span>
-        ) : null}
       </label>
+      {/* D-270: said plainly before the first word, there all the time — a line, not a gate */}
+      <p id="report-ai-notice" className="mt-1.5 flex items-start gap-1.5 px-1 text-[13px] leading-[18px] text-muted" data-testid="report-ai-notice">
+        <NoticeMark />
+        <span>{AI_NOTICE}</span>
+      </p>
       <textarea
         id="report-summary"
         ref={field}
@@ -194,8 +270,9 @@ function ReportForm({
           setTouched(true);
           setSummary(event.target.value);
         }}
-        placeholder="Пара строк: что сделано, где были, что мешало"
+        placeholder="Что сделано и чем закончилось, где были, что мешало"
         autoCapitalize="sentences"
+        aria-describedby="report-ai-notice"
         aria-invalid={tried && wordsMissing ? true : undefined}
         className={`${FIELD} mt-2 resize-none ${tried && wordsMissing ? "border-danger" : ""}`}
         data-testid="report-summary"
@@ -206,7 +283,15 @@ function ReportForm({
         </p>
       ) : null}
 
-      <div className="relative mt-4">
+      <DayLoadPick
+        value={load}
+        onChange={(next) => {
+          setTouched(true);
+          setPicked(next);
+        }}
+      />
+
+      <div className="relative mt-5">
         <PointsPop pop={pop} />
         {saved && !dirty ? (
           <p
@@ -229,8 +314,9 @@ function ReportForm({
         </p>
       ) : saved && dirty ? (
         <p className="mt-2 px-1 text-center text-[13px] leading-[18px] text-muted" data-testid="report-edit-hint">
-          {/* D-198: said before the save, no tap more — the check comes off with new words */}
-          {saved.checked_at ? "Директор уже проверил — после правки отметка снимется" : "Сохраню поверх сданного — очки второй раз не начисляются"}
+          {/* D-198: said before the save, no tap more — the check comes off with new words; a new
+              day's load alone keeps it (D-270), as the base does */}
+          {saved.checked_at && wordsChanged ? "Директор уже проверил — после правки отметка снимется" : "Сохраню поверх сданного — очки второй раз не начисляются"}
         </p>
       ) : saved ? (
         <div className="mt-2 px-1 text-center text-[13px] leading-[18px] text-muted">
@@ -247,5 +333,14 @@ function ReportForm({
         </p>
       ) : null}
     </>
+  );
+}
+
+/** A small four-point spark before the AI line: the line's own mark, in its quiet colour. */
+function NoticeMark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden className="mt-[2px] shrink-0">
+      <path d="M8 1C8.6 5.4 10.6 7.4 15 8C10.6 8.6 8.6 10.6 8 15C7.4 10.6 5.4 8.6 1 8C5.4 7.4 7.4 5.4 8 1Z" fill="currentColor" />
+    </svg>
   );
 }

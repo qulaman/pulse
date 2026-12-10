@@ -788,24 +788,26 @@ html[data-surface="desk"][data-graphite] {
     table {
       table-layout: fixed;
     }
-    /* «Сотрудник», «Должность», «Состояние», «Время», «Сдан в», «Задачи» — the rest is «Что сделано» */
-    col:nth-child(1) {
-      width: 27mm;
+    /* each column by its key (lib/desk/report-export.ts `feedSheet`): «Дата», «Сотрудник», «День»
+       (D-270, only when somebody said it), «Состояние», «Сдан в», «Задачи» with the line «В работе»
+       under them — the rest of the sheet is «Что сделано» */
+    col[data-key="date"] {
+      width: 11mm;
     }
-    col:nth-child(2) {
-      width: 21mm;
+    col[data-key="person"] {
+      width: 28mm;
     }
-    col:nth-child(3) {
-      width: 19mm;
+    col[data-key="load"] {
+      width: 16mm;
     }
-    col:nth-child(4) {
+    col[data-key="state"] {
+      width: 26mm;
+    }
+    col[data-key="when"] {
       width: 17mm;
     }
-    col:nth-child(5) {
-      width: 13mm;
-    }
-    col:nth-child(6) {
-      width: 33mm;
+    col[data-key="tasks"] {
+      width: 34mm;
     }
     th {
       font-size: 7.5pt;

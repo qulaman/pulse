@@ -20,6 +20,7 @@ import {
   type MyTabelCell,
 } from "@/lib/daily-report/my-tabel";
 import { useMyReportMonth, useTabelContext } from "@/lib/daily-report/queries";
+import { dayLoadOf, inWorkOf } from "@/lib/daily-report/read";
 import { cellSymbol } from "@/lib/daily-report/tabel";
 import type { DailyReport, MyDailyReportDay } from "@/lib/daily-report/types";
 import { parseYmd, WEEKDAYS_SHORT_RU, ymdOf, type Month, type Ymd } from "@/lib/datetime/calendar";
@@ -27,6 +28,7 @@ import type { ReportRules } from "@/lib/people/stats";
 import { capitalize } from "@/lib/text/normalize";
 
 import { DayTasks } from "./DayTasks";
+import { InWorkList } from "./InWorkLine";
 import { ReviewFacts } from "./ReviewFacts";
 
 /** A sideways flick of this many pixels turns the month — less is a wobbly tap (as on /calendar). */
@@ -80,9 +82,10 @@ export function MyTabel({ day }: { day: MyDailyReportDay }) {
  * The card, from props (the sandbox draws it on fixtures): the month's name with «‹ ›», how the
  * month went in one line, the weeks Monday first — a square a day, painted by its state: ✓ handed
  * in, ✕ missed (red only when it cost points), «у» excused, «о» / «б» away, a day off dimmed, today
- * ringed. A tap on a day says it under the calendar: a handed-in one — what happened to it, the
- * words in full and the tasks of that day; any other — why there is no report. `weeks` null — the
- * month's reports are still on their way: the same squares, unpainted, so nothing moves when they come.
+ * ringed. A tap on a day says it under the calendar: a handed-in one — what happened to it and the
+ * person's word on the day, the words in full, the tasks of that day and those still in work
+ * (D-270); any other — why there is no report. `weeks` null — the month's reports are still on
+ * their way: the same squares, unpainted, so nothing moves when they come.
  */
 export function MyTabelCard({
   month,
@@ -325,18 +328,28 @@ function PickedDay({ cell, rules }: { cell: MyTabelCell; rules: ReportRules }) {
   );
 }
 
+/**
+ * A handed-in day as «Прошлые отчёты» open it (D-270): what happened to it with the person's own
+ * word on the day, the words, the day's closed tasks, then what was in the hands that evening.
+ */
 function HandedIn({ report, offDay, holiday }: { report: DailyReport; offDay: boolean; holiday: boolean }) {
   const words = report.summary?.trim() ?? "";
+  const inWork = inWorkOf(report);
   return (
     <>
       <p className="text-[13px] leading-[18px] text-muted">
-        <ReviewFacts facts={reviewFacts(report)} capital />
+        <ReviewFacts facts={reviewFacts(report)} load={dayLoadOf(report)} capital />
         {offDay ? ` · ${holiday ? "в праздник" : "в выходной"}` : ""}
       </p>
       {words ? <p className="mt-2 whitespace-pre-wrap text-[15px] leading-[22px]">{words}</p> : null}
       {report.tasks.length ? (
         <div className="mt-2.5">
           <DayTasks tasks={report.tasks} flat />
+        </div>
+      ) : null}
+      {inWork.length ? (
+        <div className="mt-3">
+          <InWorkList tasks={inWork} reportDate={report.report_date} />
         </div>
       ) : null}
     </>
