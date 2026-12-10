@@ -83,10 +83,10 @@ describe("directorByline", () => {
     expect(directorByline(task("sales"))).toBe("Марат → Ерлан");
   });
 
-  it("says who does a task passed down, on the head's task", () => {
-    expect(directorByline(task(null, "Ерлан Сапаров", "Марат Оспанов"), { status: "accepted", assignee: { full_name: "Ерлан Бекмуханов" } })).toBe(
-      "Марат · делает Ерлан",
-    );
+  it("names only the holder of a task passed down: the doer is the stage's word, «делегирована · Ерлан» (D-269)", () => {
+    expect(directorByline(task(null, "Ерлан Сапаров", "Марат Оспанов"), { status: "accepted", assignee: { full_name: "Ерлан Бекмуханов" } })).toBe("Марат");
+    // a department's task passed down: no giver either — the people never name the doer
+    expect(directorByline(task("sales"), { status: "accepted", assignee: { full_name: "Бекзат Нуров" } })).toBe("Ерлан");
   });
 
   it("adds nothing to the director's own task in its holder's hands — a company without departments sees no new words", () => {

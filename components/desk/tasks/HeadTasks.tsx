@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/Button";
 import { apartFromDirector, firstHeadTab, headPartFor, headReasons, headTabOf, ownMainMove, ownSections, OWN_TAB_LABEL, OWN_TABS, parseOwnTab, suggestionFit } from "@/lib/desk/head";
 import { deadlineCap, grantBlocked } from "@/lib/desk/deadline-cap";
 import { doerWords } from "@/lib/desk/departments";
-import { receiptIds, rowKeys, rowMoves, tableSections, groupOf, loadStateOf, type Move } from "@/lib/desk/tasks";
+import { receiptIds, relayStage, rowKeys, rowMoves, tableSections, groupOf, loadStateOf, type Move } from "@/lib/desk/tasks";
 import { isPlainKey } from "@/lib/desk/keys";
 import { SWITCH_SWAP } from "@/lib/desk/motion";
 import { shortName, useNamesKey } from "@/lib/people/names";
@@ -282,6 +282,14 @@ function HeadMine({
     if (live) return { id: live.id };
     return delegating[taskId] ? { id: null } : null;
   };
+  // who does the work of his order: the live subtask, or the person of a tap still in its «Отменить»
+  // window — the card turns «Делегирована · Ерлан · ждёт принятия» at the tap (D-269, principle 1a)
+  const doerOf = (taskId: string): { status: TaskWithPeople["status"]; assignee: { full_name: string } | null } | undefined => {
+    const live = delegates.get(taskId);
+    if (live) return live;
+    const tap = delegating[taskId];
+    return tap ? { status: "sent", assignee: { full_name: tap.name } } : undefined;
+  };
   const menuOf = (task: TaskWithPeople) =>
     ownMenu(task, {
       me,
@@ -421,16 +429,18 @@ function HeadMine({
               drafts={NONE}
               pickable={false}
               faceOf={(task) => ({ id: task.author_id, name: task.author?.full_name })}
-              // his order passed down stands at its doer's stage, as the director's card and the phone say it
-              // (D-194, `doerStatus`): «не принята · делает Бекзат · ещё не принял» until the person takes it
-              statusOf={(task) => doerStatus(task, delegates.get(task.id))}
+              // his order passed down: its ring has its doer's shape (D-194, `doerStatus`) and the card says
+              // «Делегирована · Бекзат · в работе» in the holder's words and colours (D-269) — «… · сдано ·
+              // ждёт вашей проверки» amber, «… · отказ · решение за вами» red
+              statusOf={(task) => doerStatus(task, doerOf(task.id))}
+              relayOf={(task) => relayStage(task, doerOf(task.id), me.userId, now)}
               // his own order in the holder's colours; one passed down reads as its giver's
-              mineOf={(task) => !delegates.has(task.id)}
+              mineOf={(task) => !doerOf(task.id)}
               stageWordOf={(task) => {
-                const shown = doerStatus(task, delegates.get(task.id));
+                const shown = doerStatus(task, doerOf(task.id));
                 return shown !== task.status ? statusWord({ ...task, status: shown }, "director", now) : statusWord(task, "employee", now);
               }}
-              noteOf={(task) => doerWords(delegates.get(task.id))}
+              noteOf={(task) => doerWords(doerOf(task.id))}
               // the director's reaction (D-133, D-237): gold on his own; on one passed down the doer's —
               // «делает Бекзат · ❤️» while the subtask lives, «❤️ Бекзату» once the work is accepted
               markOf={(task) => reactions.lead(task, delegates.has(task.id))}
@@ -735,6 +745,8 @@ function HeadDepartment({
               drafts={NONE}
               issuer={issuerOf}
               statusOf={(task) => doerStatus(task, doers.get(task.id))}
+              // a group's task its head passed down: «Делегирована · Тимофей · в работе», as the director reads it (D-269)
+              relayOf={(task) => relayStage(task, doers.get(task.id), me.userId, now)}
               noteOf={(task) => doerWords(doers.get(task.id))}
               byReason={group === "reason"}
               pickable={false}

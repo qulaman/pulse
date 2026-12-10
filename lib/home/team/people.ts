@@ -1,13 +1,14 @@
 import { busyFirst, crewLanes, type CrewLane } from "@/lib/desk/crew-lanes";
 import { branchDepartments, headWork } from "@/lib/desk/head-today";
 import { personNow } from "@/lib/desk/tasks";
-import { lookOf, type Look } from "@/lib/idle/look";
-import { crewRowOf, groupByAssignee, tasksOf } from "@/lib/idle/people";
+import { isLate, lookOf, type Look } from "@/lib/idle/look";
+import { crewRowOf, groupByAssignee, tasksOf, withRelay } from "@/lib/idle/people";
 import { alarmLoad, foldLoads, inHand, loadColor, ownRule, type WorkRow } from "@/lib/people/loads";
 import { shortName } from "@/lib/people/names";
 import { departmentBranch, type Department, type OrgPerson } from "@/lib/people/org";
 import { absenceOf, isTeamMember, type Absence, type PresencePerson } from "@/lib/people/team";
 import type { BoardTask } from "@/lib/pulse/board";
+import { RELAY_SHORT, type RelayStep } from "@/lib/tasks/chain";
 import type { HeadTree } from "@/lib/tasks/department";
 import { IN_HAND } from "@/lib/tasks/lifecycle";
 import type { Me } from "@/lib/tasks/queries";
@@ -58,9 +59,24 @@ export type TeamPerson = {
   noPush: boolean;
   /** carries a lot (`HEAVY_LOAD`) */
   heavy: boolean;
+  /**
+   * The circle is about an order of theirs passed down further (D-269): lime, and its word is
+   * «делегирована · в работе» — the step of the work below, not the person's own load.
+   */
+  relay: boolean;
 };
 
-type Lane<T extends BoardTask> = { all: readonly T[]; quiet: ReadonlySet<string>; far: ReadonlySet<string>; reasons: ReadonlyMap<string, DeskReason> };
+/** The step of the work below in a word under a circle — the doer's name does not fit there. */
+const RELAY_STEP: Record<RelayStep, string> = { untaken: "ждёт принятия", working: "в работе", rework: "на доработке", handed: "сдано", refused: "отказ" };
+
+type Lane<T extends BoardTask> = {
+  all: readonly T[];
+  quiet: ReadonlySet<string>;
+  far: ReadonlySet<string>;
+  reasons: ReadonlyMap<string, DeskReason>;
+  /** the live subtask of each task passed down (`delegatesByParent`): its holder's circle wears the stage */
+  delegates?: ReadonlyMap<string, BoardTask>;
+};
 
 const asWork = (task: BoardTask): WorkRow => ({
   id: task.id,
@@ -96,8 +112,9 @@ export function teamPeople<T extends BoardTask>(
   const loads = foldLoads(lane.all.filter((task) => IN_HAND.includes(task.status)).map(asWork), ownRule(me, departments, tree ?? undefined), at);
   // what he sees and does not run — the director's orders, a group's own work — keeps the person
   // busy, never his alarm (D-224, D-234)
+  // an order passed down further wears its stage on its holder's circle, as on the computer's «Люди» (`withRelay`)
   const crew = tasksOf(
-    lane.all.map((task) => crewRowOf(task, me.userId, { department: lane.quiet.has(task.id) || lane.far.has(task.id), from: task.author?.full_name ?? null })),
+    lane.all.map((task) => withRelay(crewRowOf(task, me.userId, { department: lane.quiet.has(task.id) || lane.far.has(task.id), from: task.author?.full_name ?? null }), task, lane.delegates?.get(task.id))),
     at,
   );
   const runs = groupByAssignee(headWork(lane.all, lane.quiet, lane.reasons, [], now).runs.filter((task) => !lane.far.has(task.id)));
@@ -117,11 +134,13 @@ export function teamPeople<T extends BoardTask>(
       const open = (crew[person.id] ?? []).filter((task) => task.status !== "done");
       const look = lookOf(open);
       const settled = open.filter((task) => !task.department);
+      // the loudest of their work is an order passed down and in time: the circle and its word say the stage
+      const relay = look.lead?.relay && !isLate(look.lead) ? look.lead.relay : null;
       return {
         id: person.id,
         name: person.full_name,
         ...said,
-        word: cut < 0 ? line : line.slice(0, cut),
+        word: relay ? `${RELAY_SHORT} · ${RELAY_STEP[relay.step]}` : cut < 0 ? line : line.slice(0, cut),
         rank: state.rank,
         active,
         taken: inHand(load),
@@ -131,6 +150,7 @@ export function teamPeople<T extends BoardTask>(
         absence: absenceOf(person, at),
         noPush: Boolean(unreached?.has(person.id)),
         heavy: active >= HEAVY_LOAD,
+        relay: relay !== null,
       };
     });
 }

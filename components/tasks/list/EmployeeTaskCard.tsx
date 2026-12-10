@@ -5,16 +5,20 @@ import { AudioOriginal } from "@/components/tasks/AudioOriginal";
 import { WordBubble } from "@/components/tasks/detail/WordBubble";
 import { Note, RevokedNote, TimeRequestNote, TranscriptSpoiler } from "@/components/tasks/TaskNotes";
 import { humanAqtobe } from "@/lib/ai/time";
+import { checkOf } from "@/lib/home/stage";
 import { shortName } from "@/lib/people/names";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
-import { bossText, delegateStage, holderByline, type Delegate } from "@/lib/tasks/issued";
+import { RELAY_SHORT, relayDetail, relayOf, relayTone } from "@/lib/tasks/chain";
+import { bossText, holderByline, type Delegate } from "@/lib/tasks/issued";
 import { moveWords, useMoveWay } from "@/lib/tasks/in-flight";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { statusWord } from "@/lib/tasks/overview";
 import type { PassedReaction } from "@/lib/points/doer";
 import type { ReactionCode } from "@/lib/points/reactions";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
-import { TEXT, wordText } from "@/lib/tasks/status-text";
+import { isOverdue, TEXT, wordText } from "@/lib/tasks/status-text";
+import { TONE_VAR } from "@/lib/tasks/tone";
+import { lowerFirst } from "@/lib/text/normalize";
 import { usePressGuard } from "@/lib/ui/pressGuard";
 
 import { Icon } from "../icons";
@@ -62,7 +66,15 @@ export function EmployeeTaskCard({
   delegate?: Delegate | null;
 }) {
   const unread = row ? hasUnread(row, meId) : false;
-  const closed = task.status === "done" || task.status === "revoked" || task.status === "declined";
+  // handed in and waiting on a check — the person's own, or accepted by their head while the order above
+  // is open (D-269): said in the words and colour of who checks it now (`checkOf`)
+  const check = checkOf(task);
+  // the second kind is a `done` row that is not history yet: its head reads as handed-in work's
+  const above = check !== null && task.status !== "pending_review";
+  const closed = !above && (task.status === "done" || task.status === "revoked" || task.status === "declined");
+  // passed down by the head who holds it (D-223, D-269): «делегирована» in the holder's colour
+  const relay = relayOf(task, delegate);
+  const relayColour = relay ? relayTone(relay, "holder", isOverdue(task, now)) : null;
   const last = row?.last_message ?? null;
   const lastText = last ? wordText(last) : "";
   const lastName = last ? (last.sender_id === meId ? "Вы" : (task.author?.full_name ?? "Директор")) : "";
@@ -97,7 +109,8 @@ export function EmployeeTaskCard({
       whenDoor={whenDoor}
       head={
         <CardHead
-          task={task}
+          // accepted by the head with the order above open: the mark and the date of handed-in work (D-269)
+          task={above ? { ...task, status: "pending_review" } : task}
           now={now}
           open={open}
           // who gave it — the head of every card says it, as the Лента card and the task's screen do;
@@ -106,10 +119,10 @@ export function EmployeeTaskCard({
           byline={holderByline(task)}
           unread={unread}
           closed={closed}
-          word={moving ? moveWords(way, true) : delegate ? (delegateStage(delegate) ?? statusWord(task, "employee", now)) : statusWord(task, "employee", now)}
+          word={moving ? moveWords(way, true) : relay ? RELAY_SHORT : check ? lowerFirst(check.label) : statusWord(task, "employee", now)}
           // the holder's own colours (the one map, lib/tasks/tone.ts): a new task blue, a return orange —
-          // never the brand colour (D-194)
-          wordTone={task.status === "sent" ? "fresh" : task.status === "rework" ? "redo" : undefined}
+          // never the brand colour (D-194); handed-in work grey, a return above orange; passed down — the relay's
+          wordTone={relayColour ?? (check ? check.tone : task.status === "sent" ? "fresh" : task.status === "rework" ? "redo" : undefined)}
           mine
         />
       }
@@ -127,6 +140,12 @@ export function EmployeeTaskCard({
           </Note>
         ) : null}
         {request ? <TimeRequestNote proposed={request.proposed} now={now} boss={task} /> : null}
+        {/* accepted by the head, the order above still open (D-269): what has happened and what is next */}
+        {above && check?.note ? (
+          <Note tone={check.returned ? "redo" : "muted"} icon={<Icon name={check.returned ? "rotate" : "check"} size={15} />}>
+            {check.note}
+          </Note>
+        ) : null}
         {task.status === "revoked" ? <RevokedNote task={task} /> : null}
         {task.status === "declined" ? (
           <Note tone="danger" icon={<Icon name="hand" size={15} />}>
@@ -148,13 +167,16 @@ export function EmployeeTaskCard({
       </div>
 
       {/* the three buttons, the card's whole job (principle 2); handed-in work has none — its
-          state word «на проверке» says it waits for the director */}
-      {delegate ? (
-        // passed down: the person doing it and the stage are the card's news; the keys step aside (D-223)
-        <p className="mt-4 flex min-h-[44px] items-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px] text-muted" data-testid="card-doing">
-          <Icon name="swap" size={16} />
-          <span className="min-w-0 truncate">
-            делает {shortName(delegate.assignee?.full_name) || "сотрудник"} · {delegateStage(delegate)}
+          state word says who checks it («ждёт проверки директора», D-269) */}
+      {relay && relayColour ? (
+        // passed down: the person doing it and where the work is are the card's news, in the holder's
+        // words and colour (D-223, D-269); the keys step aside
+        <p className="mt-4 flex min-h-[44px] items-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px] text-muted" data-testid="card-doing" data-step={relay.step}>
+          <span className="flex shrink-0" style={{ color: TONE_VAR[relayColour] }}>
+            <Icon name="swap" size={16} />
+          </span>
+          <span className="min-w-0 truncate" style={relayColour === "warn" || relayColour === "danger" ? { color: TONE_VAR[relayColour] } : undefined}>
+            {relayDetail(relay, "holder")}
           </span>
         </p>
       ) : (

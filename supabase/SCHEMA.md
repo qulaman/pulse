@@ -4,7 +4,7 @@
 
 Зачем он нужен. Схема базы — результат всех миграций по порядку. Функция при каждой правке записывается целиком заново, поэтому одно имя встречается в нескольких файлах, а действует только последнее определение. Указатель говорит, где оно лежит. Перед правкой функции открой файл из столбца «Действует» и копируй тело оттуда, а не из первого найденного поиском.
 
-Миграций — 118, строк — 50136. Функций — 269, их определений — 579; устаревших тел — 27347 строк (55 % текста миграций).
+Миграций — 119, строк — 50435. Функций — 275, их определений — 585; устаревших тел — 27347 строк (54 % текста миграций).
 
 ## Функции
 
@@ -221,6 +221,8 @@
 | `settings_trim` | `20261207110000_guards_in_sql.sql:478` | 1 |
 | `submit_daily_report` | `20261125120000_daily_report_checks.sql:118` | 3 |
 | `subordinates` | `20261129100000_departments.sql:109` | 3 |
+| `task_above_lane` | `20261210100000_chain_above.sql:63` | 1 |
+| `task_above_of` | `20261210100000_chain_above.sql:75` | 1 |
 | `task_crossed` | `20261201110000_department_numbers.sql:333` | 1 |
 | `task_echo` | `20261201110000_department_numbers.sql:352` | 3 |
 | `task_follows_parent` | `20261129110000_department_tasks.sql:176` | 1 |
@@ -234,12 +236,16 @@
 | `task_status_guard` | `20261202100000_acting_head.sql:254` | 10 |
 | `task_status_message` | `20260907120100_tasks_and_messages.sql:125` | 1 |
 | `task_streak_of` | `20261201110000_department_numbers.sql:372` | 3 |
+| `task_upward_refresh` | `20261210100000_chain_above.sql:122` | 1 |
 | `tasks_board_touch_tv` | `20261021150000_board_live_week.sql:253` | 1 |
 | `tasks_department_stamp` | `20261203100000_department_people_work.sql:286` | 4 |
 | `tasks_field_guard` | `20261207110000_guards_in_sql.sql:214` | 11 |
 | `tasks_late_fine` | `20261202110000_doer_points.sql:241` | 1 |
 | `tasks_points` | `20261202110000_doer_points.sql:273` | 5 |
 | `tasks_subtasks_follow` | `20261207130000_alerts_once.sql:1037` | 3 |
+| `tasks_upward` | `20261210100000_chain_above.sql:156` | 1 |
+| `tasks_upward_follow` | `20261210100000_chain_above.sql:196` | 1 |
+| `tasks_upward_settle` | `20261210100000_chain_above.sql:237` | 1 |
 | `team_channel_alerts_due` | `20261209100000_first_day.sql:448` | 3 |
 | `team_daily_report_day` | `20261209100000_first_day.sql:815` | 6 |
 | `team_daily_report_period` | `20261209100000_first_day.sql:944` | 8 |
@@ -331,7 +337,7 @@
 | `task_pass_marks` | `20261130100000_head_rights.sql:58` | `20261201100000`, `20261202100000` |
 | `task_reactions` | `20261014120000_points_game.sql:182` | `20261202110000` |
 | `task_reads` | `20260916140000_task_reads.sql:7` | `20260917120000` |
-| `tasks` | `20260907120100_tasks_and_messages.sql:6` | `20260910100000`, `20260926120000`, `20261022120000`, `20261129110000`, `20261130100000`, `20261202110000` |
+| `tasks` | `20260907120100_tasks_and_messages.sql:6` | `20260910100000`, `20260926120000`, `20261022120000`, `20261129110000`, `20261130100000`, `20261202110000`, `20261210100000` |
 | `tv_events` | `20260917190000_tv_events.sql:16` | — |
 | `tv_state` | `20260918100000_tv_state.sql:26` | `20260923230000`, `20260923233000`, `20260924090000`, `20260924095000`, `20260925150000`, `20260925180000`, `20261021150000`, `20261118140000`, `20261124140000` |
 | `visits` | `20260923230100_visits.sql:34` | `20260924180000` |
@@ -469,6 +475,11 @@
 | `trg_tasks_points` | `tasks` | `20261014120000_points_game.sql:169` |
 | `trg_tasks_subtasks_follow` | `tasks` | `20261129110000_department_tasks.sql:2116` |
 | `trg_tasks_updated_at` | `tasks` | `20260907120100_tasks_and_messages.sql:32` |
+| `trg_tasks_upward` | `tasks` | `20261210100000_chain_above.sql:189` |
+| `trg_tasks_upward_born` | `tasks` | `20261210100000_chain_above.sql:222` |
+| `trg_tasks_upward_follow` | `tasks` | `20261210100000_chain_above.sql:214` |
+| `trg_tasks_upward_gone` | `tasks` | `20261210100000_chain_above.sql:228` |
+| `trg_tasks_upward_settle` | `tasks` | `20261210100000_chain_above.sql:257` |
 | `trg_tv_events_announcement` | `announcements` | `20260917190000_tv_events.sql:140` |
 | `trg_tv_events_order` | `orders` | `20260917190000_tv_events.sql:160` |
 | `trg_tv_events_points` | `point_transactions` | `20260917190000_tv_events.sql:127` |

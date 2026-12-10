@@ -47,15 +47,16 @@ export type OwnQuiet = {
 
 /**
  * The orders of his own that stand under «Ваши дела»: every open one that is not a card on top of the
- * home (`ownCalling`) — what goes in time and what is handed in. The row's number is the number of
+ * home (`ownCalling`) and not drawn apart (`apart` — passed down, handed in: the block «Делегировано»,
+ * `lib/home/team/relay`) — what goes in time in his own hands. The row's number is the number of
  * these cards.
  */
-export function ownQuiet(own: readonly OwnTask[], now: Date, delegated: (id: string) => boolean = () => false): OwnQuiet {
+export function ownQuiet(own: readonly OwnTask[], now: Date, delegated: (id: string) => boolean = () => false, apart: ReadonlySet<string> = new Set()): OwnQuiet {
   const up = new Set(ownCalling(own, now, delegated).map((one) => one.task.id));
   const quiet: OwnQuiet = { count: 0, working: 0, review: 0 };
   for (const task of own) {
     const stage = stageOf(task, now);
-    if (!stage || up.has(task.id)) continue;
+    if (!stage || up.has(task.id) || apart.has(task.id)) continue;
     quiet.count += 1;
     if (stage === "review") quiet.review += 1;
     else quiet.working += 1;
@@ -63,11 +64,19 @@ export function ownQuiet(own: readonly OwnTask[], now: Date, delegated: (id: str
   return quiet;
 }
 
-/** «2 в работе · 1 на проверке» — the row's one hint; with nothing under it, where his work is. */
-export function ownHint(quiet: OwnQuiet, calls: number): string {
+/**
+ * «2 в работе · 1 на проверке» — the row's one hint; with nothing under it, where his work is: what
+ * calls him — on top; what he passed down or handed in — in its block above (`chain`: how many of
+ * each). «поручений нет» only when he has none at all.
+ */
+export function ownHint(quiet: OwnQuiet, calls: number, chain: { passed: number; handed: number } = { passed: 0, handed: 0 }): string {
   const parts = [quiet.working > 0 ? `${quiet.working} в работе` : "", quiet.review > 0 ? `${quiet.review} на проверке` : ""].filter(Boolean);
   if (parts.length > 0) return parts.join(" · ");
-  return calls > 0 ? "что ждёт вас — наверху" : "поручений нет";
+  if (calls > 0) return "что ждёт вас — наверху";
+  if (chain.passed > 0 && chain.handed > 0) return "делегированные и сданные — выше";
+  if (chain.passed > 0) return "делегированные — выше";
+  if (chain.handed > 0) return "сданные — выше";
+  return "поручений нет";
 }
 
 /**

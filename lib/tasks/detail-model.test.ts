@@ -230,6 +230,41 @@ describe("departments on the task's own screen (D-222, D-223)", () => {
     expect(model.doing?.stage).toBe("на проверке");
   });
 
+  it("«Делегирована» (D-269): the director reads the step with the holder's name, the holder as his own move", () => {
+    const handed = { id: "sub", status: "pending_review" as const, assignee: { full_name: "Ерлан Сапаров" } };
+    const above = taskDetailModel(toHead({ status: "accepted" }), [], DIRECTOR, NOW, undefined, { delegate: handed });
+    expect(above.word).toBe("Делегирована");
+    expect(above.tone).toBe("relay");
+    expect(above.relay).toMatchObject({ step: "handed", reader: "above", detail: "Ерлан · сдано · проверяет Марат" });
+    const holder = taskDetailModel(toHead({ status: "accepted" }), [], HEAD, NOW, 0, { reach: branch, delegate: handed });
+    expect(holder.word).toBe("Делегирована");
+    expect(holder.tone).toBe("warn");
+    expect(holder.relay?.detail).toBe("Ерлан · сдано · ждёт вашей проверки");
+    // late is red for everybody
+    const late = taskDetailModel(toHead({ status: "accepted", deadline: "2026-11-19T12:00:00Z" }), [], DIRECTOR, NOW, undefined, { delegate: { ...handed, status: "accepted" } });
+    expect([late.word, late.tone, late.relay?.detail]).toEqual(["Делегирована", "danger", "Ерлан · в работе"]);
+    // the order handed in is out of the holder's hands: its own status speaks
+    expect(taskDetailModel(toHead({ status: "pending_review" }), [], DIRECTOR, NOW, undefined, { delegate: handed }).relay).toBeNull();
+  });
+
+  it("the doer's own subtask, looking up (D-269, table 1.2)", () => {
+    const sub = (change: Partial<TaskWithPeople>) => ofDepartment({ delegated_from: "parent", completed_at: "2026-11-20T04:00:00Z", ...change } as Partial<TaskWithPeople>);
+    // handed in: whoever runs it checks it
+    const handed = taskDetailModel(sub({ status: "pending_review" }), [], EMPLOYEE, NOW, 0);
+    expect([handed.word, handed.tone]).toEqual(["Ждёт проверки руководителя", "muted"]);
+    // the head accepted it, the director checks the order: not closed, no keys, the steps under «На проверке»
+    const review = taskDetailModel(sub({ status: "done", closed_at: "2026-11-20T05:00:00Z", above_status: "pending_review", above_lane: "director" } as Partial<TaskWithPeople>), [], EMPLOYEE, NOW, 0);
+    expect([review.word, review.tone, review.closed, review.holderKeys]).toEqual(["Ждёт проверки директора", "muted", false, null]);
+    expect(review.above).toEqual({ kind: "review", by: "director" });
+    expect(review.handoffs.map((step) => step.text)).toEqual(["Принято · Марат", "Проверяет директор"]);
+    // the director sent the order back
+    const back = taskDetailModel(sub({ status: "done", closed_at: "2026-11-20T05:00:00Z", above_status: "rework", above_lane: "director" } as Partial<TaskWithPeople>), [], EMPLOYEE, NOW, 0);
+    expect([back.word, back.tone, back.closed]).toEqual(["Возвращена на доработку", "redo", false]);
+    // the chain settled: «Готово»
+    const settled = taskDetailModel(sub({ status: "done", closed_at: "2026-11-20T05:00:00Z", above_status: null, above_lane: null } as Partial<TaskWithPeople>), [], EMPLOYEE, NOW, 0);
+    expect([settled.above, settled.closed]).toEqual([null, true]);
+  });
+
   it("the subtask for the person doing it: an order «от Марата» with the employee's keys", () => {
     const subtask = ofDepartment({ status: "sent", delegated_from: "parent" } as Partial<TaskWithPeople>);
     const model = taskDetailModel(subtask, [], EMPLOYEE, NOW, 0);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CARD_GAP, CARD_MIN, cardColumns, cardWords, dueFigure, placeCards } from "./cards";
+import { CARD_GAP, CARD_MIN, cardColumns, cardWords, dueFigure, placeCards, relayCardWords } from "./cards";
 
 const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${index + 1}`);
 
@@ -136,5 +136,18 @@ describe("what a card says (D-240)", () => {
     expect(cardWords({ ...base, stage: "не принята", delivery: "не открывал с 9:14" })).toEqual({ fact: "не открывал с 9:14", said: null });
     expect(cardWords({ ...base, late: "2 ч" })).toEqual({ fact: "просрочена на 2 ч", said: null });
     expect(cardWords({ ...base, thread: "Айгуль: еду" })).toEqual({ fact: "в работе", said: "Айгуль: еду" });
+  });
+});
+
+describe("a card of an order passed down (D-269)", () => {
+  const stage = "Делегирована · Ерлан · в работе";
+
+  it("puts the stage first and the card's own words on the quiet line", () => {
+    expect(relayCardWords({ fact: "в работе", said: null }, stage)).toEqual({ fact: stage, said: "в работе" });
+    expect(relayCardWords({ fact: "просрочена на 2 ч", said: "Вы: когда?" }, stage)).toEqual({ fact: stage, said: "просрочена на 2 ч · Вы: когда?" });
+  });
+
+  it("never says the stage twice", () => {
+    expect(relayCardWords({ fact: stage, said: "ок" }, stage)).toEqual({ fact: stage, said: "ок" });
   });
 });

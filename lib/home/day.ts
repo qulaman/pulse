@@ -1,5 +1,6 @@
 import { addDays, isoWeekday, mondayOf, todayYmd, ymdAt, type Ymd } from "@/lib/datetime/calendar";
 import { isOpenFor } from "@/lib/pulse/employee";
+import { aboveOf } from "@/lib/tasks/chain";
 import type { TaskStatus } from "@/lib/tasks/status-text";
 import { deadlineToneOf, type Tone } from "@/lib/tasks/tone";
 
@@ -9,7 +10,7 @@ import { deadlineToneOf, type Tone } from "@/lib/tasks/tone";
  * (lib/datetime/calendar.ts).
  */
 
-type DayTask = { id: string; status: TaskStatus; deadline: string | null; completed_at: string | null };
+type DayTask = { id: string; status: TaskStatus; deadline: string | null; completed_at: string | null; above_status?: TaskStatus | null; above_lane?: string | null };
 
 export type DayProgress = {
   /** handed in today — on review now or already accepted */
@@ -120,13 +121,13 @@ export type WeekDay = {
 const WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"] as const;
 
 /** Red before amber before the calm ones: the first dot of a day is the one that matters. */
-const DOT_RANK: Record<Tone, number> = { danger: 0, warn: 1, redo: 2, fresh: 2, muted: 2, accent: 2, gold: 3, ok: 3 };
+const DOT_RANK: Record<Tone, number> = { danger: 0, warn: 1, redo: 2, fresh: 2, muted: 2, accent: 2, relay: 2, gold: 3, ok: 3 };
 
 /**
  * The week from Monday with the deadlines of the person's orders on their days. An order still in
  * hand wears its deadline's own colour (`deadlineToneOf`: red past it, amber inside a day, grey
- * further out); one handed in is green — done as far as the person goes. Closed, refused and
- * recalled orders leave no dot.
+ * further out); one handed in is green — done as far as the person goes, and so is one their head has
+ * accepted while the order above is open (D-269). Closed, refused and recalled orders leave no dot.
  */
 export function weekOf(tasks: readonly DayTask[], now: Date): WeekDay[] {
   const today = todayYmd(now);
@@ -136,7 +137,7 @@ export function weekOf(tasks: readonly DayTask[], now: Date): WeekDay[] {
   for (const task of tasks) {
     if (seen.has(task.id) || !task.deadline) continue;
     const open = isOpenFor(task);
-    if (!open && task.status !== "pending_review") continue;
+    if (!open && task.status !== "pending_review" && !aboveOf(task)) continue;
     seen.add(task.id);
     const ymd = ymdAt(new Date(task.deadline));
     const dots = byDay.get(ymd) ?? [];

@@ -2,9 +2,10 @@ import { aqtobeDay, humanAqtobe } from "@/lib/ai/time";
 import { hmFrom } from "@/lib/datetime/calendar";
 import { ARCHIVE_STATUSES, type ArchiveStatus } from "@/lib/desk/archive";
 import { formatNum } from "@/lib/desk/format";
-import type { BoardTask } from "@/lib/pulse/board";
+import { HELD_STATUS, type BoardTask } from "@/lib/pulse/board";
 import { isWaiting, receiptText, type DeskAction, type DeskReason } from "@/lib/tasks/desk";
 import { isStaleUnaccepted, sentAtOf, type AttentionReason } from "@/lib/tasks/attention";
+import { doerStatus } from "@/lib/tasks/department";
 import { compareTasks, groupTasks } from "@/lib/tasks/grouping";
 import { canEdit } from "@/lib/tasks/edit";
 import { canNudgeAgain, isClosed, isWorking, untilWords, WORKING } from "@/lib/tasks/lifecycle";
@@ -21,6 +22,7 @@ import {
   type ListTask,
   type Section,
 } from "@/lib/tasks/overview";
+import { RELAY_SHORT, relayDetail, relayLine, relayOf, relayTone, type RelayReader } from "@/lib/tasks/chain";
 import { receiptLine, type DeliveryRow } from "@/lib/tasks/receipts";
 import { isOverdue, pluralRu, TEXT, wordText, type TaskStatus } from "@/lib/tasks/status-text";
 import { toneOf, type Tone } from "@/lib/tasks/tone";
@@ -204,6 +206,67 @@ export type Line = { text: string; tone?: Tone };
 export function stageOf(task: Dated & { scheduled_send_at?: string | null; passed_to?: string | null }, reason: DeskReason | null, now: Date = new Date()): Required<Line> {
   if (reason && reason !== "question") return { text: REASON_WORD[reason], tone: REASON_TONE[reason] };
   return { text: statusWord(task, "director", now), tone: toneOf(task.status, isOverdue(task, now)) };
+}
+
+/**
+ * The stage «Делегирована» of an order its holder passed down (D-269), as the desk says it on a card,
+ * in a line of «Сегодня» and on the panel: «Делегирована · Ерлан · в работе» and its colour. The words
+ * and the colour are lib/tasks/chain.ts's: lime, red once late for everybody; to the head who holds the
+ * order the doer's hand-in is amber and a refusal red (his move). `delegate` — the order's live subtask
+ * (`delegatesByParent`); `meId` — the reader: the holder himself, else whoever stands above him. Null —
+ * nobody below does it, or the order is out of its holder's hands: its own stage says where it is.
+ */
+export type RelayStage = {
+  text: string;
+  /** the stage without its name: «Ерлан · в работе» */
+  detail: string;
+  tone: Tone;
+  reader: RelayReader;
+  /** the shape of its ring — the doer's (`doerStatus`): not taken yet, or in work */
+  ring: TaskStatus;
+};
+
+export function relayStage(
+  task: { status: TaskStatus; deadline: string | null; assignee_id: string; assignee?: { full_name: string } | null },
+  delegate: { status: TaskStatus; assignee?: { full_name: string } | null } | null | undefined,
+  meId: string,
+  now: Date = new Date(),
+): RelayStage | null {
+  const relay = relayOf(task, delegate);
+  if (!relay) return null;
+  const reader: RelayReader = task.assignee_id === meId ? "holder" : "above";
+  const holder = task.assignee?.full_name ?? null;
+  return {
+    text: relayLine(relay, reader, holder),
+    detail: relayDetail(relay, reader, holder),
+    tone: relayTone(relay, reader, isOverdue(task, now)),
+    reader,
+    ring: doerStatus(task, delegate),
+  };
+}
+
+/** The same stage among small words — «делегирована · Ерлан · в работе»: a person's list, a line of «Сегодня». */
+export function relaySmall(stage: RelayStage): string {
+  return `${RELAY_SHORT} · ${stage.detail}`;
+}
+
+export type TodayCounts = { working: number; untaken: number; today: number; overdue: number; held: number };
+
+/**
+ * The counters of the director's «Сегодня» (D-194, D-251), as «Задачи» counts them: `open` — his open
+ * orders, `reasons` — those waiting for his move (counted by «Ждут вас», not here), `statusOf` — the
+ * stage an order stands at (`doerStatus`: passed down, its doer's — «не принята» until the doer takes
+ * it). Taken work only is «в работе», never an untaken order; «Отложены» — of all of his.
+ */
+export function todayCounts<T extends { id: string } & Dated>(all: readonly T[], open: readonly T[], reasons: ReadonlyMap<string, unknown>, statusOf: (task: T) => TaskStatus, now: Date): TodayCounts {
+  const free = open.filter((task) => !reasons.has(task.id));
+  return {
+    working: free.filter((task) => statusOf(task) !== "sent" && task.status !== HELD_STATUS).length,
+    untaken: free.filter((task) => statusOf(task) === "sent").length,
+    today: open.filter((task) => matchesDue(task, "today", now)).length,
+    overdue: open.filter((task) => isOverdue(task, now)).length,
+    held: all.filter((task) => task.status === HELD_STATUS).length,
+  };
 }
 
 /** «9:14» today, «вчера 18:02» further back — a receipt's time. */
@@ -438,7 +501,7 @@ function stageSections<T extends Grouped>(tasks: readonly T[]): Section<T>[] {
   return sections.filter((section) => section.tasks.length > 0);
 }
 
-const LOUD: Record<Tone, number> = { danger: 0, warn: 1, redo: 2, fresh: 2, accent: 2, ok: 3, gold: 4, muted: 5 };
+const LOUD: Record<Tone, number> = { danger: 0, warn: 1, redo: 2, fresh: 2, accent: 2, ok: 3, relay: 3, gold: 4, muted: 5 };
 
 const closedFirst = (a: Grouped, b: Grouped) => (closedAtOf(a) > closedAtOf(b) ? -1 : closedAtOf(a) < closedAtOf(b) ? 1 : 0);
 

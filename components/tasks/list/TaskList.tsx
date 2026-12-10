@@ -385,6 +385,7 @@ export function CardHead({
   closed = false,
   attention = false,
   mine = false,
+  glyphTone = null,
   byline = null,
 }: {
   task: {
@@ -412,6 +413,8 @@ export function CardHead({
   attention?: boolean;
   /** The reader holds the task — the glyph wears the holder's colours: a new one blue, a return orange, handed-in work grey (`toneOf`). */
   mine?: boolean;
+  /** The colour of a stage no status gives — «Делегирована» (D-269): the mark wears it, its shape stays the status's. */
+  glyphTone?: Tone | null;
   /**
    * The words in place of the person's name, when there is more to say (lib/tasks/issued.ts):
    * «Асхат → Ерлан», «Марат · делает Мади», «от Марата». The face stays the person's. In parts
@@ -443,7 +446,7 @@ export function CardHead({
   return (
     <>
       <span className="mt-[1px]">
-        <StatusGlyph status={task.status} overdue={overdue} attention={attention} mine={mine} />
+        <StatusGlyph status={task.status} overdue={overdue} attention={attention} mine={mine} tone={glyphTone} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-start gap-3">

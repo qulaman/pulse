@@ -206,7 +206,7 @@ export function TaskPanel({
         lineage={<TaskLineage task={task} now={now} onOpen={onOpenTask} />}
         crumb={<ParentCrumb task={task} onOpen={onOpenTask} />}
         // who the work went to and when (D-226): «Делегировал Стасу · 11:49 · Стас принял · 11:52»
-        branch={<HandoffBranch task={task} messages={desk.messages} now={now} />}
+        branch={<HandoffBranch task={task} messages={desk.messages} now={now} meId={me.userId} />}
       />
       <TaskWaits desk={desk} now={now} onWords={() => focusReply(root.current)} />
 

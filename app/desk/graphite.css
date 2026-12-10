@@ -8,7 +8,7 @@
    2. The look, «Графит» — the tokens of the ruler (D-214), radii, depth, icons, faces and motion.
    - Every ink means one thing, the same on both faces: the pen — your move, your selection, the
      one main button; red — overdue, refused, a failure; green — at work and done; blue — sent,
-     not taken yet; violet — a question; orange — points and rework.
+     not taken yet; violet — a question; orange — points and rework; lime — work passed down.
    - Depth by steps of lightness: a dark window frame, the work area as a rounded panel with a
      hairline ring and a highlight on its top edge, what floats (the panel, menus, dialogs) on top
      with a soft shadow and frosted glass.
@@ -38,6 +38,7 @@ html[data-surface="desk"][data-graphite] {
   --line: var(--ink);   /* the heavy rule over a table */
   --sky: #1b6fd6;       /* sent, not taken yet */
   --violet: #6b3fd4;    /* a question */
+  --relay-ink: #6b7a00; /* work passed down */
   --marker: #fff2a8;    /* a row that has just changed */
   --ok-ink: #0a7d43;
   --gold-ink: #a85f00;
@@ -789,6 +790,7 @@ html[data-surface="desk"][data-graphite] {
     --gold: var(--phone-gold);
     --fresh: var(--phone-fresh);
     --redo: var(--phone-redo);
+    --relay: var(--phone-relay);
     color: var(--text);
     border-radius: 2px;
   }
@@ -881,6 +883,8 @@ html[data-surface="desk"][data-graphite] {
        blue, a return for rework its orange */
     --fresh: var(--sky);
     --redo: var(--gold-ink);
+    /* work passed down (lib/tasks/chain.ts): the holder answers, somebody below does it — the desk's lime */
+    --relay: var(--relay-ink);
     --shadow-raised: var(--shadow-pop);
     /* the phone's face (D-179): Golos Text letters, Inter digits, under every name of a voice */
     --font-body: var(--font-digits), var(--font-golos), system-ui, sans-serif;
@@ -1834,6 +1838,7 @@ html[data-surface="desk"][data-graphite] {
     --spine: #08090b;
     --sky: #52aaff;
     --violet: #ad94ff;
+    --relay-ink: #b9e25a;
     --ok-ink: #45cb7c;
     --gold-ink: #f59e3b;
     --warn-ink: #f2bd42;
@@ -1878,6 +1883,7 @@ html[data-surface="desk"][data-graphite] {
     --spine: #eceef1;
     --sky: #0a6fd1;
     --violet: #6f52c4;
+    --relay-ink: #6b7a00;
     --ok-ink: #138a45;
     --gold-ink: #b45a00;
     --warn-ink: #9e6500;

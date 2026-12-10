@@ -1,3 +1,4 @@
+import { aboveTone, checksWords, returnedWords, type AboveLane } from "@/lib/tasks/chain";
 import { pluralRu } from "@/lib/tasks/status-text";
 import type { Tone } from "@/lib/tasks/tone";
 
@@ -70,6 +71,27 @@ export function closedWords(done: number, total: number): string {
   return `Всё сдано · ${done} из ${total}`;
 }
 
+/** Who checks a piece of handed-in work now, or `returned` — the order above went back to the head (`checkOf`). */
+export type Checker = AboveLane | "returned";
+
+/**
+ * Work that waits for somebody else's check, in the pieces of the large line (D-269) — handed in, or
+ * accepted by the head while the order above is open: «Ждёт проверки директора», «2 ждут проверки
+ * руководителя», «1 ждёт проверки директора, 1 возвращена на доработку». The words and colours are the
+ * chain's (`lib/tasks/chain.ts`): waiting for a check grey, a return above orange. Empty — nothing waits.
+ */
+export function checksLine(checkers: readonly Checker[]): VerdictPiece[] {
+  const checked = checkers.filter((one): one is AboveLane => one !== "returned");
+  const returned = checkers.length - checked.length;
+  const lanes = new Set(checked);
+  // two counts side by side are both said in figures
+  const counted = checked.length > 0 && returned > 0;
+  const pieces: VerdictPiece[] = [];
+  if (checked.length > 0) pieces.push({ text: checksWords(checked.length, lanes.size === 1 ? checked[0]! : null, { counted }), tone: aboveTone({ kind: "review", by: "director" }) });
+  if (returned > 0) pieces.push({ text: returnedWords(returned, { counted }), tone: aboveTone({ kind: "returned" }) });
+  return pieces;
+}
+
 /**
  * The line of the employee's home.
  *
@@ -82,6 +104,9 @@ export function closedWords(done: number, total: number): string {
  * with it. `holds` — how many pieces the large line takes; the others go into `rest`. `closed` — the
  * day is closed (`DayProgress.closed`: something was handed in today and nothing is left in hand):
  * with nothing else to say the line says so in green, «Всё сдано · 4 из 4», instead of the greeting alone.
+ * `checks` — the pieces of `checksLine`: with nothing in hand and nothing calling, work that waits for
+ * somebody else's check is what the line says, in its own colours (D-269) — the home never stands on the greeting
+ * alone, as if there were no work; under a closed day they go quietly under it.
  */
 export function employeeVerdict({
   line,
@@ -90,6 +115,7 @@ export function employeeVerdict({
   soonLeftMs = [],
   holds = 2,
   closed = null,
+  checks = [],
 }: {
   line: string;
   tone: Tone;
@@ -97,6 +123,7 @@ export function employeeVerdict({
   soonLeftMs?: readonly number[];
   holds?: number;
   closed?: { done: number; total: number } | null;
+  checks?: readonly VerdictPiece[];
 }): HomeVerdict {
   const calls = tone === "warn" || tone === "danger";
   if (!calls && soonLeftMs.length > 0) {
@@ -107,7 +134,9 @@ export function employeeVerdict({
       tone: "warn",
     };
   }
-  if (!line && closed) return { parts: [{ text: closedWords(closed.done, closed.total), tone: "ok" }], rest: null, tone: "ok" };
+  const checksSaid = (from: number) => checks.slice(from).map((piece) => piece.text).join(", ") || null;
+  if (!line && closed) return { parts: [{ text: closedWords(closed.done, closed.total), tone: "ok" }], rest: checksSaid(0), tone: "ok" };
+  if (!line && checks.length > 0) return { parts: checks.slice(0, holds), rest: checksSaid(holds), tone: checks[0]!.tone };
   const pieces = line ? (/^\d/.test(line) ? line.split(", ") : [line]) : [];
   if (!calls) return { parts: pieces.slice(0, holds).map((text) => ({ text, tone })), rest: pieces.slice(holds).join(", ") || null, tone };
   const all: VerdictPiece[] = pieces.map((text) => ({ text, tone: pieceTone(leadOf(text)) }));

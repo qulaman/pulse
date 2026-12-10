@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { PulseMark } from "@/components/brand/PulseMark";
 import { HeaderPoints } from "@/components/HeaderPoints";
@@ -20,9 +20,11 @@ import { peopleKeys } from "@/lib/people/queries";
 import { rosterKey } from "@/lib/people/roster";
 import { writeMarks } from "@/lib/setup/marks";
 import type { BoardTask } from "@/lib/pulse/board";
+import { useDelegatingStore } from "@/lib/tasks/delegating";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import { departmentTaskKeys } from "@/lib/tasks/department-queries";
 import { taskKeys, type TaskWithPeople } from "@/lib/tasks/queries";
+import type { TaskStatus } from "@/lib/tasks/status-text";
 import { firstNameOf, initialsOf } from "@/lib/text/normalize";
 import { useHydrated } from "@/lib/useHydrated";
 
@@ -47,12 +49,17 @@ export function HomeHeadSandbox(props: { which: HeadHomeCase; bare: boolean; poi
 
 const UNDO = { action: { label: "Отменить", onClick: () => {} }, lifetimeMs: 5_400, windowMs: 5_000 };
 
-/** The actions in memory: what a press would write is written to the sandbox's own rows. */
-function memoryActions(patch: (taskId: string, change: Partial<BoardTask>) => void, nameOf: (taskId: string) => string, titleOf: (taskId: string) => string): TaskActions {
+/**
+ * The actions in memory: what a press would write is written to the sandbox's own rows. `moveOwn` —
+ * his own order a press moves with the subtask (`alsoMove`: «Принять» of a subtask hands the order in
+ * to the director, D-269), written to the lists his own cards read.
+ */
+function memoryActions(patch: (taskId: string, change: Partial<BoardTask>) => void, nameOf: (taskId: string) => string, titleOf: (taskId: string) => string, moveOwn: (taskId: string, status: TaskStatus) => void): TaskActions {
   const stamp = () => new Date().toISOString();
   return {
-    transition: ({ taskId, toStatus, undo }) => {
+    transition: ({ taskId, toStatus, undo, alsoMove }) => {
       patch(taskId, { status: toStatus, ...(toStatus === "done" ? { closed_at: stamp() } : {}) });
+      if (alsoMove) moveOwn(alsoMove.taskId, alsoMove.status);
       // the real one waits out «Отменить» (D-139) and names the task: here the toast says the same
       const said = undo ?? (toStatus === "done" ? `Принято · ${titleOf(taskId)}` : undefined);
       if (said) toast(said, UNDO);
@@ -150,16 +157,57 @@ function Screen({ which, bare, points, look, world: { now, day } }: { which: Hea
   // everybody who still owed today's report has handed it in: the ring of «Отчёты за день» closes
   const [reportsIn, setReportsIn] = useState(false);
   const patch = (taskId: string, change: Partial<BoardTask>) => setRows((list) => list.map((row) => (row.id === taskId ? { ...row, ...change } : row)));
+  const client = useQueryClient();
   const actions = useMemo(
     () =>
       memoryActions(
         patch,
         (taskId) => shortName(day.rows.find((row) => row.id === taskId)?.assignee?.full_name),
         (taskId) => day.rows.find((row) => row.id === taskId)?.title ?? "",
+        (taskId, status) => {
+          const move = (list: TaskWithPeople[] | undefined) => list?.map((task) => (task.id === taskId ? { ...task, status, completed_at: new Date().toISOString() } : task));
+          client.setQueryData<TaskWithPeople[]>(taskKeys.mine(day.company.me.userId), move);
+          client.setQueryData<TaskWithPeople[]>(taskKeys.board(), move);
+        },
       ),
-    // the sandbox's patch is one for its life
-    [day.rows],
+    // the sandbox's patch and cache are one for its life
+    [day, client],
   );
+  // «Делегировать» on his own card goes to the network: the shim says so, and the server's subtask is
+  // made here — it lands in the department's rows before the press is settled, as the real read lands it
+  useEffect(() => {
+    const made = (event: Event) => {
+      const { taskId, assigneeId } = (event as CustomEvent<{ taskId: string; assigneeId: string }>).detail;
+      const order = client.getQueryData<TaskWithPeople[]>(taskKeys.mine(day.company.me.userId))?.find((task) => task.id === taskId);
+      const person = day.company.people.find((one) => one.id === assigneeId);
+      if (!order || !person) return;
+      const stamp = new Date().toISOString();
+      const sub = {
+        ...(day.rows[0] ?? {}),
+        ...order,
+        id: `5e00000d-0000-4000-8000-${taskId.slice(-12)}`,
+        author_id: day.company.me.userId,
+        assignee_id: assigneeId,
+        department_id: day.company.department?.id ?? null,
+        delegated_from: taskId,
+        status: "sent",
+        accepted_at: null,
+        completed_at: null,
+        created_at: stamp,
+        updated_at: stamp,
+        assignee: { full_name: person.full_name },
+        author: { full_name: day.company.me.fullName },
+        last_message: null,
+        above_status: null,
+        above_lane: null,
+      } as unknown as BoardTask;
+      setRows((list) => (list.some((row) => row.id === sub.id) ? list : [sub, ...list]));
+    };
+    window.addEventListener("home-head:delegated", made);
+    return () => window.removeEventListener("home-head:delegated", made);
+  }, [client, day]);
+  // what the store holds while the press is on its way — for the smoke to see the window as it is
+  const passing = useDelegatingStore((state) => Object.keys(state.byTask).length);
   const teamDay = useMemo(() => {
     const rows = day.teamDay.rows.map((row) => (reminded.has(row.user_id) ? { ...row, reminded: { at: now.toISOString(), by: "manager" as const, by_id: day.company.me.userId, sent_at: null, seen_at: null } } : row));
     if (!reportsIn) return { ...day.teamDay, rows };
@@ -168,7 +216,6 @@ function Screen({ which, bare, points, look, world: { now, day } }: { which: Hea
     return { ...day.teamDay, totals, rows: rows.map((row) => (owed(row.state) ? { ...row, state: "submitted" as const } : row)) };
   }, [day, reminded, now, reportsIn]);
   const { company } = day;
-  const client = useQueryClient();
   const [ownSent, setOwnSent] = useState(0);
   /** The director gives him an order of his own: it lands in the cache his own blocks read, as the live socket would land it. */
   const arriveOwn = () => {
@@ -194,7 +241,7 @@ function Screen({ which, bare, points, look, world: { now, day } }: { which: Hea
     });
 
   return (
-    <div className="app-shell flex min-h-dvh flex-col" data-case={which}>
+    <div className="app-shell flex min-h-dvh flex-col" data-case={which} data-passing={passing}>
       {bare ? null : (
         <header className="sticky top-0 z-10 border-b border-border/80 bg-bg px-4 py-2" data-testid="sandbox-cases">
           <div className="no-bar flex items-center gap-2 overflow-x-auto whitespace-nowrap text-[13px]">

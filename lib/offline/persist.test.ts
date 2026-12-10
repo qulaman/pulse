@@ -1,7 +1,7 @@
 import { dehydrate, hydrate, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { changedSince, isUsable, keepQueries, restoreSnapshot, shouldKeep, SNAPSHOT_MAX_AGE_MS, type Snapshot } from "./persist";
+import { changedSince, isUsable, keepQueries, keptCopy, restoreSnapshot, shouldKeep, SNAPSHOT_MAX_AGE_MS, type Snapshot } from "./persist";
 
 const query = (key: unknown[], status: "success" | "pending" | "error" = "success", meta?: Record<string, unknown>) =>
   ({ queryKey: key, state: { status }, meta }) as unknown as Parameters<typeof shouldKeep>[0];
@@ -294,6 +294,31 @@ describe("restoreSnapshot — the kept copy comes back as a copy (D-127)", () =>
     expect(filled).toHaveLength(0);
     expect(client.getQueryData(KEY)).toEqual(["old", "new"]);
     expect(client.getQueryState(KEY)?.isInvalidated).toBe(false);
+  });
+
+  it("knows the copy for a copy until the network answers it — a patch of the phone's own is not that answer (М-4)", async () => {
+    restoreSnapshot(client, kept([]));
+    expect(keptCopy(client, KEY)).toBe(true);
+    expect(keptCopy(client, ["tasks", "board"])).toBe(false);
+    // a socket's patch over the copy (stamped long ago here, so the screen below still reads)
+    client.setQueryData(KEY, [], { updatedAt: Date.now() - 60_000 });
+    expect(keptCopy(client, KEY)).toBe(true);
+    const observer = new QueryObserver(client, { queryKey: KEY, queryFn: async () => ["new"] });
+    const stop = observer.subscribe(() => {});
+    await vi.waitFor(() => expect(client.getQueryData(KEY)).toEqual(["new"]));
+    expect(keptCopy(client, KEY)).toBe(false);
+    stop();
+  });
+
+  it("without network the copy stays a copy", async () => {
+    onlineManager.setOnline(false);
+    restoreSnapshot(client, kept([]));
+    const observer = new QueryObserver(client, { queryKey: KEY, queryFn: async () => ["new"] });
+    const stop = observer.subscribe(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(observer.getCurrentResult().fetchStatus).toBe("paused");
+    expect(keptCopy(client, KEY)).toBe(true);
+    stop();
   });
 
   it("without network the copy stays on screen and the read waits", async () => {

@@ -15,15 +15,28 @@ import { vacancyWords } from "@/lib/tasks/issued";
 import type { TaskActions } from "@/lib/tasks/mutations";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 
-import { build, buildDepartments, DIRECTOR, rules } from "./fixtures";
+import { build, buildDepartments, DIRECTOR, rules, type RELAY_STEPS } from "./fixtures";
 
 /**
  * The real «Задачи» and «Мои дела» views on fixtures. The actions change the fixtures in
  * memory — cards leave their tab, the next one opens, toasts speak — and nothing reaches
  * the network or anybody's phone.
  */
-export function Sandbox({ role, empty, departments: withDepartments = false, away = false }: { role: "director" | "employee"; empty: boolean; departments?: boolean; away?: boolean }) {
-  const company = useMemo(() => (withDepartments ? buildDepartments() : null), [withDepartments]);
+export function Sandbox({
+  role,
+  empty,
+  departments: withDepartments = false,
+  away = false,
+  relay = "accepted",
+}: {
+  role: "director" | "employee";
+  empty: boolean;
+  departments?: boolean;
+  away?: boolean;
+  /** the step of the task passed down (D-269) */
+  relay?: (typeof RELAY_STEPS)[number];
+}) {
+  const company = useMemo(() => (withDepartments ? buildDepartments(relay) : null), [withDepartments, relay]);
   const initial = useMemo(() => (empty ? { tasks: [], board: [] } : (company ?? build())), [empty, company]);
   // the departments of «У команды» (D-224): one unfolds at a time, its «Закрытые» by a tap
   const [openDept, setOpenDept] = useState<string | null>(null);

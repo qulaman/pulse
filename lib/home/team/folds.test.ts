@@ -56,11 +56,18 @@ describe("ownQuiet — his own orders under «Ваши дела»", () => {
   it("counts what does not call: in time (due today too), passed down, handed in — never the cards on top, never the closed", () => {
     expect(ownQuiet(own, NOW, (id) => id === "passed")).toEqual({ count: 4, working: 3, review: 1 });
   });
+  it("what the block of his orders out of his hands draws is not counted under the row again (D-269)", () => {
+    expect(ownQuiet(own, NOW, (id) => id === "passed", new Set(["passed", "handed"]))).toEqual({ count: 2, working: 2, review: 0 });
+  });
   it("the hint names the stages; with nothing under the row it says where his work is", () => {
     expect(ownHint({ count: 3, working: 2, review: 1 }, 2)).toBe("2 в работе · 1 на проверке");
     expect(ownHint({ count: 1, working: 0, review: 1 }, 0)).toBe("1 на проверке");
     expect(ownHint({ count: 0, working: 0, review: 0 }, 3)).toBe("что ждёт вас — наверху");
     expect(ownHint({ count: 0, working: 0, review: 0 }, 0)).toBe("поручений нет");
+    // nothing under the row, his orders passed down or handed in: they are in their block, not gone
+    expect(ownHint({ count: 0, working: 0, review: 0 }, 0, { passed: 2, handed: 0 })).toBe("делегированные — выше");
+    expect(ownHint({ count: 0, working: 0, review: 0 }, 0, { passed: 0, handed: 1 })).toBe("сданные — выше");
+    expect(ownHint({ count: 0, working: 0, review: 0 }, 0, { passed: 1, handed: 1 })).toBe("делегированные и сданные — выше");
   });
 });
 

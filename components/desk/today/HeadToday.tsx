@@ -18,7 +18,7 @@ import { EmptyState } from "@/components/desk/ui/EmptyState";
 import { useContextMenu, type MenuItem } from "@/components/desk/ui/Menu";
 import { DeskPage, PageTitle } from "@/components/desk/ui/PageTitle";
 import { useShortcuts } from "@/components/desk/ui/Shortcuts";
-import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
+import { StageGlyph } from "@/components/desk/ui/StageGlyph";
 import { aqtobeDay, dateLineRu, humanAqtobe } from "@/lib/ai/time";
 import { isOver, nextEvent, ymdOfEvent } from "@/lib/calendar/agenda";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
@@ -28,9 +28,9 @@ import { deadlineCap, grantBlocked } from "@/lib/desk/deadline-cap";
 import { headReasons, suggestionFit } from "@/lib/desk/head";
 import { branchAudience, branchDepartments, branchRead, headDueToday, headMoment, headTodayTitle, headWork, HEAD_TODAY_NONE, unreachedWords } from "@/lib/desk/head-today";
 import { MissingRead, useBranchDay, useBranchPushReach, useBranchRating } from "@/lib/desk/head-today-queries";
-import { loadStateOf, personNow, rowMoves, worstLoad, type LoadState, type Move, type QueryView } from "@/lib/desk/tasks";
+import { loadStateOf, personNow, relaySmall, relayStage, rowMoves, worstLoad, type LoadState, type Move, type QueryView } from "@/lib/desk/tasks";
 import { lookOf } from "@/lib/idle/look";
-import { crewRowOf, groupByAssignee, tasksOf } from "@/lib/idle/people";
+import { crewRowOf, groupByAssignee, tasksOf, withRelay } from "@/lib/idle/people";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { alarmLoad, loadColor, useTeamLoads, useTeamWork } from "@/lib/people/loads";
 import { departmentBranch, type Department } from "@/lib/people/org";
@@ -39,7 +39,7 @@ import { isTeamMember, usePeople, type Person } from "@/lib/people/queries";
 import { absenceOf } from "@/lib/people/team";
 import type { BoardTask } from "@/lib/pulse/board";
 import { greeting } from "@/lib/pulse/briefing";
-import type { Reach } from "@/lib/tasks/department";
+import { delegatesByParent, type Reach } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import type { DeskItem } from "@/lib/tasks/desk";
 import { awayNotice, departmentLane } from "@/lib/tasks/head-view";
@@ -254,18 +254,26 @@ export function HeadTodayView({
   };
   const menuOf = (item: DeskItem): MenuItem[] => acts.menu(item.task, { onOpenRow: () => openTask(item.task.id) });
 
+  // an order passed down says so (D-269): his own as its holder — «сдано · ждёт вашей проверки», his
+  // branch's as the one above — «Делегирована · Ерлан · в работе»; read off his department's live subtasks
+  const delegates = useMemo(() => delegatesByParent(rows ?? NO_ROWS), [rows]);
+  const relayOf = useCallback((task: TaskWithPeople) => relayStage(task, delegates.get(task.id), me.userId, now), [delegates, me.userId, now]);
+
   // his own orders waiting for his move: their holder's keys are in «Мои дела»; «Принял» is one press here
   const ownRows: ExtraDecision[] = work.own.map((task) => {
     const late = isOverdue(task, now);
     const href = mineHref(task.id);
+    const relay = relayOf(task);
+    const stage = relay ? relaySmall(relay) : statusWord(task, "employee", now);
     return {
       key: `own:${task.id}`,
       kind: "own",
       name: task.author?.full_name ?? null,
       title: task.title,
-      line: [`ваше поручение · ${statusWord(task, "employee", now)}`, task.deadline ? deadlineLabel(task, now).text : null].filter(Boolean).join(" · "),
+      line: [`ваше поручение · ${stage}`, task.deadline ? deadlineLabel(task, now).text : null].filter(Boolean).join(" · "),
       href,
-      glyph: <StatusGlyph status={task.status} overdue={late} mine size={16} />,
+      glyph: <StageGlyph status={relay?.ring ?? task.status} overdue={late} mine tone={relay?.tone ?? null} size={16} />,
+      lineTone: relay?.tone ?? null,
       moves:
         task.status === "sent"
           ? [{ key: "accept", label: "Принял", main: true, busy: false, onPress: () => actions.transition({ taskId: task.id, toStatus: "accepted" }) }]
@@ -316,11 +324,12 @@ export function HeadTodayView({
     () =>
       tasksOf(
         // what he sees and does not run — the director's orders, a group's own work — keeps the person
-        // busy, never his alarm (D-224, D-234)
-        lane.all.map((task) => crewRowOf(task, me.userId, { department: lane.quiet.has(task.id) || lane.far.has(task.id), from: task.author?.full_name ?? null })),
+        // busy, never his alarm (D-224, D-234); an order passed down wears «Делегирована» on its holder's
+        // circle, as on the phone (D-269)
+        lane.all.map((task) => withRelay(crewRowOf(task, me.userId, { department: lane.quiet.has(task.id) || lane.far.has(task.id), from: task.author?.full_name ?? null }), task, delegates.get(task.id))),
         now.getTime(),
       ),
-    [lane, me.userId, now],
+    [lane, me.userId, now, delegates],
   );
   const runsByPerson = useMemo(() => groupByAssignee(work.runs.filter((task) => !lane.far.has(task.id))), [work.runs, lane.far]);
   const quietByPerson = useMemo(() => groupByAssignee(lane.all.filter((task) => lane.quiet.has(task.id) && task.status !== "done" && task.status !== "revoked")), [lane]);
@@ -524,6 +533,7 @@ export function HeadTodayView({
           extrasUnknown={false}
           links={HEAD_LINKS}
           emptyWords={department ? "Сданная работа отдела, вопросы, просьбы о сроке, отказы и ваши новые поручения встанут сюда" : "Ваши новые поручения встанут сюда"}
+          relayOf={relayOf}
         />
       ),
     },
@@ -544,6 +554,7 @@ export function HeadTodayView({
           now={now}
           drafts={NONE}
           href={HEAD_LINKS.overdue}
+          relayOf={relayOf}
         />
       ),
     });
@@ -683,6 +694,7 @@ export function HeadTodayView({
               event.preventDefault();
               context.open(event, acts.menu(task, { onOpenRow: () => openTask(task.id) }));
             }}
+            relayOf={relayOf}
           />
         </PersonWindow>
       ) : null}

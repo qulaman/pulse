@@ -45,22 +45,24 @@ function holderIn(people: readonly Member[] | undefined, taskId: string): string
 
 /**
  * What a circle says of its loudest task, after the name — for the screen reader. His own: «: {задача} —
- * {стадия}»; passed down to his person, at the stage of the one who does it (D-194, `doerStatus`): «: {задача}
- * — делает Эмиль: выдана, ещё не принял»; his person's own (D-228): «, отдел — Фёдор: {задача} — {стадия}».
+ * {стадия}»; passed down to his person — the stage «Делегирована» (D-269): «: {задача} — делегирована · Эмиль
+ * · ждёт принятия»; without the stage known, at the stage of the one who does it (D-194, `doerStatus`);
+ * his person's own (D-228): «, отдел — Фёдор: {задача} — {стадия}».
  */
 function leadWords(member: Member, own: readonly CrewTask[], lead: CrewTask, parentOf: (id: string) => string | undefined): string {
   if (member.branch?.length && !own.some((task) => task.id === lead.id)) {
     const holder = holderIn(member.people, lead.id);
     return `, отдел — ${holder ? `${shortName(holder)}: ` : ""}${lead.title} — ${wordOf(lead)}`;
   }
+  if (lead.relay) return `: ${lead.title} — ${wordOf(lead)}`;
   const below = member.branch?.find((task) => parentOf(task.id) === lead.id && task.status !== "done" && task.status !== "revoked");
   if (!below) return `: ${lead.title} — ${wordOf(lead)}`;
   const doer = holderIn(member.people, below.id);
-  return `: ${lead.title} — ${doer ? `делает ${shortName(doer)}: ` : ""}${wordOf({ ...lead, status: doerStatus(lead, below) })}`;
+  return `: ${lead.title} — ${doer ? `${shortName(doer)}: ` : ""}${wordOf({ ...lead, status: doerStatus(lead, below) })}`;
 }
 
 function signOf(tasks: CrewTask[]): string {
-  return tasks.map((t) => `${t.id}~${t.status}~${t.overdue ? 1 : 0}~${t.question ?? ""}~${t.unread ? 1 : 0}~${t.reason ?? ""}~${t.title}~${t.from ?? ""}`).join("|");
+  return tasks.map((t) => `${t.id}~${t.status}~${t.overdue ? 1 : 0}~${t.question ?? ""}~${t.unread ? 1 : 0}~${t.reason ?? ""}~${t.title}~${t.from ?? ""}~${t.relay ? `${t.relay.step}:${t.relay.doer}` : ""}`).join("|");
 }
 
 /**

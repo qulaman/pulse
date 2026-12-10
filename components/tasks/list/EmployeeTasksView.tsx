@@ -12,6 +12,7 @@ import { nowHm } from "@/lib/datetime/calendar";
 import { usePassedReactions, useReactionPrices, useTaskReactions } from "@/lib/points/game";
 import { usePointsEnabled } from "@/lib/points/queries";
 import type { BoardTask } from "@/lib/pulse/board";
+import { aboveOf } from "@/lib/tasks/chain";
 import { canDelegate } from "@/lib/tasks/department";
 import { useDepartmentsKey, type Delegate } from "@/lib/tasks/issued";
 import { compareTasks } from "@/lib/tasks/grouping";
@@ -31,6 +32,9 @@ import { dateLineRu } from "@/lib/ai/time";
 
 
 const LATE_MARK = "есть просроченные";
+
+/** Work handed in and waiting on somebody else's check — the person's own, or accepted by their head while the order above is open (D-269). */
+const handedIn = (task: TaskWithPeople) => task.status === "pending_review" || aboveOf(task) !== null;
 
 /**
  * How long after a move the card buttons ignore taps (D-173). The next card opens ~0.3 s after
@@ -133,8 +137,9 @@ export function EmployeeTasksView({
 
   const sections: Section<TaskWithPeople>[] = useMemo(() => {
     if (current === "new") return piles.new.length ? [{ key: "new", title: "", tone: takeUpTone, tasks: [...piles.new].sort(compareTasks) }] : [];
-    // who checks the work handed in: the director, or a department's head (D-222)
-    if (current === "working") return workingSections(piles.working, now, { reviewTitle: reviewTitleOf(piles.working.filter((task) => task.status === "pending_review")) });
+    // who checks the work handed in: the director, or a department's head (D-222) — and for work the head
+    // has accepted, whoever checks the order above (D-269)
+    if (current === "working") return workingSections(piles.working, now, { reviewTitle: reviewTitleOf(piles.working.filter(handedIn)) });
     return closedSections(piles.closed, now);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey: the departments behind «На проверке у …»
   }, [current, piles, now, bossKey, takeUpTone]);
@@ -142,7 +147,7 @@ export function EmployeeTasksView({
   const ids = useMemo(() => sections.flatMap((section) => section.tasks.map((task) => task.id)), [sections]);
   // «В работе» leads with the late, then the nearest; handed-in work at its foot is not the person's move
   const first = sections[0]?.tasks[0];
-  const urgentFirst = firstLook && current === "working" && first !== undefined && first.status !== "pending_review";
+  const urgentFirst = firstLook && current === "working" && first !== undefined && !handedIn(first);
   const accordion = useAccordion(ids, { scope: current, autoOpen: current === "new" || urgentFirst });
   useRevealOpen(accordion.openId, accordion.userTouched);
 

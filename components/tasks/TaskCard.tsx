@@ -16,16 +16,16 @@ import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 import { BUTTON, deadlineLabel, reworkBannerText, STATUS_LABEL, TEXT } from "@/lib/tasks/status-text";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
 import { useUndoWindow } from "@/lib/tasks/grace";
-import { bossLead, delegateStage, directorByline, holderByline, type Delegate } from "@/lib/tasks/issued";
-import { shortName } from "@/lib/people/names";
+import { aboveLabel, aboveNote, aboveOf, aboveTone, checkWords, RELAY_LABEL, relayDetail, relayOf, relayTone, type Above, type RelayReader } from "@/lib/tasks/chain";
+import { bossLead, directorByline, holderByline, runnerOf, type Delegate } from "@/lib/tasks/issued";
 import { statusWord } from "@/lib/tasks/overview";
-import { toneOf } from "@/lib/tasks/tone";
+import { toneOf, type Tone } from "@/lib/tasks/tone";
 import { usePressGuard } from "@/lib/ui/pressGuard";
 import { AudioOriginal } from "./AudioOriginal";
 import { DeliveryStatus } from "./DeliveryStatus";
 import { Icon, type IconName } from "./icons";
 import { QuickAnswers, sendQuickAnswer } from "./director/QuickAnswers";
-import { ACTION_ICON, ACTION_LABEL, allActionsFor, isPrimaryKey, LifecycleNotes, wideLabelOf } from "./list/DirectorTaskCard";
+import { ACTION_ICON, ACTION_LABEL, allActionsFor, isPrimaryKey, LifecycleNotes, RelayRow, wideLabelOf } from "./list/DirectorTaskCard";
 import { EmployeeKeys, type EmployeeAction } from "./list/EmployeeKeys";
 import { useDirectorControls } from "./list/useDirectorControls";
 import { useEmployeeControls } from "./list/useEmployeeControls";
@@ -50,10 +50,10 @@ export type TaskCardProps = {
   /** The director's card: the assignee's pushes do not reach them, so an untaken task is amber at once (D-195). */
   unreachable?: boolean;
   /**
-   * A task its head passed down (D-223): the subtask — for the director «Марат · делает Ерлан», for the
-   * head holding it «делает Ерлан · в работе» in the place of the keys.
+   * A task its head passed down (D-223): the subtask — the stage «Делегирована» (D-269) with its step,
+   * «Ерлан · в работе», over the director's keys and in the place of the holder's; its id opens it.
    */
-  delegate?: Delegate | null;
+  delegate?: (Delegate & { id?: string | null }) | null;
   /** The employee's card of a head (D-223, D-226): «Делегировать» in the place of «Уточнить», to these people. */
   delegateTo?: ReadonlySet<string> | null;
   /** The reader, when a manager: «Не могу → Это не ко мне» hands the task over himself (D-226). */
@@ -65,6 +65,11 @@ export type TaskCardProps = {
    * Absent — the clock read once at mount, for a card that lives only as long as a sheet.
    */
   now?: Date;
+  /**
+   * Who reads the director's card: a head on his own page holds the order he passed down, so its step
+   * is said to him as to the holder («ждёт вашей проверки»), not as to the one above (D-269).
+   */
+  readerId?: string | null;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -136,21 +141,45 @@ const NO_WORDS = () => {};
 
 type CardView = ReturnType<typeof useCardView>;
 
-/** What both variants read off the task: the clock, the deadline, the tone, a request for time, a suggestion. */
-function useCardView({ task, variant, unreachable = false, now: screenNow }: TaskCardProps) {
+/**
+ * What both variants read off the task: the clock, the deadline, the tone, a request for time, a
+ * suggestion — and the stage of a chain (D-269): «Делегирована» of an order passed down, read by its
+ * holder (the employee's card) or by the director; the doer's own work accepted while the order above
+ * is open («Ждёт проверки директора»).
+ */
+function useCardView({ task, variant, unreachable = false, now: screenNow, delegate = null, readerId = null }: TaskCardProps) {
   // without the screen's clock it is read once per mount: a lazy initializer is allowed where render is not
   const [mounted] = useState(() => new Date());
   const now = screenNow ?? mounted;
   const deadline = deadlineLabel(task, now);
-  // the holder reads a new task and a return in their own colours (`mine`); to the director a new task is
-  // amber once nobody has taken it for half an hour — or at once when the assignee's pushes do not reach them
-  const tone = toneOf(task.status, deadline.overdue, {
-    mine: variant === "employee",
-    attention: variant !== "employee" && (isStaleUnaccepted(task, now) || (unreachable && task.status === "sent")),
-  });
   const request = task.time_request && isWorking(task.status) ? task.time_request : null;
   const suggestion = task.status === "declined" ? (task.suggestion ?? null) : null;
-  return { now, deadline, tone, request, suggestion };
+  const relay = relayOf(task, delegate);
+  const reader: RelayReader = variant === "employee" || (readerId !== null && task.assignee_id === readerId) ? "holder" : "above";
+  const relayColour: Tone | null = relay ? relayTone(relay, reader, deadline.overdue) : null;
+  // the director's own move on the order (a request for time) beats the stage
+  const relayWins = Boolean(relay) && !(variant === "director" && request);
+  const above = variant === "employee" ? aboveOf(task) : null;
+  // the holder reads a new task and a return in their own colours (`mine`); to the director a new task is
+  // amber once nobody has taken it for half an hour — or at once when the assignee's pushes do not reach them
+  const tone: Tone =
+    relayWins && relayColour
+      ? relayColour
+      : above
+        ? aboveTone(above)
+        : toneOf(task.status, deadline.overdue, {
+            mine: variant === "employee",
+            attention: variant !== "employee" && (isStaleUnaccepted(task, now) || (unreachable && task.status === "sent")),
+          });
+  const word = relayWins
+    ? RELAY_LABEL
+    : above
+      ? aboveLabel(above)
+      : // handed-in work waits for whoever runs it: the head, or the director (D-269)
+        variant === "employee" && task.status === "pending_review"
+        ? checkWords(runnerOf(task))
+        : statusWord(task, variant, now);
+  return { now, deadline, tone, request, suggestion, relay, reader, relayColour, relayWins, above, word };
 }
 
 function CardBody({
@@ -171,13 +200,25 @@ function CardBody({
   sheets: ReactNode;
 }) {
   const { task, variant, actions, companyId, declineReason, question, href, delegate = null, delegateTo = null, vacant = null } = props;
-  const { now, deadline, tone, request, suggestion } = view;
-  // who gave it and who does it (D-222, D-223, D-224): «Марат → Ерлан», «Марат · делает Ерлан · в работе»,
-  // «Ерлан · Склад · без руководителя» to the director, «от Марата» to the holder of a department's task;
-  // null — the name as always
-  const passed = variant === "director" ? directorByline(task, delegate, vacant) : holderByline(task);
-  const byline = passed && variant === "director" && delegate ? `${passed} · ${delegateStage(delegate)}` : passed;
-  const dimmed = task.status === "revoked" || task.status === "done";
+  const { now, deadline, tone, request, suggestion, relay, reader, relayColour, relayWins, above, word } = view;
+  // who gave it and who has it (D-222, D-224): «Марат → Ерлан», «Ерлан · Склад · без руководителя» to the
+  // director, «от Марата» to the holder of a department's task; a task passed down names its holder only —
+  // who does the work is the stage's line (D-269); null — the name as always
+  const byline = variant === "director" ? directorByline(task, delegate, vacant) : holderByline(task);
+  // the step of «Делегирована»: «Ерлан · в работе», «… · сдано · проверяет Марат»
+  const relayRow =
+    relay && relayColour ? (
+      <RelayRow
+        text={relayDetail(relay, reader, task.assignee?.full_name)}
+        tone={relayColour}
+        step={relay.step}
+        href={delegate?.id ? `/tasks/${delegate.id}` : null}
+        className="relative mt-4"
+        testId={variant === "employee" ? "card-doing" : "card-relay"}
+      />
+    ) : null;
+  // the doer's accepted work is not history while the order above is open (D-269)
+  const dimmed = (task.status === "revoked" || task.status === "done") && !above;
 
   const urgent = (
     <span className="inline-flex items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[12px] font-semibold leading-4 text-warn">
@@ -196,13 +237,15 @@ function CardBody({
         dimmed ? "opacity-70" : "",
       ].join(" ")}
       data-tone={tone}
+      data-stage={relay ? "relay" : above ? `above-${above.kind}` : undefined}
     >
       {/* the state reads before the text does: rail and tint, then the two facts of row 1 */}
       <TaskRail tone={tone} />
 
       {/* row 1: status and due */}
       <div className="relative flex items-center justify-between gap-2">
-        <StatusEyebrow status={task.status} overdue={deadline.overdue} tone={tone} word={statusWord(task, variant, now)} />
+        {/* a late order passed down stays «Делегирована» — in red (`relayTone`) */}
+        <StatusEyebrow status={task.status} overdue={deadline.overdue && !relayWins} tone={tone} word={word} />
         <DeadlinePill task={task} now={now} />
       </div>
 
@@ -244,7 +287,7 @@ function CardBody({
 
       <TranscriptSpoiler task={task} className="relative" />
 
-      <StatusNote task={task} declineReason={declineReason} />
+      <StatusNote task={task} declineReason={declineReason} above={above} />
 
       {variant === "employee" && request ? <TimeRequestNote proposed={request.proposed} now={now} className="relative" boss={task} /> : null}
       {variant === "director" ? (
@@ -267,22 +310,21 @@ function CardBody({
       ) : null}
 
       {variant === "employee" && delegate ? (
-        // passed down (D-223): who does it and where it is, in the place of the head's keys
-        <p className="relative mt-4 flex min-h-[44px] items-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px] text-muted" data-testid="card-doing">
-          <Icon name="swap" size={16} />
-          <span className="min-w-0 truncate">
-            делает {shortName(delegate.assignee?.full_name) || "сотрудник"} · {delegateStage(delegate)}
-          </span>
-        </p>
+        // passed down (D-223, D-269): who does it and where it is, in the place of the head's keys
+        relayRow
       ) : variant === "employee" ? (
-        <EmployeeKeys status={task.status} className="relative" delegable={Boolean(delegateTo)} onPress={onPress} />
+        // the doer's accepted work waiting above has no keys: its note says what happened (D-269)
+        above ? null : <EmployeeKeys status={task.status} className="relative" delegable={Boolean(delegateTo)} onPress={onPress} />
       ) : (
-        <DirectorButtons
+        <>
+          {relayRow}
+          <DirectorButtons
           taskId={task.id}
           actions={allActionsFor(task, { request: Boolean(request), suggestion: Boolean(suggestion) })}
           label={(key) => wideLabelOf(key, request, suggestion, now) ?? (key === "reassign" ? BUTTON.reassign : ACTION_LABEL[key])}
           onPress={onDirectorPress}
         />
+        </>
       )}
 
       {sheets}
@@ -315,8 +357,18 @@ function QuestionBanner({
   );
 }
 
-/** The state said in words where the head does not say enough: a return, a refusal, a recall, «принята». */
-function StatusNote({ task, declineReason }: { task: CardTask; declineReason?: string | null }) {
+/**
+ * The state said in words where the head does not say enough: a return, a refusal, a recall, «принята»;
+ * the doer's work accepted while the order above is open — «Руководитель принял работу» (D-269).
+ */
+function StatusNote({ task, declineReason, above = null }: { task: CardTask; declineReason?: string | null; above?: Above | null }) {
+  if (above) {
+    return (
+      <Note tone={aboveTone(above)} icon={<Icon name={above.kind === "review" ? "check" : "rotate"} size={15} />} className="relative">
+        {aboveNote(above)}
+      </Note>
+    );
+  }
   if (task.status === "rework") {
     // the director's own words with the return, when the board has them — not a pointer to
     // «комментарий внутри» behind a link nobody sees as one (D-173)

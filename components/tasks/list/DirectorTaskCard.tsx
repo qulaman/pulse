@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { ReactionBar } from "@/components/points/ReactionBar";
 import { DeliveryStatus } from "@/components/tasks/DeliveryStatus";
 import { WordBubble } from "@/components/tasks/detail/WordBubble";
@@ -9,17 +11,19 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
+import { RELAY_SHORT, relayDetail, relayOf, relayTone, type RelayReader } from "@/lib/tasks/chain";
 import { useSubtasks } from "@/lib/tasks/department-queries";
 import { delegatedPath, handoffSteps, wordAuthorOf } from "@/lib/tasks/handoffs";
 import { HANDOFF_CHOICE, outsideBranch } from "@/lib/tasks/head-view";
 import { grantLabel, grantNote, type BoundOwner } from "@/lib/tasks/parent-deadline";
 import { useDeadlineCeiling } from "@/lib/tasks/task-cache";
-import { delegateStage, directorBylineParts, withTail, type Delegate } from "@/lib/tasks/issued";
+import { directorBylineParts, withTail, type Delegate } from "@/lib/tasks/issued";
 import { BLIND_NUDGE_HINT, firstMoveOf, isWaiting, keysBesideCall, keysFor, type DeskAction, type DeskReason, type FirstMove } from "@/lib/tasks/reasons";
 import { isWorking, untilWords, type Suggestion, type TimeRequest } from "@/lib/tasks/lifecycle";
 import { REASON_TONE, REASON_WORD, statusWord, stepsOf } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue, wordText } from "@/lib/tasks/status-text";
+import { TONE_VAR, type Tone } from "@/lib/tasks/tone";
 import { usePressGuard } from "@/lib/ui/pressGuard";
 
 import { Icon, type IconName } from "../icons";
@@ -364,8 +368,8 @@ export function DirectorTaskCard({
   task: TaskWithPeople;
   /** The board row: question, refusal reason, last word, read cursor. Closed tasks have none. */
   row: BoardTask | undefined;
-  /** The head passed this task down (D-223): «Марат · делает Ерлан», and the subtask's stage for the word. */
-  delegate?: Delegate | null;
+  /** The head passed this task down (D-223): its live subtask — the stage «Делегирована» (D-269); its id opens it. */
+  delegate?: (Delegate & { id?: string | null }) | null;
   reason: DeskReason | null;
   meId: string;
   open: boolean;
@@ -408,7 +412,7 @@ export function DirectorTaskCard({
   // a subtask's request past its order's date is no one-press «Согласовать» (D-242)
   const ceiling = useDeadlineCeiling(task);
   // an open card says how the work went down, as the task's screen does (D-226): the newest subtask
-  // whatever its state — the work accepted below is still «Делегировал» on the path, and its report
+  // whatever its state — the work accepted below is still «Делегирована» on the path, and its report
   // is its doer's. Read only while the card is open
   const subtasks = useSubtasks(task.id, open && !quiet);
   const lastSubtask = subtasks.data?.[0] ?? null;
@@ -429,22 +433,34 @@ export function DirectorTaskCard({
   const last = row?.last_message ?? null;
   const lastText = last ? wordText(last) : "";
   const lastName = last ? wordAuthorOf(last, task, meId, subtasks.data ?? []) : "";
-  // who gave it and who does it (D-222, D-223, D-224): «Асхат → Ерлан», «Марат · делает Мади», «Ерлан · Склад ·
-  // без руководителя» — in parts, so a narrow row cuts the giver before the holder; null — the holder as always
+  // who gave it and who has it (D-222, D-224): «Асхат → Ерлан», «Ерлан · Склад · без руководителя» — in
+  // parts, so a narrow row cuts the giver before the holder; null — the holder as always. A task passed
+  // down names its holder only: who does the work is the stage's word (D-269)
   const byline = quiet ? `${shortName(task.assignee?.full_name) || "без исполнителя"} · ${quiet}` : withTail(directorBylineParts(task, delegate, vacant, groupHead, meId), task, tail);
-  // the queue's own word leads the row: «на проверке», «отказ», «просрочена» say what to do;
-  // a question keeps the stage and adds its own flag; a task passed down says where its subtask is
-  const stage = delegateStage(delegate);
-  const word = reason && reason !== "question" ? REASON_WORD[reason] : (stage ?? statusWord(task, "director", now));
+  // «Делегирована» (D-269): the order's work is with somebody below — to the holder it is theirs to check
+  // and solve, to whoever is above it is the holder's (`relayTone`)
+  const relay = relayOf(task, delegate);
+  const relayReader: RelayReader = task.assignee_id === meId ? "holder" : "above";
+  const relayColour: Tone | null = relay ? relayTone(relay, relayReader, isOverdue(task, now)) : null;
+  // the reader's own move on the order (a request for time) beats the stage; lateness is its red
+  const relayWins = relay && (!reason || reason === "question" || reason === "overdue");
+  // the queue's own word leads the row: «на проверке», «отказ», «просрочена» say what to do; a
+  // question keeps the stage and adds its own flag; a task passed down is «делегирована · Ерлан» —
+  // the step («в работе», «сдано · проверяет Марат») is the open card's: the closed row has no room for it
+  const word = relayWins
+    ? `${RELAY_SHORT} · ${relay.doer}`
+    : reason && reason !== "question"
+      ? REASON_WORD[reason]
+      : statusWord(task, "director", now);
   // «не принята» is grey while it is fresh and amber once nobody has taken it for half an hour —
   // never the brand colour, which a client may have green (D-194); amber at once when the holder's
   // pushes do not reach them — nobody can tell them about it
   const stale = isStaleUnaccepted(task, now) || (task.status === "sent" && Boolean(noPush?.has(task.assignee_id)));
   const wordTone =
-    reason && reason !== "question"
-      ? REASON_TONE[reason]
-      : stage
-        ? "muted"
+    relayWins && relayColour
+      ? relayColour
+      : reason && reason !== "question"
+        ? REASON_TONE[reason]
         : task.status === "sent" && !isOverdue(task, now)
           ? stale
             ? "warn"
@@ -461,6 +477,7 @@ export function DirectorTaskCard({
       onToggle={onToggle}
       testId="sent-task"
       status={task.status}
+      headData={relay ? { "data-stage": "relay", "data-relay-step": relay.step } : undefined}
       reacted={reacted}
       whenDoor={whenDoor}
       guard={guard}
@@ -476,6 +493,7 @@ export function DirectorTaskCard({
           unread={unread && !question}
           closed={closed}
           attention={stale}
+          glyphTone={relayWins ? relayColour : null}
           byline={byline}
         />
       }
@@ -512,14 +530,26 @@ export function DirectorTaskCard({
         <LifecycleNotes task={task} request={request} suggestion={suggestion} partial={Boolean(row?.partial)} nudgedAt={row?.nudged_at ?? null} now={now} />
 
         {last && lastText && !question && !request ? <WordBubble name={lastName} text={lastText} at={last.created_at} now={now} unread={unread} brief /> : null}
+
+        {/* the step of «Делегирована» (D-269): who does the work and where it stands — a tap opens the subtask */}
+        {relay && relayColour ? (
+          <RelayRow
+            text={relayDetail(relay, relayReader, task.assignee?.full_name)}
+            tone={relayColour}
+            step={relay.step}
+            href={delegate?.id ? `/tasks/${delegate.id}` : null}
+            className={task.body || question || last ? "mt-3" : ""}
+          />
+        ) : null}
       </div>
 
       <div className="mt-4">
         {/* the date is the head's; the steps say how much of the time is gone (D-187) */}
         <TaskPath
-          {...delegatedPath(stepsOf(task, now), lastSubtask || delegate ? handoffSteps({ delegate: lastSubtask ?? delegate, holder: task.assignee?.full_name ?? null }) : [])}
+          {...delegatedPath(stepsOf(task, now), lastSubtask || delegate ? handoffSteps({ delegate: lastSubtask ?? delegate, holder: task.assignee?.full_name ?? null, reader: relayReader }) : [])}
           now={now}
           clock={pathClockOf(task, now)}
+          relay={relayColour}
         />
       </div>
 
@@ -566,6 +596,50 @@ export function DirectorTaskCard({
         }
       />
     </CardShell>
+  );
+}
+
+/**
+ * The step of the stage «Делегирована» in a row of its own (D-269): «Ерлан · в работе», «Ерлан · сдано ·
+ * проверяет Марат», in the stage's colour (`relayTone`) — on the open card of the list and on the task's
+ * screen, in the place of the holder's keys. `href` — the subtask, when it exists: a tap opens it (the
+ * head decides there); null while the delegation is still in its «Отменить» window.
+ */
+export function RelayRow({
+  text,
+  tone,
+  step,
+  href,
+  className = "",
+  testId = "card-relay",
+  dataStage,
+}: {
+  text: string;
+  tone: Tone;
+  step: string;
+  href: string | null;
+  className?: string;
+  testId?: string;
+  dataStage?: string;
+}) {
+  const color = TONE_VAR[tone];
+  const box = `${className} flex min-h-[44px] w-full items-center gap-2 rounded-[12px] border px-3 text-[14px] font-medium`;
+  const style = { color, borderColor: `color-mix(in srgb, ${color} 32%, transparent)`, background: `color-mix(in srgb, ${color} 7%, transparent)` };
+  const inner = (
+    <>
+      <Icon name="swap" size={16} />
+      <span className="min-w-0 flex-1 truncate text-left">{text}</span>
+      {href ? <Icon name="open" size={14} /> : null}
+    </>
+  );
+  return href ? (
+    <Link href={href} className={`${box} transition-colors duration-[120ms] active:bg-surface-2`} style={style} data-testid={testId} data-stage={dataStage} data-relay-step={step} data-tone={tone}>
+      {inner}
+    </Link>
+  ) : (
+    <p className={box} style={style} data-testid={testId} data-stage={dataStage} data-relay-step={step} data-tone={tone}>
+      {inner}
+    </p>
   );
 }
 

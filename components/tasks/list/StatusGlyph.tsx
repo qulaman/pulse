@@ -1,5 +1,5 @@
 import type { TaskStatus } from "@/lib/tasks/status-text";
-import { toneOf, TONE_VAR } from "@/lib/tasks/tone";
+import { toneOf, TONE_VAR, type Tone } from "@/lib/tasks/tone";
 
 /**
  * The state of a task as one small mark at the head of its card — a ring that fills as
@@ -22,21 +22,24 @@ const PIE_C = 2 * Math.PI * PIE_R;
 /**
  * `mine` — the reader holds the task: a new one is blue, a return orange, handed-in work grey.
  * `attention` — a new task that needs whoever gave it now: amber instead of grey (lib/tasks/tone.ts `toneOf`).
+ * `tone` — the colour of a stage no status gives («Делегирована», D-269): the shape stays the status's.
  */
 export function StatusGlyph({
   status,
   overdue = false,
   attention = false,
   mine = false,
+  tone = null,
   size = 22,
 }: {
   status: TaskStatus;
   overdue?: boolean;
   attention?: boolean;
   mine?: boolean;
+  tone?: Tone | null;
   size?: number;
 }) {
-  const color = TONE_VAR[toneOf(status, overdue, { mine, attention })];
+  const color = TONE_VAR[tone ?? toneOf(status, overdue, { mine, attention })];
 
   if (status === "done" || status === "declined") {
     return (

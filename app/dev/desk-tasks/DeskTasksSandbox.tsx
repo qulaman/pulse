@@ -59,7 +59,7 @@ function Sandbox({ as, onlyDirector, theme }: Props) {
     queryClient.setQueryData(taskKeys.mine(ERBOL.userId), made.head.own);
     for (const task of made.all) queryClient.setQueryData(taskKeys.detail(task.id), task);
     for (const [taskId, list] of Object.entries(made.messages)) queryClient.setQueryData(taskKeys.thread(taskId), list);
-    queryClient.setQueryData(departmentTaskKeys.subtasks(made.showcase.id), [made.showcaseSub]);
+    for (const [taskId, list] of Object.entries(made.subtasks)) queryClient.setQueryData(departmentTaskKeys.subtasks(taskId), list);
     // the director's reactions as the reader sees them, and the points game on (D-237, D-245)
     if (as === "head") queryClient.setQueryData(reactionKeys.all, made.reactions);
     // the director reads the settings through the route, a head the company's row (`settingsSourceOf`)

@@ -2086,6 +2086,8 @@ export type Database = {
       }
       tasks: {
         Row: {
+          above_lane: string | null
+          above_status: Database["public"]["Enums"]["task_status"] | null
           accepted_at: string | null
           assignee_id: string
           author_id: string
@@ -2115,6 +2117,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          above_lane?: string | null
+          above_status?: Database["public"]["Enums"]["task_status"] | null
           accepted_at?: string | null
           assignee_id: string
           author_id: string
@@ -2144,6 +2148,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          above_lane?: string | null
+          above_status?: Database["public"]["Enums"]["task_status"] | null
           accepted_at?: string | null
           assignee_id?: string
           author_id?: string

@@ -120,7 +120,7 @@ export type CardDeckProps = {
   held?: readonly BoardTask[];
   /** «Все действия» of a task — a long press on the top card or its «⋯» (D-139). */
   onMore: (task: BoardTask) => void;
-  /** The live subtask of each task a head passed down (`delegatesByParent`, D-223): «Марат · делает Ерлан». */
+  /** The live subtask of each task a head passed down (`delegatesByParent`, D-223): the stage «Делегирована» (D-269). */
   delegates?: ReadonlyMap<string, BoardTask>;
   /** A department's task that waits for the director — nobody heads its branch (D-224): its department's name, by task id. */
   vacant?: ReadonlyMap<string, string>;

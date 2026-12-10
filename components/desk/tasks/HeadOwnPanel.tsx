@@ -4,12 +4,13 @@ import { CalendarClock, ChevronRight, Ellipsis, GitBranch, MessagesSquare, UserR
 import { useState, type CSSProperties } from "react";
 
 import { Menu, type MenuItem } from "@/components/desk/ui/Menu";
+import { TONE_VAR } from "@/components/desk/ui/tone";
 import { When } from "@/components/desk/ui/When";
 import { AudioOriginal } from "@/components/tasks/AudioOriginal";
 import { EmployeeKeys, DELEGATE_KEY, type EmployeeAction } from "@/components/tasks/list/EmployeeKeys";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { ownMoves, type OwnMove } from "@/lib/desk/head";
-import { loadStateOf } from "@/lib/desk/tasks";
+import { loadStateOf, relayStage } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
 import { useDepartments } from "@/lib/people/org-queries";
 import { useDelegating } from "@/lib/tasks/delegating";
@@ -191,6 +192,9 @@ export function HeadOwnPanel({
     );
   }
   const delegable = canDelegate(data, me, branch.size > 0, doing !== null);
+  // passed down, the order stands at «Делегирована · Ерлан · в работе» in its holder's words and
+  // colours (D-269) — from the tap of «Делегировать» on, its «Отменить» window included
+  const relay = doing ? relayStage(data, { status: doing.status, assignee: { full_name: doing.name } }, me.userId, now) : null;
   const due = deadlineLabel(data, now);
   const menu = ownMenu(data, { me, branch, doing, press: controls.press, canPass: controls.canPass(data), onTakeBack: (id) => actions.revoke(id) });
   const said = (messages.data ?? []).filter((message) => message.type === "text" || message.type === "voice" || message.type === "photo").length;
@@ -200,8 +204,14 @@ export function HeadOwnPanel({
     <>
       <header className="tasks-head">
         <div className="tasks-topbar flex min-h-8 items-center gap-3 pr-11">
-          <span className="tasks-stage desk-label min-w-0 truncate uppercase text-muted" data-testid="desk-own-stage">
-            {statusWord(data, "employee", now)}
+          <span
+            className={`tasks-stage desk-label min-w-0 truncate uppercase ${relay ? "" : "text-muted"}`}
+            style={relay ? { color: TONE_VAR[relay.tone] } : undefined}
+            data-testid="desk-own-stage"
+            data-relay={relay ? relay.reader : undefined}
+            title={relay?.text}
+          >
+            {relay ? relay.text : statusWord(data, "employee", now)}
           </span>
         </div>
         <ParentCrumb task={data} onOpen={onOpenTask} />
@@ -217,7 +227,7 @@ export function HeadOwnPanel({
             <When overdue={due.overdue}>{due.text}</When>
           </Field>
         </dl>
-        <HandoffBranch task={data} messages={messages.data} now={now} />
+        <HandoffBranch task={data} messages={messages.data} now={now} meId={me.userId} />
         {/* the director's reaction, as the phone's screen of the task says it (D-237, D-245) */}
         <HolderReaction taskId={data.id} className="mt-3 self-start" />
       </header>

@@ -38,7 +38,7 @@ vi.mock("@/lib/supabase/client", () => ({
 const handlers = new Map<string, () => void>();
 const target = { addEventListener: (type: string, handler: () => void) => handlers.set(type, handler), removeEventListener: (type: string) => handlers.delete(type) };
 
-const { acquire, registerDeleteJudge } = await import("./useRealtimeQuery");
+const { acquire, registerDeleteJudge, registerUpdateFold } = await import("./useRealtimeQuery");
 
 /** Lets the getSession → setAuth → join chain run. */
 const settle = async () => {
@@ -179,6 +179,19 @@ describe("a channel's reads around a (re)subscribe (D-255)", () => {
     joins[0]!.change({ eventType: "DELETE", old: { id: "held" } });
     joins[0]!.change({ eventType: "UPDATE", new: { id: "x" }, old: {} });
     expect(onEvent).toHaveBeenCalledTimes(2);
+    leave();
+  });
+
+  it("a table that folds hands a row written twice by one transaction on once, as it ended up (М-3)", async () => {
+    registerUpdateFold("folded_rows");
+    const { onEvent, leave } = listen("folded_rows");
+    await settle();
+    joins.at(-1)!.change({ eventType: "UPDATE", new: { id: "t1", status: "accepted" }, old: {} });
+    joins.at(-1)!.change({ eventType: "UPDATE", new: { id: "t1", status: "pending_review" }, old: {} });
+    expect(onEvent).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(onEvent).toHaveBeenCalledTimes(1);
+    expect(onEvent.mock.calls[0]![0]).toMatchObject({ new: { status: "pending_review" } });
     leave();
   });
 

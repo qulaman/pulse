@@ -1,6 +1,6 @@
 "use client";
 
-import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query";
+import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient, type QueryKey } from "@tanstack/react-query";
 
 import { BUILD, type BuildInfo } from "@/lib/version";
 
@@ -188,6 +188,7 @@ export function restoreSnapshot(client: QueryClient, state: DehydratedState): Qu
     }
   }
   if (filled.size === 0) return [];
+  markKept(client, filled);
   const predicate = (query: Query) => filled.has(query);
   // stale first — so a read begun now starts from a copy marked stale, and a rollback to it stays stale
   void client.invalidateQueries({ predicate, refetchType: "none" });
@@ -198,6 +199,32 @@ export function restoreSnapshot(client: QueryClient, state: DehydratedState): Qu
   // the ones on screen read now; a read just begun is joined, not repeated
   void client.refetchQueries({ predicate, type: "active" }, { cancelRefetch: false });
   return [...filled];
+}
+
+/** The queries the phone's copy filled that no read from the network has answered since (`keptCopy`). */
+const unconfirmed = new WeakSet<Query>();
+/** The caches already watched for those answers: one watch per cache. */
+const watched = new WeakSet<QueryClient>();
+
+/** The copy's queries are the copy until a read of the network answers them; a patch of the phone's own (`setQueryData`) is not that read. */
+function markKept(client: QueryClient, filled: Iterable<Query>): void {
+  for (const query of filled) unconfirmed.add(query);
+  if (watched.has(client)) return;
+  watched.add(client);
+  client.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "success" && !event.action.manual) unconfirmed.delete(event.query);
+  });
+}
+
+/**
+ * Whether what a query holds is still the phone's copy (D-127): brought back from the phone's store and
+ * not answered by the network since. A screen draws such data as it is — except a copy that says
+ * «nothing» while the network may still answer (М-4): on a cold start right after somebody else's move
+ * that copy is out of date, and «Дел нет» over it was a lie for two seconds. Offline it stays the truth.
+ */
+export function keptCopy(client: QueryClient, queryKey: QueryKey): boolean {
+  const query = client.getQueryCache().find({ queryKey, exact: true });
+  return query !== undefined && unconfirmed.has(query);
 }
 
 /**

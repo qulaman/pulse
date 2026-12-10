@@ -33,7 +33,7 @@ import { useSecretaries } from "@/lib/errands/queries";
 import { useRating } from "@/lib/points/queries";
 import { useDraftTasks } from "@/lib/desk/drafts";
 import { untilLine } from "@/lib/errands/scene";
-import { cursorStep, disputeLines, extrasWord, loadStateOf, matchesDue, orderLines, personNow, rowKeys, rowMoves, worstLoad, type LoadState, type Move, type QueryView } from "@/lib/desk/tasks";
+import { cursorStep, disputeLines, extrasWord, loadStateOf, matchesDue, orderLines, personNow, relayStage, rowKeys, rowMoves, todayCounts, worstLoad, type LoadState, type Move, type QueryView } from "@/lib/desk/tasks";
 import { alarmLoad, loadColor, useTeamLoads, useTeamWork } from "@/lib/people/loads";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { isTeamMember, usePeople, type Person } from "@/lib/people/queries";
@@ -43,13 +43,13 @@ import type { BoardTask } from "@/lib/pulse/board";
 import { HELD_STATUS } from "@/lib/pulse/board";
 import { greeting, quietLine } from "@/lib/pulse/briefing";
 import { lookOf } from "@/lib/idle/look";
-import { crewRowOf, groupByAssignee, tasksOf } from "@/lib/idle/people";
+import { crewRowOf, groupByAssignee, tasksOf, withRelay } from "@/lib/idle/people";
 import { useComposeStore } from "@/lib/store/compose";
 import { usePushHealth } from "@/lib/push/health-query";
 import { ordersWaiting } from "@/lib/shop/format";
 import { useOrders, useSetOrderStatus } from "@/lib/shop/queries";
 import { queueOf, type DeskItem } from "@/lib/tasks/desk";
-import { isDepartmentTask } from "@/lib/tasks/department";
+import { delegatesByParent, doerStatus, isDepartmentTask } from "@/lib/tasks/department";
 import { STALE_HREF } from "@/lib/desk/departments";
 import { useDeskDepartments, useDeskOwnBoard } from "@/components/desk/tasks/useDeskDepartments";
 import { noPushIds, type AttentionReason } from "@/lib/tasks/attention";
@@ -58,7 +58,6 @@ import { useTaskActions } from "@/lib/tasks/mutations";
 import { directorScreen, directorTabOf } from "@/lib/tasks/overview";
 import { sortByUrgency, useMe, useSentTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useRemindersToday } from "@/lib/notes/reminders";
-import { isOverdue } from "@/lib/tasks/status-text";
 import { firstNameOf } from "@/lib/text/normalize";
 import type { TvEvent } from "@/lib/tv/feed";
 import { useTvDay } from "@/lib/tv/queries";
@@ -306,7 +305,14 @@ function TodayView({
   // untaken, a holder whose pushes do not reach — the moment says it, never «по плану»
   const noPush = useMemo(() => noPushIds(health.data), [health.data]);
   const reach = useCallFirst();
-  const screen = useMemo(() => directorScreen(hears, reasons, now, { noPush }), [hears, reasons, now, noPush]);
+  // his order a head took and passed down is at the stage of the one who does it (D-194, D-223), as
+  // «Задачи» reads it: the moment and «Требует внимания» count it by `doerStatus` — never «не принята
+  // с …» off its own status while its doer works — and every card of the home says «Делегирована ·
+  // Ерлан · в работе» (D-269), read off the board's live subtask in the same render
+  const delegates = useMemo(() => delegatesByParent(board), [board]);
+  const statusOf = useCallback((task: TaskWithPeople) => doerStatus(task, delegates.get(task.id)), [delegates]);
+  const relayOf = useCallback((task: TaskWithPeople) => relayStage(task, delegates.get(task.id), me.userId, now), [delegates, me.userId, now]);
+  const screen = useMemo(() => directorScreen(hears, reasons, now, { noPush, doers: delegates }), [hears, reasons, now, noPush, delegates]);
   // what needs him besides the decisions and the late ones: they have blocks of their own
   const watch = useMemo(
     () =>
@@ -319,23 +325,17 @@ function TodayView({
   );
   const open = useMemo(() => all.filter((task) => directorTabOf(task, reasons.get(task.id) ?? null) !== "closed"), [all, reasons]);
   const dueToday = useMemo(() => open.filter((task) => matchesDue(task, "today", now)), [open, now]);
-  const counts = {
-    // taken work only: an order nobody has accepted is no «в работе», and never green (D-194)
-    working: open.filter((task) => !reasons.has(task.id) && task.status !== "sent" && task.status !== HELD_STATUS).length,
-    untaken: open.filter((task) => !reasons.has(task.id) && task.status === "sent").length,
-    today: dueToday.length,
-    overdue: open.filter((task) => isOverdue(task, now)).length,
-    held: all.filter((task) => task.status === HELD_STATUS).length,
-  };
+  // taken work only: an order nobody has accepted is no «в работе», and never green (D-194)
+  const counts = todayCounts(all, open, reasons, statusOf, now);
   const todayTab = dueToday.some((task) => reasons.has(task.id)) ? "yours" : "working";
   // «В работе» (D-251): the same tasks the counter counts — taken, not waiting for him, not held —
   // the nearest deadline first, the undated last
   const working = useMemo(() => {
-    const sorted = sortByUrgency(open.filter((task) => !reasons.has(task.id) && task.status !== "sent" && task.status !== HELD_STATUS), now);
+    const sorted = sortByUrgency(open.filter((task) => !reasons.has(task.id) && statusOf(task) !== "sent" && task.status !== HELD_STATUS), now);
     // «срочно» without a deadline stands first: the undated end of the row may be cut
     const urgent = (task: TaskWithPeople) => !task.deadline && task.priority === "high";
     return [...sorted.filter(urgent), ...sorted.filter((task) => !urgent(task))];
-  }, [open, reasons, now]);
+  }, [open, reasons, now, statusOf]);
   const counters: MomentCounter[] = [
     { key: "working", label: "В работе", value: counts.working, href: "/desk/tasks?tab=working" },
     ...(counts.untaken > 0 ? [{ key: "untaken", label: "Не приняты", value: counts.untaken, href: "/desk/tasks?tab=working&status=sent" }] : []),
@@ -474,11 +474,12 @@ function TodayView({
   const crew = useMemo(
     () =>
       tasksOf(
-        // a department's task keeps the person busy, its alarms are its head's (D-224, lib/idle/look.ts)
-        board.map((task) => crewRowOf(task, me.userId, { department: isDepartmentTask(task), from: task.author?.full_name ?? null })),
+        // a department's task keeps the person busy, its alarms are its head's (D-224, lib/idle/look.ts);
+        // an order passed down wears «Делегирована» on its holder's circle, as on the phone (D-269)
+        board.map((task) => withRelay(crewRowOf(task, me.userId, { department: isDepartmentTask(task), from: task.author?.full_name ?? null }), task, delegates.get(task.id))),
         now.getTime(),
       ),
-    [board, me.userId, now],
+    [board, me.userId, now, delegates],
   );
   const byPerson = useMemo(() => groupByAssignee<TaskWithPeople>(open), [open]);
   // the person's work from their department (D-222): the board holds the company — shown under the
@@ -665,8 +666,8 @@ function TodayView({
           deadline: task.deadline,
           assignee: shortName(task.assignee?.full_name ?? "") || null,
           assigneeId: task.assignee_id,
-          // an order nobody has taken is not «в работе»
-          taken: task.status !== "sent",
+          // an order nobody has taken is not «в работе» — passed down, until its doer takes it
+          taken: statusOf(task) !== "sent",
         })),
         now,
       )
@@ -744,6 +745,7 @@ function TodayView({
           extrasUnknown={extrasLoad.kind === "failed"}
           // an order lying untaken is no «nothing waits»: «Требует внимания» below says what does
           watching={watch.length > 0}
+          relayOf={relayOf}
         />
       ),
     },
@@ -770,6 +772,7 @@ function TodayView({
           menuOf={(task) => acts.menu(task, { onOpenRow: () => openTask(task.id) })}
           onMenu={(task, event) => context.open(event, acts.menu(task, { onOpenRow: () => openTask(task.id) }))}
           now={now}
+          relayOf={relayOf}
         />
       ),
     });
@@ -777,11 +780,11 @@ function TodayView({
   if (late.length > 0) {
     work.push({
       key: "overdue",
-      node: <Overdue items={late} openId={openId} cursorId={cursor} movesOf={movesOf} onMove={onMove} onOpen={openRow} menuOf={menuOf} onMenu={onRowMenu} now={now} drafts={drafts} />,
+      node: <Overdue items={late} openId={openId} cursorId={cursor} movesOf={movesOf} onMove={onMove} onOpen={openRow} menuOf={menuOf} onMenu={onRowMenu} now={now} drafts={drafts} relayOf={relayOf} />,
     });
   }
   // what he has just given stands under what waits for him: a new order never moves the decisions
-  if (justSent.length > 0) work.push({ key: "sent", node: <JustSent tasks={justSent} now={now} onOpen={openTask} openId={openId} /> });
+  if (justSent.length > 0) work.push({ key: "sent", node: <JustSent tasks={justSent} now={now} onOpen={openTask} openId={openId} relayOf={relayOf} /> });
   if (words.length > 0) work.push({ key: "messages", node: <DayMessages me={me} messages={words} now={now} onOpenTask={openTask} index={0} /> });
   // never «всё прочитано» over a queue that did not load (D-194)
   else if (!boardDown) work.push({ key: "messages", node: <Folded icon={MessageSquareText} sign="messages" title="Сообщения" words="всё прочитано" testId="today-quiet-messages" /> });
@@ -801,6 +804,7 @@ function TodayView({
             context.open(event, taskMenu(task));
           }}
           now={now}
+          relayOf={relayOf}
         />
       ),
     });
@@ -1011,6 +1015,7 @@ function TodayView({
                 event.preventDefault();
                 context.open(event, taskMenu(task));
               }}
+              relayOf={relayOf}
             />
           ) : null}
         </PersonWindow>

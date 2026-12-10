@@ -62,6 +62,7 @@ import {
   parseStatus,
   parseTab,
   receiptIds,
+  relayStage,
   rowKeys,
   rowMoves,
   tableSections,
@@ -331,6 +332,9 @@ export function TasksView({
   // принята» until that person takes it — the moment, the lines and the cards read it alike (`doerStatus`)
   const delegates = useMemo(() => delegatesByParent(board), [board]);
   const statusOf = useCallback((task: TaskWithPeople) => doerStatus(task, delegates.get(task.id)), [delegates]);
+  // and its card says so (D-269): «Делегирована · Ерлан · в работе» — read off the same subtask in the
+  // same render, so a card never stands «не принята» without the stage that explains it
+  const relayOf = useCallback((task: TaskWithPeople) => relayStage(task, delegates.get(task.id), me.userId, now), [delegates, me.userId, now]);
   const screen = useMemo(() => directorScreen(scopedOwn, reasons, now, { noPush, doers: delegates }), [scopedOwn, reasons, now, noPush, delegates]);
   // the moment counts the person's piles before the filters of the tool bar — the director's own
   const counts = useMemo(() => {
@@ -900,6 +904,7 @@ export function TasksView({
               // and stands at that person's stage: «не принята» until he takes it (D-194)
               noteOf={doerOf}
               statusOf={statusOf}
+              relayOf={relayOf}
               // under «Просрочено» or «Отказы» a card does not say that word again (D-240)
               byReason={group === "reason"}
               onPick={(id) => {

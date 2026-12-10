@@ -3,6 +3,7 @@ import { shortName } from "@/lib/people/names";
 import { counted, TASKS_FORMS } from "@/lib/text/plural";
 
 import { attentionOf, isStaleUnaccepted, type AttentionVerdict } from "./attention";
+import { aboveOf, type Above } from "./chain";
 import { REASON_ORDER, reasonOf, type DeskReason } from "./reasons";
 import { compareTasks, groupTasks, mostUrgent, nearestDeadline, type Bucket, type Groupable } from "./grouping";
 import { doerStatus } from "./department";
@@ -36,18 +37,32 @@ export type ListTask = Groupable & {
   department_id?: string | null;
 };
 
+/** What says who checks a piece of handed-in work: who runs the order, and — once its head has accepted it — the order above. */
+type Checked = { department_id?: string | null; assignee_id: string; status?: TaskStatus; above_status?: TaskStatus | null; above_lane?: string | null };
+
 /**
- * Who checks the work handed in, said over several tasks (D-222): «у директора» when the director runs
- * every one, «у руководителя» when heads run every one, nothing of who when they are mixed.
+ * Who checks one piece of handed-in work: whoever runs the order (D-222). Work the doer's head has
+ * accepted while the order above is open (D-269) waits on that order — on whoever checks it
+ * (`above_lane`), or, sent back there, on the head again: what is next is theirs to say.
  */
-export function reviewerOf(tasks: readonly { department_id?: string | null; assignee_id: string }[]): "director" | "head" | "mixed" {
+function checkerOf(task: Checked): "director" | "head" {
+  const above = task.status ? aboveOf({ status: task.status, above_status: task.above_status, above_lane: task.above_lane }) : null;
+  if (above) return above.kind === "review" ? above.by : "head";
+  return runnerOf({ department_id: task.department_id ?? null, assignee_id: task.assignee_id });
+}
+
+/**
+ * Who checks the work handed in, said over several tasks (D-222, D-269): «у директора» when the
+ * director checks every one, «у руководителя» when heads check every one, nothing of who when they are mixed.
+ */
+export function reviewerOf(tasks: readonly Checked[]): "director" | "head" | "mixed" {
   if (tasks.length === 0) return "director";
-  const runners = new Set(tasks.map((task) => runnerOf({ department_id: task.department_id ?? null, assignee_id: task.assignee_id })));
-  return runners.size > 1 ? "mixed" : runners.has("head") ? "head" : "director";
+  const checkers = new Set(tasks.map(checkerOf));
+  return checkers.size > 1 ? "mixed" : checkers.has("head") ? "head" : "director";
 }
 
 /** «На проверке у директора» / «… у руководителя» / «На проверке» — the section of the work handed in. */
-export function reviewTitleOf(tasks: readonly { department_id?: string | null; assignee_id: string }[]): string {
+export function reviewTitleOf(tasks: readonly Checked[]): string {
   const who = reviewerOf(tasks);
   return who === "head" ? "На проверке у руководителя" : who === "mixed" ? "На проверке" : "На проверке у директора";
 }
@@ -84,10 +99,12 @@ export function directorTabOf(task: { status: TaskStatus }, reason: DeskReason |
 /**
  * Where an employee's task lives: to take up, in hand (handed in included), or over. A return for
  * rework sits with the new ones (D-173): both wait for the person's move — the «to-do» of Лента
- * (`isTodo`) — and the first card of the pile opens by itself.
+ * (`isTodo`) — and the first card of the pile opens by itself. Work the person's head has accepted
+ * while the order above is open (D-269, `aboveOf`) is still handed-in work, in hand — not history.
  */
-export function employeeTabOf(task: { status: TaskStatus }): EmployeeTab {
+export function employeeTabOf(task: { status: TaskStatus; above_status?: TaskStatus | null; above_lane?: string | null }): EmployeeTab {
   if (task.status === "sent" || task.status === "rework") return "new";
+  if (aboveOf(task)) return "working";
   if (task.status === "done" || task.status === "revoked" || task.status === "declined") return "closed";
   return "working";
 }
@@ -173,7 +190,19 @@ export function workingSections<T extends Groupable & { scheduled_send_at?: stri
       tasks: [...unaccepted].sort(compareTasks),
     });
   }
-  sections.push(...groupTasks([...rest], "deadline", now).map((group) => ({
+  // work the person's head has accepted while the order above is open (D-269) is a `done` row that is
+  // not history: it stands with the work handed in, never in the pile of refusals
+  const above = rest.filter((task) => aboveOf(task) !== null);
+  const piles = groupTasks(above.length > 0 ? rest.filter((task) => aboveOf(task) === null) : [...rest], "deadline", now);
+  if (above.length > 0) {
+    const handedIn = piles.find((group) => group.key === "review");
+    if (handedIn) handedIn.tasks = [...handedIn.tasks, ...above].sort(compareTasks);
+    else {
+      const at = piles.findIndex((group) => group.key === "closed");
+      piles.splice(at === -1 ? piles.length : at, 0, { key: "review", title: "", tasks: [...above].sort(compareTasks) });
+    }
+  }
+  sections.push(...piles.map((group) => ({
     key: group.key,
     // the only closed-looking work in hand is a refusal somebody else decides — a head's quiet one,
     // or a group's its own head settles (D-224): it is said as what it is, not as history
@@ -465,10 +494,15 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
   let working = 0;
   let review = 0;
   const handedIn: T[] = [];
+  // work the person's head has accepted while the order above is open (D-269) is still handed in:
+  // counted with it, and not closed yet — not in the warm numbers of the day
+  const settled: T[] = [];
   for (const task of tasks) {
+    const above = aboveOf(task) !== null;
+    if (!above) settled.push(task);
     if (task.status === "sent") fresh += 1;
     else if (task.status === "rework") rework += 1;
-    else if (task.status === "pending_review") {
+    else if (task.status === "pending_review" || above) {
       review += 1;
       handedIn.push(task);
     }
@@ -486,8 +520,8 @@ export function employeeScreen<T extends ListTask>(tasks: readonly T[], now: Dat
     { key: "working", label: "в работе", count: working, tone: "ok" as BarTone },
     { key: "review", label: "на проверке", count: review, tone: "wait" as BarTone },
   ].filter((segment) => segment.count > 0);
-  const closedToday = closedTodayCount(tasks, now);
-  const closedWeek = closedTodayCount(tasks, now, 7);
+  const closedToday = closedTodayCount(settled, now);
+  const closedWeek = closedTodayCount(settled, now, 7);
   const urgent = mostUrgent(tasks, now);
   const nearest: Nearest | null = urgent
     ? { id: urgent.task.id, title: urgent.task.title, who: "", at: urgent.task.deadline as string, late: urgent.late }
@@ -587,11 +621,13 @@ export type Step = { key: string; label: string; at: string | null; state: StepS
  * thread): the refusal stays on the way to the recall instead of vanishing behind it (D-142).
  * The current stage is amber once an untaken order has waited past ACCEPT_GRACE_MS, orange while the
  * work is back for rework (`redo`, the map of lib/tasks/tone.ts), red when late.
+ * `above` — the doer's subtask their head accepted while the order above is open (D-269, `aboveOf`):
+ * not «Готово» yet — it stands at «На проверке», orange when the order above came back.
  */
 export function stepsOf(
   task: ListTask,
   now: Date = new Date(),
-  { declinedAt = null, forAssignee = false }: { declinedAt?: string | null; forAssignee?: boolean } = {},
+  { declinedAt = null, forAssignee = false, above = null }: { declinedAt?: string | null; forAssignee?: boolean; above?: Above | null } = {},
 ): Step[] {
   const overdue = isOverdue(task, now);
   const late = (state: StepState): StepState => (overdue && (state === "current" || state === "warn" || state === "redo") ? "bad" : state);
@@ -620,6 +656,7 @@ export function stepsOf(
     case "pending_review":
       return [handed, step("work", "В работе", task.accepted_at, "done"), review("current", task.completed_at), closed("todo")];
     case "done":
+      if (above) return [handed, step("work", "В работе", task.accepted_at, "done"), review(above.kind === "review" ? "current" : "redo", task.completed_at), closed("todo")];
       return [handed, step("work", "В работе", task.accepted_at, "done"), review("done", task.completed_at), closed("done", closedAtOf(task))];
     case "declined":
       return [handed, step("work", "Отказ", closedAtOf(task), "bad"), review("todo"), closed("todo")];

@@ -162,3 +162,17 @@ describe("weekOf — seven days from Monday with the deadlines on them", () => {
     expect(week.map((day) => isWeekend(day.ymd))).toEqual([false, false, false, false, false, true, true]);
   });
 });
+
+describe("the doer's work accepted by their head, the order above open (D-269)", () => {
+  const accepted = (above_status: Status | null) => ({ ...task("a", "done", at(5), at(-2)), above_status, above_lane: "director" });
+
+  it("is a green dot of the week, like work handed in; a closed chain leaves none", () => {
+    expect(weekOf([accepted("pending_review")], NOW)[0]!.dots).toEqual([{ id: "a", tone: "ok" }]);
+    expect(weekOf([accepted("rework")], NOW)[0]!.dots).toEqual([{ id: "a", tone: "ok" }]);
+    expect(weekOf([accepted(null)], NOW)[0]!.dots).toEqual([]);
+  });
+
+  it("counts once on the ring, by its hand-in", () => {
+    expect(dayProgress([accepted("pending_review"), { ...task("a", "pending_review", at(5), at(-2)) }], NOW)).toEqual({ done: 1, total: 1, share: 1, closed: true });
+  });
+});

@@ -6,14 +6,14 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import type { Group } from "@/components/desk/ui/DataGrid";
 import type { MenuItem } from "@/components/desk/ui/Menu";
 import { Morph } from "@/components/desk/ui/Morph";
+import { StageGlyph } from "@/components/desk/ui/StageGlyph";
 import { TONE_VAR } from "@/components/desk/ui/tone";
 import { Icon } from "@/components/tasks/desk/icons";
-import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { humanAqtobe } from "@/lib/ai/time";
-import { cardColumns, cardWords, dueFigure, placeCards } from "@/lib/desk/cards";
+import { cardColumns, cardWords, dueFigure, placeCards, relayCardWords } from "@/lib/desk/cards";
 import { OWN_MARK } from "@/lib/desk/departments";
 import { stepSpatial, type Box, type Way } from "@/lib/desk/spatial";
-import { deliveryLine, latestLine, stageOf, underTitle, type Move } from "@/lib/desk/tasks";
+import { deliveryLine, latestLine, stageOf, underTitle, type Move, type RelayStage } from "@/lib/desk/tasks";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
 import type { DeskReason } from "@/lib/tasks/desk";
 import { closedAtOf, spanRu } from "@/lib/tasks/overview";
@@ -62,6 +62,13 @@ export type TaskCardsInput = {
   tailOf?: (task: TaskWithPeople) => ReactNode;
   /** the status the card's ring and stage read — an order passed down, its doer's (`doerStatus`, D-194); the task's own unless said */
   statusOf?: (task: TaskWithPeople) => TaskStatus;
+  /**
+   * An order passed down (D-269, `relayStage`): «Делегирована · Ерлан · в работе» is the card's fact,
+   * in its colour, and so is its ring (the shape stays `statusOf`'s). The doer is named there once —
+   * the note's «делает Ерлан» is not said again, the doer's reaction stands after the stage. Null — the
+   * card's own stage.
+   */
+  relayOf?: (task: TaskWithPeople) => RelayStage | null;
   /** the reader holds the task: its ring in the holder's colours — a new order blue, handed-in work grey (`toneOf` with `mine`) */
   mineOf?: (task: TaskWithPeople) => boolean;
   /** the card's own buttons in place of `movesOf` — a holder's «Принял», «Выполнено»; always in sight */
@@ -154,6 +161,7 @@ export function TaskCards({
   markOf,
   tailOf,
   statusOf,
+  relayOf,
   mineOf,
   ownMoves,
   onPick,
@@ -342,31 +350,39 @@ export function TaskCards({
           const closed = task.status === "done" || task.status === "revoked" || archivedIds.has(task.id);
           // the stage as the one who does it stands (an order passed down: its doer's, D-194)
           const shown = statusOf ? statusOf(task) : task.status;
-          const stage = stageWordOf ? { text: stageWordOf(task) } : stageOf(shown === task.status ? task : { ...task, status: shown }, reason, now);
+          // an order passed down stands at «Делегирована» (D-269): its words and colour are the card's stage
+          const relay = relayOf?.(task) ?? null;
+          const stage = relay ? { text: relay.text } : stageWordOf ? { text: stageWordOf(task) } : stageOf(shown === task.status ? task : { ...task, status: shown }, reason, now);
           const overdue = isOverdue(task, now);
           const unread = row ? hasUnread(row, meId) : false;
           const own = ownMoves ? ownMoves(task) : null;
           const moves = ownMoves ? [] : movesOf(task);
           const face = faceOf ? faceOf(task) : { id: task.assignee_id, name: task.assignee?.full_name };
           const quiet = closed || Boolean(quietIds?.has(task.id));
-          // under the title — what is new about the task, not its stage once more (`cardWords`)
-          const words = cardWords({
+          // under the title — what is new about the task, not its stage once more (`cardWords`); a
+          // passed-down order says its stage first and what is new after it (`relayCardWords`)
+          const fresh = cardWords({
             stage: stage.text,
             reason,
             waits: latestLine(task, row, now)?.text ?? null,
             late: overdue && task.deadline ? spanRu(now.getTime() - new Date(task.deadline).getTime()) : null,
-            delivery: task.status === "sent" || task.status === "scheduled" ? (deliveryLine(task, receipts?.[task.id] ?? null, now)?.text ?? null) : null,
+            // the holder's push receipt says nothing of the person doing the work
+            delivery: !relay && (task.status === "sent" || task.status === "scheduled") ? (deliveryLine(task, receipts?.[task.id] ?? null, now)?.text ?? null) : null,
             thread: underTitle(task, row, meId, now),
             byReason,
           });
+          const words = relay ? relayCardWords(fresh, relay.text) : fresh;
           const issued = issuer ? issuer(task) : null;
           // «за Ерлана: в отпуске» (D-236) and «от вас» — his own among the departments' work (D-241) —
           // are words of their own; a name is «Выдал: Марат»
           const issuedWords = issued && issued !== "Вы" ? (issued.startsWith("за ") || issued === OWN_MARK ? issued : `Выдал: ${issued}`) : null;
-          const note = noteOf?.(task) ?? null;
+          // the stage «Делегирована» names the doer: «делает Ерлан» is not said a second time
+          const note = relay ? null : (noteOf?.(task) ?? null);
+          // the doer's reaction as a glyph right after the doer: «делает Бекзат · ❤️», «… · Бекзат · в работе · ❤️»
+          const tail = relay || note ? (tailOf?.(task) ?? null) : null;
           const said = [issuedWords, note, words.said].filter(Boolean).join(" · ") || null;
-          // the line in pieces: a mark at its head, one right after the note («делает Бекзат · ❤️»)
-          const pieces = [markOf?.(task) ?? null, issuedWords, note, note ? (tailOf?.(task) ?? null) : null, words.said].filter((piece) => piece !== null && piece !== "");
+          // the line in pieces: a mark at its head, the reaction right after the note
+          const pieces = [markOf?.(task) ?? null, issuedWords, note, note ? tail : null, words.said].filter((piece) => piece !== null && piece !== "");
           const due = deadlineLabel(task, now);
           const urgent = !task.deadline && task.priority === "high";
           // the deadline as a figure (D-240); a closed card of «В архиве» says when it closed
@@ -451,12 +467,20 @@ export function TaskCards({
               </Morph>
 
               {/* the stage by its ring, and beside it what is new — never the group's own word again */}
-              <p className="tasks-card-fact" title={`${stage.text}${words.fact !== stage.text ? ` · ${words.fact}` : ""}`}>
-                <span className="shrink-0" data-testid="desk-glyph" data-status={shown}>
-                  <StatusGlyph status={shown} overdue={overdue} mine={mineOf?.(task) ?? false} size={14} />
+              <p className="tasks-card-fact" data-relay={relay ? "" : undefined} title={`${stage.text}${words.fact !== stage.text ? ` · ${words.fact}` : ""}`}>
+                <span className="shrink-0" data-testid="desk-glyph" data-status={shown} data-tone={relay?.tone}>
+                  <StageGlyph status={shown} overdue={overdue} mine={mineOf?.(task) ?? false} tone={relay?.tone ?? null} size={14} />
                 </span>
-                <span className="truncate" data-testid="desk-stage" data-late={overdue ? "" : undefined}>
+                <span
+                  // «Делегирована · Ерлан · сдано · проверяет Марат» may take two lines, never a cut name
+                  className={relay ? "tasks-card-relay" : "truncate"}
+                  data-testid="desk-stage"
+                  data-late={overdue ? "" : undefined}
+                  data-relay={relay ? relay.reader : undefined}
+                  style={relay ? { color: TONE_VAR[relay.tone] } : undefined}
+                >
                   {words.fact}
+                  {relay && tail ? <> · {tail}</> : null}
                 </span>
               </p>
               {pieces.length > 0 ? (

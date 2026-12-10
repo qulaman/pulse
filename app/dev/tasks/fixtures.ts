@@ -146,6 +146,8 @@ export function build(): { tasks: TaskWithPeople[]; board: BoardTask[] } {
       department_id: null,
       passed_by: null,
       late_fine: null,
+      above_status: null,
+      above_lane: null,
       passed_to: f.passedTo ? CAST[f.passedTo].id : null,
       passed: f.passedTo ? { full_name: PEOPLE[f.passedTo] } : null,
       group_id: null,
@@ -352,8 +354,12 @@ const departmentRow = (key: DeptKey, name: string, head: Who | null) => ({
 /**
  * A company with departments, for /dev/tasks?departments=1: the director's own fixtures plus three
  * departments and their work, and one of the director's tasks Марат passed down to Мади (D-223).
+ * `relay` — the status of Мади's subtask, the step of «Делегирована» (D-269): `sent` — not taken yet,
+ * `accepted` (as by default), `rework`, `pending_review` — handed in to Марат, `declined`.
  */
-export function buildDepartments() {
+export const RELAY_STEPS = ["sent", "accepted", "rework", "pending_review", "declined"] as const;
+
+export function buildDepartments(relay: (typeof RELAY_STEPS)[number] = "accepted") {
   const base = build();
   const departments = DEPARTMENTS.map((d) => (d.key === "filial" ? { ...departmentRow(d.key, d.name, null), head_id: ERBOL.id } : departmentRow(d.key, d.name, d.head)));
   const people = [...Object.values(CAST), ERBOL, BEKZAT].map((p) => ({ id: p.id, full_name: p.full_name, department_id: PLACES[p.id] ?? null }));
@@ -423,7 +429,19 @@ export function buildDepartments() {
     assignee: { full_name: PEOPLE.marat },
     author: { full_name: DIRECTOR.name },
   };
-  const child = task("dx-child", { title: parent.title, dept: "sales", by: "marat", who: "madi", status: "accepted", deadline: 48, created: -2.5, accepted: -2 });
+  const child = task("dx-child", {
+    title: parent.title,
+    dept: "sales",
+    by: "marat",
+    who: "madi",
+    status: relay,
+    deadline: 48,
+    created: -2.5,
+    accepted: relay === "sent" || relay === "declined" ? undefined : -2,
+    completed: relay === "pending_review" ? -0.5 : undefined,
+    closed: relay === "declined" ? -1 : undefined,
+    declineReason: relay === "declined" ? "Нет доступа к прайсу Риддера" : undefined,
+  });
   child.delegated_from = parent.id;
   // the owner's case (D-241): the director gave Бекзат of «Филиал на Казангапа» a task himself — the
   // department's head has none of his own; the department's row and its unfolded list must show it

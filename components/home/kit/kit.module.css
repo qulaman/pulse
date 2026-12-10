@@ -13,6 +13,7 @@
 .tone { --tone: var(--state-wait); }
 .tone[data-tone="fresh"] { --tone: var(--state-new); }
 .tone[data-tone="redo"] { --tone: var(--state-rework); }
+.tone[data-tone="relay"] { --tone: var(--state-relay); }
 .tone[data-tone="ok"] { --tone: var(--state-done); }
 .tone[data-tone="warn"] { --tone: var(--state-attention); }
 .tone[data-tone="danger"] { --tone: var(--state-bad); }

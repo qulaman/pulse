@@ -3,15 +3,29 @@
 import { useMemo, useState } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { applyMessage, applyRead, applyTaskChange, HELD_STATUS, CHAT_TYPES, isOnBoard, lanesOf, toBoardTask, withoutTask, type BoardTask } from "@/lib/pulse/board";
+import {
+  applyMessage,
+  applyRead,
+  applyTaskChange,
+  HELD_STATUS,
+  CHAT_TYPES,
+  isOnBoard,
+  lanesOf,
+  toBoardTask,
+  wantsNames,
+  withoutTask,
+  type BoardTask,
+  type NameOf,
+} from "@/lib/pulse/board";
 import { departmentPath } from "@/lib/people/org";
 import { useDepartments } from "@/lib/people/org-queries";
-import { usePeople } from "@/lib/people/queries";
+import { peopleKeys, usePeople } from "@/lib/people/queries";
 import { hearsOf, sameRows } from "@/lib/pulse/own";
 import { useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { useNow } from "@/lib/useNow";
 
+import { DOER_BOARD_FILTER } from "./chain";
 import { awayHeadOf, delegatesByParent, isDepartmentTask } from "./department";
 import { vacancyWords } from "./issued";
 import { TASK_SELECT, taskKeys, useTaskDeletes, type Me, type TaskMessageRow, type TaskRow, type TaskWithPeople } from "./query-core";
@@ -59,12 +73,10 @@ export const BOARD_NOTES =
 async function fetchBoard(assigneeId?: string): Promise<BoardTask[]> {
   const supabase = createBrowserSupabase();
   // the director's board also holds what waits for the morning — the team on Пульс shows it (D-139);
-  // a person's own board never does: a held task is not theirs yet (D-38)
-  let request = supabase
-    .from("tasks")
-    .select(BOARD_SELECT)
-    .in("status", assigneeId ? [...ON_BOARD] : [...ON_BOARD, HELD_STATUS]);
-  if (assigneeId) request = request.eq("assignee_id", assigneeId);
+  // a person's own board never does: a held task is not theirs yet (D-38). It holds instead the work
+  // their head has accepted while the order above is still open (`staysWithDoer` as a filter, D-269)
+  const base = supabase.from("tasks").select(BOARD_SELECT);
+  const request = assigneeId ? base.eq("assignee_id", assigneeId).or(DOER_BOARD_FILTER) : base.in("status", [...ON_BOARD, HELD_STATUS]);
   const { data, error } = await request
     // the words the board reads: questions, refusals, requests for time, reminders, «не всё» (D-128),
     // the director's words with a return for rework (D-173)
@@ -75,6 +87,11 @@ async function fetchBoard(assigneeId?: string): Promise<BoardTask[]> {
     .limit(1, { referencedTable: "last" });
   if (error) throw new Error(error.message);
   return (data ?? []).map(({ notes, last, reads, ...task }) => toBoardTask(task, notes ?? [], last?.[0] ?? null, reads?.[0]?.last_seq ?? 0));
+}
+
+/** The names of the company's people this phone already holds (`usePeople`) — nothing read for them. */
+export function namesOf(client: QueryClient): NameOf {
+  return (personId) => client.getQueryData<readonly { id: string; full_name: string }[]>(peopleKeys.all)?.find((person) => person.id === personId)?.full_name ?? null;
 }
 
 /** Bursts of events (a batch confirmed, a cron tick) ask for one refetch, not one each. */
@@ -92,7 +109,10 @@ function scheduleBoardRefetch(queryClient: QueryClient) {
 /**
  * The director's board, live. A `tasks` event patches the cached row from its payload
  * — the tile recolours before any request is made; only an unknown row (a new task) or
- * a new assignee needs the joined names and asks for one coalesced refetch. A
+ * a new assignee needs the joined names and asks for one coalesced refetch. A subtask of an order the
+ * board holds (D-223) stands at once, made of its payload with the names the phone knows (`namesOf`):
+ * the order reads «Делегирована» in the frame it was passed down, the fold handing both rows on
+ * together (lib/realtime/fold.ts); a name not known yet is read after, the row standing meanwhile. A
  * `task_messages` event lands a question or a reason the same way. Closed rows keep
  * their closed status until the screen has said goodbye (`pruneClosed`).
  */
@@ -123,10 +143,16 @@ export function usePulseBoard(me: Me | undefined, enabled = true) {
       const row = payload.new as TaskRow;
       const cached = client.getQueryData<BoardTask[]>(queryKey);
       if (!cached) return; // nothing to patch yet — the first fetch will have it
-      const next = applyTaskChange(cached, row, { held: !assigneeId });
+      const next = applyTaskChange(cached, row, { held: !assigneeId, doer: Boolean(assigneeId), nameOf: namesOf(client) });
       if (next === "refetch") scheduleBoardRefetch(client);
       // the row as the base has it, but a move still on its way keeps its task where it put it (D-266)
-      else if (next) client.setQueryData(queryKey, withOverlays(next));
+      else if (next) {
+        client.setQueryData(queryKey, withOverlays(next));
+        // a subtask put in from its payload stands at once and is read once: the read brings the names
+        // the phone did not know and the thread the payload has none of (the head's note of the
+        // handing down), and takes away a row a delete on the other channel has already removed
+        if (!cached.some((task) => task.id === row.id) || wantsNames(next, row.id)) scheduleBoardRefetch(client);
+      }
     },
   });
 

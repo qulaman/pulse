@@ -14,7 +14,7 @@ import type { TaskStatus } from "@/lib/tasks/status-text";
  * department, a department with a group «Опт» under its own head, a branch of 25 in three levels.
  * Nothing here reaches the database; every time is said from the moment the sandbox opened.
  */
-export const HEAD_HOME_CASES = ["quiet", "decisions", "overdue", "own", "big", "away", "standin", "nobody", "loading"] as const;
+export const HEAD_HOME_CASES = ["quiet", "decisions", "overdue", "own", "big", "away", "standin", "nobody", "loading", "relay", "delegate", "handed"] as const;
 export type HeadHomeCase = (typeof HEAD_HOME_CASES)[number];
 
 export const CASE_CAPTION: Record<HeadHomeCase, string> = {
@@ -27,6 +27,9 @@ export const CASE_CAPTION: Record<HeadHomeCase, string> = {
   standin: "Руководитель группы в отпуске: решает за него (D-236)",
   nobody: "Отдел без людей",
   loading: "Загрузка",
+  relay: "Делегировано: пять шагов работы внизу, просроченное — наверху (D-269)",
+  delegate: "Отдел пуст, поручение директора ждёт: «Делегировать» и окно «Отменить» (D-269)",
+  handed: "Сотрудник сдал делегированное: «Принять» — поручение уходит директору (D-269)",
 };
 
 export type HeadDay = {
@@ -127,6 +130,9 @@ export function headDay(which: HeadHomeCase, now: number = Date.now()): HeadDay 
       rework_comment: null,
       last_message: null,
       seen_seq: 0,
+      // the chain's columns (D-269): only a subtask accepted by its head while the order above is open carries them
+      above_status: null,
+      above_lane: null,
       ...f.board,
     } as unknown as BoardTask;
   };
@@ -217,6 +223,40 @@ export function headDay(which: HeadHomeCase, now: number = Date.now()): HeadDay 
     reportStates = ["submitted", "pending", "submitted", "pending", "missed", "submitted"];
     unreached = new Set([who(3), who(9), who(15)]);
     points = [240, 210, 160, 120, 90, 60, 30, 10];
+  }
+  if (which === "relay") {
+    // his orders from the director, each passed down to one of his people — the work at every step of
+    // the chain (D-269): not taken yet, in work, sent back, handed in to him, refused; one of them has
+    // no deadline. And one more passed down and late: it calls him, so it stands on top
+    const step = (index: number, status: TaskStatus, deadline: number | null, title: string, board?: Partial<BoardTask>) => {
+      const order = make({ to: marat, by: director, dept: null, status: "accepted", title, created: 30, deadline });
+      const sub = make({ to: who(index), status, title, created: 6, deadline, from: order.id, board });
+      return { order, sub };
+    };
+    const chain = [
+      step(0, "sent", 20, TITLES.contract),
+      step(1, "accepted", 30, TITLES.bank),
+      step(2, "rework", 6, TITLES.debt, { rework_comment: "Нужна разбивка по месяцам" }),
+      step(3, "pending_review", 3, TITLES.claims, said("Заявки собрал, файл в переписке", who(3))),
+      step(4, "declined", null, TITLES.cement, { decline_reason: "Поставщик в отпуске до понедельника" }),
+      step(5, "accepted", -2, TITLES.truck),
+    ];
+    rows = [...chain.map((one) => one.sub), ...working().slice(0, 2)];
+    own = chain.map((one) => one.order);
+  }
+  if (which === "delegate") {
+    // a department with nothing open, and the director's new order to him: the case of the owner's
+    // complaint — «Делегировать», the window of «Отменить», the subtask the server makes after it
+    rows = [];
+    own = [make({ to: marat, by: director, dept: null, status: "sent", title: TITLES.contract, created: 0.3, deadline: 5 })];
+    reportStates = ["submitted", "submitted", "submitted", "submitted", "submitted", "submitted"];
+  }
+  if (which === "handed") {
+    // his order passed down, and its work handed in to him: the only thing open in the department
+    const order = make({ to: marat, by: director, dept: null, status: "accepted", title: TITLES.claims, created: 26, deadline: 4 });
+    rows = [make({ to: who(1), status: "pending_review", title: TITLES.claims, created: 5, deadline: 4, from: order.id, board: { ...said("Заявки собрал, файл в переписке", who(1)), completed_at: at(-0.3) } })];
+    own = [order];
+    reportStates = ["submitted", "submitted", "submitted", "submitted", "submitted", "submitted"];
   }
   if (which === "away" || which === "standin") {
     // «Опт» is Мади's group: its work is his to decide — until he is away

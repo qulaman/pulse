@@ -44,9 +44,13 @@ export default function SentPage() {
   // — each by the one who does it: a task a head passed down is «не принята» until his person takes it (D-194)
   const departments = useDirectorDepartments(Boolean(me.data), tasks.data, delegates);
 
+  // the phone's copy (D-127) of no tasks at all, while the server is being asked: no answer yet — the
+  // screen waits for the server, within the patience, rather than say «Пока ничего не отправлено» and
+  // fill a second later (D-269, F1). Offline the read is paused, and the copy is what there is
+  const emptyCopy = !tasksFresh && (tasks.data?.length ?? 0) === 0 && tasks.fetchStatus === "fetching";
   // the first read: a failure, no network with nothing kept, or a silence past the patience is
   // «Не удалось загрузить задачи» — never the empty board, which says «задач нет» (D-266)
-  const firstWait = usePatience(tasks.data === undefined || board.data === undefined || !rulesSettled);
+  const firstWait = usePatience(tasks.data === undefined || board.data === undefined || !rulesSettled || emptyCopy);
   const meFailed = me.data === undefined && (me.isError || me.fetchStatus === "paused" || firstWait.late);
   const listLoad = worstOf([
     loadStateOf({ hasData: tasks.data !== undefined, isError: tasks.isError, fetchStatus: tasks.fetchStatus, late: firstWait.late }),
@@ -68,7 +72,7 @@ export default function SentPage() {
   }
   // isPending, not isLoading: a query enabled in this very render has not started fetching yet;
   // «Повторы» are waited for within the patience only — they stand aside of the list
-  if (me.isPending || tasks.isPending || board.isPending || (!rulesSettled && !firstWait.late) || !me.data) return <SentSkeleton />;
+  if (me.isPending || tasks.isPending || board.isPending || ((!rulesSettled || emptyCopy) && !firstWait.late) || !me.data) return <SentSkeleton />;
 
   return (
     <DirectorTasksView

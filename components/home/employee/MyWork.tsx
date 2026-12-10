@@ -45,6 +45,7 @@ import { foldHint, openByDefault } from "@/lib/home/fold";
 import { groupsOf, nearestDeadline, STAGE_LABEL, stageCalls, stageOf, stageTone, summaryOf, waitingHint, waitingTone, type HomeStage } from "@/lib/home/stage";
 import { standsInView } from "@/lib/home/view";
 import type { BoardTask } from "@/lib/pulse/board";
+import { staysWithDoer } from "@/lib/tasks/chain";
 import { canDelegate } from "@/lib/tasks/department";
 import { bossText, fromName } from "@/lib/tasks/issued";
 import { isWorking } from "@/lib/tasks/lifecycle";
@@ -158,6 +159,10 @@ type Farewell = { key: string; title: string; label: string; tone: Tone; icon: H
  * сейчас», no deadline card (the order that would be either is a card of its group), no «Все дела».
  * A head's «Ваши дела» is drawn so; what is lifted on top, the sheets and the receipts are as always.
  *
+ * `apart` — orders the screen's owner draws as a block of its own (a head's «Делегировано», D-269):
+ * here they are no card of a group, not the main deed, not the deadline card, not lifted on top and
+ * not counted by the tiles; and while one of them is open the block never says «Дел нет».
+ *
  * On a home that folds (`fold`) the screen has one large card that calls — the main deed's. Every
  * other order that waits for the tap is a compact card under «Ещё ждут вас» with the one key of its
  * stage (`OrderRow`), late work first; a tap on it unfolds it in place. The deadline card is for
@@ -179,6 +184,7 @@ export const MyWork = memo(function MyWork({
   fold,
   rest = true,
   plain = false,
+  apart,
 }: {
   me: Me;
   i?: number;
@@ -191,6 +197,7 @@ export const MyWork = memo(function MyWork({
   fold?: string;
   rest?: boolean;
   plain?: boolean;
+  apart?: ReadonlySet<string>;
 }) {
   // «Принял» sends a copy of the card into the «В работе» tile (D-167's flight, a new target) —
   // when the tile is on the screen to receive it (`tileInView`)
@@ -199,7 +206,7 @@ export const MyWork = memo(function MyWork({
   const landRef = useRef<(() => void) | null>(null);
   return (
     <FlightTargetProvider getTarget={() => tileInView(workTile.current)} onLand={() => landRef.current?.()}>
-      <Work me={me} i={i} compact={compact} calls={calls} lift={lift} liftAll={liftAll} heroKey={heroKey} reportLift={reportLift} fold={fold} rest={rest} plain={plain} workTile={workTile} landRef={landRef} />
+      <Work me={me} i={i} compact={compact} calls={calls} lift={lift} liftAll={liftAll} heroKey={heroKey} reportLift={reportLift} fold={fold} rest={rest} plain={plain} apart={apart} workTile={workTile} landRef={landRef} />
     </FlightTargetProvider>
   );
 });
@@ -232,6 +239,7 @@ function Work({
   fold,
   rest,
   plain,
+  apart,
   workTile,
   landRef,
 }: {
@@ -246,11 +254,15 @@ function Work({
   fold: string | undefined;
   rest: boolean;
   plain: boolean;
+  apart: ReadonlySet<string> | undefined;
   workTile: RefObject<HTMLDivElement | null>;
   landRef: RefObject<(() => void) | null>;
 }) {
   const orders = useMyOrders(me);
   const { open, rows, isHead, branch, headWho, delegates } = orders;
+  // what this block draws in place: the screen's owner draws `apart` as a block of its own
+  const own = useMemo(() => (apart && apart.size > 0 ? open.filter((task) => !apart.has(task.id)) : open), [open, apart]);
+  const apartOpen = own.length < open.length;
   // the minute clock, woken at every deadline too: a card turns «просрочено» with its own figures
   const now = useHomeNow(open);
   const notifications = useNotifications();
@@ -285,12 +297,12 @@ function Work({
   // head is told to press — unless it calls (came back, or is late), which is his to move again
   const inOwnHands = useMemo(
     () =>
-      open.filter((task) => {
+      own.filter((task) => {
         if (!delegates.has(task.id)) return true;
         const stage = stageOf(task, now);
         return stage !== null && stageCalls(stage);
       }),
-    [open, delegates, now],
+    [own, delegates, now],
   );
   // with a place of its own for the report (`reportLift`) the report is never this block's main deed
   const asking = reportLift === undefined && report.asking;
@@ -348,7 +360,7 @@ function Work({
   });
 
   // ---- the numbers ------------------------------------------------------------------------------
-  const summary = useMemo(() => summaryOf(open, now), [open, now]);
+  const summary = useMemo(() => summaryOf(own, now), [own, now]);
   // the day and the week count closed orders too: «Мои дела» has them, the board has the freshest taps
   const dayTasks = useMemo(() => [...open, ...(orders.all ?? [])], [open, orders.all]);
   const progress = useMemo(() => dayProgress(dayTasks, now), [dayTasks, now]);
@@ -415,7 +427,7 @@ function Work({
   const upIds = useMemo(() => upTasks.map((task) => task.id), [upTasks]);
 
   // ---- the nearest deadline, when it is not the hero's own --------------------------------------
-  const nearest = useMemo(() => nearestDeadline(open, now), [open, now]);
+  const nearest = useMemo(() => nearestDeadline(own, now), [own, now]);
   // while a tap is being answered the card stays the one it was: the next deadline does not come up
   // under a thumb only to become the main deed a moment later
   const heldDeadline = heldStands && held?.deadlineId ? (open.find((task) => task.id === held.deadlineId && task.deadline !== null) ?? null) : null;
@@ -429,8 +441,8 @@ function Work({
   // ---- the cards: an order stands once — the hero, the deadline card, or its group ---------------
   // (`plain` draws neither of the two in place: the orders are cards of their groups, all but those lifted on top)
   const listed = useMemo(
-    () => open.filter((task) => (plain || (task.id !== heroTask?.id && task.id !== deadlineTask?.id)) && !upIds.includes(task.id)),
-    [open, plain, heroTask, deadlineTask, upIds],
+    () => own.filter((task) => (plain || (task.id !== heroTask?.id && task.id !== deadlineTask?.id)) && !upIds.includes(task.id)),
+    [own, plain, heroTask, deadlineTask, upIds],
   );
   const heldMine = heldStands && held ? held.mine : NO_IDS;
   const heldId = heldStands && held ? held.id : null;
@@ -460,7 +472,8 @@ function Work({
   const lifted = heroTask !== null && upIds.includes(heroTask.id);
   // and so is the evening's report while it is the main deed (handed in, it stays there and says so)
   const liftedReport = lift !== undefined && hero?.kind === "report";
-  const nothing = !heroTask && !deadlineTask && hero?.kind !== "report" && groups.mine.length + groups.work.length + groups.review.length === 0;
+  // (an order drawn apart by the screen's owner is work all the same: the block does not say «Дел нет» beside it)
+  const nothing = !heroTask && !deadlineTask && hero?.kind !== "report" && !apartOpen && groups.mine.length + groups.work.length + groups.review.length === 0;
 
   // ---- the quiet is folded: what waits for the tap is open, the rest are rows with a number --------
   // nothing waits («Ждут вас» is at nought): the first quiet part is open by itself. The person's own
@@ -481,7 +494,7 @@ function Work({
   const [slice, setSlice] = useState<OrderSlice | null>(null);
   // every open order in its part — what the tiles count (the main deed and the deadline card too) —
   // and what the ring of the day still asks for (`dayLeft`): the ring's tap shows exactly those
-  const parts = useMemo(() => ({ ...groupsOf(open, now), day: dayLeft(open, now) }), [open, now]);
+  const parts = useMemo(() => ({ ...groupsOf(own, now), day: dayLeft(own, now) }), [own, now]);
   // the last order of the sheet has left its part (taken, handed in) and its receipt has stood: the sheet goes
   if (slice && parts[slice].length === 0 && !held) setSlice(null);
   const closeSlice = useStableCallback(() => setSlice(null));
@@ -501,14 +514,18 @@ function Work({
       const left: Farewell[] = [];
       for (const task of rows) {
         const was = before.get(task.id);
-        if (!was || was.status === task.status) continue;
-        if (task.status === "pending_review") {
+        if (!was) continue;
+        if (was.status !== task.status && task.status === "pending_review") {
           // the main deed handed in stays where it was and says so in the keys' place — the family of
           // «Принял»; any other card leaves for «На проверке», and a stamp stands where it stood
           const led = shown.hero?.kind === "task" && shown.hero.id === task.id;
           if (led) setHeld(freeze(task.id));
           setHanded({ id: task.id, n: (handed?.n ?? 0) + 1, led });
         }
+        // gone for good: it was the person's work and is not any more (`staysWithDoer`). Work their head
+        // has just accepted while the order above is open is still theirs (D-269): its card keeps its
+        // place and only its words turn — no goodbye until the chain closes above
+        if (!staysWithDoer(was) || staysWithDoer(task)) continue;
         if (task.status === "done") left.push({ key: `${task.id}:done`, title: task.title, label: STATUS_LABEL.done, tone: "gold", icon: "medal" });
         if (task.status === "revoked") left.push({ key: `${task.id}:revoked`, title: task.title, label: bossText(STATUS_LABEL.revoked, task), tone: "muted", icon: "x" });
       }

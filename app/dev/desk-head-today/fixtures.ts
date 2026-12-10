@@ -165,7 +165,7 @@ export function dayOf(company: HeadCompany, { points }: { points: boolean }, now
   const at = (minutes: number | null) => (minutes === null ? null : new Date(now + minutes * 60_000).toISOString());
   const name = (pid: string) => company.people.find((p) => p.id === pid)?.full_name ?? "";
   let n = 1000;
-  const task = (f: { to: string; by: string; status: TaskStatus; dept: string | null; deadline?: number | null; created?: number; title?: string; closed?: number }): TaskWithPeople => {
+  const task = (f: { to: string; by: string; status: TaskStatus; dept: string | null; deadline?: number | null; created?: number; title?: string; closed?: number; from?: string }): TaskWithPeople => {
     const created = at(f.created ?? -24 * 60) as string;
     return {
       id: id(++n),
@@ -173,7 +173,7 @@ export function dayOf(company: HeadCompany, { points }: { points: boolean }, now
       author_id: f.by,
       assignee_id: f.to,
       department_id: f.dept,
-      delegated_from: null,
+      delegated_from: f.from ?? null,
       parent_task_id: null,
       passed_to: null,
       passed: null,
@@ -194,6 +194,8 @@ export function dayOf(company: HeadCompany, { points }: { points: boolean }, now
       source_transcript: null,
       recurrence_rule_id: null,
       recurrence_on: null,
+      above_status: null,
+      above_lane: null,
       assignee: { full_name: name(f.to) },
       author: { full_name: name(f.by) },
     } as unknown as TaskWithPeople;
@@ -230,6 +232,20 @@ export function dayOf(company: HeadCompany, { points }: { points: boolean }, now
     task({ to: MARAT, by: DIRECTOR, status: "rework", dept: null, created: -2900, deadline: 5 * 60, title: "Отчёт по продажам за ноябрь" }),
     task({ to: MARAT, by: DIRECTOR, status: "accepted", dept: null, created: -1500, deadline: 4 * 60, title: "Встреча с банком по гарантии" }),
   ];
+  // two of his own orders passed down to his people (D-269): a late one — red to him as to everybody —
+  // and a returned one whose doer has handed in — «сдано · ждёт вашей проверки» in amber
+  const doers = inBranch.filter((p) => !groupOf(p) && p.availability === "active");
+  if (company.department && doers.length > 0) {
+    const dept = company.department.id;
+    const late = task({ to: MARAT, by: DIRECTOR, status: "accepted", dept: null, created: -1800, deadline: -60, title: "Каталог для «Достык»" });
+    const back = task({ to: MARAT, by: DIRECTOR, status: "rework", dept: null, created: -3000, deadline: 6 * 60, title: "Смета на шоурум" });
+    const second = doers[1] ?? doers[0];
+    own.push(late, back);
+    rows.push(
+      board(task({ to: doers[0].id, by: MARAT, status: "accepted", dept, from: late.id, created: -1700, deadline: -60, title: late.title })),
+      board(task({ to: second.id, by: MARAT, status: "pending_review", dept, from: back.id, created: -2500, deadline: 6 * 60, title: back.title })),
+    );
+  }
 
   const work: WorkRow[] = [...rows, ...own]
     .filter((t) => t.status !== "done" && t.status !== "revoked" && t.status !== "declined")

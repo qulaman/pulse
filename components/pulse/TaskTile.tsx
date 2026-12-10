@@ -16,6 +16,7 @@ import { Composer } from "@/components/tasks/thread/Composer";
 import { ThreadTail } from "@/components/tasks/thread/ThreadTail";
 import { hasUnread, LANE_WORD, messageOf, whoOf, type BoardTask, type Lane } from "@/lib/pulse/board";
 import { isStaleUnaccepted } from "@/lib/tasks/attention";
+import { RELAY_SHORT, relayDetail, relayOf, relayTone, type Relay } from "@/lib/tasks/chain";
 import { directorByline, type Delegate } from "@/lib/tasks/issued";
 import { untilWords } from "@/lib/tasks/lifecycle";
 import type { TaskActions } from "@/lib/tasks/mutations";
@@ -62,13 +63,15 @@ export type TaskTileProps = {
   anonymized?: boolean;
   /** «⋯» in the corner: every move the task allows (D-139) — the long press made visible. */
   onMore?: () => void;
-  /** The head passed this task down (D-223): who does it now, and at what stage. */
-  delegate?: Delegate | null;
+  /** The head passed this task down (D-223): the stage «Делегирована» and its step (D-269). */
+  delegate?: (Delegate & { id?: string | null }) | null;
   /** A department's task waiting for the director — nobody heads its branch (D-224): the department's name. */
   vacant?: string | null;
 };
 
-function contextOf(task: BoardTask, lane: Lane, now: Date, meId: string): string {
+function contextOf(task: BoardTask, lane: Lane, now: Date, meId: string, relay: Relay | null = null): string {
+  // passed down (D-269): where the work stands below leads the line — «Ерлан · в работе · до 18:00»
+  if (relay && (lane === "work" || lane === "overdue")) return `${relayDetail(relay, "above", task.assignee?.full_name)} · ${contextOf(task, lane, now, meId)}`;
   // «срочно» without a deadline is an answer to «когда» too, and louder than «без срока» (docs/AI.md §10)
   const due = task.deadline
     ? `до ${humanAqtobe(new Date(task.deadline), now)}`
@@ -86,6 +89,7 @@ function contextOf(task: BoardTask, lane: Lane, now: Date, meId: string): string
       return task.completed_at ? `сдана ${humanAqtobe(new Date(task.completed_at), now)}` : "сдана";
     default:
       if (task.status === "sent") return `ещё не принята · ${due}`;
+      if (relay) return due;
       if (task.status === "rework") return `на доработке · ${due}`;
       return due;
   }
@@ -98,15 +102,39 @@ function contextOf(task: BoardTask, lane: Lane, now: Date, meId: string): string
  */
 export function TaskTile({ task, lane, now, fresh, leaving, expanded, onToggle, actions, companyId, meId, onReply, showReply = false, readOnly = false, anonymized = false, onMore, unreachable = false, delegate = null, vacant = null }: TaskTileProps) {
   const [rework, setRework] = useState(false);
+  // passed down by its head (D-223, D-269): «Делегирована» is the stage — the corner's word and the rail
+  // in its colour (red when late), the step leads the context line; the question lane keeps its own word
+  const relay = leaving || lane === "question" ? null : relayOf(task, delegate);
   // an order nobody has taken is not «в работе» (D-194): grey, amber after half an hour
-  const untaken = lane === "work" && task.status === "sent";
-  const tone: Tone = leaving ? (task.status === "done" ? "gold" : "muted") : untaken ? (isStaleUnaccepted(task, now) || unreachable ? "warn" : "muted") : LANE_TONE[lane];
+  const untaken = !relay && lane === "work" && task.status === "sent";
+  const tone: Tone = leaving
+    ? task.status === "done"
+      ? "gold"
+      : "muted"
+    : relay
+      ? relayTone(relay, "above", lane === "overdue")
+      : untaken
+        ? isStaleUnaccepted(task, now) || unreachable
+          ? "warn"
+          : "muted"
+        : LANE_TONE[lane];
   const color = TONE_VAR[tone];
-  // passed down by its head (D-223): «Марат · делает Ерлан» — the head answers for it. The tile's corner
-  // holds the lane's word, so the subtask's stage waits for the open card (a third part was cut to «в …»)
+  // the people: the holder, who answers for it — the doer is the stage's line, never a second time here
   const passed = anonymized ? null : directorByline(task, delegate, vacant);
   const who = anonymized ? "Сотрудник" : (passed ?? whoOf(task));
-  const word = leaving ? (task.status === "done" ? "принято" : task.status === "revoked" ? "отозвана" : "закрыта") : untaken ? "не принята" : LANE_WORD[lane];
+  const word = leaving
+    ? task.status === "done"
+      ? "принято"
+      : task.status === "revoked"
+        ? "отозвана"
+        : "закрыта"
+    : relay
+      ? RELAY_SHORT
+      : untaken
+        ? "не принята"
+        : LANE_WORD[lane];
+  // the step below names its doer: the anonymized wall says the stage only
+  const lineRelay = anonymized ? null : relay;
   const interactive = !readOnly && !leaving;
   const more = interactive && onMore ? onMore : null;
   // handed in with words — a report, a photo: they ride on the card of приёмка (D-139)
@@ -138,6 +166,8 @@ export function TaskTile({ task, lane, now, fresh, leaving, expanded, onToggle, 
       data-task-id={task.id}
       data-lane={leaving ? "closed" : lane}
       data-status={task.status}
+      data-stage={relay ? "relay" : undefined}
+      data-relay-step={relay?.step}
       className="relative overflow-hidden rounded-[20px] border border-border bg-surface"
       style={{ transition: "background-color 200ms, border-color 200ms" }}
     >
@@ -193,8 +223,8 @@ export function TaskTile({ task, lane, now, fresh, leaving, expanded, onToggle, 
               {/* with the thread tail below, the one-line context would say it twice — only a plain word
                   has that tail: a question keeps its words on the card, it is what is being answered (D-142) */}
               {showReply && !task.question ? null : (
-                <span className="mt-1 block truncate text-[14px] leading-[18px]" style={{ color: lane === "work" ? "var(--text-muted)" : color }}>
-                  {contextOf(task, lane, now, meId)}
+                <span className="mt-1 block truncate text-[14px] leading-[18px]" style={{ color: lane === "work" && !relay ? "var(--text-muted)" : color }}>
+                  {contextOf(task, lane, now, meId, lineRelay)}
                 </span>
               )}
               {report ? (
@@ -208,8 +238,8 @@ export function TaskTile({ task, lane, now, fresh, leaving, expanded, onToggle, 
             <div>
               {header}
               <span className="mt-1.5 line-clamp-2 text-[17px] font-semibold leading-[22px] text-text">{task.title}</span>
-              <span className="mt-1 block truncate text-[14px] leading-[18px]" style={{ color: lane === "work" || leaving ? "var(--text-muted)" : color }}>
-                {contextOf(task, lane, now, meId)}
+              <span className="mt-1 block truncate text-[14px] leading-[18px]" style={{ color: (lane === "work" && !relay) || leaving ? "var(--text-muted)" : color }}>
+                {contextOf(task, lane, now, meId, lineRelay)}
               </span>
             </div>
           )}

@@ -95,6 +95,8 @@ update profiles set role = 'employee', is_active = true
 update companies set settings = jsonb_set(coalesce(settings, '{}'), '{delivery_window}', '{"from":"00:00","to":"23:59"}')
  where id = '0380c000-0000-0000-0000-000000000000';
 
+-- the tasks given earlier are the service's rows: a task a person inserts is born at the base's time
+set local request.jwt.claims = '{}';
 insert into tasks (id, company_id, author_id, assignee_id, title, status, deadline, created_at, accepted_at) values
   ('95000000-0000-0000-0000-000000000001', '0380c000-0000-0000-0000-000000000000',
    '0380a000-0000-0000-0000-000000000001', '0380a000-0000-0000-0000-000000000007', 'Смета ERG', 'rework',

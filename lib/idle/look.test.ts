@@ -71,7 +71,7 @@ describe("team look", () => {
   });
 
   it("names the stage the way the director says it", () => {
-    expect(wordOf(task({ status: "sent" }))).toBe("выдана, ещё не принял");
+    expect(wordOf(task({ status: "sent" }))).toBe("выдана, ещё не принята");
     expect(wordOf(task({ overdue: true }))).toBe("просрочена · в работе");
     expect(wordOf(task({ status: "declined", reason: "занят срочным" }))).toBe("не может: занят срочным");
   });
@@ -119,5 +119,30 @@ describe("a task held for the morning (D-139)", () => {
   it("says when it goes", () => {
     expect(wordOf(task({ status: "scheduled", sendAt: null }))).toBe("отправлю позже");
     expect(wordOf(task({ status: "scheduled", sendAt: "2026-09-18T03:00:00Z" }))).toMatch(/^уйдёт /);
+  });
+});
+
+describe("an order passed down — «Делегирована» (D-269)", () => {
+  const relayed = (patch: Partial<CrewTask> = {}) => task({ id: "p", relay: { step: "working", doer: "Ерлан", holder: "Марат Оспанов" }, ...patch });
+
+  it("lights the circle in the stage's colour, with the ring of work in motion — red when late", () => {
+    expect(lookOf([relayed()])).toMatchObject({ ring: "spinning", tone: "var(--relay)" });
+    expect(lookOf([relayed({ relay: { step: "untaken", doer: "Ерлан" }, status: "sent" })])).toMatchObject({ ring: "spinning", tone: "var(--relay)" });
+    expect(toneFor(relayed({ overdue: true }))).toBe("var(--danger)");
+  });
+
+  it("is quieter than late work, a refusal, a hand-in and a return; louder than plain work", () => {
+    const order = [task({ id: "w" }), relayed(), task({ id: "b", status: "rework" }), task({ id: "r", status: "pending_review" }), task({ id: "l", overdue: true }), task({ id: "d", status: "declined" })]
+      .sort((a, b) => urgencyOf(a) - urgencyOf(b))
+      .map((t) => t.id);
+    expect(order).toEqual(["d", "l", "r", "b", "p", "w"]);
+    expect(lookOf([relayed(), task({ id: "w" })]).lead?.id).toBe("p");
+    expect(lookOf([relayed(), task({ id: "b", status: "rework" })]).lead?.id).toBe("b");
+  });
+
+  it("says the stage and its step, the holder named", () => {
+    expect(wordOf(relayed())).toBe("делегирована · Ерлан · в работе");
+    expect(wordOf(relayed({ relay: { step: "handed", doer: "Ерлан", holder: "Марат Оспанов" } }))).toBe("делегирована · Ерлан · сдано · проверяет Марат");
+    expect(wordOf(relayed({ overdue: true }))).toBe("просрочена · делегирована · Ерлан · в работе");
   });
 });

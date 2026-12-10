@@ -68,12 +68,12 @@ describe("toneOf — the one map of states (D-194, D-267)", () => {
 describe("the tokens of the map", () => {
   it("every tone has a variable of its own", () => {
     const tones = Object.keys(TONE_VAR) as Tone[];
-    expect(tones.sort()).toEqual(["accent", "danger", "fresh", "gold", "muted", "ok", "redo", "warn"]);
+    expect(tones.sort()).toEqual(["accent", "danger", "fresh", "gold", "muted", "ok", "redo", "relay", "warn"]);
     expect(new Set(Object.values(TONE_VAR)).size).toBe(tones.length);
   });
 
   it("the brand guard keeps away from the very colours the tokens hold", () => {
-    const token: Record<(typeof STATE_COLORS)[number]["state"], string> = { ok: colors.ok, warn: colors.warn, danger: colors.danger, fresh: colors.fresh, redo: colors.redo };
+    const token: Record<(typeof STATE_COLORS)[number]["state"], string> = { ok: colors.ok, warn: colors.warn, danger: colors.danger, fresh: colors.fresh, redo: colors.redo, relay: colors.relay };
     for (const state of STATE_COLORS) expect(state.hex.toUpperCase()).toBe(token[state.state].toUpperCase());
   });
 });

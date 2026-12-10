@@ -16,6 +16,8 @@ import { isOverdue, type TaskStatus } from "./status-text";
  *                     pushes that do not reach — on the screen of whoever gave it; a question
  *   red    `danger` — late, refused
  *   orange `redo`   — returned for rework, on every screen
+ *   lime   `relay`  — passed down: the holder answers for it, somebody below does the work
+ *                     (`lib/tasks/chain.ts`) — on the holder's screens and on the giver's
  *   gold   `gold`   — closed, points
  *   grey   `muted`  — waits for the other side and asks the reader for nothing: an order just given
  *                     (to whoever gave it), work handed in (to its holder); held, recalled
@@ -26,7 +28,7 @@ import { isOverdue, type TaskStatus } from "./status-text";
  * «в работе» (lib/brand-color.ts keeps a new brand colour away from the colours of state).
  */
 
-export type Tone = "accent" | "ok" | "warn" | "danger" | "muted" | "gold" | "fresh" | "redo";
+export type Tone = "accent" | "ok" | "warn" | "danger" | "muted" | "gold" | "fresh" | "redo" | "relay";
 
 export const TONE_VAR: Record<Tone, string> = {
   accent: "var(--accent)",
@@ -37,6 +39,7 @@ export const TONE_VAR: Record<Tone, string> = {
   gold: "var(--gold)",
   fresh: "var(--fresh)",
   redo: "var(--redo)",
+  relay: "var(--relay)",
 };
 
 /**

@@ -9,8 +9,10 @@ import { awaitsMyMove } from "@/lib/tasks/my-move";
 import { directorScreen, yoursSections, type StatusScreen } from "@/lib/tasks/overview";
 import type { Me } from "@/lib/tasks/queries";
 import type { DeskItem, DeskReason } from "@/lib/tasks/reasons";
-import { pluralRu, type TaskStatus } from "@/lib/tasks/status-text";
+import { pluralRu } from "@/lib/tasks/status-text";
 import type { Tone } from "@/lib/tasks/tone";
+
+import { checkedBy, doerOf, handedWords, ownChain, passedWords, type ChainOrder, type CheckedBy, type OwnChain, type Passing } from "./relay";
 
 /**
  * A head's home (D-264): the department's work as his dashboard reads it. Nothing is decided here —
@@ -21,8 +23,8 @@ import type { Tone } from "@/lib/tasks/tone";
 
 type Who = Pick<Me, "userId" | "role">;
 
-/** The head's own order as the home needs it: does it wait for his move. */
-type OwnTask = { id: string; status: TaskStatus; deadline: string | null };
+/** The head's own order as the home needs it: does it wait for his move, is it out of his hands. */
+type OwnTask = ChainOrder;
 
 /** The stages of his own order that call him, in the order they stand on top of the home. */
 const OWN_CALLS: readonly HomeStage[] = ["waiting", "rework", "overdue", "soon"];
@@ -33,14 +35,18 @@ const dueAt = (task: { deadline: string | null }) => (task.deadline ? new Date(t
  * The head's own orders that call him (D-264): a new one waits for «Принял», one came back for
  * rework, one is late, one has its deadline hours away (`SOON_MS` of `lib/home/stage`) — the cards that stand on top of his home,
  * in their order. An order he passed down is somebody else's deed while it goes in time
- * (`delegated`, D-223): it calls him again only when it comes back or runs late.
+ * (`delegated`, D-223): it calls him again only when it comes back or runs late. Late and passed
+ * down, with its subtask's own card among his decisions (`answeredBelow` — late too, handed in,
+ * refused): that card, with its keys, is his move — one work, one loud card (D-269, H2); the order
+ * stays in «Делегировано», red.
  */
-export function ownCalling<T extends OwnTask>(own: readonly T[], now: Date, delegated: (id: string) => boolean = () => false): { task: T; stage: HomeStage }[] {
+export function ownCalling<T extends OwnTask>(own: readonly T[], now: Date, delegated: (id: string) => boolean = () => false, answeredBelow: (id: string) => boolean = () => false): { task: T; stage: HomeStage }[] {
   const calling: { task: T; stage: HomeStage; index: number }[] = [];
   own.forEach((task, index) => {
     const stage = stageOf(task, now);
     if (!stage || !OWN_CALLS.includes(stage)) return;
     if (stage === "soon" && delegated(task.id)) return;
+    if (stage === "overdue" && delegated(task.id) && answeredBelow(task.id)) return;
     calling.push({ task, stage, index });
   });
   return calling
@@ -67,6 +73,8 @@ export type TeamFigures = {
   untaken: number;
   /** of the untaken: waiting past the grace, or their holder's pushes do not reach — they need him */
   untakenStale: number;
+  /** of those: their holder's pushes do not reach — fresh or not, they are not «давно» */
+  untakenBlind: number;
   /** of the work in hand: a deadline within the hour — it needs him before it is late */
   soon: number;
   /** held for the morning */
@@ -90,11 +98,17 @@ export type TeamFigures = {
   ownFresh: number;
   /** of them: returned for rework */
   ownRework: number;
+  /** his own orders passed down that do not call him — the cards of «Делегировано» (`ownChain`) */
+  ownPassed: number;
+  /** his own orders handed in, waiting for the check above — the cards of «Сдано директору» */
+  ownHanded: number;
+  /** who checks those: the director, a head above, both kinds; null — nothing is handed in */
+  ownHandedBy: CheckedBy | null;
   /** the «Дела» tab's and the app icon's number: his own moves and the department's decisions */
   badge: number;
 };
 
-export type TeamDesk<T extends BoardTask> = {
+export type TeamDesk<T extends BoardTask, O extends OwnTask = OwnTask> = {
   /** every row of «Отдел»: the department's tasks and whatever else his people hold */
   all: T[];
   /** the same, one card per work — the list of «Отдел» */
@@ -105,6 +119,10 @@ export type TeamDesk<T extends BoardTask> = {
   reasons: ReadonlyMap<string, DeskReason>;
   /** the live subtask of each task passed down */
   delegates: ReadonlyMap<string, T>;
+  /** his own order is passed down — its live subtask, or «Делегировать» on its way to the server */
+  passedDown: (id: string) => boolean;
+  /** his own orders out of his hands: passed down, handed in — a block of their own on the home */
+  chain: OwnChain<O>;
   /** «Ждут меня» in the queue's order: what only he can move first, the late ones last */
   queue: DeskItem[];
   /** the orders he runs that nobody has taken for long, or whose holder pushes do not reach — «Напомнить» is for these */
@@ -172,18 +190,19 @@ const byDeadline = (a: { deadline: string | null }, b: { deadline: string | null
 
 /**
  * The department's work folded for the home. `rows` — `useHeadTasks`; `own` — the head's own orders
- * (`useMyTasks`); `noPush` — whose pushes do not reach them (`useBranchPushReach`): an order to them
- * needs him at once, as on «Отдел» of the director.
+ * (his board); `noPush` — whose pushes do not reach them (`useBranchPushReach`): an order to them
+ * needs him at once, as on «Отдел» of the director; `passing` — «Делегировать» tapped and on its way
+ * (`useDelegatingStore`): the order is passed down from the tap on.
  */
-export function teamDesk<T extends BoardTask>(
+export function teamDesk<T extends BoardTask, O extends OwnTask = OwnTask>(
   rows: readonly T[],
-  own: readonly OwnTask[],
+  own: readonly O[],
   me: Who,
   reach: Reach,
   tree: HeadTree | null | undefined,
   now: Date,
-  { noPush }: { noPush?: ReadonlySet<string> } = {},
-): TeamDesk<T> {
+  { noPush, passing = {} }: { noPush?: ReadonlySet<string>; passing?: Passing } = {},
+): TeamDesk<T, O> {
   const lane = departmentLane(rows, me, reach, tree);
   // the reasons of «Ждут меня»: only what he runs and is the nearest head of (D-224)
   const reasons = headReasons(lane.all, me, reach, now, tree);
@@ -226,8 +245,17 @@ export function teamDesk<T extends BoardTask>(
   const late = segment(screen, "overdue");
   const waiting = segment(screen, "waiting");
   const ownMoves = own.filter((task) => awaitsMyMove(task, now)).length;
+  const passedDown = (id: string) => delegates.has(id) || id in passing;
   // away himself, nothing calls him — his own orders included (D-236)
-  const calling = away ? [] : ownCalling(own, now, (id) => delegates.has(id));
+  // the subtask of his order is among his decisions: its card is the move (`ownCalling`)
+  const queued = new Set(queue.map((item) => item.task.id));
+  const answeredBelow = (id: string) => {
+    const sub = delegates.get(id);
+    return sub !== undefined && queued.has(sub.id);
+  };
+  const calling = away ? [] : ownCalling(own, now, passedDown, answeredBelow);
+  // what of his own is out of his hands: passed down, handed in — what calls him stands on top instead
+  const chain = ownChain(own, now, new Set(calling.map((one) => one.task.id)), doerOf(delegates, passing));
   const attention = screen.attention?.counts;
   const figures: TeamFigures = {
     yours: late + waiting,
@@ -240,6 +268,7 @@ export function teamDesk<T extends BoardTask>(
     working: segment(screen, "working"),
     untaken: segment(screen, "unseen"),
     untakenStale: (attention?.unaccepted ?? 0) + (attention?.no_push ?? 0),
+    untakenBlind: attention?.no_push ?? 0,
     soon: attention?.soon ?? 0,
     scheduled: segment(screen, "scheduled"),
     aside: segment(screen, "aside"),
@@ -252,10 +281,13 @@ export function teamDesk<T extends BoardTask>(
     ownLate: calling.filter((one) => one.stage === "overdue").length,
     ownFresh: calling.filter((one) => one.stage === "waiting").length,
     ownRework: calling.filter((one) => one.stage === "rework").length,
+    ownPassed: chain.passed.length,
+    ownHanded: chain.handed.length,
+    ownHandedBy: checkedBy(chain.handed),
     badge: headWaitingCount(own, lane.all, me, reach, now, tree),
   };
   const stale = new Set((screen.attention?.items ?? []).filter((item) => item.reason === "unaccepted" || item.reason === "no_push").map((item) => item.id));
-  return { all: lane.all, listed, quiet: lane.quiet, far: lane.far, reasons, delegates, queue, stale, slices, screen, figures, away, standsFor: away ? [] : standingInFor(me, tree) };
+  return { all: lane.all, listed, quiet: lane.quiet, far: lane.far, reasons, delegates, passedDown, chain, queue, stale, slices, screen, figures, away, standsFor: away ? [] : standingInFor(me, tree) };
 }
 
 /** A group of «Ждут меня» on the home: the late, or what waits for his decision. */
@@ -287,7 +319,7 @@ export function openByItself(groups: readonly MoveGroup[]): string | null {
 }
 
 /** A piece of the home's one line: its words, the colour of what it says, and what it counts. */
-export type VerdictPart = { text: string; tone: Tone; key?: "own" | "late" | "decisions" | "untaken" | "soon" };
+export type VerdictPart = { text: string; tone: Tone; key?: "own" | "late" | "decisions" | "untaken" | "soon" | "passed" | "handed" };
 
 /** How the home's top reads at a glance: the tone of its light, one number, a phrase, a quiet line. */
 export type TeamVerdict = {
@@ -332,12 +364,19 @@ export function teamVerdict(desk: Pick<TeamDesk<BoardTask>, "screen" | "figures"
     return { kind: "away", tone: "muted", value: figures.open > 0 ? figures.open : null, ...one("Вас замещают", "muted"), eyebrow: "Вас замещают", label: screen.label, detail: away, under: away };
   }
   const said = { tone: screen.tone, value: screen.value, eyebrow: screen.eyebrow, label: screen.label, detail: screen.detail };
+  // his own orders out of his hands are work of the department all the same: passed down, handed in
+  const chain = chainParts(figures);
   // the department by itself, as the line would read with nothing of his own calling
   const calm: Pick<TeamVerdict, "kind" | "tone" | "headline" | "parts" | "rest" | "eyebrow" | "label" | "detail" | "under"> =
     figures.open === 0
-      ? // nothing to be glad or worried about: the light is grey with its words. With orders of his own
-        // open the line speaks of the department alone — «задач нет» over «Ваши дела · 1» would not be true
-        { kind: "empty", ...said, tone: "muted", ...one(figures.ownOpen > 0 ? "У отдела задач нет" : "Открытых задач нет", "muted"), eyebrow: "", label: "У отдела нет открытых задач", detail: "", under: "" }
+      ? chain.length > 0
+        ? // nothing of the department's own is open, but his orders are with somebody: passed down — the
+          // subtask is not there yet, or not read; handed in — the director checks it. The line names
+          // them, never «задач нет» over their cards
+          { kind: "waiting", ...said, tone: chain[0].tone, headline: chain.map((part) => part.text).join(", "), parts: chain, rest: [], eyebrow: "", label: "У отдела нет открытых задач", detail: "", under: "" }
+        : // nothing to be glad or worried about: the light is grey with its words. With orders of his own
+          // open the line speaks of the department alone — «задач нет» over «Ваши дела · 1» would not be true
+          { kind: "empty", ...said, tone: "muted", ...one(figures.ownOpen > 0 ? "У отдела задач нет" : "Открытых задач нет", "muted"), eyebrow: "", label: "У отдела нет открытых задач", detail: "", under: "" }
       : figures.working > 0
         ? { kind: "calm", ...said, ...one("Отдел в порядке", "ok"), under: `${said.value} ${said.label} · ${said.detail}` }
         : // the word of «Отдел»'s own status screen for the same state
@@ -357,7 +396,15 @@ export function teamVerdict(desk: Pick<TeamDesk<BoardTask>, "screen" | "figures"
     parts,
     rest: all.slice(LOUD),
     // only his own work calls: how the department is, said quietly under it
-    under: troubled ? "" : calm.kind === "calm" ? `${calm.headline} · ${said.value} ${said.label}` : calm.kind === "waiting" ? `${said.value} ${said.label} · ответа пока нет` : "",
+    under: troubled
+      ? ""
+      : calm.kind === "calm"
+        ? `${calm.headline} · ${said.value} ${said.label}`
+        : calm.kind === "waiting"
+          ? figures.open > 0
+            ? `${said.value} ${said.label} · ответа пока нет`
+            : calm.headline
+          : "",
   };
 }
 
@@ -368,6 +415,9 @@ const DECIDE: [string, string, string] = ["ждёт решения", "ждут �
 const OWN: [string, string, string] = ["ждёт вас лично", "ждут вас лично", "ждут вас лично"];
 // «давно», as the overview of «Отдел» says it: the tile «Не приняты» counts the fresh ones too
 const UNTAKEN: [string, string, string] = ["не принята давно", "не приняты давно", "не приняты давно"];
+// …and the same orders when pushes do not reach whoever holds them: fresh or not, they are not «давно»
+const UNTAKEN_BLIND: [string, string, string] = ["не принята — без уведомлений", "не приняты — без уведомлений", "не приняты — без уведомлений"];
+const UNTAKEN_SOME: [string, string, string] = ["не принята", "не приняты", "не приняты"];
 const SOON: [string, string, string] = ["срок близко", "срока близко", "сроков близко"];
 
 const part = (key: NonNullable<VerdictPart["key"]>, count: number, forms: [string, string, string], tone: Tone): VerdictPart[] => (count > 0 ? [{ text: `${count} ${pluralRu(count, forms)}`, tone, key }] : []);
@@ -389,5 +439,18 @@ function ownPart(figures: TeamFigures): VerdictPart | null {
  */
 function troubleParts(figures: TeamFigures): VerdictPart[] {
   const waiting = figures.yours - figures.late;
-  return [...part("late", figures.late, LATE, "danger"), ...part("decisions", waiting, DECIDE, "warn"), ...part("untaken", figures.untakenStale, UNTAKEN, "warn"), ...part("soon", figures.soon, SOON, "warn")];
+  // «давно» only of what has waited past the grace: an order to somebody pushes do not reach needs him from the first minute
+  const untaken = figures.untakenBlind === 0 ? UNTAKEN : figures.untakenBlind === figures.untakenStale ? UNTAKEN_BLIND : UNTAKEN_SOME;
+  return [...part("late", figures.late, LATE, "danger"), ...part("decisions", waiting, DECIDE, "warn"), ...part("untaken", figures.untakenStale, untaken, "warn"), ...part("soon", figures.soon, SOON, "warn")];
+}
+
+/**
+ * His own orders out of his hands, as pieces of the line: «1 делегирована» in the stage's colour,
+ * «1 на проверке у директора» grey — the cards of the block under the decisions, by their number.
+ */
+function chainParts(figures: TeamFigures): VerdictPart[] {
+  return [
+    ...(figures.ownPassed > 0 ? [{ text: passedWords(figures.ownPassed), tone: "relay" as Tone, key: "passed" as const }] : []),
+    ...(figures.ownHanded > 0 ? [{ text: handedWords(figures.ownHanded, figures.ownHandedBy), tone: "muted" as Tone, key: "handed" as const }] : []),
+  ];
 }

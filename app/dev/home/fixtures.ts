@@ -4,7 +4,7 @@
  * so the real hooks of `lib/` read them through the sandbox's fetch (`shim.ts`). Nothing here is a
  * real person or a real company.
  */
-export const HOME_CASES = ["empty", "new", "work", "soon", "overdue", "rework", "review", "last", "mix", "busy", "loading", "offline", "failed"] as const;
+export const HOME_CASES = ["empty", "new", "work", "soon", "overdue", "rework", "review", "last", "mix", "busy", "checking", "above", "returned", "kept", "loading", "offline", "failed"] as const;
 export type HomeCase = (typeof HOME_CASES)[number];
 
 export const CASE_CAPTION: Record<HomeCase, string> = {
@@ -18,6 +18,10 @@ export const CASE_CAPTION: Record<HomeCase, string> = {
   last: "осталось одно на сегодня: сдать — и день закрыт",
   mix: "всего понемногу",
   busy: "тяжёлый день: новая, пять в работе, две сданы",
+  checking: "последнее сдано руководителю и ждёт его проверки (D-269)",
+  above: "руководитель принял — ждёт проверки директора (D-269)",
+  returned: "директор вернул работу руководителю (D-269)",
+  kept: "на телефоне пустая копия, сервер ещё не ответил (М-4)",
   loading: "загрузка",
   offline: "нет связи",
   failed: "дела не прочитались",
@@ -32,6 +36,9 @@ const MATE_ID = "5e000000-0000-0000-0000-0000000000a2";
 const DEPARTMENT_ID = "5e000000-0000-0000-0000-0000000000d1";
 
 const BOSS = { full_name: "Тимур Сапаров" };
+/** the person's head, who gives the department's orders and checks them first (D-222, D-269) */
+const HEAD = { full_name: "Марат Ахметов" };
+const HEAD_ID = "5e000000-0000-0000-0000-0000000000a9";
 const ME_NAME = { full_name: "Ерлан Бекетов" };
 const MATE = { full_name: "Айгуль Нурланова" };
 
@@ -98,6 +105,9 @@ export function homeDay(which: HomeCase, role: "employee" | "manager", at: numbe
     updated_at: iso(-30),
     passed_to: null,
     recurrence_on: null,
+    // where the order above stands, on work the person's head has accepted (D-269, written by SQL alone)
+    above_status: null,
+    above_lane: null,
     notes: [],
     last: [],
     reads: [],
@@ -140,6 +150,12 @@ export function homeDay(which: HomeCase, role: "employee" | "manager", at: numbe
   const ids = (n: string) => `5e000000-0000-0000-0000-0000000000${n}`;
   const vacations = { ...task(0, "Согласовать график отпусков склада", "accepted", { deadline: iso(60 * 120), created_at: iso(-60 * 30), accepted_at: iso(-60 * 28) }), id: ids("1a") };
   const extinguishers = { ...task(0, "Проверить огнетушители на складе №1", "accepted", { deadline: iso(60 * 28), created_at: iso(-60 * 12), accepted_at: iso(-60 * 11) }), id: ids("1b") };
+  // the department's orders, given by the person's head (D-222): handed in to the head; accepted by the
+  // head while the order above waits for the director; that order sent back to the head (D-269)
+  const fromHead = { department_id: DEPARTMENT_ID, author_id: HEAD_ID, author: HEAD };
+  const toHead = { ...task(0, "Инвентаризация инструмента на складе №2", "pending_review", { ...fromHead, deadline: iso(240), created_at: iso(-60 * 6), accepted_at: iso(-300), completed_at: iso(-40) }), id: ids("2a") };
+  const accepted = { ...task(0, "Перечень техники для объекта «Береке»", "done", { ...fromHead, deadline: iso(60 * 5), created_at: iso(-60 * 9), accepted_at: iso(-60 * 8), completed_at: iso(-90), closed_at: iso(-30), above_status: "pending_review", above_lane: "director" }), id: ids("2b") };
+  const sentBack = { ...task(0, "Сводка остатков цемента", "done", { ...fromHead, deadline: iso(60 * 7), created_at: iso(-60 * 10), accepted_at: iso(-60 * 9), completed_at: iso(-150), closed_at: iso(-100), above_status: "rework", above_lane: "director" }), id: ids("2c") };
   // closed orders: the ring of the day and the run of «в срок» read them from «Мои дела»
   const closed = [
     task(0, "Заявка на пропуск для подрядчика", "done", { deadline: iso(-60 * 2), created_at: iso(-60 * 9), accepted_at: iso(-60 * 8), completed_at: iso(-60 * 3), closed_at: iso(-60 * 2) }),
@@ -158,6 +174,11 @@ export function homeDay(which: HomeCase, role: "employee" | "manager", at: numbe
     last: [lastOne, handed, handedToo],
     mix: [fresh, returned, late, worded, calm, handed],
     busy: [fresh, close, extinguishers, calm, vacations, undated, handed, handedToo],
+    checking: [toHead],
+    above: [accepted],
+    returned: [sentBack],
+    // the phone's copy says «nothing», the server has work handed in to the head (`kept`, М-4)
+    kept: [toHead],
     loading: [calm],
     offline: [fresh, late, calm, handed],
     failed: [fresh, calm],
@@ -302,6 +323,8 @@ export function incomingTask(day: HomeDay, n: number): Row {
     updated_at: new Date(now).toISOString(),
     passed_to: null,
     recurrence_on: null,
+    above_status: null,
+    above_lane: null,
     notes: [],
     last: [],
     reads: [],

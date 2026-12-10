@@ -4,7 +4,7 @@ import type { TaskWithPeople } from "@/lib/tasks/queries";
 import type { TaskStatus } from "@/lib/tasks/status-text";
 import type { BoardTask } from "./board";
 import type { EtherPost } from "./ether";
-import { emptyLanes } from "./board";
+import { emptyLanes, whoOf } from "./board";
 import {
   describeForEmployee,
   employeeOpening,
@@ -14,11 +14,14 @@ import {
   employeeWaiting,
   etherEvents,
   onTimeStreak,
+  otherSideOf,
   reasonOf,
   reportPhrase,
   tasksBallCount,
+  unreadTitle,
   waitingTasksLine,
   weightiest,
+  writerOf,
 } from "./employee";
 
 /** 2026-09-11 09:30 Aqtobe (UTC+5) — тот же час, что и в board.test.ts */
@@ -46,6 +49,8 @@ function row(status: TaskStatus, extra: Partial<BoardTask> = {}): BoardTask {
     department_id: null,
     passed_by: null,
     late_fine: null,
+    above_status: null,
+    above_lane: null,
     passed_to: null,
     priority: "normal",
     recurrence_rule_id: null,
@@ -457,5 +462,84 @@ describe("a head's Лента (D-222, D-224)", () => {
   it("all handed in to the head: «на проверке у руководителя»", () => {
     const handed = row("pending_review", { department_id: "sales" });
     expect(employeeOpening(lanesWith([handed]), NOW, "Ерлан").text).toMatch(/на проверке у руководителя — 1\.$/);
+  });
+});
+
+describe("the chain above the doer's accepted work (D-269)", () => {
+  const accepted = (extra: Partial<BoardTask> = {}) =>
+    row("done", { department_id: "sales", title: "Склад", above_status: "pending_review", above_lane: "director", ...extra });
+
+  it("the head accepting is said as before; the order above moving is said in the chain's words", () => {
+    const handed = row("pending_review", { department_id: "sales", title: "Склад" });
+    expect(describeForEmployee(handed, accepted({ id: handed.id }), ME)?.text).toBe("Руководитель принял «Склад»");
+    const waiting = accepted();
+    expect(describeForEmployee(waiting, { ...waiting, above_status: "rework" }, ME)).toEqual({ text: "Возвращена на доработку: «Склад»", tone: "warn" });
+    expect(describeForEmployee(waiting, { ...waiting, above_status: null }, ME)).toEqual({ text: "Готово: «Склад»", tone: "ok" });
+    expect(describeForEmployee(waiting, { ...waiting, above_status: "done" }, ME)?.text).toBe("Готово: «Склад»");
+    // a head above checks it, then the director: the stage moved, it is said
+    const atHead = accepted({ above_lane: "head" });
+    expect(describeForEmployee(atHead, { ...atHead, above_lane: "director" }, ME)?.text).toBe("Ждёт проверки директора: «Склад»");
+  });
+
+  it("nothing moved above: no news (a row read again, a returned order taken back in hand)", () => {
+    const waiting = accepted();
+    expect(describeForEmployee(waiting, { ...waiting, updated_at: "2026-09-11T05:00:00Z" }, ME)).toBeNull();
+    const back = accepted({ above_status: "rework" });
+    expect(describeForEmployee(back, { ...back, above_status: "accepted" }, ME)).toBeNull();
+  });
+
+  it("the chain closing above is the face's «approved»; the head's acceptance is one already", () => {
+    const waiting = accepted();
+    expect(employeeEvents([waiting], [{ ...waiting, above_status: null }], ME)).toEqual(["approved"]);
+    expect(employeeEvents([waiting], [{ ...waiting, above_status: "rework" }], ME)).toEqual([]);
+    const handed = row("pending_review", { department_id: "sales" });
+    expect(employeeEvents([handed], [accepted({ id: handed.id })], ME)).toEqual(["approved"]);
+  });
+
+  it("accepted work waiting above keeps the face waiting, not free", () => {
+    expect(employeeLoad([accepted()], NOW, ME).rest).toBe("review");
+    expect(employeeLoad([accepted({ above_status: "rework" })], NOW, ME).rest).toBe("review");
+    expect(employeeLoad([accepted({ above_status: null })], NOW, ME).rest).toBe("free");
+  });
+});
+
+describe("the head over the unread words: «Слово директора» only for the giver's word", () => {
+  const HEAD = "u-head";
+  const DOER = "u-doer";
+  // a director's order to me; a head's order to me; the head's own order to a doer, the doer's report unread
+  const fromBoss = () => row("accepted", { last_message: word("m1", 3) });
+  const fromHead = () => row("accepted", { author_id: HEAD, author: { full_name: "Нина Руководитель" }, department_id: "dep", last_message: word("m2", 4, HEAD) });
+  const report = (sender?: { full_name: string }) =>
+    row("accepted", {
+      author_id: ME,
+      author: { full_name: "Марат Оспанов" },
+      assignee_id: DOER,
+      assignee: { full_name: "Айгуль Сеитова" },
+      department_id: "dep",
+      last_message: { ...word("m3", 5, DOER), ...(sender ? { sender } : {}) },
+    });
+
+  it("every unread word is the giver's — «Слово директора», «Слово руководителя» on a department's orders", () => {
+    expect(unreadTitle([fromBoss()], ME)).toBe("Слово директора");
+    expect(unreadTitle([fromBoss(), fromBoss()], ME)).toBe("Слово директора");
+    expect(unreadTitle([fromHead()], ME)).toBe("Слово руководителя");
+    expect(writerOf(fromBoss(), ME)).toBe("Директор");
+  });
+
+  it("a doer's report on my own order is not the director's word — «Новые сообщения», named by its writer", () => {
+    expect(unreadTitle([report()], ME)).toBe("Новые сообщения");
+    expect(unreadTitle([fromBoss(), report()], ME)).toBe("Новые сообщения");
+    expect(writerOf(report({ full_name: "Айгуль Сеитова" }), ME)).toBe(whoOf({ assignee: { full_name: "Айгуль Сеитова" } }));
+    // a word over the socket carries no name: the doer's own comes from the row
+    expect(writerOf(report(), ME)).toBe(whoOf({ assignee: { full_name: "Айгуль Сеитова" } }));
+    expect(writerOf(report(), ME)).not.toBe(otherSideOf(report()));
+  });
+
+  it("a colleague's word in the giver's thread is not the giver's word either", () => {
+    const colleague = row("accepted", { last_message: { ...word("m4", 6, "u-other"), sender: { full_name: "Ерлан Сапаров" } } });
+    expect(unreadTitle([colleague], ME)).toBe("Новые сообщения");
+    expect(writerOf(colleague, ME)).toBe(whoOf({ assignee: { full_name: "Ерлан Сапаров" } }));
+    expect(writerOf(row("accepted", { last_message: word("m5", 7, "u-other") }), ME)).toBe("Сотрудник");
+    expect(unreadTitle([], ME)).toBe("Новые сообщения");
   });
 });

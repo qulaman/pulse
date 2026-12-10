@@ -4,7 +4,7 @@ import { Composer } from "@/components/tasks/thread/Composer";
 import { ThreadTail } from "@/components/tasks/thread/ThreadTail";
 import { Chip } from "@/components/ui/Chip";
 import type { BoardTask } from "@/lib/pulse/board";
-import { otherSideOf } from "@/lib/pulse/employee";
+import { writerOf } from "@/lib/pulse/employee";
 import type { TaskActions } from "@/lib/tasks/mutations";
 
 /**
@@ -35,7 +35,8 @@ export function MessageRow({
   return (
     <article className="relative overflow-hidden rounded-[20px] border border-border bg-surface p-4 pl-5" data-testid="message-row">
       <span aria-hidden className="absolute inset-y-3 left-0 w-[3px] rounded-r-full" style={{ background: "var(--warn)" }} />
-      <span className="block text-[13px] leading-4 text-muted">{otherSideOf(task)}</span>
+      {/* who wrote it: whoever gave the order, or — a doer's report on a head's own order — its writer */}
+      <span className="block text-[13px] leading-4 text-muted" data-testid="message-writer">{writerOf(task, meId)}</span>
       <button type="button" onClick={onOpen} className={roomy ? "relative -mb-[11px] -mt-[7px] block w-full py-[11px] text-left" : "mt-1 block w-full text-left"}>
         <span className="line-clamp-2 text-[17px] font-semibold leading-[22px] text-text">{task.title}</span>
       </button>

@@ -31,6 +31,8 @@ function task(id: string, status: TaskStatus, title: string, body: string | null
     department_id: null,
     passed_by: null,
     late_fine: null,
+    above_status: null,
+    above_lane: null,
     passed_to: null,
     group_id: null,
     title,

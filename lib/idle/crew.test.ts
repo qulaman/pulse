@@ -121,7 +121,7 @@ describe("the rows of «Люди отдела»", () => {
   });
 
   it("says the stage of the task that matters most, the open tasks, a group's people", () => {
-    expect(personLine(member("a", [task("a1", { status: "sent" }), task("a2")]))).toEqual({ word: "выдана, ещё не принял", tasks: "2 задачи", people: null });
+    expect(personLine(member("a", [task("a1", { status: "sent" }), task("a2")]))).toEqual({ word: "выдана, ещё не принята", tasks: "2 задачи", people: null });
     expect(personLine(member("b", [], 4))).toEqual({ word: "дел нет", tasks: null, people: "4 человека" });
   });
 });

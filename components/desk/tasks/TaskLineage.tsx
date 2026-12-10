@@ -8,7 +8,7 @@ import { parentWords } from "@/lib/desk/departments";
 import { DESK_STATUS_LABEL } from "@/lib/desk/tasks";
 import { shortName } from "@/lib/people/names";
 import { isDepartmentTask } from "@/lib/tasks/department";
-import { delegatedAtOf, handoffLine, handoffSteps, passedByHolderOf, passedFromOf } from "@/lib/tasks/handoffs";
+import { aboveSteps, delegatedAtOf, handoffLine, handoffSteps, passedByHolderOf, passedFromOf } from "@/lib/tasks/handoffs";
 import type { TaskMessage, TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue } from "@/lib/tasks/status-text";
 
@@ -64,26 +64,40 @@ export function TaskLineage({ task, now, onOpen }: { task: TaskWithPeople; now: 
 
 /**
  * Who the work went to and when, under the task's four steps (D-226, the owner: «когда передал и
- * когда подчинённый взял»): «Делегировал Стасу · 11:49 · Стас принял · 11:52 · Стас сдал · 14:10»;
- * a task passed on — «Передал Айгуль · 11:49», its copy — «передал Марат · 11:49». The steps are the
- * phone's (`handoffSteps`, lib/tasks/handoffs.ts): the system lines of the thread and the subtask's
- * own times. Nothing to say — nothing drawn.
+ * когда подчинённый взял»): «Делегировано Стасу · 11:49 · Стас · принято · 11:52 · Стас · сдано ·
+ * 14:10»; a task passed on — «Передано Айгуль · 11:49», its copy — «передано от Марата · 11:49». The
+ * steps are the phone's (`handoffSteps`, lib/tasks/handoffs.ts): the system lines of the thread and
+ * the subtask's own times, said in the reader's words (D-269): to its holder the handed-in work is
+ * «Ждёт вашей проверки» in amber, to the one above «Проверяет Марат» quietly. A subtask the reader did
+ * and the head accepted, with the order above still open, says who checks that order now
+ * (`aboveSteps`). Nothing to say — nothing drawn.
  */
-export function HandoffBranch({ task, messages, now }: { task: TaskWithPeople; messages: readonly TaskMessage[] | undefined; now: Date }) {
+export function HandoffBranch({ task, messages, now, meId }: { task: TaskWithPeople; messages: readonly TaskMessage[] | undefined; now: Date; meId: string }) {
   const { last } = useDelegation(task);
-  const steps = handoffSteps({
-    delegate: last,
-    delegatedAt: last ? delegatedAtOf(messages, last.id) : null,
-    // «Проверяет Аян»: the head accepts the person's work first, then the task goes up
-    holder: task.assignee?.full_name ?? null,
-    passed: task.status === "revoked" && task.passed_to ? passedByHolderOf(messages, task) : null,
-    passedFrom: passedFromOf(messages),
-  });
+  const mine = task.assignee_id === meId;
+  const steps = [
+    ...handoffSteps({
+      delegate: last,
+      delegatedAt: last ? delegatedAtOf(messages, last.id) : null,
+      // «Проверяет Аян»: the head accepts the person's work first, then the task goes up
+      holder: task.assignee?.full_name ?? null,
+      reader: mine ? "holder" : "above",
+      passed: task.status === "revoked" && task.passed_to ? passedByHolderOf(messages, task) : null,
+      passedFrom: passedFromOf(messages),
+    }),
+    // the reader did it: what became of the order above it
+    ...(mine ? aboveSteps(task) : []),
+  ];
   if (steps.length === 0) return null;
   return (
     <ol className="tasks-handoffs mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-4 text-muted" data-testid="desk-task-handoffs">
       {steps.map((step, index) => (
-        <li key={step.key} className={`inline-flex items-center gap-1.5 ${step.state === "bad" ? "text-danger" : step.state === "warn" ? "text-warn" : ""}`} data-step={step.key}>
+        <li
+          key={step.key}
+          className={`inline-flex items-center gap-1.5 ${step.state === "bad" ? "text-danger" : step.state === "warn" ? "text-warn" : ""}`}
+          style={step.state === "redo" ? { color: "var(--redo)" } : undefined}
+          data-step={step.key}
+        >
           {index > 0 ? <span aria-hidden>·</span> : null}
           <span className="nums">{handoffLine(step, now)}</span>
         </li>

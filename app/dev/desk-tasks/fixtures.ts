@@ -155,6 +155,8 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
       source_transcript: f.heard ?? null,
       recurrence_rule_id: null,
       recurrence_on: null,
+      above_status: null,
+      above_lane: null,
       assignee: { full_name: NAME[f.to] },
       author: { full_name: NAME[f.by] },
     } as unknown as TaskWithPeople;
@@ -170,12 +172,25 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
   const cashbook = task({ title: "Сдать кассовую книгу", by: "director", to: "erbol", status: "accepted", accepted: -400, created: -420, deadline: -60 });
   const cashbookSub = task({ title: cashbook.title, by: "erbol", to: "bekzat", status: "sent", dept: DEPT.kaz, from: cashbook.id, created: -390, deadline: -60 });
   // Бекзат has not taken it yet: on the director's desk the order stands «не принята», not «в работе» (D-194, D-245)
+  // the other steps of an order passed down (D-269): «Делегирована · Айжан · ждёт принятия / на доработке /
+  // отказ», «Бекзат · сдано» — to the director «проверяет Ербол», to Ербол «ждёт вашей проверки»
+  const posters = task({ title: "Развесить плакаты акции", by: "director", to: "erbol", status: "accepted", accepted: -150, created: -170, deadline: 30 * 60 });
+  const postersSub = task({ title: posters.title, by: "erbol", to: "aizhan", status: "sent", dept: DEPT.kaz, from: posters.id, created: -120, deadline: 30 * 60 });
+  const prices = task({ title: "Переклеить ценники на новую коллекцию", by: "director", to: "erbol", status: "accepted", accepted: -700, created: -720, deadline: 28 * 60 });
+  const pricesSub = task({ title: prices.title, by: "erbol", to: "aizhan", status: "rework", dept: DEPT.kaz, from: prices.id, accepted: -650, created: -690, deadline: 28 * 60 });
+  const windows = task({ title: "Помыть витрины к открытию", by: "director", to: "erbol", status: "accepted", accepted: -500, created: -520, deadline: 20 * 60 });
+  const windowsSub = task({ title: windows.title, by: "erbol", to: "bekzat", status: "pending_review", dept: DEPT.kaz, from: windows.id, accepted: -480, completed: -25, created: -490, deadline: 20 * 60 });
+  const signboard = task({ title: "Заменить вывеску над входом", by: "director", to: "erbol", status: "accepted", accepted: -800, created: -820, deadline: 3 * 24 * 60 });
+  const signboardSub = task({ title: signboard.title, by: "erbol", to: "aizhan", status: "declined", dept: DEPT.kaz, from: signboard.id, created: -780, deadline: 3 * 24 * 60 });
+  const relays = [posters, prices, windows, signboard];
+  const relaySubs = [postersSub, pricesSub, windowsSub, signboardSub];
   const mine = [
     kassa,
     stock,
     showcase,
     report,
     cashbook,
+    ...relays,
     task({ title: "Договор с «Арман-Металл»", by: "director", to: "marat", status: "pending_review", accepted: -900, completed: -60, created: -1500 }),
     task({ title: "Отчёт по продажам за ноябрь", by: "director", to: "stas", status: "accepted", accepted: -2000, created: -2900, deadline: -90 }),
     task({ title: "Заказать воду в офис", by: "director", to: "erlan", status: "accepted", accepted: -100, created: -140, deadline: 3 * 60 }),
@@ -204,7 +219,15 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
   const asked = at(3 * 24 * 60) as string;
   const message = (taskId: string, sender: Who, minutes: number, content: string, meta: Record<string, unknown>, type: TaskMessage["type"] = "system", seq = 1): TaskMessage =>
     ({ id: id(++n), company_id: COMPANY, task_id: taskId, sender_id: P[sender], sender: { full_name: NAME[sender] }, type, content, meta, file_path: null, seq, created_at: at(minutes) as string }) as TaskMessage;
+  const passedDown = (parent: TaskWithPeople, sub: TaskWithPeople, to: Who, minutes: number) => ({
+    [parent.id]: [message(parent.id, "erbol", minutes, `Делегировал: ${NAME[to]}`, { delegated_to: sub.id, assignee_id: P[to] }, "system", 1)],
+  });
   const messages: Record<string, TaskMessage[]> = {
+    ...passedDown(posters, postersSub, "aizhan", -120),
+    ...passedDown(prices, pricesSub, "aizhan", -690),
+    ...passedDown(windows, windowsSub, "bekzat", -490),
+    ...passedDown(signboard, signboardSub, "aizhan", -780),
+    ...passedDown(cashbook, cashbookSub, "bekzat", -390),
     [showcase.id]: [message(showcase.id, "erbol", -290, `Делегировал: ${NAME.bekzat}`, { delegated_to: showcaseSub.id, assignee_id: P.bekzat }, "system", 1)],
     [showcaseSub.id]: [
       message(showcaseSub.id, "erbol", -290, "Делегирована от Ербол", { delegated_from: showcase.id }, "system", 1),
@@ -218,7 +241,7 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
       question: null,
       question_id: null,
       question_at: null,
-      decline_reason: null,
+      decline_reason: row.id === signboardSub.id ? "Нет лестницы нужной высоты" : null,
       time_request: row.id === showcaseSub.id ? { id: id(990), proposed: asked, words: "Витрина большая, за день не успеть", at: at(-30), senderId: P.bekzat } : null,
       suggestion: null,
       nudged_at: null,
@@ -240,9 +263,17 @@ export function fixtures({ onlyDirector = false }: { onlyDirector?: boolean } = 
   // the director's desk: his list, the departments' list (his order's subtask left out), the company's board
   const theirs = work.filter((row) => row.id !== showcaseSub.id);
   // Ербол's desk: his own order, and the work of his branch — his subtask, the director's tasks to Бекзат
-  const head = { own: [showcase, report, cashbook], rows: [showcaseSub, cashbookSub, ...work.filter((row) => row.department_id === DEPT.kaz), kassa, stock].map(board) };
-  const all = [...mine, ...work, showcaseSub, cashbookSub];
+  const head = { own: [showcase, report, cashbook, ...relays], rows: [showcaseSub, cashbookSub, ...relaySubs, ...work.filter((row) => row.department_id === DEPT.kaz), kassa, stock].map(board) };
+  const all = [...mine, ...work, showcaseSub, cashbookSub, ...relaySubs];
   // the director's reactions as Ербол reads them (D-237): gold on his own order, Бекзат's on the one he passed down
   const reactions = { byTask: { [report.id]: "fire" as const }, passed: { [showcase.id]: { code: "heart" as const, doer: NAME.bekzat } } };
-  return { mine, theirs, board: all.map(board), overview, head, all, messages, showcase, showcaseSub, reactions };
+  // each order's live subtask as the panel reads it (`useSubtasks`)
+  const subtasks: Record<string, TaskWithPeople[]> = Object.fromEntries(
+    [
+      [showcase, showcaseSub],
+      [cashbook, cashbookSub],
+      ...relays.map((parent, index) => [parent, relaySubs[index]]),
+    ].map(([parent, sub]) => [parent.id, [sub]]),
+  );
+  return { mine, theirs, board: all.map(board), overview, head, all, messages, showcase, showcaseSub, reactions, subtasks };
 }

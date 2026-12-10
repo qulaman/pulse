@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { TaskWithPeople } from "@/lib/tasks/queries";
+import { delegatesByParent } from "@/lib/tasks/department";
+import type { TaskRow, TaskWithPeople } from "@/lib/tasks/queries";
 import type { TaskStatus } from "@/lib/tasks/status-text";
 import {
   applyMessage,
   applyRead,
+  applySubtaskChange,
   applyTaskChange,
+  wantsNames,
   hasMessage,
   hasUnread,
   messageOf,
@@ -53,6 +56,8 @@ function row(
     department_id: null,
     passed_by: null,
     late_fine: null,
+    above_status: null,
+    above_lane: null,
     passed_to: null,
     priority: "normal",
     recurrence_rule_id: null,
@@ -163,6 +168,102 @@ describe("applyTaskChange", () => {
     const declined = [row("a", "КП", "Марат", "declined", { decline_reason: "Занят срочным" })];
     const rows = applyTaskChange(declined, { id: "a", status: "sent" }) as BoardTask[];
     expect(rows[0]!.decline_reason).toBeNull();
+  });
+
+  it("the doer's board keeps work their head accepted while the order above is open (D-269)", () => {
+    const handed = [row("a", "КП", "Марат", "pending_review")];
+    // the head accepts: the status and where the order above stands come in one write
+    const accepted = applyTaskChange(handed, { id: "a", status: "done", above_status: "pending_review", above_lane: "director" }, { doer: true }) as BoardTask[];
+    expect(accepted[0]).toMatchObject({ status: "done", above_status: "pending_review", above_lane: "director" });
+    // the chain closes above: the row says so and is pruned after its goodbye
+    const closed = applyTaskChange(accepted, { id: "a", status: "done", above_status: null }, { doer: true }) as BoardTask[];
+    expect(closed[0]!.above_status).toBeNull();
+    // an unknown row: read when it belongs on the doer's board, left alone when its chain is closed
+    expect(applyTaskChange([], { id: "x", status: "done", above_status: "rework", above_lane: "head" }, { doer: true })).toBe("refetch");
+    expect(applyTaskChange([], { id: "x", status: "done", above_status: null }, { doer: true })).toBeNull();
+    // the director's board never takes such a row
+    expect(applyTaskChange([], { id: "x", status: "done", above_status: "pending_review" })).toBeNull();
+    // a payload from before the columns existed reads as nothing above
+    expect(applyTaskChange([], { id: "x", status: "done" }, { doer: true })).toBeNull();
+  });
+});
+
+/** A row as the socket brings it: the columns, none of the joined names. */
+function bare(task: BoardTask): Partial<TaskRow> & { id: string } {
+  const columns: Record<string, unknown> = { ...task };
+  delete columns.assignee;
+  delete columns.author;
+  return columns as Partial<TaskRow> & { id: string };
+}
+
+describe("a passed-down order on the director's board (D-223): the subtask stands at once", () => {
+  // the director's order with the head Марат; he passes it down to Айгуль
+  const order = row("o", "Смета", "Марат", "sent", { assignee_id: "u-marat" });
+  const payload = () => bare(row("s", "Смета", "Айгуль", "sent", { author_id: "u-marat", assignee_id: "u-aigul", delegated_from: "o", department_id: "dep" }));
+  const people = (id: string) => (id === "u-aigul" ? "Айгуль Сеитова" : null);
+
+  it("an INSERT of a subtask of an order on the board is put in from the payload, no read", () => {
+    const next = applyTaskChange([order], payload(), { held: true, nameOf: people }) as BoardTask[];
+    expect(next).not.toBe("refetch");
+    expect(next.map((task) => task.id)).toEqual(["o", "s"]);
+    // the doer's name from the people the phone holds, the head's from the order's own row
+    expect(next[1]).toMatchObject({ status: "sent", delegated_from: "o", assignee: { full_name: "Айгуль Сеитова" }, author: { full_name: "Марат Тестов" } });
+    expect(wantsNames(next, "s")).toBe(false);
+    // the order now reads by its doer: «не принята» until Айгуль takes it
+    expect(delegatesByParent(next).get("o")?.id).toBe("s");
+  });
+
+  it("a name nobody here knows: the row stands all the same, and asks for its names", () => {
+    const next = applyTaskChange([order], payload(), { held: true }) as BoardTask[];
+    expect(next[1]!.assignee).toBeNull();
+    expect(wantsNames(next, "s")).toBe(true);
+  });
+
+  it("a subtask of an order not on the board, or a payload that is not a whole row, is read as before", () => {
+    expect(applyTaskChange([], payload(), { held: true, nameOf: people })).toBe("refetch");
+    expect(applyTaskChange([order], { id: "s", status: "sent", delegated_from: "o" }, { held: true, nameOf: people })).toBe("refetch");
+    // the doer's own board: the order is not there, the new task is read with its names
+    expect(applyTaskChange([], payload(), { doer: true, nameOf: people })).toBe("refetch");
+  });
+
+  it("the order taken in work by passing it down is news of «делегирована», with the doer when known", () => {
+    const sent = row("o", "Смета", "Марат", "sent");
+    const taken = { ...sent, status: "accepted" as const };
+    const subtask = row("s", "Смета", "Айгуль", "sent", { delegated_from: "o" });
+    expect(describeChange(sent, taken, NOW, ME, subtask)?.text).toBe("Марат: задача «Смета» делегирована, делает Айгуль");
+    expect(describeChange(sent, taken, NOW, ME, { assignee: null })?.text).toBe("Марат: задача «Смета» делегирована");
+    expect(describeChange(sent, taken, NOW, ME)?.text).toBe("Марат: задача «Смета» принята в работу");
+    // the board's own rows tell it; a screen speaking of a part of the board hands the subtasks in
+    expect(describeChanges([sent], [taken, subtask], NOW, ME).map((p) => p.text)).toContain("Марат: задача «Смета» делегирована, делает Айгуль");
+    expect(describeChanges([sent], [taken], NOW, ME, undefined, new Map([["o", subtask]])).map((p) => p.text)).toEqual([
+      "Марат: задача «Смета» делегирована, делает Айгуль",
+    ]);
+  });
+});
+
+describe("applySubtaskChange — the subtasks of one order on the task's screen (D-223)", () => {
+  const older = row("s1", "Смета", "Ерлан", "revoked", { delegated_from: "o", created_at: "2026-09-10T05:00:00Z" });
+  const people = (id: string) => (id === "u-aigul" ? "Айгуль Сеитова" : null);
+  const fresh = () => {
+    return bare(row("s2", "Смета", "Айгуль", "sent", { assignee_id: "u-aigul", delegated_from: "o", created_at: "2026-09-11T04:00:00Z" }));
+  };
+
+  it("a new subtask stands first at once, with the names known", () => {
+    const next = applySubtaskChange([older], fresh(), people) as TaskWithPeople[];
+    expect(next.map((task) => task.id)).toEqual(["s2", "s1"]);
+    expect(next[0]).toMatchObject({ assignee: { full_name: "Айгуль Сеитова" }, author: { full_name: "Директор" } });
+    expect(wantsNames(next, "s2")).toBe(false);
+    expect(wantsNames(applySubtaskChange([older], fresh(), () => null) as TaskWithPeople[], "s2")).toBe(true);
+  });
+
+  it("a known one takes the payload's columns and keeps its names; nothing new — no change; an unknown assignee — read", () => {
+    const list = applySubtaskChange([older], fresh(), people) as TaskWithPeople[];
+    const taken = applySubtaskChange(list, { id: "s2", status: "accepted" }, people) as TaskWithPeople[];
+    expect(taken[0]).toMatchObject({ status: "accepted", assignee: { full_name: "Айгуль Сеитова" } });
+    expect(taken[1]).toBe(list[1]);
+    expect(applySubtaskChange(taken, { id: "s2", status: "accepted" }, people)).toBeNull();
+    expect(applySubtaskChange(taken, { id: "s2", assignee_id: "u-кто" }, people)).toBe("refetch");
+    expect(applySubtaskChange(taken, { id: "s3", status: "sent" }, people)).toBe("refetch");
   });
 });
 

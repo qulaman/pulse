@@ -130,3 +130,14 @@ export function cardWords(input: {
   if (delivery) return { fact: delivery, said: thread };
   return { fact: stage, said: thread };
 }
+
+/**
+ * A card of an order passed down (D-269): the stage «Делегирована · Ерлан · в работе» is the card's fact
+ * whatever else is new — that is what the reader came to see — and what the card would have said in its
+ * place (how late, a question, a request for time) leads the quiet line. `words` — `cardWords` said with
+ * `stage` for the stage (and no receipt: the holder's push says nothing of the doer).
+ */
+export function relayCardWords(words: CardWords, stage: string): CardWords {
+  if (words.fact === stage) return words;
+  return { fact: stage, said: [words.fact, words.said].filter(Boolean).join(" · ") || null };
+}

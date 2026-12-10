@@ -56,6 +56,7 @@ import {
   matchesQuery,
   peopleLoad,
   reasonFor,
+  reviewTitleOf,
   spanRu,
   statusWord,
   stepsOf,
@@ -441,5 +442,49 @@ describe("spanRu / timeLeft", () => {
     expect(timeLeft(task({ status: "accepted", priority: "high" }), NOW)).toEqual({ text: "срочно — время не названо", tone: "warn", used: null });
     expect(timeLeft(task({ status: "done", closed_at: at("17", 9) }), NOW).text).toBe("принята сегодня 09:00");
     expect(timeLeft(task({ status: "pending_review", completed_at: at("16", 15) }), NOW).text).toBe("сдана вчера 15:00 · ждёт проверки");
+  });
+});
+
+describe("the doer's work accepted by their head, the order above open (D-269)", () => {
+  type Chained = ListTask & { above_status: TaskStatus | null; above_lane: string | null };
+  const accepted = (extra: Partial<Chained> = {}): Chained => ({
+    ...task({ status: "done", department_id: "sales", completed_at: at("17", 9), closed_at: at("17", 10), updated_at: at("17", 10) }),
+    above_status: "pending_review",
+    above_lane: "director",
+    ...extra,
+  });
+
+  it("lives in «В работе» with the work handed in — history only once the chain closes", () => {
+    expect(employeeTabOf(accepted())).toBe("working");
+    expect(employeeTabOf(accepted({ above_status: "rework" }))).toBe("working");
+    expect(employeeTabOf(accepted({ above_status: null }))).toBe("closed");
+    expect(employeeTabOf(accepted({ above_status: "done" }))).toBe("closed");
+  });
+
+  it("stands in the section of handed-in work, never among «Отказы»", () => {
+    const handed = task({ status: "pending_review", deadline: at("18") });
+    const waiting = accepted();
+    const sections = workingSections([task({ status: "accepted", deadline: at("18") }), handed, waiting], NOW, { reviewTitle: "На проверке" });
+    expect(sections.map((section) => section.key)).toEqual(["tomorrow", "review"]);
+    expect(sections[1]!.tasks.map((t) => t.id).sort()).toEqual([handed.id, waiting.id].sort());
+    // alone, it opens the section itself
+    expect(workingSections([accepted()], NOW, { reviewTitle: "На проверке" }).map((section) => [section.key, section.title])).toEqual([["review", "На проверке"]]);
+  });
+
+  it("is counted as handed in, not as closed today", () => {
+    const screen = employeeScreen([accepted()], NOW);
+    expect(screen.closedToday).toBe(0);
+    expect(screen.closedWeek).toBe(0);
+    expect(screen.eyebrow).toBe("На проверке");
+    expect(screen.detail).toBe("директор посмотрит и закроет");
+    // the chain closed: done, and counted so
+    expect(employeeScreen([accepted({ above_status: null })], NOW).closedToday).toBe(1);
+  });
+
+  it("is checked by whoever checks the order above; a return above is the head's again", () => {
+    expect(reviewTitleOf([accepted()])).toBe("На проверке у директора");
+    expect(reviewTitleOf([accepted({ above_lane: "head" })])).toBe("На проверке у руководителя");
+    expect(reviewTitleOf([accepted({ above_status: "rework" })])).toBe("На проверке у руководителя");
+    expect(reviewTitleOf([accepted(), task({ status: "pending_review", department_id: "sales" })])).toBe("На проверке");
   });
 });

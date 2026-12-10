@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -22,7 +23,8 @@ import { firstLookOf, lookOnFreshRead, type FirstLook } from "@/lib/tasks/overvi
 import { loadStateOf, usePatience } from "@/lib/tasks/load-state";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
-import { useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
+import { keptCopy } from "@/lib/offline/persist";
+import { taskKeys, useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
 import { useNow } from "@/lib/useNow";
 
 /**
@@ -38,6 +40,7 @@ export default function TasksPage() {
   // a namesake on screen gets the surname's initial once the roster has come (D-146)
   useNamesKey();
   const me = useMe();
+  const queryClient = useQueryClient();
   const tasks = useMyTasks(me.data?.userId);
   // read since the screen opened — not the phone’s copy: the first look is decided on it (D-127, D-173)
   const tasksFresh = useReadSinceOpen(tasks.dataUpdatedAt);
@@ -79,6 +82,10 @@ export default function TasksPage() {
   const firstWait = usePatience(tasks.data === undefined && !tasks.isError && !(me.data === undefined && me.isError));
   const meFailed = me.data === undefined && (me.isError || me.fetchStatus === "paused" || firstWait.late);
   const tasksLoad = loadStateOf({ hasData: tasks.data !== undefined, isError: tasks.isError, fetchStatus: tasks.fetchStatus, late: firstWait.late });
+  // an empty list kept on the phone, its first read still on the way (see below) — waited for no longer
+  // than the patience: a server that says nothing leaves the kept copy to speak
+  const keptEmpty = tasks.data?.length === 0 && me.data !== undefined && tasks.fetchStatus === "fetching" && keptCopy(queryClient, taskKeys.mine(me.data.userId));
+  const keptWait = usePatience(keptEmpty);
   // the head's part waits for the branch and the department's work — not past the patience (D-266)
   const headWait = usePatience(role === "manager" && (branchLoading || (head && headRows.data === undefined && !headRows.isError)));
   const headLoad = head
@@ -114,7 +121,9 @@ export default function TasksPage() {
       />
     );
   }
-  if (me.isPending || tasks.isPending || !me.data || headPending) return <TasksSkeleton />;
+  // an empty list kept on the phone (D-127) is not «дел нет» until the server has said so: while the
+  // first read since it was restored is on its way, the screen waits for it (offline it is what there is)
+  if (me.isPending || tasks.isPending || !me.data || headPending || (keptEmpty && !keptWait.late)) return <TasksSkeleton />;
 
   const headRetry = () => {
     headWait.restart();

@@ -1,3 +1,6 @@
+import { staysWithDoer } from "@/lib/tasks/chain";
+import type { TaskStatus } from "@/lib/tasks/status-text";
+
 import { BOSS_ID, type HomeDay, type Row } from "./fixtures";
 
 /**
@@ -39,7 +42,8 @@ if (typeof window !== "undefined" && !window.__homeRealFetch) {
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => (window.__homeAnswer ? window.__homeAnswer(input, init) : real(input, init));
 }
 
-const ON_BOARD = new Set(["sent", "accepted", "in_progress", "rework", "pending_review", "declined"]);
+/** The doer's board as `DOER_BOARD_FILTER` reads it: on the board, or accepted by the head with the order above open (D-269). */
+const onDoerBoard = (row: Row) => staysWithDoer({ status: row.status as TaskStatus, above_status: (row.above_status ?? null) as TaskStatus | null, above_lane: (row.above_lane ?? null) as string | null });
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -93,7 +97,10 @@ function awaitsMove(row: Row, now: number): boolean {
   return (row.status === "accepted" || row.status === "in_progress") && typeof row.deadline === "string" && new Date(row.deadline).getTime() < now;
 }
 
-export function installShim(day: HomeDay, { hang = false, fail = false, push = false }: { hang?: boolean; fail?: boolean; push?: boolean } = {}): Shim {
+export function installShim(
+  day: HomeDay,
+  { hang = false, fail = false, push = false, slow = 0 }: { hang?: boolean; fail?: boolean; push?: boolean; /** ms the reads of the orders take */ slow?: number } = {},
+): Shim {
   const real = window.__homeRealFetch ?? window.fetch;
   const calls: ShimCall[] = [];
   let offline = false;
@@ -131,7 +138,9 @@ export function installShim(day: HomeDay, { hang = false, fail = false, push = f
         if ((params.get("assignee_id") ?? "").startsWith("neq.") || params.has("delegated_from") || params.has("department_id")) return answer(filtered(day.subtasks, params));
         if (params.has("id")) return answer(filtered([...day.tasks, ...day.subtasks], params));
         const rows = filtered(day.tasks, params);
-        return answer(select.includes("notes:task_messages") ? rows.filter((row) => ON_BOARD.has(String(row.status))) : rows);
+        const read = answer(select.includes("notes:task_messages") ? rows.filter(onDoerBoard) : rows);
+        // the server answers late (`slow`): the phone's copy stands until it does
+        return slow > 0 ? new Promise<Response>((done) => setTimeout(() => done(read), slow)) : read;
       }
       case "task_messages": {
         const rows = filtered(day.threads, params);
@@ -318,4 +327,41 @@ export const fromDirector = {
     task.updated_at = new Date().toISOString();
     return task;
   },
+  /** the director accepts the order above the person's accepted work: the chain closes (D-269) */
+  closeAbove: (day: HomeDay): Row | null => moveAbove(day, null),
+  /** the director sends the order above back to the person's head (D-269) */
+  returnAbove: (day: HomeDay): Row | null => moveAbove(day, "rework"),
 };
+
+/** The order above the person's accepted work moves; the database writes it on that work in the same transaction (D-269). */
+function moveAbove(day: HomeDay, to: string | null): Row | null {
+  const task = day.tasks.find((row) => row.status === "done" && onDoerBoard(row));
+  if (!task) return null;
+  Object.assign(task, { above_status: to, above_lane: to === null ? null : task.above_lane, updated_at: new Date().toISOString() });
+  return task;
+}
+
+/** What the person's head does (D-222, D-269): accepts the work handed in while the order above waits for the director. */
+export const fromHead = {
+  accept: (day: HomeDay): Row | null => {
+    const task = day.tasks.find((row) => row.status === "pending_review" && row.department_id);
+    if (!task) return null;
+    const now = new Date().toISOString();
+    // one write: the status and where the order above stands (`transition_task`, D-269)
+    Object.assign(task, { status: "done", closed_at: now, updated_at: now, above_status: "pending_review", above_lane: "director" });
+    return task;
+  },
+};
+
+/**
+ * The person hands in a returned order from their other phone: one transaction, two writes of the row
+ * (rework → accepted → pending_review), as the socket brings them. Returns both states, in order.
+ */
+export function handInReturned(day: HomeDay): [Row, Row] | null {
+  const task = day.tasks.find((row) => row.status === "rework");
+  if (!task) return null;
+  const now = new Date().toISOString();
+  const first = { ...task, status: "accepted", updated_at: now };
+  Object.assign(task, { status: "pending_review", completed_at: now, updated_at: now });
+  return [first, { ...task }];
+}

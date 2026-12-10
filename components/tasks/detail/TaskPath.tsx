@@ -7,7 +7,7 @@ import { handoffTime, type HandoffAnchor, type HandoffStep } from "@/lib/tasks/h
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { timeLeft, type Step } from "@/lib/tasks/overview";
 import type { TaskWithPeople } from "@/lib/tasks/queries";
-import { TONE_VAR } from "@/lib/tasks/tone";
+import { TONE_VAR, type Tone } from "@/lib/tasks/tone";
 
 import styles from "./TaskPath.module.css";
 
@@ -53,10 +53,23 @@ const RING_R = (RING - RING_STROKE) / 2;
  * state while the screen is open plays its entrance again. Transform and opacity only, but the
  * ring's arc (one small path).
  *
- * A task passed down has a fifth station, «Делегировал» (`delegatedPath`): five names do not fit
- * five equal columns of a phone, so each station then takes room by the length of its name.
+ * A task passed down has a fifth station, «Делегирована» (`delegatedPath`): five names do not fit
+ * five equal columns of a phone, so each station then takes room by the length of its name. While
+ * the task waits there it wears the colour of the stage (`relay` — `relayTone` of the reader, D-269).
  */
-export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: readonly Step[]; now: Date; clock: PathClock | null; branch?: readonly HandoffStep[] }) {
+export function TaskPath({
+  steps,
+  now,
+  clock,
+  branch = NO_BRANCH,
+  relay = null,
+}: {
+  steps: readonly Step[];
+  now: Date;
+  clock: PathClock | null;
+  branch?: readonly HandoffStep[];
+  relay?: Tone | null;
+}) {
   const five = steps.length > 4;
   const weights = weightsOf(steps);
   const total = weights.reduce((sum, weight) => sum + weight, 0);
@@ -67,14 +80,20 @@ export function TaskPath({ steps, now, clock, branch = NO_BRANCH }: { steps: rea
     <ol className="@container grid" style={{ gridTemplateColumns: weights.map((weight) => `minmax(0, ${weight}fr)`).join(" ") }} data-testid="task-steps" data-stations={steps.length}>
       {steps.map((step, index) => {
         const next = steps[index + 1];
-        const color = COLOR[step.state];
         const reached = step.state !== "todo";
         const waiting = step.state === "current" || step.state === "warn" || step.state === "redo" || step.state === "bad";
+        const color = relay && waiting && step.key === "delegated" ? TONE_VAR[relay] : COLOR[step.state];
         // the line runs lit only between two stations the task has passed
         const joined = Boolean(next) && step.state === "done" && next!.state !== "todo";
         const delay = index * STAGGER;
         return (
-          <li key={step.key} className="relative flex min-w-0 flex-col items-center text-center" data-step={step.key} data-state={step.state}>
+          <li
+            key={step.key}
+            className="relative flex min-w-0 flex-col items-center text-center"
+            data-step={step.key}
+            data-state={step.state}
+            data-tone={relay && waiting && step.key === "delegated" ? relay : undefined}
+          >
             {next ? (
               // from this station's middle to the next one's: half of each column
               <span
@@ -163,7 +182,7 @@ const FOUR_LABEL = "px-0.5 text-[12px] @max-[310px]:px-0 @max-[310px]:text-[11px
 const FIVE_LABEL = "text-[11px] @max-[325px]:text-[10px] @max-[325px]:tracking-[-0.01em]";
 
 /** The station a branch hangs from — the closing one shares the second's place (room for the words). */
-const ANCHOR_STATION: Record<HandoffAnchor, string> = { handed: "handed", work: "work", delegated: "delegated", closed: "work" };
+const ANCHOR_STATION: Record<HandoffAnchor, string> = { handed: "handed", work: "work", delegated: "delegated", review: "review", closed: "work" };
 
 /** The handoffs by the station they hang from, in the order they came. */
 function branchesOf(steps: readonly HandoffStep[]): HandoffStep[][] {
@@ -174,13 +193,13 @@ function branchesOf(steps: readonly HandoffStep[]): HandoffStep[][] {
 
 /**
  * Who the work went to and when (D-226), hanging from its station: a thin line down from the
- * station and the handoffs on it, each a dot in its state's colour and «Делегировал Стасу · 11:49».
+ * station and the handoffs on it, each a dot in its state's colour and «Делегировано Стасу · 11:49».
  * Part of the path, drawn with it — not a table of its own.
  */
 function Branch({ steps, now, left }: { steps: readonly HandoffStep[]; now: Date; left: number }) {
-  // Under «Делегировал» the list stands centred on the station: it is near the middle of the path,
-  // and a list hung to its right had half the width — «вчера 15:12» was cut off on a phone.
-  const centred = steps[0]!.anchor === "delegated";
+  // Under «Делегирована» and «На проверке» the list stands centred on the station: it is near the
+  // middle of the path, and a list hung to its right had half the width — «вчера 15:12» was cut off.
+  const centred = steps[0]!.anchor === "delegated" || steps[0]!.anchor === "review";
   const half = Math.min(left, 1 - left);
   const list = (
     <ol className={`relative flex flex-col gap-1 ${centred ? "mx-auto w-fit max-w-full" : ""}`} data-testid="task-handoffs" data-anchor={steps[0]!.anchor}>
@@ -196,7 +215,7 @@ function Branch({ steps, now, left }: { steps: readonly HandoffStep[]; now: Date
             transition={{ duration: 0.24, ease: EASE, delay: 0.4 + index * STAGGER }}
           >
             <span aria-hidden className="absolute -left-[5px] h-2 w-2 rounded-full" style={{ background: color }} />
-            <span className="min-w-0 truncate" style={{ color: step.state === "bad" || step.state === "warn" ? color : "var(--text)" }} data-handoff={step.key}>
+            <span className="min-w-0 truncate" style={{ color: step.state === "bad" || step.state === "warn" || step.state === "redo" ? color : "var(--text)" }} data-handoff={step.key}>
               {step.text}
               {/* a step that says where the work stands now has no time */}
               {step.at ? <span className="nums text-muted"> · {handoffTime(step.at, now)}</span> : null}

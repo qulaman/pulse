@@ -154,6 +154,8 @@ export function fixtures(now: number = Date.now()) {
       source_transcript: null,
       recurrence_rule_id: null,
       recurrence_on: null,
+      above_status: null,
+      above_lane: null,
       assignee: { full_name: NAME[f.to] },
       author: { full_name: NAME[f.by] },
     } as unknown as TaskWithPeople;
@@ -162,19 +164,33 @@ export function fixtures(now: number = Date.now()) {
   // the head's own orders: one delegated to Стас, one new, one returned, one handed in, one passed on, one done
   const kp = task({ title: "КП для «Казцинка» с доставкой до Риддера", by: "director", to: "marat", status: "accepted", accepted: -200, created: -260, body: "Цена с доставкой, отсрочка 30 дней, срок поставки — до 20 декабря" });
   const kpChild = task({ title: kp.title, by: "marat", to: "stas", status: "pending_review", dept: DEPT.sales, from: kp.id, created: -191, accepted: -188, completed: -55 });
+  // the other steps of an order he passed down (D-269), as its holder reads them: «Айгуль · ждёт
+  // принятия», «Стас · в работе», late on «доработке» (red to all), «Стас · отказ · решение за вами»
+  const tiles = task({ title: "Подобрать плитку для шоурума", by: "director", to: "marat", status: "accepted", accepted: -100, created: -120, deadline: 30 * 60 });
+  const tilesChild = task({ title: tiles.title, by: "marat", to: "aigul", status: "sent", dept: DEPT.sales, from: tiles.id, created: -90, deadline: 30 * 60 });
+  const fair = task({ title: "Стенд к строительной выставке", by: "director", to: "marat", status: "accepted", accepted: -600, created: -650, deadline: 3 * 24 * 60 });
+  const fairChild = task({ title: fair.title, by: "marat", to: "stas", status: "accepted", dept: DEPT.sales, from: fair.id, created: -580, accepted: -560, deadline: 3 * 24 * 60 });
+  const banner = task({ title: "Баннер на фасад к акции", by: "director", to: "marat", status: "accepted", accepted: -1500, created: -1600, deadline: -120 });
+  const bannerChild = task({ title: banner.title, by: "marat", to: "aigul", status: "rework", dept: DEPT.sales, from: banner.id, created: -1450, accepted: -1400, deadline: -120 });
+  const samples = task({ title: "Отвезти образцы в «Достык»", by: "director", to: "marat", status: "accepted", accepted: -400, created: -420, deadline: 26 * 60 });
+  const samplesChild = task({ title: samples.title, by: "marat", to: "stas", status: "declined", dept: DEPT.sales, from: samples.id, created: -380, closed: -45, deadline: 26 * 60 });
+  const relays = [tiles, fair, banner, samples];
+  const relayChildren = [tilesChild, fairChild, bannerChild, samplesChild];
+  const passed = task({ title: "Прайс для «Достык» на январь", by: "director", to: "marat", status: "revoked", passedTo: "aigul", created: -900, closed: -300 });
   const own = [
     kp,
     task({ title: "Сверить договор с «Арман-Металл»", by: "director", to: "marat", status: "sent", created: -40, deadline: 24 * 60 }),
     task({ title: "Отчёт по продажам за ноябрь", by: "director", to: "marat", status: "rework", accepted: -2000, created: -2900, deadline: 5 * 60 }),
     task({ title: "Встреча с банком по гарантии", by: "director", to: "marat", status: "pending_review", accepted: -900, completed: -120, created: -1500 }),
-    task({ title: "Прайс для «Достык» на январь", by: "director", to: "marat", status: "revoked", passedTo: "aigul", created: -900, closed: -300 }),
+    passed,
     task({ title: "Поздравить «Казахмыс» с юбилеем", by: "director", to: "marat", status: "done", accepted: -5000, completed: -4000, closed: -3900, created: -6000 }),
+    ...relays,
   ];
-  const passed = own[4];
 
   // the department's work: his and Мади's orders, the subtask, and the director's order to Айгуль (quiet)
   const work = [
     kpChild,
+    ...relayChildren,
     task({ title: "Обзвонить клиентов по акции", by: "marat", to: "aigul", status: "pending_review", dept: DEPT.sales, accepted: -600, completed: -30, created: -900 }),
     task({ title: "Отгрузить заказ 1184 до обеда", by: "marat", to: "stas", status: "accepted", dept: DEPT.sales, accepted: -300, created: -400, deadline: -90 }),
     task({ title: "Собрать отчёт по продажам за неделю", by: "marat", to: "aigul", status: "sent", dept: DEPT.sales, created: -50, deadline: 26 * 60 }),
@@ -203,7 +219,16 @@ export function fixtures(now: number = Date.now()) {
     [kpChild.id]: [message(kpChild.id, "marat", -191, "Делегирована от Марат", { delegated_from: kp.id }, "system", 1), message(kpChild.id, "stas", -55, "Готово, КП во вложении к письму", { report: true }, "text", 2)],
     [passed.id]: [message(passed.id, "marat", -300, `Передана: ${NAME.aigul}`, { reassigned_to: P.aigul }, "system", 1)],
     [copy.id]: [message(copy.id, "marat", -300, `Передал ${NAME.marat}`, { passed_from: passed.id, from_assignee_id: P.marat }, "system", 1)],
+    ...Object.fromEntries(
+      relays.map((parent, index) => {
+        const child = relayChildren[index];
+        const to = child.assignee_id === P.stas ? NAME.stas : NAME.aigul;
+        return [parent.id, [message(parent.id, "marat", -90, `Делегировал: ${to}`, { delegated_to: child.id, assignee_id: child.assignee_id }, "system", 1)]];
+      }),
+    ),
   };
+  // each order's live subtask as the panel reads it (`useSubtasks`)
+  const subtasks: Record<string, TaskWithPeople[]> = Object.fromEntries([kp, ...relays].map((parent, index) => [parent.id, [[kpChild, ...relayChildren][index]]]));
 
   const board = (row: TaskWithPeople): BoardTask =>
     ({
@@ -221,5 +246,5 @@ export function fixtures(now: number = Date.now()) {
       seen_seq: 0,
     }) as BoardTask;
 
-  return { own, rows: work.map(board), messages, all: [...own, ...work], kp, kpChild, passed, copy };
+  return { own, rows: work.map(board), messages, all: [...own, ...work], kp, kpChild, passed, copy, subtasks };
 }

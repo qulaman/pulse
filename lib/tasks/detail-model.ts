@@ -1,7 +1,8 @@
 import { isStaleUnaccepted } from "./attention";
+import { aboveLabel, aboveOf, aboveTone, checkWords, RELAY_LABEL, relayDetail, relayOf, relayTone, type Above, type Relay, type RelayReader } from "./chain";
 import { canDelegate, NO_REACH, runsTask, type Reach } from "./department";
-import { delegatedAtOf, handoffSteps, passedByHolderOf, passedFromOf, type HandoffStep, type SubtaskTimes } from "./handoffs";
-import { holderByline, STAGE_WORD } from "./issued";
+import { aboveSteps, delegatedAtOf, handoffSteps, passedByHolderOf, passedFromOf, type HandoffStep, type SubtaskTimes } from "./handoffs";
+import { holderByline, runnerOf, STAGE_WORD } from "./issued";
 import { handedInPartly, IN_HAND, isWorking, lastNudgeAt, latestSuggestion, latestTimeRequest, metaOf, TO_DO, type Suggestion, type TimeRequest } from "./lifecycle";
 import { REASON_TONE, REASON_WORD, reasonFor, statusWord } from "./overview";
 import type { TaskMessage, TaskWithPeople } from "./query-core";
@@ -71,6 +72,12 @@ export type Doing = {
  */
 export type HolderKeys = "employee" | "head" | null;
 
+/**
+ * The order passed down, as its reader sees it (D-269): «Делегирована» and where the work stands —
+ * «Ерлан · в работе», «Ерлан · сдано · ждёт вашей проверки» to the holder, «… · проверяет Марат» above.
+ */
+export type DetailRelay = Relay & { reader: RelayReader; detail: string; tone: Tone };
+
 export type TaskDetailModel = {
   /** The reader is the director: what only the director has — reactions, «Удалить», the wall. */
   isDirector: boolean;
@@ -84,13 +91,20 @@ export type TaskDetailModel = {
   holderKeys: HolderKeys;
   /** The work is passed down: who does it now (D-223) — for the head holding it and for the director. */
   doing: Doing | null;
+  /** The stage «Делегирована» of that work (D-269); null — nobody below does it, or the order is out of its holder's hands. */
+  relay: DetailRelay | null;
+  /**
+   * The doer's own subtask their head accepted while the order above is open (D-269, `aboveOf`): not
+   * closed for them — «Ждёт проверки директора», or «Возвращена на доработку»; no keys.
+   */
+  above: Above | null;
   /** «от Марата» — who gave a department's task, said to its holder (D-222); null — the name as always. */
   fromWords: string | null;
   /** The report of the person who did the work, copied up from the subtask (`meta.from_task`): over «Принять». */
   upReport: TaskMessage | null;
-  /** Who the work went to and when (D-226): «Делегировал Стасу · 11:49», «Стас принял · 11:52», «Передал Айгуль · …» — under the path. */
+  /** Who the work went to and when (D-226): «Делегировано Стасу · 11:49», «Стас · принято · 11:52», «Передано Айгуль · …» — under the path. */
   handoffs: HandoffStep[];
-  /** The new task of a pass: «передал Марат» by the giver's name (D-226); null — not passed on by its holder. */
+  /** The new task of a pass: «передано от Марата» by the giver's name (D-226); null — not passed on by its holder. */
   passedFrom: { name: string; at: string } | null;
   /** The assignee reading their own order: who and when are said once, at the top (D-173). */
   mine: boolean;
@@ -180,29 +194,52 @@ export function taskDetailModel(
   const overdue = isOverdue(task, now);
   const request = isWorking(task.status) ? latestTimeRequest(messages) : null;
   const reason = runs ? reasonFor(task, question, now, Boolean(request)) : null;
-  const closed = task.status === "done" || task.status === "revoked" || (!runs && task.status === "declined");
+  // the doer's accepted work is not history while the order above is open (D-269)
+  const above = mine ? aboveOf(task) : null;
+  const closed = !above && (task.status === "done" || task.status === "revoked" || (!runs && task.status === "declined"));
   const stage = reason && reason !== "question" ? reason : null;
   // the work passed down: the head's own keys step aside while somebody of the branch does it (D-223)
   const doing: Doing | null = delegate
     ? { id: delegate.id, name: delegate.assignee?.full_name ?? "", stage: STAGE_WORD[delegate.status], status: delegate.status }
     : null;
+  // «Делегирована»: the holder reads it as theirs to check and solve, whoever is above as the holder's (D-269)
+  const passedDown = relayOf(task, delegate);
+  const relayReader: RelayReader = mine ? "holder" : "above";
+  const relay: DetailRelay | null = passedDown
+    ? {
+        ...passedDown,
+        reader: relayReader,
+        detail: relayDetail(passedDown, relayReader, task.assignee?.full_name),
+        tone: relayTone(passedDown, relayReader, overdue),
+      }
+    : null;
+  // a move the reader has to make on the order itself (a request for time) beats the stage; lateness
+  // is the stage's own red
+  const relayWins = relay && (!stage || stage === "overdue");
   const passable = mine && canDelegate(task, who, reach.people.size > 0, Boolean(delegate));
-  const holderKeys: HolderKeys = !mine || doing ? null : passable ? "head" : "employee";
+  const holderKeys: HolderKeys = !mine || doing || above ? null : passable ? "head" : "employee";
 
   return {
     isDirector,
     runs,
     holderKeys,
     doing,
+    relay,
+    above,
     fromWords: mine ? holderByline(task) : null,
     upReport: runs && task.status === "pending_review" ? upReportOf(messages, task.completed_at) : null,
-    handoffs: handoffSteps({
-      delegate: lastSubtask,
-      delegatedAt: lastSubtask ? delegatedAtOf(messages, lastSubtask.id) : null,
-      holder: task.assignee?.full_name ?? null,
-      passed: task.status === "revoked" && task.passed_to ? passedByHolderOf(messages, task) : null,
-      passedFrom: passedFromOf(messages),
-    }),
+    handoffs: [
+      ...handoffSteps({
+        delegate: lastSubtask,
+        delegatedAt: lastSubtask ? delegatedAtOf(messages, lastSubtask.id) : null,
+        holder: task.assignee?.full_name ?? null,
+        reader: relayReader,
+        passed: task.status === "revoked" && task.passed_to ? passedByHolderOf(messages, task) : null,
+        passedFrom: passedFromOf(messages),
+      }),
+      // the doer's accepted work: who accepted it and who checks the order above now (D-269)
+      ...(above ? aboveSteps(task) : []),
+    ],
     passedFrom: passedFromOf(messages),
     mine,
     question,
@@ -228,12 +265,25 @@ export function taskDetailModel(
     // the holder reads a new task and a return in their own colours (`mine`); to the one who runs it a
     // new task is amber once nobody has taken it for half an hour, or at once when the holder's pushes
     // do not reach them
-    tone: stage
-      ? REASON_TONE[stage]
-      : toneOf(task.status, overdue, { mine: mine && !doing && !runs, attention: runs && (isStaleUnaccepted(task, now) || Boolean(noPush?.has(task.assignee_id))) }),
-    word: stage ? REASON_WORD[stage] : statusWord(task, runs ? "director" : "employee", now),
+    tone: relayWins
+      ? relay.tone
+      : above
+        ? aboveTone(above)
+        : stage
+          ? REASON_TONE[stage]
+          : toneOf(task.status, overdue, { mine: mine && !doing && !runs, attention: runs && (isStaleUnaccepted(task, now) || Boolean(noPush?.has(task.assignee_id))) }),
+    word: relayWins
+      ? RELAY_LABEL
+      : above
+        ? aboveLabel(above)
+        : stage
+          ? REASON_WORD[stage]
+          : // handed-in work waits for whoever runs it: the head, or the director (D-269, table 1.2)
+            mine && !runs && task.status === "pending_review"
+            ? checkWords(runnerOf(task))
+            : statusWord(task, runs ? "director" : "employee", now),
     closed,
-    urgentNow: !task.deadline && task.priority === "high" && !closed,
+    urgentNow: !task.deadline && task.priority === "high" && !closed && !above,
     deadlineTone: deadlineToneOf(task, now),
     // the director may still move a deadline not handed in, not closed (D-187)
     deadlineMove: runs

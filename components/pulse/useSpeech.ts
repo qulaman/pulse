@@ -9,6 +9,7 @@ import { describeErrandsForDirector } from "@/lib/errands/say";
 import { describeChanges, openingLine, type BoardTask, type Lanes, type Phrase } from "@/lib/pulse/board";
 import { describeEther, type EtherPost } from "@/lib/pulse/ether";
 import { wasUndone } from "@/lib/tasks/grace";
+import type { TaskWithPeople } from "@/lib/tasks/queries";
 
 import { useNoPush } from "./useNoPush";
 
@@ -50,13 +51,20 @@ export function useSpeech(
   ether?: EtherPost[],
   calendar?: CalendarEvent[],
   errands?: Errand[],
+  delegates?: ReadonlyMap<string, Pick<TaskWithPeople, "assignee">>,
 ) {
   const noPush = useNoPush();
+  // who does a passed-down order (D-269): the rows of the news are the reader's own, the subtask is not
+  // among them. Kept beside the voice, not in it: a new map must not make a new voice.
+  const doers = useRef(delegates);
+  useEffect(() => {
+    doers.current = delegates;
+  }, [delegates]);
   // «Марат пишет по …» is a message the reader has not seen — the reader is the director
   const voice = useMemo<Voice>(
     () => ({
       opening: (at, when, name) => openingLine(at, when, name, noPush),
-      describe: (prev, next, at) => describeChanges(prev, next, at, meId, wasUndone),
+      describe: (prev, next, at) => describeChanges(prev, next, at, meId, wasUndone, doers.current),
       describeEther: (prev, next) => describeEther(prev, next, meId),
       describeCalendar: (prev, next, at) => describeCalendar(prev, next, at, meId),
       describeErrands: (prev, next) => describeErrandsForDirector(prev, next),

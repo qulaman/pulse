@@ -1,4 +1,6 @@
 import { isTodo } from "@/lib/pulse/employee";
+import { aboveLabel, aboveNote, aboveOf, aboveTone, checkWords, type AboveLane } from "@/lib/tasks/chain";
+import { runnerOf } from "@/lib/tasks/issued";
 import { isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
 import { counted, pluralRu } from "@/lib/text/plural";
 import { toneOf, type Tone } from "@/lib/tasks/tone";
@@ -9,10 +11,14 @@ import { toneOf, type Tone } from "@/lib/tasks/tone";
  * «Просрочено», with «Доработка» and «На проверке» beside them. Pure: the status and the deadline
  * against the screen's clock. The colours are the product's one map of states (`lib/tasks/tone.ts`,
  * D-194) — nothing here invents a colour.
+ *
+ * Work handed in stays «На проверке» for its doer until the chain above it closes (D-269): accepted by
+ * their head while the order above is still open, it is the same stage — its words and colour then say
+ * where the order above stands (`checkOf`).
  */
 export type HomeStage = "waiting" | "working" | "soon" | "overdue" | "rework" | "review";
 
-type StageTask = { status: TaskStatus; deadline: string | null };
+type StageTask = { status: TaskStatus; deadline: string | null; above_status?: TaskStatus | null; above_lane?: string | null };
 
 /**
  * «Срок близко» is the last three hours before the deadline. Until then an order taken in hand is
@@ -40,9 +46,38 @@ export function stageOf(task: StageTask, now: Date): HomeStage | null {
       if (task.deadline && new Date(task.deadline).getTime() - now.getTime() < SOON_MS) return "soon";
       return "working";
     }
+    case "done":
+      // accepted by the head, the order above still open: handed-in work to its doer (D-269)
+      return aboveOf(task) ? "review" : null;
     default:
       return null;
   }
+}
+
+/**
+ * Handed-in work as its doer reads it (D-269), in the words and colours of the chain (`lib/tasks/chain.ts`):
+ * `label` — the stage («Ждёт проверки руководителя», «Ждёт проверки директора», «Возвращена на
+ * доработку»); `note` — the quiet line of what has already happened («Руководитель принял работу»);
+ * `by` — who checks it now; `returned` (with `by` null) — the order above went back to the head:
+ * nothing here is the doer's to press.
+ */
+export type Check = { label: string; note: string | null; tone: Tone; by: AboveLane | null; returned: boolean };
+
+type CheckTask = StageTask & { department_id?: string | null; assignee_id?: string | null };
+
+/**
+ * Who checks the work now: handed in — whoever runs it (`runnerOf`: the director, or the head of its
+ * department); accepted by the head — whoever checks the order above. null — not handed-in work.
+ */
+export function checkOf(task: CheckTask): Check | null {
+  const above = aboveOf(task);
+  if (above) {
+    const by = above.kind === "review" ? above.by : null;
+    return { label: aboveLabel(above), note: aboveNote(above), tone: aboveTone(above), by, returned: by === null };
+  }
+  if (task.status !== "pending_review") return null;
+  const by = runnerOf({ department_id: task.department_id ?? null, assignee_id: task.assignee_id });
+  return { label: checkWords(by), note: null, tone: stageTone("review"), by, returned: false };
 }
 
 export const STAGE_LABEL: Record<HomeStage, string> = {

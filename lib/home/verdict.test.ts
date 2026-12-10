@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { focusOf } from "./focus";
 import { stageOf } from "./stage";
 import { clockOf } from "./countdown";
-import { closedWords, employeeVerdict, leadPiece, newsTone, soonWords, splitNews } from "./verdict";
+import { checksLine, closedWords, employeeVerdict, leadPiece, newsTone, soonWords, splitNews } from "./verdict";
 
 const M = 60_000;
 const H = 60 * M;
@@ -165,5 +165,28 @@ describe("splitNews — what happened in large type, what it is about under it",
   it("a phrase without the title stays whole", () => {
     expect(splitNews("Что-то случилось", title)).toEqual({ text: "Что-то случилось", quote: null });
     expect(splitNews("Что-то случилось", "")).toEqual({ text: "Что-то случилось", quote: null });
+  });
+});
+
+describe("checksLine — work waiting for somebody else's check (D-269)", () => {
+  it("one is said in its own words, several counted, both kinds in figures side by side", () => {
+    expect(checksLine(["head"])).toEqual([{ text: "Ждёт проверки руководителя", tone: "muted" }]);
+    expect(checksLine(["director", "director"])).toEqual([{ text: "2 ждут проверки директора", tone: "muted" }]);
+    expect(checksLine(["director", "head", "head"])).toEqual([{ text: "3 ждут проверки", tone: "muted" }]);
+    expect(checksLine(["returned"])).toEqual([{ text: "Возвращена на доработку", tone: "redo" }]);
+    expect(checksLine(["director", "returned"])).toEqual([
+      { text: "1 ждёт проверки директора", tone: "muted" },
+      { text: "1 возвращена на доработку", tone: "redo" },
+    ]);
+    expect(checksLine([])).toEqual([]);
+  });
+
+  it("with nothing in hand the line says them — never the greeting alone; under a closed day, quietly", () => {
+    const checks = checksLine(["director", "returned"]);
+    expect(employeeVerdict({ line: "", tone: "ok", lead: null, checks })).toEqual({ parts: checks, rest: null, tone: "muted" });
+    expect(employeeVerdict({ line: "", tone: "ok", lead: null, checks, holds: 1 }).rest).toBe("1 возвращена на доработку");
+    expect(employeeVerdict({ line: "", tone: "ok", lead: null, closed: { done: 2, total: 2 }, checks }).rest).toBe("1 ждёт проверки директора, 1 возвращена на доработку");
+    // something that calls is said first; the checks are the cards' to say then
+    expect(employeeVerdict({ line: "1 новая задача", tone: "warn", lead: "fresh", checks }).parts.map((part) => part.text)).toEqual(["1 новая задача"]);
   });
 });

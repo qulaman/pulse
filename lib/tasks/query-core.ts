@@ -3,7 +3,7 @@
 import { notifyManager, useQueryClient, type QueryClient, type QueryFilters, type QueryKey } from "@tanstack/react-query";
 
 import { holdsId } from "@/lib/realtime/plan";
-import { registerDeleteJudge, useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
+import { registerDeleteJudge, registerUpdateFold, useRealtimeListener } from "@/lib/realtime/useRealtimeQuery";
 import type { Database } from "@/lib/supabase/types";
 
 /**
@@ -101,6 +101,14 @@ export function holdsTask(queryClient: QueryClient, id: string): boolean {
 }
 
 registerDeleteJudge("tasks", holdsTask);
+
+/**
+ * A task row one transaction writes twice — «Выполнено» after a return walks rework → accepted →
+ * pending_review, the chain's cascade stamps `above_*` (D-269) — reaches every task list on the phone
+ * once, as it ended up: the board, «Мои дела», a head's lists, the badge (lib/realtime/fold.ts, М-3).
+ * An order passed down and its new subtask (`delegate_task`, D-223) reach them together, as one change.
+ */
+registerUpdateFold("tasks");
 
 /**
  * A deleted task leaves every cached list at once, the way «Удалить» on the author's own phone

@@ -28,6 +28,16 @@ function namesOf(people: readonly { name: string }[]): string {
 }
 
 /**
+ * The words over the rows, as the verdict says them (`teamVerdict`): an order to somebody a push would
+ * not reach is listed at once, not after long — «давно» is said only when every row has waited.
+ */
+function nudgeKicker(untaken: readonly BoardTask[], noPush: ReadonlySet<string> | undefined): string {
+  const blind = untaken.filter((task) => noPush?.has(task.assignee_id)).length;
+  if (blind === 0) return "Не приняты давно";
+  return blind === untaken.length ? "Не приняты · без уведомлений" : "Не приняты";
+}
+
+/**
  * «Не приняты давно» (D-264) — the orders he runs that nobody has taken for long, one row a person,
  * with «Напомнить» in one tap: the «Напомнить» of a card in «Отдел» (`useDirectorControls`), a push
  * with the server's own limit; the key gives way to «Напомнил» at once. It waits for his tap, so it
@@ -54,7 +64,7 @@ export const TeamNudges = memo(function TeamNudges({
       <div data-testid="head-nudge">
         {/* the verdict's own words, said once over the rows */}
         <Kicker tone="warn" className="nums px-2.5 pb-0.5 pt-2.5">
-          Не приняты давно · {untaken.length}
+          {nudgeKicker(untaken, noPush)} · {untaken.length}
         </Kicker>
         {untaken.map((task) => {
           const blind = Boolean(noPush?.has(task.assignee_id));

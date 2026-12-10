@@ -10,14 +10,16 @@
  *
  * The days (`app/dev/home-head/fixtures.ts`): a calm department · decisions wait · overdue and not
  * taken · his own orders from the director · a branch of 25 with groups · away himself · standing in ·
- * a department with nobody · loading. The clock of every page is 15:00 of today (Asia/Aqtobe).
+ * a department with nobody · loading · his orders passed down at every step of the work below · an
+ * empty department and an order to pass down · work passed down handed in to him (D-269). The clock
+ * of every page is 15:00 of today (Asia/Aqtobe).
  *
  * What it holds the screen to: the line of the verdict, the heads of «Просрочено» and «Ждут решения»,
  * their cards and the tiles say one word and one number, in one order — the late first; his own
  * orders that call stand on top and are said in the verdict, the week of points is the last block;
  * what does not wait for his tap is folded into rows of 60 px with a number («Отчёты за день», «Люди
  * отдела», «Ваши дела», «Неделя отдела») that open in place — the people stand open on a day when
- * nothing waits — and no day is longer than 2.7 screens;
+ * nothing waits — and no day is longer than 2.75 screens;
  * the sandbox stands in the app's shell, so «Новая задача» and the first card's key are on the first
  * screen over the tab bar; «Принять» takes one tap — the card leaves, the answer plays, «Отменить»
  * stays; work that arrives is said in the verdict's place; «Напомнить» answers at once, once, and its
@@ -31,7 +33,10 @@
  * and no sound — three at once too, and his own «Отменить» is not news (D-204, D-147). Last, on
  * `/dev/home-task`: a card opens into the task's screen and «Назад» brings the home back where it was
  * left (`scripts/lib/card-screen.ts`) — with every row, group and card the hand opened open in the
- * very first frame.
+ * very first frame. His orders out of his hands (D-269): «Делегировано» holds every order he passed
+ * down with the step of the work below, its colour and its deadline, a late one stands on top instead;
+ * from the tap of «Делегировать» through «Отменить» and the server's subtask, and from the work handed
+ * in to the director's check, the order is on the screen in every frame and the line never says «задач нет».
  *   node node_modules/tsx/dist/cli.mjs scripts/smoke-home-head.ts   (APP_URL to override the address;
  *   ONLY=<word> — the scenarios whose name has the word)
  * Screenshots land in SHOTS_DIR (default ./.smoke-ui/home-head).
@@ -69,6 +74,9 @@ const CASES: Record<string, string | null> = {
   standin: "1 просрочка, 2 ждут решения",
   nobody: "У отдела задач нет",
   loading: null,
+  relay: "1 просрочка, 2 ждут решения",
+  delegate: "1 ждёт вас лично",
+  handed: "1 ждёт решения",
 };
 
 /** Every request that left the browser for the database, and every write that left it for the API. */
@@ -120,13 +128,15 @@ const OVER_BAR = 40;
 /** The same on the heaviest first screen — «Эфир», the late tasks and a decision at once: the key is whole over the bar. */
 const OVER_BAR_CROWDED = 8;
 /** The blocks of the screen, top to bottom, as the home orders them; the rest of his own day and the plain ways further — «Эфир», «Все дела» — close it. */
-const ORDER = ["home-ether", "head-verdict", "head-actions", "head-own-call", "head-moves-late", "head-moves-decisions", "head-report", "home-words", "head-tiles", "head-signals", "head-burning", "head-reports-fold", "head-reports", "head-people-fold", "head-people", "head-own-fold", "home-my-work", "head-week-fold", "head-rating", "home-my-day", "head-all-tasks"];
+const ORDER = ["home-ether", "head-verdict", "head-actions", "head-own-call", "head-moves-late", "head-moves-decisions", "head-report", "home-words", "head-relay", "head-tiles", "head-signals", "head-burning", "head-reports-fold", "head-reports", "head-people-fold", "head-people", "head-own-fold", "home-my-work", "head-week-fold", "head-rating", "home-my-day", "head-all-tasks"];
 /** The four tiles of the department's row, left to right. */
 const TILES = ["late", "untaken", "working", "review"];
-/** The folded rows of the screen: what does not wait for his tap. */
-const FOLDS = ["head-reports-fold", "head-people-fold", "head-own-fold", "head-week-fold"];
-/** No day of the sandbox is longer than this many screens (the heaviest — three orders of his own that call, the phone's line and the ways further under them). */
-const SCREENS = 2.7;
+/** The folded rows of the screen: what does not wait for his tap — the rows of every day… */
+const DAY_FOLDS = ["head-reports-fold", "head-people-fold", "head-own-fold", "head-week-fold"];
+/** …and the rows of his orders out of his hands (D-269): «Ещё делегированные», «Сдано директору». */
+const FOLDS = ["head-relay-more", "head-relay-handed", ...DAY_FOLDS];
+/** No day of the sandbox is longer than this many screens (the heaviest — three orders of his own that call, the phone's line, the ways further under them and the row of what he handed in above, D-269). */
+const SCREENS = 2.75;
 /** The stages of his own order that call him. */
 const CALLING = ["waiting", "rework", "overdue", "soon"];
 
@@ -220,7 +230,7 @@ function liveDay() {
       task({ title: "Разослать акты сверки", assignee_id: uid(3), status: "sent", accepted_at: null, created_at: at(-2) }),
       // his own: the director's order to him
       task({ title: "Встреча с банком", author_id: uid(9), assignee_id: HEAD, department_id: null, deadline: at(26) }),
-    ],
+    ].map((row) => ({ ...row, above_status: null, above_lane: null })),
   };
 }
 
@@ -334,7 +344,7 @@ async function remembers(browser: Browser) {
       height: document.documentElement.scrollHeight,
       scroll: Math.round(window.scrollY),
     });
-  }, FOLDS);
+  }, DAY_FOLDS);
   const page = await context.newPage();
   const errors: string[] = [];
   const leaks: string[] = [];
@@ -351,7 +361,7 @@ async function remembers(browser: Browser) {
     await page.getByTestId("home-head").waitFor({ state: "visible", timeout: 60_000 });
     await settle(page, 2_000);
     // the hand opens every folded row, a group of people and a decision card the screen keeps folded
-    for (const id of FOLDS) await unfold(page, id);
+    for (const id of DAY_FOLDS) await unfold(page, id);
     const group = page.locator("[data-testid='head-people-group'] > button").first();
     await group.scrollIntoViewIfNeeded();
     await group.click();
@@ -489,7 +499,8 @@ async function main() {
               // the order of the cards is the order of the words: the late first, and the first decision stands open
               const lateTop = (await page.getByTestId("head-moves-late").boundingBox())?.y ?? -1;
               const waitTop = (await page.getByTestId("head-moves-decisions").boundingBox())?.y ?? -1;
-              record(`${name} · ${size.name}: просрочка стоит над решениями — как в вердикте`, said.indexOf("просроч") < said.indexOf("решения") && lateTop > 0 && lateTop < waitTop, `${Math.round(lateTop)} / ${Math.round(waitTop)}`);
+              // the words are looked for in the whole line: the line holds two things, the third is said under it («и ещё»)
+              record(`${name} · ${size.name}: просрочка стоит над решениями — как в вердикте`, whole.indexOf("просроч") < whole.indexOf("решения") && lateTop > 0 && lateTop < waitTop, `${Math.round(lateTop)} / ${Math.round(waitTop)}`);
               record(`${name} · ${size.name}: первая карточка решения открыта — «Принять» в один тап`, (await page.locator("[data-testid='head-decision']:not([data-stage='overdue']) [data-testid^='task-action-']").count()) > 0);
             }
             const clipped = await page.evaluate(() => Array.from(document.querySelectorAll("[data-testid='head-tiles'] [data-tile-label], [data-testid='head-person-name']")).filter((node) => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight + 1).map((node) => node.textContent));
@@ -568,7 +579,8 @@ async function main() {
             // the people stand open by themselves on a day when nothing waits for him, and only then
             const waiting = (await page.getByTestId("head-decision").count()) + liftedIds.length + (await page.getByTestId("head-nudge-row").count());
             const people = rows.find((row) => row.id === "head-people-fold");
-            const others = rows.filter((row) => row.id !== "head-people-fold");
+            // («Сдано директору» has a rule of its own, as the people: open by itself once nothing calls)
+            const others = rows.filter((row) => row.id !== "head-people-fold" && row.id !== "head-relay-handed");
             record(`${name} · ${size.name}: «Люди отдела» открыты сами, только когда ничего не ждёт; остальные строки свёрнуты`, (people === undefined || people.open === (waiting === 0)) && others.every((row) => !row.open), `ждёт ${waiting} · ${rows.map((row) => `${row.id} ${row.open ? "открыта" : "свёрнута"}`).join(" · ")}`);
           }
           await shot(page, `${name}-${size.name}-fold`);
@@ -686,7 +698,10 @@ async function main() {
     await slot.scrollIntoViewIfNeeded();
     const belowIds = await page.locator("#head-own-work [data-task]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-task")));
     const liftedNow = await slot.locator("[data-task]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-task")));
-    record("своё поручение: в «Ваших делах» — два спокойных, карточки сверху в них не повторяются", ownOpened && ownHint === "1 в работе · 1 на проверке" && belowIds.length === 2 && belowIds.every((one) => !liftedNow.includes(one)), `«${ownHint}» · ниже ${belowIds.length}`);
+    record("своё поручение: в «Ваших делах» — одно спокойное, карточки сверху в них не повторяются", ownOpened && ownHint === "1 в работе" && belowIds.length === 1 && belowIds.every((one) => !liftedNow.includes(one)), `«${ownHint}» · ниже ${belowIds.length}`);
+    // what he handed in lives in «Сдано директору»: a folded row while his orders call him
+    const handedRow = page.getByTestId("head-relay-handed");
+    record("своё поручение: сданное — строкой «Сдано директору · 1», свёрнутой, пока его поручения зовут", (await rowCount(page, "head-relay-handed")) === 1 && (await handedRow.getAttribute("aria-expanded")) === "false" && /Собрать заявки/.test((await text(page, "head-relay-handed-hint")) ?? ""), `${await rowCount(page, "head-relay-handed")} · ${await handedRow.getAttribute("aria-expanded")} · «${(await text(page, "head-relay-handed-hint")) ?? ""}»`);
     // what else waits for his answer stands over the department's numbers, once
     const words = page.getByTestId("home-words");
     const wordsTop = (await words.count()) === 1 ? ((await words.boundingBox())?.y ?? -1) : -1;
@@ -994,6 +1009,187 @@ async function main() {
     await settle(page, 500);
     const picked = await feltDuring(page, () => picker.getByTestId("people-picker-person").first().click(), 1_600);
     record("делегировать: выбор человека — одна вибрация", came && picked.touches.length === 1, sayFelt(picked));
+    await close();
+  });
+
+  // ---- «Делегировано» (D-269): his orders passed down, each with the step of the work below and its deadline ----
+  await run("делегировано", async () => {
+    const { page, close } = await open(browser, "relay");
+    await settle(page, 1_600);
+    const block = page.getByTestId("head-relay");
+    record("делегировано: блок на экране — шесть поручений, сданных нет", (await block.count()) === 1 && (await block.getAttribute("data-passed")) === "6" && (await block.getAttribute("data-handed")) === "0", `${await block.getAttribute("data-passed")} / ${await block.getAttribute("data-handed")}`);
+    // three stand as cards, the rest is one row of 60 px with its number; the heading says them all
+    // (the count is a rolling number — its glyphs are not its text: the chip is there)
+    const head = (await text(page, "head-relay-passed")) ?? "";
+    const chip = await page.getByTestId("head-relay-passed").locator(".nums").count();
+    const moreRow = page.getByTestId("head-relay-more");
+    const moreBox = (await moreRow.count()) === 1 ? await moreRow.boundingBox() : null;
+    record(
+      "делегировано: «Делегировано» с числом, три карточки, остальное — строкой «Ещё делегированные · 3» в 60 px, свёрнутой",
+      head.startsWith("Делегировано") && chip > 0 && (await block.getByTestId("head-relay-card").count()) === 3 && (await rowCount(page, "head-relay-more")) === 3 && Math.round(moreBox?.height ?? 0) === 60 && (await moreRow.getAttribute("aria-expanded")) === "false",
+      `«${head}», число ${chip}, карточек ${await block.getByTestId("head-relay-card").count()}, строка ${await rowCount(page, "head-relay-more")} · ${Math.round(moreBox?.height ?? 0)} px`,
+    );
+    await block.scrollIntoViewIfNeeded();
+    await settle(page, 500);
+    await shot(page, "relay-three-and-more");
+    const opened = await unfold(page, "head-relay-more");
+    const cards = await block.getByTestId("head-relay-card").evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        step: node.querySelector("[data-step]")?.getAttribute("data-step") ?? "",
+        stage: node.querySelector("[data-testid='head-relay-stage']")?.textContent ?? "",
+        detail: (node.querySelector("[data-testid='head-relay-detail']")?.textContent ?? "").replace(/ /g, " "),
+        tone: node.querySelector("[data-testid='head-relay-detail']")?.getAttribute("data-tone") ?? "",
+        time: node.querySelector("[data-testid='head-relay-time']") !== null,
+        none: node.querySelector("[data-testid='head-relay-no-deadline']") !== null,
+        href: node.querySelector("a")?.getAttribute("href") ?? "",
+      })),
+    );
+    record("делегировано: «Ещё» открывается на месте — все шесть карточек", opened && cards.length === 6, `карточек ${cards.length}`);
+    // what waits for him below first — late, handed in, refused — by deadline; then the nearest deadline
+    record("делегировано: впереди то, что зовёт (просрочено, сдано, отказ), дальше — по ближайшему сроку", cards.map((one) => `${one.step}${one.tone === "danger" && one.step === "working" ? "!" : ""}`).join(",") === "working!,handed,refused,rework,untaken,working", cards.map((one) => `${one.step} ${one.tone}`).join(", "));
+    record("делегировано: у каждой карточки стадия «Делегирована»", cards.every((one) => one.stage === "Делегирована"), cards.map((one) => one.stage).join(" · "));
+    const words: Record<string, RegExp> = { handed: / · сдано · ждёт вашей проверки$/, rework: / · на доработке$/, untaken: / · ждёт принятия$/, working: / · в работе$/, refused: / · отказ · решение за вами$/ };
+    record("делегировано: строка — кто и где работа", cards.every((one) => words[one.step]?.test(one.detail)), cards.map((one) => one.detail).join(" · "));
+    const tones: Record<string, string> = { handed: "warn", rework: "relay", untaken: "relay", working: "relay", refused: "danger" };
+    record("делегировано: цвет — салатовый, сдано — янтарный, отказ и просрочка — красный", cards.every((one, index) => (index === 0 ? one.tone === "danger" : tones[one.step] === one.tone)), cards.map((one) => `${one.step} ${one.tone}`).join(" · "));
+    record("делегировано: срок — счётчиком с полосой, без срока — «без срока»", cards.every((one) => (one.step === "refused" ? one.none && !one.time : one.time && !one.none)), cards.map((one) => `${one.step} ${one.time ? "счётчик" : one.none ? "без срока" : "—"}`).join(" · "));
+    record("делегировано: тап открывает экран задачи", cards.every((one) => /^\/tasks\/[0-9a-f-]{36}$/.test(one.href)));
+    // late, with its subtask late too: one work, one loud card — the subtask's in «Просрочено», with its
+    // keys; the order is a red card of the block, never a keyless card on top (H2)
+    const ownCalls = await page.locator("[data-testid='head-own-call'] [data-task]").count();
+    const lateSub = (await text(page, "head-moves-late")) !== null;
+    record("делегировано: просроченное делегированное с просроченной подзадачей — красной карточкой в блоке, наверху не повторяется; ход — карточка подзадачи в «Просрочено»", ownCalls === 0 && lateSub && cards[0]?.tone === "danger", `наверху ${ownCalls}, «Просрочено» ${lateSub ? "есть" : "нет"}`);
+    // «Ваши дела» holds none of them
+    const ownHint = (await text(page, "head-own-fold-hint")) ?? "";
+    // (a row with nothing under it carries no number: -1)
+    record("делегировано: «Ваши дела» их не считает", (await rowCount(page, "head-own-fold")) <= 0 && ownHint === "делегированные — выше", `${await rowCount(page, "head-own-fold")} · «${ownHint}»`);
+    await settle(page, 500);
+    await shot(page, "relay-all-six-open");
+    await shot(page, "relay-all-six-open-whole", true);
+    await close();
+  });
+
+  // ---- «Делегировать»: from the tap the order stands in «Делегировано»; «Отменить» puts it back; the line never empties ----
+  await run("делегировать · окно", async () => {
+    const watch = (page: Page, id: string) =>
+      page.evaluate((order) => {
+        type Frame = { at: number; call: boolean; relay: boolean; step: string; line: string };
+        const log: Frame[] = [];
+        const store = window as unknown as { __chain?: { log: Frame[]; from: number } };
+        store.__chain = { log, from: performance.now() };
+        let last = "";
+        // an unnamed callback (the runner's helper for named functions does not exist on the page); the
+        // first frame is the state before the tap — an attribute of the page's own wakes the observer
+        new MutationObserver(() => {
+          const relay = document.querySelector(`[data-testid='head-relay'] [data-task='${order}']`);
+          const frame = {
+            at: Math.round(performance.now() - store.__chain!.from),
+            call: document.querySelector(`[data-testid='head-own-call'] [data-task='${order}']`) !== null,
+            relay: relay !== null,
+            step: relay?.getAttribute("data-step") ?? "",
+            line: (document.querySelector("[data-testid='head-headline']")?.textContent ?? "").replace(/ /g, " "),
+          };
+          const said = JSON.stringify({ ...frame, at: 0 });
+          if (said === last) return;
+          last = said;
+          log.push(frame);
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+        document.body.setAttribute("data-chain-watch", String(log.length));
+      }, id);
+    type Frame = { at: number; call: boolean; relay: boolean; step: string; line: string };
+    const frames = (page: Page) => page.evaluate(() => (window as unknown as { __chain: { log: Frame[] } }).__chain.log);
+    const pick = async (page: Page) => {
+      await page.getByTestId("head-own-call").getByTestId("task-action-delegate").first().click();
+      const picker = page.getByTestId("people-picker");
+      await until(async () => (await picker.getByTestId("people-picker-person").count()) > 0, 3_000);
+      await settle(page, 400);
+      await picker.getByTestId("people-picker-person").first().click();
+    };
+
+    // the tap, then «Отменить» inside the window
+    const first = await open(browser, "delegate");
+    await settle(first.page, 1_600);
+    const order = await first.page.locator("[data-testid='head-own-call'] [data-task]").first().getAttribute("data-task");
+    record("делегировать · окно: до тапа поручение наверху, вердикт «1 ждёт вас лично», блока нет", order !== null && (await text(first.page, "head-headline")) === "1 ждёт вас лично" && (await first.page.getByTestId("head-relay").count()) === 0, (await text(first.page, "head-headline")) ?? "");
+    await watch(first.page, order ?? "");
+    await pick(first.page);
+    const stood = await until(async () => (await first.page.locator(`[data-testid='head-relay'] [data-task='${order}']`).count()) === 1, 2_000);
+    const line = (await text(first.page, "head-headline")) ?? "";
+    record("делегировать · окно: с тапа поручение — карточкой в «Делегировано», «ждёт принятия»", stood && /ждёт принятия$/.test((await text(first.page, "head-relay-detail")) ?? ""), (await text(first.page, "head-relay-detail")) ?? "");
+    record("делегировать · окно: строка состояния — «1 делегирована», не «задач нет»", line === "1 делегирована", line);
+    await settle(first.page, 600);
+    await shot(first.page, "delegate-window");
+    const undo = first.page.getByRole("button", { name: "Отменить" });
+    record("делегировать · окно: «Отменить» на экране", await until(async () => (await undo.count()) > 0, 2_000));
+    await undo.first().click();
+    const back = await until(async () => (await first.page.locator(`[data-testid='head-own-call'] [data-task='${order}']`).count()) === 1 && (await first.page.getByTestId("head-relay").count()) === 0, 3_000);
+    await settle(first.page, 600);
+    record("делегировать · окно: «Отменить» вернул карточку наверх, блок ушёл", back && (await text(first.page, "head-headline")) === "1 ждёт вас лично", (await text(first.page, "head-headline")) ?? "");
+    const undone = await frames(first.page);
+    const lost = undone.filter((frame) => !frame.call && !frame.relay);
+    const empty = undone.filter((frame) => /задач нет/i.test(frame.line));
+    record("делегировать · окно: ни одного кадра без карточки и с «задач нет» — тап и «Отменить»", lost.length === 0 && empty.length === 0, `кадров ${undone.length}, без карточки ${lost.map((frame) => frame.at).join(",") || 0}, «задач нет» ${empty.length}`);
+    await shot(first.page, "delegate-undone");
+    await first.close();
+
+    // the tap, the window runs out, the server makes the subtask, the stand-in goes
+    const second = await open(browser, "delegate");
+    await settle(second.page, 1_600);
+    await watch(second.page, order ?? "");
+    await pick(second.page);
+    // the window, the call, the read of the subtask: the stand-in leaves only when the subtask is on the screen
+    const landed = await until(async () => (await second.page.locator("[data-passing='0']").count()) === 1 && (await second.page.locator(`[data-testid='head-relay'] [data-task='${order}']`).count()) === 1, 14_000);
+    await settle(second.page, 900);
+    const after = await frames(second.page);
+    const gone = after.filter((frame) => !frame.call && !frame.relay);
+    const blank = after.filter((frame) => /задач нет/i.test(frame.line));
+    record("делегировать · окно: окно прошло, сервер сделал подзадачу — карточка стоит, подмена ушла без пустого кадра", landed && gone.length === 0, `кадров ${after.length}, без карточки ${gone.map((frame) => frame.at).join(",") || 0}`);
+    const lineNow = (await text(second.page, "head-headline")) ?? "";
+    record("делегировать · окно: единственная задача отдела — делегированная: строка не «задач нет»", blank.length === 0 && !/задач нет/i.test(lineNow) && lineNow !== "", `${lineNow} · за всё время «задач нет» ${blank.length}`);
+    record("делегировать · окно: карточка — человек из подзадачи, «ждёт принятия»", /ждёт принятия$/.test((await text(second.page, "head-relay-detail")) ?? ""), (await text(second.page, "head-relay-detail")) ?? "");
+    await second.page.getByTestId("head-relay").scrollIntoViewIfNeeded();
+    await shot(second.page, "delegate-landed");
+    await second.close();
+  });
+
+  // ---- work passed down is handed in: the decision is a loud card; «Принять» sends the order up, its card stays ----
+  await run("сдано · принять", async () => {
+    const { page, close } = await open(browser, "handed");
+    await settle(page, 1_600);
+    const block = page.getByTestId("head-relay");
+    const order = (await block.locator("[data-task]").count()) === 1 ? await block.locator("[data-task]").first().getAttribute("data-task") : null;
+    const detail = (await text(page, "head-relay-detail")) ?? "";
+    const tone = await page.getByTestId("head-relay-detail").first().getAttribute("data-tone");
+    record("сдано: в «Делегировано» — «… · сдано · ждёт вашей проверки», янтарным", order !== null && / · сдано · ждёт вашей проверки$/.test(detail) && tone === "warn", `${detail} · ${tone}`);
+    const approve = page.locator("[data-testid='head-decision'] [data-testid='task-action-approve']").first();
+    record("сдано: решение — громкой карточкой с «Принять»", (await approve.count()) === 1);
+    const bar = await barTop(page);
+    const relayTop = (await block.boundingBox())?.y ?? 9_999;
+    record("сдано: блок на первом экране, под решением", relayTop < bar && relayTop > ((await page.getByTestId("head-moves-decisions").boundingBox())?.y ?? 9_999), `блок ${Math.round(relayTop)}, панель ${bar}`);
+    await shot(page, "handed-before");
+    await page.evaluate((id) => {
+      type Frame = { relay: boolean; line: string };
+      const log: Frame[] = [];
+      (window as unknown as { __up: Frame[] }).__up = log;
+      let last = "";
+      new MutationObserver(() => {
+        const frame = { relay: document.querySelector(`[data-testid='head-relay'] [data-task='${id}']`) !== null, line: (document.querySelector("[data-testid='head-headline']")?.textContent ?? "").replace(/ /g, " ") };
+        const said = JSON.stringify(frame);
+        if (said === last) return;
+        last = said;
+        log.push(frame);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    }, order ?? "");
+    await approve.click();
+    const up = await until(async () => (await page.getByTestId("head-handed-card").count()) === 1 && (await page.getByTestId("head-decision").count()) === 0, 5_000);
+    await settle(page, 900);
+    const stage = (await text(page, "head-handed-stage")) ?? "";
+    record("сдано · принять: карточка не пропала — «На проверке у директора» в «Сдано директору»", up && stage === "На проверке у директора" && /Сдано директору/.test((await text(page, "head-relay-handed")) ?? "") && (await block.locator(`[data-task="${order}"]`).count()) === 1, `${stage} · ${(await text(page, "head-relay-handed")) ?? ""}`);
+    const line = (await text(page, "head-headline")) ?? "";
+    record("сдано · принять: строка — «1 на проверке у директора», не пустота", line === "1 на проверке у директора", line);
+    const log = await page.evaluate(() => (window as unknown as { __up: { relay: boolean; line: string }[] }).__up);
+    record("сдано · принять: ни одного кадра без карточки поручения и с «задач нет»", log.every((frame) => frame.relay && !/задач нет/i.test(frame.line)), `кадров ${log.length}: ${log.map((frame) => `${frame.relay ? "+" : "−"} ${frame.line}`).join(" | ")}`);
+    await shot(page, "handed-accepted-to-director");
     await close();
   });
 

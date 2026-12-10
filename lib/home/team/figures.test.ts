@@ -146,6 +146,17 @@ describe("teamDesk", () => {
     expect([...blind.stale]).toEqual(["fresh"]);
   });
 
+  it("an order to somebody pushes do not reach is «не принята», not «давно»: it is minutes old", () => {
+    const blind = teamDesk([task({ status: "sent", created_at: at(-0.05), assignee_id: "dana" })], [], marat, reach, tree, NOW, { noPush: new Set(["dana"]) });
+    expect(blind.figures).toMatchObject({ untakenStale: 1, untakenBlind: 1 });
+    expect(teamVerdict(blind).headline).toBe("1 не принята — без уведомлений");
+    // one of each: neither word is true of both
+    const rows = [task({ status: "sent", created_at: at(-0.05), assignee_id: "dana" }), task({ status: "sent", created_at: at(-3), assignee_id: "madi" })];
+    const mixed = teamDesk(rows, [], marat, reach, tree, NOW, { noPush: new Set(["dana"]) });
+    expect(mixed.figures).toMatchObject({ untakenStale: 2, untakenBlind: 1 });
+    expect(teamVerdict(mixed).headline).toBe("2 не приняты");
+  });
+
   it("names the orders nobody has taken for long", () => {
     const desk = teamDesk(day(), own, marat, reach, tree, NOW);
     expect([...desk.stale]).toEqual(["stale"]);
@@ -328,10 +339,74 @@ describe("his own orders in the verdict", () => {
   });
 
   it("away himself, his own orders do not call him either", () => {
+    // (the block of his orders out of his hands is his own side: away, the home draws none of it)
     const sick: HeadTree = { ...tree, people: [{ ...tree.people![0], availability: "sick" }, tree.people![1]] };
     const desk = teamDesk(calmRows(), [fresh, gone], marat, reach, sick, NOW);
     expect(desk.figures.ownCalls).toBe(0);
     expect(teamVerdict(desk).kind).toBe("away");
+  });
+});
+
+describe("his orders out of his hands in the verdict (D-269)", () => {
+  // the director's order to him, passed down to Дана: in time, the work below in hand
+  const order = { id: "order", status: "accepted" as const, deadline: at(20), department_id: null, assignee_id: "marat" };
+  const sub = () => task({ id: "sub", status: "accepted", assignee_id: "dana", delegated_from: "order" });
+
+  it("the department's only work is his order passed down: never «задач нет»", () => {
+    const desk = teamDesk([sub()], [order], marat, reach, tree, NOW);
+    expect(desk.figures).toMatchObject({ ownPassed: 1, ownHanded: 0, ownCalls: 0 });
+    expect(desk.chain.passed.map((one) => [one.task.id, one.relay.step])).toEqual([["order", "working"]]);
+    expect(teamVerdict(desk).headline).not.toMatch(/задач нет/);
+  });
+
+  it("from the tap of «Делегировать», before the server's subtask: the department is empty, the line says what is passed", () => {
+    const desk = teamDesk([], [order], marat, reach, tree, NOW, { passing: { order: { name: "Дана Жумабаева" } } });
+    expect(desk.passedDown("order")).toBe(true);
+    expect(desk.chain.passed.map((one) => [one.task.id, one.relay.step, one.relay.doer])).toEqual([["order", "untaken", "Дана"]]);
+    const verdict = teamVerdict(desk);
+    expect(verdict).toMatchObject({ kind: "waiting", tone: "relay", headline: "1 делегирована", label: "У отдела нет открытых задач" });
+    expect(verdict.parts).toEqual([{ text: "1 делегирована", tone: "relay", key: "passed" }]);
+    // without the tap the same order is in his hands: the department is empty and the line says so
+    expect(teamVerdict(teamDesk([], [order], marat, reach, tree, NOW)).headline).toBe("У отдела задач нет");
+  });
+
+  it("accepted by him and handed to the director: «на проверке у директора», not emptiness", () => {
+    const handed = { ...order, status: "pending_review" as const };
+    const desk = teamDesk([task({ id: "sub", status: "done", assignee_id: "dana", delegated_from: "order", closed_at: at(-0.1) })], [handed], marat, reach, tree, NOW);
+    expect(desk.figures).toMatchObject({ ownPassed: 0, ownHanded: 1, ownHandedBy: "director" });
+    expect(desk.chain.handed.map((one) => one.id)).toEqual(["order"]);
+    const verdict = teamVerdict(desk);
+    expect(verdict).toMatchObject({ kind: "waiting", tone: "muted", headline: "1 на проверке у директора" });
+    // both at once — in the order their blocks stand
+    const both = teamVerdict(teamDesk([], [handed, { ...order, id: "two" }], marat, reach, tree, NOW, { passing: { two: { name: "Дана Жумабаева" } } }));
+    expect(both.parts.map((part) => part.text)).toEqual(["1 делегирована", "1 на проверке у директора"]);
+  });
+
+  it("passed down and late: his to move again — on top among his moves, not in the block", () => {
+    const late = { ...order, deadline: at(-2) };
+    const desk = teamDesk([sub()], [late], marat, reach, tree, NOW);
+    expect(desk.figures).toMatchObject({ ownCalls: 1, ownLate: 1, ownPassed: 0 });
+    expect(desk.chain.apart.has("order")).toBe(false);
+    expect(teamVerdict(desk).parts[0]).toMatchObject({ key: "own", tone: "danger" });
+  });
+
+  it("passed down and late with its subtask late too: one work, one loud card — the subtask's, among his decisions", () => {
+    const late = { ...order, deadline: at(-2) };
+    const desk = teamDesk([task({ id: "sub", status: "accepted", assignee_id: "dana", delegated_from: "order", deadline: at(-2) })], [late], marat, reach, tree, NOW);
+    expect(desk.queue.map((item) => [item.task.id, item.reason])).toEqual([["sub", "overdue"]]);
+    expect(desk.figures).toMatchObject({ ownCalls: 0, ownPassed: 1, late: 1 });
+    expect(desk.chain.passed.map((one) => [one.task.id, one.overdue])).toEqual([["order", true]]);
+    expect(teamVerdict(desk).headline).toBe("1 просрочка");
+    // handed in below: the decision is the move, the order waits in the block
+    const handed = teamDesk([task({ id: "sub", status: "pending_review", assignee_id: "dana", delegated_from: "order", deadline: at(-2) })], [late], marat, reach, tree, NOW);
+    expect(handed.figures).toMatchObject({ ownCalls: 0, ownPassed: 1 });
+    expect(handed.chain.passed[0].relay.step).toBe("handed");
+  });
+
+  it("with the department's own work open, the line speaks of the department; the block holds his orders", () => {
+    const desk = teamDesk([sub(), task({ status: "accepted", assignee_id: "madi" })], [order], marat, reach, tree, NOW);
+    expect(teamVerdict(desk)).toMatchObject({ kind: "calm", headline: "Отдел в порядке" });
+    expect(desk.chain.apart.has("order")).toBe(true);
   });
 });
 

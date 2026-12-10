@@ -1,6 +1,6 @@
 "use client";
 
-import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { dehydrate, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { PulseMark } from "@/components/brand/PulseMark";
@@ -11,12 +11,16 @@ import { HOME_LOOK, type HomeLook } from "@/components/home/kit/look";
 import { TabBar } from "@/components/TabBar";
 import { FeedSkeleton } from "@/components/ui/PageSkeletons";
 import { etherKeys } from "@/lib/ether/queries";
+import { restoreSnapshot } from "@/lib/offline/persist";
+import { applyTaskChange, type BoardTask } from "@/lib/pulse/board";
+import { createFold } from "@/lib/realtime/fold";
+import type { TaskRow } from "@/lib/tasks/query-core";
 import { taskKeys } from "@/lib/tasks/queries";
 import { firstNameOf, initialsOf } from "@/lib/text/normalize";
 import { useHydrated } from "@/lib/useHydrated";
 
 import { BOSS_ID, CASE_CAPTION, COMPANY_ID, HOME_CASES, homeDay, incomingTask, ME_ID, type HomeCase, type HomeDay, type Row } from "./fixtures";
-import { awardPoints, fromDirector, handInNext, installShim, type Shim } from "./shim";
+import { awardPoints, fromDirector, fromHead, handInNext, handInReturned, installShim, type Shim } from "./shim";
 
 declare global {
   interface Window {
@@ -69,7 +73,8 @@ function makeWorld(which: HomeCase, role: "employee" | "manager", push: boolean,
   window.__homeShim?.restore();
   const day = homeDay(which, role, Date.now(), due);
   if (push) fakePush();
-  const shim = installShim(day, { hang: which === "loading", fail: which === "failed", push });
+  // `kept`: the server takes its time, so the phone's copy is what stands meanwhile (М-4)
+  const shim = installShim(day, { hang: which === "loading", fail: which === "failed", push, slow: which === "kept" ? KEPT_SLOW_MS : 0 });
   window.__homeShim = shim;
   window.__homeCalls = shim.calls;
   window.__homeDay = day;
@@ -86,8 +91,38 @@ function makeWorld(which: HomeCase, role: "employee" | "manager", push: boolean,
     },
   });
   client.setQueryData(taskKeys.me(), day.me);
+  if (which === "kept") {
+    // the phone's copy of the board as a cold start brings it back (D-127): empty, an hour old — written
+    // before the person's head gave the order; the screen must not say «Дел нет» over it (М-4)
+    const copy = new QueryClient();
+    copy.setQueryData(taskKeys.board(), [], { updatedAt: Date.now() - 3_600_000 });
+    restoreSnapshot(client, dehydrate(copy));
+  }
   made = { key, world: { day, shim, client } };
   return made.world;
+}
+
+/** How long the server takes to answer in `?case=kept`. */
+const KEPT_SLOW_MS = 1_500;
+
+/** One socket change of a row, as the fold takes it. */
+type Change = { eventType: string; new: Row };
+
+/**
+ * A change from the other side, as the live socket lands it on the person's board — through the board's
+ * own patch (`applyTaskChange`, the doer's rule of D-269): the cached row is patched, the screen plays it.
+ */
+function landRow(client: QueryClient, row: Row | null): void {
+  if (!row) return;
+  const cached = client.getQueryData<BoardTask[]>(taskKeys.board());
+  const patched = cached ? applyTaskChange(cached, row as Partial<TaskRow> & { id: string }, { doer: true }) : "refetch";
+  if (patched === "refetch") void client.invalidateQueries({ queryKey: taskKeys.board() });
+  else if (patched) {
+    // the director's words with a return come with the thread, not the row: put on the row as the board reads them
+    const words = row.status === "rework" ? (((row.notes as Row[] | undefined) ?? [])[0]?.content ?? null) : undefined;
+    client.setQueryData<BoardTask[]>(taskKeys.board(), words === undefined ? patched : patched.map((item) => (item.id === row.id ? { ...item, rework_comment: words as string | null } : item)));
+  }
+  void client.invalidateQueries({ queryKey: taskKeys.mine(ME_ID) });
 }
 
 /**
@@ -123,18 +158,9 @@ function Sandbox({ which, bare, role, skeleton, push, look = HOME_LOOK, due = nu
     };
   }, [which, shim]);
 
-  /** A change from the director's side, as the live socket lands it: the cached row is patched, the screen plays it. */
-  const land = (row: Row | null) => {
-    if (!row) return;
-    client.setQueryData<Row[]>(taskKeys.board(), (rows) =>
-      rows?.map((item) =>
-        item.id === row.id
-          ? { ...item, status: row.status, deadline: row.deadline, completed_at: row.completed_at, closed_at: row.closed_at, updated_at: row.updated_at, rework_comment: row.status === "rework" ? ((row.notes as Row[])[0]?.content ?? null) : (item.rework_comment ?? null) }
-          : item,
-      ),
-    );
-    void client.invalidateQueries({ queryKey: taskKeys.mine(ME_ID) });
-  };
+  const land = (row: Row | null) => landRow(client, row);
+  // the socket's fold (М-3): the writes of one transaction land as the row's last state
+  const [fold] = useState(() => createFold<Change>((payload) => landRow(client, payload.new)));
   const events: { label: string; run: () => void }[] = [
     {
       label: "+ задача",
@@ -159,6 +185,32 @@ function Sandbox({ which, bare, role, skeleton, push, look = HOME_LOOK, due = nu
     { label: "срок +3 ч", run: () => land(fromDirector.moveDeadline(day)) },
     // the person's own hand-in, landed from their other phone: in `?case=last` it is the one that closes the day
     { label: "сдал", run: () => land(handInNext(day)) },
+    // the chain of a department's order (D-269): the head accepts — the card stays and its words turn;
+    // the director closes the order above — «Готово»; or sends it back to the head
+    { label: "рук. принял", run: () => land(fromHead.accept(day)) },
+    { label: "дир. принял выше", run: () => land(fromDirector.closeAbove(day)) },
+    { label: "дир. вернул выше", run: () => land(fromDirector.returnAbove(day)) },
+    {
+      // a returned order handed in from the other phone: two writes of one transaction, 56 ms apart,
+      // through the socket's fold (М-3) — the card goes straight to «На проверке»
+      label: "сдал возврат",
+      run: () => {
+        const pair = handInReturned(day);
+        if (!pair) return;
+        fold.push({ eventType: "UPDATE", new: pair[0] });
+        setTimeout(() => fold.push({ eventType: "UPDATE", new: pair[1] }), 56);
+      },
+    },
+    {
+      // the same two writes landed one by one, as without the fold: the half-way state shows for a moment
+      label: "сдал возврат без свёртки",
+      run: () => {
+        const pair = handInReturned(day);
+        if (!pair) return;
+        land(pair[0]);
+        setTimeout(() => land(pair[1]), 56);
+      },
+    },
     {
       // points come in as the socket lands them: «+5» by the points tile, or at the ring of a closed day
       label: "очки +5",

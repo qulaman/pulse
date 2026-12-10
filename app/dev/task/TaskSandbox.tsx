@@ -10,7 +10,7 @@ import type { Me, TaskWithPeople } from "@/lib/tasks/queries";
 
 import { CAST } from "../fixtures/people";
 import { build, DIRECTOR, messagesFor } from "../tasks/fixtures";
-import type { Sub } from "./subs";
+import type { Doer, Sub } from "./subs";
 
 /**
  * The task's own screen (D-87) on a fixture task: the actions change it in memory, so the
@@ -22,15 +22,20 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOSt
 function delegated(task: TaskWithPeople, sub: Sub): { task: TaskWithPeople; subtask: TaskWithPeople } {
   const taken = sub !== "sent";
   const handedIn = sub === "review" || sub === "done";
+  // a department's task, as every subtask is: its head runs it (`runnerOf`)
+  const department = task.department_id ?? "fx-dep";
   const subtask: TaskWithPeople = {
     ...task,
     id: `${task.id}-sub`,
     delegated_from: task.id,
     author_id: task.assignee_id,
     author: task.assignee,
+    department_id: department,
     assignee_id: CAST.madi.id,
     assignee: { full_name: CAST.madi.full_name },
     status: sub === "review" ? "pending_review" : sub,
+    above_status: null,
+    above_lane: null,
     created_at: ago(95),
     accepted_at: taken && sub !== "declined" ? ago(90) : null,
     completed_at: handedIn ? ago(20) : null,
@@ -41,7 +46,15 @@ function delegated(task: TaskWithPeople, sub: Sub): { task: TaskWithPeople; subt
   return { task: parent, subtask };
 }
 
-export function TaskSandbox({ role, id, sub = null }: { role: "director" | "employee"; id: string; sub?: Sub | null }) {
+/** The subtask as its doer reads it (D-269, table 1.2): the row SQL keeps, `above_status` / `above_lane` included. */
+function doerSide(task: TaskWithPeople, doer: Doer): TaskWithPeople {
+  const { subtask } = delegated(task, doer === "handed" ? "review" : "done");
+  if (doer === "handed") return subtask;
+  const above = doer === "review" ? "pending_review" : doer === "returned" ? "rework" : null;
+  return { ...subtask, above_status: above, above_lane: above ? "director" : null };
+}
+
+export function TaskSandbox({ role, id, sub = null, doer = null }: { role: "director" | "employee"; id: string; sub?: Sub | null; doer?: Doer | null }) {
   // the fixtures are now-relative: drawn in the browser only, or the server's «now» and the
   // browser's disagree and React reports a mismatch on every visit
   const client = useSyncExternalStore(
@@ -49,15 +62,16 @@ export function TaskSandbox({ role, id, sub = null }: { role: "director" | "empl
     () => true,
     () => false,
   );
-  return client ? <Sandbox role={role} id={id} sub={sub} /> : null;
+  return client ? <Sandbox role={role} id={id} sub={sub} doer={doer} /> : null;
 }
 
-function Sandbox({ role, id, sub }: { role: "director" | "employee"; id: string; sub: Sub | null }) {
+function Sandbox({ role, id, sub, doer }: { role: "director" | "employee"; id: string; sub: Sub | null; doer: Doer | null }) {
   const fixtures = useMemo(() => build(), []);
   const found = useMemo(() => {
     const base = fixtures.tasks.find((t) => t.id === id) ?? null;
+    if (base && doer) return { task: doerSide(base, doer), subtask: null };
     return base && sub ? delegated(base, sub) : { task: base, subtask: null };
-  }, [fixtures, id, sub]);
+  }, [fixtures, id, sub, doer]);
   const subtasks = useMemo(() => (found.subtask ? [found.subtask] : undefined), [found.subtask]);
   const [task, setTask] = useState<TaskWithPeople | null>(() => found.task);
   const [board, setBoard] = useState<BoardTask | undefined>(() => fixtures.board.find((row) => row.id === id));
@@ -65,7 +79,7 @@ function Sandbox({ role, id, sub }: { role: "director" | "employee"; id: string;
   const now = useMemo(() => new Date(), []);
 
   const me: Me =
-    role === "director"
+    role === "director" && !doer
       ? { userId: DIRECTOR.id, companyId: "company", role: "director", isActive: true, fullName: DIRECTOR.name }
       : { userId: task?.assignee_id ?? CAST.marat.id, companyId: "company", role: "employee", isActive: true, fullName: task?.assignee?.full_name ?? "" };
 

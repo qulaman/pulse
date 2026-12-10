@@ -88,7 +88,33 @@ function caseOf(name: string): { me: Me; task: TaskWithPeople; subtasks: TaskWit
   const parent = (status: TaskStatus, accepted?: number) => task("h-parent", { title: KP, by: "director", to: "marat", status, accepted, audio: true });
   const child = (status: TaskStatus, change: { completed?: number; closed?: number } = {}) =>
     task("h-child", { title: KP, by: "marat", to: "madi", status, dept: "dept-sales", from: "h-parent", created: -2, accepted: status === "sent" ? undefined : -1.5, audio: true, ...change });
+  // the doer's subtask their head accepted (D-269): where the order above stands, as SQL keeps it on the row
+  const accepted = (above: TaskStatus | null) => ({ ...child("done", { completed: -0.6, closed: -0.4 }), above_status: above, above_lane: above ? "director" : null }) as TaskWithPeople;
   switch (name) {
+    // «Делегирована» (D-269): the five steps of the subtask, read by the holder and by the director
+    case "head-untaken":
+      return { me: MARAT, task: parent("accepted", -3), subtasks: [child("sent")], caption: "Делегирована — Мади ещё не принял (держатель)" };
+    case "head-rework":
+      return { me: MARAT, task: parent("accepted", -3), subtasks: [child("rework")], caption: "Делегирована — Мади на доработке (держатель)" };
+    case "director-untaken":
+      return { me: BOSS, task: parent("accepted", -3), subtasks: [child("sent")], caption: "Директор: делегирована — ждёт принятия" };
+    case "director-rework":
+      return { me: BOSS, task: parent("accepted", -3), subtasks: [child("rework")], caption: "Директор: делегирована — на доработке" };
+    case "director-handed":
+      return { me: BOSS, task: parent("accepted", -3), subtasks: [child("pending_review", { completed: -0.3 })], caption: "Директор: делегирована — сдано, проверяет Марат" };
+    case "director-refused":
+      return { me: BOSS, task: parent("accepted", -3), subtasks: [child("declined", { closed: -0.5 })], caption: "Директор: делегирована — отказ, решает Марат" };
+    case "director-late":
+      return { me: BOSS, task: { ...parent("accepted", -3), deadline: at(-2) }, subtasks: [child("accepted")], caption: "Директор: делегирована и просрочена — красным" };
+    // the doer looking up (D-269, table 1.2): handed in, accepted by the head, the order sent back, the chain settled
+    case "child-handed":
+      return { me: MADI, task: child("pending_review", { completed: -0.3 }), subtasks: [], caption: "Исполнитель: сдал — ждёт проверки руководителя" };
+    case "child-above":
+      return { me: MADI, task: accepted("pending_review"), subtasks: [], caption: "Исполнитель: руководитель принял — ждёт проверки директора" };
+    case "child-returned":
+      return { me: MADI, task: accepted("rework"), subtasks: [], caption: "Исполнитель: директор вернул поручение — возвращена на доработку" };
+    case "child-settled":
+      return { me: MADI, task: accepted(null), subtasks: [], caption: "Исполнитель: директор принял — готово" };
     case "head-passed":
       return { me: MARAT, task: parent("accepted", -3), subtasks: [child("accepted")], caption: "Поручение директора у руководителя — делегировано Мади" };
     case "head-delegated-in":
@@ -109,7 +135,7 @@ function caseOf(name: string): { me: Me; task: TaskWithPeople; subtasks: TaskWit
         task: task("h-copy", { title: KP, by: "director", to: "aigul", status: "sent", created: -1, audio: true }),
         subtasks: [],
         extra: (t) => [system(t.id, "Передал " + CAST.marat.full_name.split(" ")[0], { passed_from: "h-parent", from_assignee_id: CAST.marat.id }, CAST.marat, -1)],
-        caption: "Переданная задача у нового исполнителя — «передал Марат»",
+        caption: "Переданная задача у нового исполнителя — «передано от Марата»",
       };
     case "head-refused":
       return { me: MARAT, task: parent("accepted", -3), subtasks: [child("declined", { closed: -0.5 })], caption: "Подзадача отклонена — решение руководителя" };
@@ -160,7 +186,32 @@ function system(taskId: string, content: string, meta: Record<string, unknown>, 
   return { id: `${taskId}-s${content.length}`, task_id: taskId, company_id: "company", sender_id: by.id, type: "system", content, file_path: null, meta, seq: 80, created_at: at(hours) as string, sender: { full_name: by.full_name } } as unknown as TaskMessage;
 }
 
-export const CASES = ["head-new", "head-passed", "head-delegated-in", "head-refused", "head-gave-away", "pass-copy", "child-holder", "child-review", "child-work", "dept-director", "director-passed", "director-up", "head-reads"] as const;
+export const CASES = [
+  "head-new",
+  "head-untaken",
+  "head-passed",
+  "head-rework",
+  "head-delegated-in",
+  "head-refused",
+  "head-gave-away",
+  "pass-copy",
+  "child-holder",
+  "child-review",
+  "child-work",
+  "child-handed",
+  "child-above",
+  "child-returned",
+  "child-settled",
+  "dept-director",
+  "director-untaken",
+  "director-passed",
+  "director-rework",
+  "director-handed",
+  "director-refused",
+  "director-late",
+  "director-up",
+  "head-reads",
+] as const;
 
 function useClient() {
   return useSyncExternalStore(

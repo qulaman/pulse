@@ -1,5 +1,6 @@
-import { HELD_CREW, urgencyOf, type CrewTask } from "@/lib/idle/look";
+import { HELD_CREW, urgencyOf, type CrewRelay, type CrewTask } from "@/lib/idle/look";
 import { hasUnread, type BoardTask } from "@/lib/pulse/board";
+import { relayOf } from "@/lib/tasks/chain";
 import { ON_BOARD } from "@/lib/tasks/lifecycle";
 import { firstNameOf } from "@/lib/text/normalize";
 import { isOverdue, type TaskStatus } from "@/lib/tasks/status-text";
@@ -54,6 +55,8 @@ export type BoardRow = {
   department?: boolean;
   /** «от Марата» — who gave it, for the person's card */
   from?: string | null;
+  /** the order is passed down (D-269, `relayOf`): the stage «Делегирована», with its holder's name */
+  relay?: CrewRelay | null;
 };
 
 /**
@@ -80,6 +83,7 @@ export function tasksOf(rows: BoardRow[], now: number): Record<string, CrewTask[
       sendAt: row.status === HELD_CREW ? (row.scheduled_send_at ?? null) : null,
       href: `/tasks/${row.id}`,
       ...(row.department ? { department: true, from: row.from ?? null } : {}),
+      ...(row.relay ? { relay: row.relay } : {}),
     });
   }
   for (const tasks of Object.values(byPerson)) tasks.sort((a, b) => Number(Boolean(a.department)) - Number(Boolean(b.department)) || urgencyOf(a) - urgencyOf(b));
@@ -111,6 +115,16 @@ export function crewRowOf(task: CrewSource, meId: string, mark?: { department: b
     scheduled_send_at: task.scheduled_send_at,
   };
   return mark ? { ...row, department: mark.department, from: mark.from } : row;
+}
+
+/**
+ * The row of an order passed down (D-269): the stage «Делегирована» for its circle (`relayOf` of the
+ * order and its live subtask — `delegatesByParent`), with its holder's name. Not passed down — the row
+ * as it is.
+ */
+export function withRelay(row: BoardRow, task: { status: TaskStatus; assignee?: { full_name: string } | null }, delegate: Parameters<typeof relayOf>[1]): BoardRow {
+  const relay = relayOf(task, delegate);
+  return relay ? { ...row, relay: { ...relay, holder: task.assignee?.full_name ?? null } } : row;
 }
 
 /** Tasks by the person who carries them, in the order they came. */

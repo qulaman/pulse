@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { notifyManager, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { dismissToast, toast } from "@/components/ui/Toast";
@@ -8,6 +8,7 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { ApiError, GENERIC_ERROR, postJson, type ApiErrorBody } from "@/lib/api/client";
 import { fetchWithin, isRequestTimeout, REQUEST_TIMEOUT_MS, SLOW_SERVER } from "@/lib/api/deadline";
 import { isNetworkError, NetworkError } from "@/lib/net";
+import { holdsId } from "@/lib/realtime/plan";
 import { subscribeOutbox } from "@/lib/outbox";
 import { shortName } from "@/lib/people/names";
 import { kickPush } from "@/lib/push/client";
@@ -70,6 +71,20 @@ function waitsInOutbox(error: unknown): boolean {
  */
 function readAnew(queryClient: QueryClient, error: unknown, taskId: string) {
   if (!waitsInOutbox(error)) invalidateTasks(queryClient, taskId);
+}
+
+/**
+ * A read already on its way when the server took the move may land after the move's window has
+ * closed and put the task back where the tap found it — until the next read: «откатил — применил»
+ * (D-269, F1). Every list on a screen that holds one of the tasks and is being read right now is read
+ * again from here: the read started before the move is dropped, the new one has the move.
+ */
+function rereadInFlight(queryClient: QueryClient, error: unknown, taskIds: readonly string[]) {
+  if (error) return;
+  void queryClient.refetchQueries(
+    { queryKey: taskKeys.root, type: "active", predicate: (query) => query.state.fetchStatus === "fetching" && taskIds.some((id) => holdsId(query.state.data, id) === true) },
+    { cancelRefetch: true },
+  );
 }
 
 /** The task's title as the lists hold it — the plaque of a failure names its task (D-266). */
@@ -331,6 +346,8 @@ export function useTransition() {
     },
     onSettled: (_data, error, input) => {
       settleWindow(input.requestId);
+      // before the task itself is read anew: that read starts here and is not one begun before the move
+      rereadInFlight(queryClient, error, input.alsoMove ? [input.taskId, input.alsoMove.taskId] : [input.taskId]);
       readAnew(queryClient, error, input.taskId);
       if (input.alsoMove) readAnew(queryClient, error, input.alsoMove.taskId);
     },
@@ -479,11 +496,17 @@ export type DelegateInput = {
   requestId: string;
 };
 
+/** How long the stand-in of «Делегировать» waits for the lists to bring the real subtask: a read that stalls does not hold it for ever. */
+const STAND_IN_MS = 6_000;
+
 /**
  * «Делегировать»: the head's task stays with the head (now «в работе»), the person gets a subtask. The
  * screen says «делает Ерлан» at the tap (`useDelegatingStore`); the server hears of it once «Отменить» is
  * over (D-139), and without network the call waits in the outbox and goes once (D-130 — the key is
- * the tap's). Taken back or refused — the head's task goes back as it was, the keys with it.
+ * the tap's). Taken back or refused — the head's task goes back as it was, the keys with it. The
+ * stand-in goes only when the lists that show the doer — the subtasks of the task, the head's lists of
+ * his department (his home's «Делегировано», D-269) — have the real subtask and have told their
+ * screens; taken back, only when the task stands where it was again: never a frame with no doer.
  */
 export function useDelegate() {
   const queryClient = useQueryClient();
@@ -511,7 +534,11 @@ export function useDelegate() {
     },
     onSuccess: async (_data, input) => {
       // the real subtask first, then the stand-in goes: «делает Ерлан» never blinks out between them
-      await queryClient.invalidateQueries({ queryKey: departmentTaskKeys.subtasks(input.taskId) });
+      const read = Promise.all([
+        queryClient.invalidateQueries({ queryKey: departmentTaskKeys.subtasks(input.taskId) }),
+        queryClient.refetchQueries({ queryKey: departmentTaskKeys.heads(), type: "active" }),
+      ]);
+      await Promise.race([read, new Promise((resolve) => setTimeout(resolve, STAND_IN_MS))]);
     },
     onError: (error, input, context) => {
       if (waitsInOutbox(error)) return toastError(error);
@@ -520,7 +547,9 @@ export function useDelegate() {
       toastError(error);
     },
     onSettled: (_data, error, input) => {
-      useDelegatingStore.getState().done(input.taskId);
+      // after the lists have told their screens what the read brought (or the task taken back): a query
+      // tells its screens a moment later than it is written (`notifyManager`), the store at once
+      notifyManager.schedule(() => useDelegatingStore.getState().done(input.taskId));
       settleWindow(input.requestId);
       readAnew(queryClient, error, input.taskId);
     },

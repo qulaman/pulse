@@ -31,19 +31,21 @@ import { usePeople, type Person } from "@/lib/people/queries";
 import { usePointsEnabled, type RatingRow } from "@/lib/points/queries";
 import type { BoardTask } from "@/lib/pulse/board";
 import { arrivedDecisions, describeDecisions } from "@/lib/pulse/head";
+import { useDelegatingStore } from "@/lib/tasks/delegating";
 import { canDelegate, doerBelow, type HeadTree, type Reach } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import { GIVE_LIMITS } from "@/lib/tasks/give";
 import { standInsOf } from "@/lib/tasks/head-view";
 import { usePatience } from "@/lib/tasks/load-state";
 import { useTaskActions, type TaskActions } from "@/lib/tasks/mutations";
-import { useMyTasks, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
+import { usePulseBoard, type Me, type TaskWithPeople } from "@/lib/tasks/queries";
 import { useNow } from "@/lib/useNow";
 
 import { Decisions, type DecisionControls } from "./Decisions";
 import styles from "./head.module.css";
 import { HeadActions } from "./HeadActions";
 import { HeadHomeSkeleton } from "./HeadHomeSkeleton";
+import { HeadRelay } from "./HeadRelay";
 import { HeadVerdict } from "./HeadVerdict";
 import { TeamPeople } from "./TeamPeople";
 import { TeamBurning, TeamNudges, TeamReports, TeamWeek, type ReportsSignal } from "./TeamSignals";
@@ -77,7 +79,9 @@ export function HeadHome({ me }: { me: Me }) {
   const tree = useHeadTree(true);
   // «у руководителя» or «у директора» follows the department tree (D-222)
   useBossWords(true);
-  const own = useMyTasks(me.userId);
+  // his own orders as his work block reads them — the board of his rows, patched from the socket's
+  // payload: the line on top and the cards under it change in one frame, never one before the other
+  const own = usePulseBoard(me);
   const people = usePeople();
   const departments = useDepartments();
   const actions = useTaskActions(me);
@@ -145,7 +149,8 @@ export function HeadHome({ me }: { me: Me }) {
  * gives them: «Эфир» first (compact while something waits for his tap, one line while two kinds of
  * it do), his orders that call him among his moves (`lift`), the evening's report of his day as a row
  * under them (`reportLift`), what else waits for his answer, then — under the row «Ваши дела» — his
- * orders that do not call, and nothing else; the rest of his day closes the screen.
+ * orders in his own hands that do not call, and nothing else (what he passed down or handed in is
+ * the view's own block, `apart`); the rest of his day closes the screen.
  */
 export type OwnSide = {
   ether: (compact: boolean | "tight") => ReactNode;
@@ -154,9 +159,10 @@ export type OwnSide = {
    * sent back, one late, one with its deadline hours away), `reportLift` — the node the evening's
    * report of his day is drawn into as a row; `rest` — «Ваши дела» is open: the orders that do not
    * call are drawn in place as cards of their groups, with no «Главное сейчас» among them (`plain`);
-   * folded, the block still lives — it draws into the nodes and holds the sheets
+   * folded, the block still lives — it draws into the nodes and holds the sheets; `apart` — his orders
+   * the view draws as a block of its own («Делегировано», «Сдано директору»): not drawn here at all
    */
-  work: (lift: HTMLElement | null, reportLift: HTMLElement | null, rest: boolean) => ReactNode;
+  work: (lift: HTMLElement | null, reportLift: HTMLElement | null, rest: boolean, apart: ReadonlySet<string>) => ReactNode;
   /** the unread word, an invitation waiting for «Буду / Не смогу» */
   calls: ReactNode;
   /** the rest of his day, at the foot of the screen; `setup` — the phone's own line is drawn there (it is not on top) */
@@ -169,7 +175,7 @@ export function ownOf(me: Me): OwnSide {
     ether: (compact) => <EtherNews me={me} compact={compact} />,
     // his own orders: what calls him — among his moves on top, the rest under the department's — the cards
     // and their keys, without the day's ring: the department's numbers are the numbers of this screen
-    work: (lift, reportLift, rest) => <MyWork me={me} compact plain lift={lift} liftAll reportLift={reportLift} rest={rest} />,
+    work: (lift, reportLift, rest, apart) => <MyWork me={me} compact plain lift={lift} liftAll reportLift={reportLift} rest={rest} apart={apart} />,
     calls: <DayCalls me={me} />,
     // the meetings with no invitation among them are one row here («Встречи · N»), opened in place
     day: (setup) => <MyDay me={me} part="rest" setup={setup} fold="head" />,
@@ -189,7 +195,10 @@ const toDecisions = () => (document.getElementById("head-moves-decisions") ?? do
  * — a new one, one sent back, one late, one with its deadline hours away — as their cards with
  * their keys (the director waits for «Принял»: nothing of his own is first heard of three screens
  * down), what is late and what waits for his decision (decided right here), the evening's report of
- * his own day as a row, what else waits for his answer (the unread word, an invitation), the numbers
+ * his own day as a row, what else waits for his answer (the unread word, an invitation), his own
+ * orders out of his hands (`HeadRelay`, D-269) — passed down to his people, each with its stage
+ * «Делегирована», the step of the work below and its deadline, and handed in to whoever checks them
+ * — so an order he passed down never leaves his home while it is open, the numbers
  * in one row of four — a tile opens the list of what it counts — the orders nobody takes («Напомнить») and the
  * deadlines near. Everything that does not wait for his tap is folded into rows with a number, opened
  * in place and remembered (`lib/home/team/folds`, the homes' one memory): today's reports, the people
@@ -252,7 +261,9 @@ export function HeadHomeView({
   look?: HomeLook;
 }) {
   const who = useMemo(() => ({ userId: me.userId, role: me.role }), [me.userId, me.role]);
-  const desk = useMemo(() => teamDesk(rows.length > 0 ? rows : NO_ROWS, own, who, reach, tree, now, { noPush: unreached }), [rows, own, who, reach, tree, now, unreached]);
+  // «Делегировать» tapped and on its way: the order is passed down from the tap on (D-269), not when the server has made the subtask
+  const passing = useDelegatingStore((state) => state.byTask);
+  const desk = useMemo(() => teamDesk(rows.length > 0 ? rows : NO_ROWS, own, who, reach, tree, now, { noPush: unreached, passing }), [rows, own, who, reach, tree, now, unreached, passing]);
   const verdict = useMemo(() => teamVerdict(desk), [desk]);
   const people = useMemo(() => teamPeople(staff, desk, who, branch, departments, tree, now, { unreached }), [staff, desk, who, branch, departments, tree, now, unreached]);
   const lanes = useMemo(() => peopleLanes(people, staff, departments, department?.id), [people, staff, departments, department?.id]);
@@ -265,7 +276,7 @@ export function HeadHomeView({
   const debtors = useMemo(() => reportDebtors(reportsDay), [reportsDay]);
   const reachSaid = reachFigure(people, unreached);
   const week = useMemo(() => ratingFigure(rating), [rating]);
-  const delegable = useMemo(() => own.filter((task) => canDelegate(task, who, branch.size > 0, desk.delegates.has(task.id))), [own, who, branch, desk.delegates]);
+  const delegable = useMemo(() => own.filter((task) => canDelegate(task, who, branch.size > 0, desk.passedDown(task.id))), [own, who, branch, desk]);
   // «Новая задача» knows what this screen shows: the word under each circle, the free first, «Весь отдел»
   const giveWho = useMemo<GiveWho>(() => {
     const hints = giveHints(people, lanes, GIVE_LIMITS.people);
@@ -311,8 +322,16 @@ export function HeadHomeView({
   const waits = homeWaits(desk.figures, untaken.length);
   const [calm, setCalm] = useState<boolean | null>(ownReady ? !waits : null);
   if (calm === null && ownReady) setCalm(!waits);
-  // «Ваши дела»: his orders that do not call — the row's number is the number of cards under it
-  const ownRest = useMemo(() => ownQuiet(own, now, (id) => desk.delegates.has(id)), [own, now, desk.delegates]);
+  // «Сдано директору» opens by itself once nothing on the screen calls him — and is not folded again
+  // under his thumb by what comes after: his «Принять» of the last decision shows where the order went
+  const [quietSeen, setQuietSeen] = useState(ownReady && !waits);
+  if (!quietSeen && ownReady && !waits) setQuietSeen(true);
+  // what his work block leaves to the block of its own — one identity while the same orders are in it:
+  // the minute clock does not redraw «Ваши дела»
+  const apartKey = [...desk.chain.apart].sort().join(",");
+  const apart = useMemo<ReadonlySet<string>>(() => new Set(apartKey ? apartKey.split(",") : []), [apartKey]);
+  // «Ваши дела»: his orders in his own hands that do not call — the row's number is the number of cards under it
+  const ownRest = useMemo(() => ownQuiet(own, now, desk.passedDown, apart), [own, now, desk, apart]);
   const [ownOpen, setOwnOpen] = useOpen("head:own", false);
   // how many kinds of what waits for his tap stand on top, one under another
   const stacked = Number(desk.figures.ownCalls > 0) + Number(desk.figures.late > 0) + Number(desk.queue.length > desk.figures.late);
@@ -481,6 +500,13 @@ export function HeadHomeView({
 
       {stacked >= 2 ? setupLine : null}
 
+      {/* his own orders out of his hands — passed down (three cards, the rest one row), handed in (a folded row): under what waits for him */}
+      {side && apart.size > 0 ? (
+        <Rise i={i++}>
+          <HeadRelay chain={desk.chain} now={now} handedOpen={quietSeen} i={i} />
+        </Rise>
+      ) : null}
+
       {/* a department with nobody in it and nothing open has no numbers to show: a sheet of zeros says nothing */}
       {bare ? null : (
         <Rise i={i++}>
@@ -517,12 +543,12 @@ export function HeadHomeView({
         <>
           {/* the screen about himself: the orders he holds that do not call — those cards and nothing else */}
           <Rise i={i++}>
-            <FoldRow icon="person" title="Ваши дела" count={ownRest.count > 0 ? ownRest.count : undefined} hint={ownHint(ownRest, desk.figures.ownCalls)} open={ownOpen} onToggle={() => setOwnOpen(!ownOpen)} testId="head-own-fold" />
+            <FoldRow icon="person" title="Ваши дела" count={ownRest.count > 0 ? ownRest.count : undefined} hint={ownHint(ownRest, desk.figures.ownCalls, { passed: desk.figures.ownPassed, handed: desk.figures.ownHanded })} open={ownOpen} onToggle={() => setOwnOpen(!ownOpen)} testId="head-own-fold" />
           </Rise>
           {/* his work block lives whether the row is open or not: it draws his orders that call into the
               places on top (`lift`) and holds their sheets; folded, it draws nothing here */}
           <div id="head-own-work" className="contents">
-            {side.work(ownSlot, reportSlot, ownOpen)}
+            {side.work(ownSlot, reportSlot, ownOpen, apart)}
           </div>
         </>
       ) : null}

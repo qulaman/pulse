@@ -10,15 +10,15 @@ import { EmptyState } from "@/components/desk/ui/EmptyState";
 import type { MenuItem } from "@/components/desk/ui/Menu";
 import { MenuButton } from "@/components/desk/ui/Menu";
 import { SectionLabel } from "@/components/desk/ui/SectionLabel";
-import type { Tone } from "@/components/desk/ui/tone";
+import { StageGlyph } from "@/components/desk/ui/StageGlyph";
+import { TONE_VAR, type Tone } from "@/components/desk/ui/tone";
 import { When } from "@/components/desk/ui/When";
 import { CrewCircle, IdleCircle } from "@/components/pulse/CrewCircle";
-import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { Button } from "@/components/ui/Button";
 import { Bone, SkeletonGroup } from "@/components/ui/Skeleton";
 import { humanAqtobe } from "@/lib/ai/time";
 import { busyFirst, crewLanes } from "@/lib/desk/crew-lanes";
-import { DESK_STATUS_LABEL, loadStateOf } from "@/lib/desk/tasks";
+import { DESK_STATUS_LABEL, loadStateOf, relaySmall, type RelayStage } from "@/lib/desk/tasks";
 import type { Look } from "@/lib/idle/look";
 import { initialsOf, RING_OUT } from "@/lib/idle/people";
 import { shortName } from "@/lib/people/names";
@@ -404,8 +404,11 @@ export function PersonHome({
   menuOf,
   onMenu,
   branch,
+  relayOf,
 }: {
   person: Person;
+  /** an order the person took and passed down (D-269): «делегирована · Ерлан · в работе» for its stage */
+  relayOf?: (task: TaskWithPeople) => RelayStage | null;
   /**
    * A head's people (D-245): his moves on them are his own (D-229) — «Изменить» his people's cards,
    * «Отчёты человека» — and «Дать задачу» opens his «Новая задача» (`onGive`), not the order line
@@ -441,6 +444,7 @@ export function PersonHome({
       {list.map((task) => {
         const late = isOverdue(task, now);
         const due = deadlineLabel(task, now);
+        const relay = relayOf?.(task) ?? null;
         return (
           <li key={task.id}>
             <div
@@ -460,13 +464,19 @@ export function PersonHome({
               className="desk-row grid min-h-[46px] cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1"
               data-testid="today-person-task"
             >
-              <StatusGlyph status={task.status} overdue={late} size={16} />
+              <StageGlyph status={relay?.ring ?? task.status} overdue={late} tone={relay?.tone ?? null} size={16} />
               <span className="min-w-0">
                 <span className={`block truncate text-[14px] leading-5 ${quiet ? "text-text/75" : ""}`} title={task.title}>
                   {task.title}
                 </span>
-                <span className="block truncate text-[12px] leading-4 text-muted">
-                  {DESK_STATUS_LABEL[task.status].toLowerCase()}
+                <span className="block truncate text-[12px] leading-4 text-muted" title={relay?.text}>
+                  {relay ? (
+                    <span style={{ color: TONE_VAR[relay.tone] }} data-relay={relay.reader} data-testid="today-person-relay">
+                      {relaySmall(relay)}
+                    </span>
+                  ) : (
+                    DESK_STATUS_LABEL[task.status].toLowerCase()
+                  )}
                   {" · "}
                   <When overdue={late}>{due.text}</When>
                   {` · дана ${humanAqtobe(new Date(task.created_at), now)}`}

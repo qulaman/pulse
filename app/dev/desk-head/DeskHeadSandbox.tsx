@@ -50,7 +50,7 @@ function Sandbox({ role, theme }: { role: "manager" | "secretary"; theme: "dark"
     queryClient.setQueryData(taskKeys.mine(MARAT.userId), made.own);
     for (const task of made.all) queryClient.setQueryData(taskKeys.detail(task.id), task);
     for (const [taskId, list] of Object.entries(made.messages)) queryClient.setQueryData(taskKeys.thread(taskId), list);
-    queryClient.setQueryData(departmentTaskKeys.subtasks(made.kp.id), [made.kpChild]);
+    for (const [taskId, list] of Object.entries(made.subtasks)) queryClient.setQueryData(departmentTaskKeys.subtasks(taskId), list);
     return made;
   });
   const me = role === "secretary" ? SAULE : MARAT;

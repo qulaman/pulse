@@ -8,8 +8,8 @@ import type { TaskStatus } from "./status-text";
 /**
  * Who gave a task and who is doing it, in the words of the reader's card (D-222, D-223, words —
  * CONTRACT §1): a department's task tells the director «Марат → Ерлан» and its holder «от Марата»;
- * the director's task a head has passed down says «Марат · делает Ерлан» and the stage the subtask
- * is at. A company without departments gets none of these words — `department_id` and
+ * the director's task a head has passed down names its holder, «Марат», and the stage «делегирована ·
+ * Ерлан» says who does it (D-269). A company without departments gets none of these words — `department_id` and
  * `delegated_from` are null on every row, and the cards say what they always said.
  */
 
@@ -182,13 +182,14 @@ export type Delegate = { status: TaskStatus; assignee?: Named };
 /**
  * The people of a task in three parts, so a narrow card cuts the right one: `before` — who gave a
  * department's task («Асхат →»), the first to go; `holder` — who has it, the last to go; `after` —
- * who does it now or whose it is («· делает Мади», «· Склад · без руководителя»).
+ * whose it is («· Склад · без руководителя», «· от вас»).
  */
 export type BylineParts = { before: string | null; holder: string; after: string | null };
 
 /**
  * The people of a task as the director reads them, when there is more to say than the holder:
- * «Асхат → Ерлан» — a department's task; «Марат · делает Мади» — his own task a head passed down;
+ * «Асхат → Ерлан» — a department's task; «Марат» alone — a task a head passed down: who does the work
+ * is the stage's word, «делегирована · Мади» (D-269), never a second time in the people;
  * «Ерлан · Склад · без руководителя» — a department's task that waits for the director because
  * nobody heads its branch at work (`vacant` — the tail in words, `vacancyWords`, D-224, D-236); on a
  * head's «Отдел» the same tail says whom the head stands in for («за Ерлана: в отпуске»). `groupHead` — the card stands
@@ -206,7 +207,7 @@ export function directorBylineParts(
 ): BylineParts | null {
   const holder = shortName(task.assignee?.full_name) || "без исполнителя";
   if (vacant && isDepartmentTask(task)) return { before: null, holder, after: `· ${vacant}` };
-  if (delegate) return { before: null, holder, after: `· делает ${shortName(delegate.assignee?.full_name) || "сотрудник"}` };
+  if (delegate) return { before: null, holder, after: null };
   if (isDepartmentTask(task)) {
     const head = shortName(task.author?.full_name);
     // the reader's own order on his «Отдел» names its holder only, as the director's own do (D-222)
@@ -218,8 +219,8 @@ export function directorBylineParts(
 }
 
 /**
- * The people of a card with a quiet word after them — «Бекзат · от вас», «Ербол · делает Бекзат · от
- * вас»: the director's own task standing in a department's list (D-241). No word — the parts as given.
+ * The people of a card with a quiet word after them — «Бекзат · от вас»: the director's own task
+ * standing in a department's list (D-241). No word — the parts as given.
  */
 export function withTail(parts: BylineParts | null, task: BylineTask, tail: string | null | undefined): BylineParts | null {
   if (!tail) return parts;

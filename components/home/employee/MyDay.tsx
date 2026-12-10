@@ -24,8 +24,7 @@ import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
 import { useReportDue } from "@/lib/daily-report/queries";
 import { useBalance, usePointsArrival, usePointsEnabled } from "@/lib/points/queries";
 import { hasUnread } from "@/lib/pulse/board";
-import { onTimeStreak } from "@/lib/pulse/employee";
-import { bossTextOf } from "@/lib/tasks/issued";
+import { onTimeStreak, unreadTitle } from "@/lib/pulse/employee";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import type { Me } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
@@ -80,7 +79,8 @@ const DayWords = memo(function DayWords({ me, i = 0 }: { me: Me; i?: number }) {
     <>
       {unread.length > 0 ? (
         <Rise i={i} className="flex flex-col gap-3" testId="home-words">
-          <SectionHead title={bossTextOf("Слово директора", unread)} count={unread.length} tone="warn" />
+          {/* «Слово директора / руководителя» only over the word of whoever gave each order; anybody else's — «Новые сообщения» */}
+          <SectionHead title={unreadTitle(unread, meId)} count={unread.length} tone="warn" />
           {unread.map((task) => (
             <MessageRow
               key={task.id}

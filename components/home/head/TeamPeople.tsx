@@ -308,7 +308,8 @@ const PersonTile = memo(function PersonTile({ person, place, onOpen }: { person:
   const away = person.absence !== null;
   // the fact as the line says it: «срок завтра 15:10» keeps its word — a bare time under a name says nothing
   const word = person.absence && !lit ? ABSENCE_WORD[person.absence] : person.word;
-  const colour = person.ring === "danger" ? "var(--danger)" : person.ring === "warn" ? "var(--warn)" : "var(--text-muted)";
+  // an order passed down further: the word is its stage, in the stage's colour (D-269)
+  const colour = person.relay && lit ? "var(--relay)" : person.ring === "danger" ? "var(--danger)" : person.ring === "warn" ? "var(--warn)" : "var(--text-muted)";
   // a deadline asked for wears a clock; the circle's own «?» stays the question's
   const look = person.asksTime ? { ...person.look, badge: null } : person.look;
   return (

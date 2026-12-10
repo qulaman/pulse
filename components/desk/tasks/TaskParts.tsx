@@ -26,6 +26,7 @@ import { canEdit } from "@/lib/tasks/edit";
 import { BLIND_NUDGE_HINT, firstMoveOf, keysBesideCall } from "@/lib/tasks/reasons";
 import { heldLine } from "@/lib/tasks/held";
 import { isWorking, passedWord, untilWords } from "@/lib/tasks/lifecycle";
+import type { RelayReader } from "@/lib/tasks/chain";
 import { delegatedAtOf, delegatedPath, handoffSteps, type HandoffStep } from "@/lib/tasks/handoffs";
 import { closedAtOf, stepsOf, timeLeft, type Step } from "@/lib/tasks/overview";
 import type { DeliveryRow } from "@/lib/tasks/receipts";
@@ -34,7 +35,7 @@ import { bossText } from "@/lib/tasks/issued";
 import { deadlineLabel, TEXT } from "@/lib/tasks/status-text";
 import { usePressGuard } from "@/lib/ui/pressGuard";
 
-import { deliveryLine, handInVerdict, keyOfAction, stageOf, type Line } from "@/lib/desk/tasks";
+import { deliveryLine, handInVerdict, keyOfAction, relayStage, stageOf, type Line } from "@/lib/desk/tasks";
 import { focusComposer } from "./DeskThread";
 import { FaceName } from "./Face";
 import { CallButton, MiniButton, useCallFirst } from "./RowMoves";
@@ -159,7 +160,9 @@ function Receipt({ task, now, onSendNow }: { task: TaskWithPeople; now: Date; on
  * untaken for half an hour); orange for a return for rework; never green or the brand's for work not
  * yet taken.
  */
-function stepInk(step: Step): string {
+function stepInk(step: Step, relay: Tone | null = null): string {
+  // «Делегировал» while the task stands on it: the colour of the stage «Делегирована» (D-269, `relayStage`)
+  if (relay && step.key === "delegated" && step.state !== "done" && step.state !== "todo") return TONE_VAR[relay];
   if (step.state === "bad") return "var(--danger)";
   if (step.state === "todo") return "var(--border)";
   if (step.state === "warn") return "var(--warn)";
@@ -180,13 +183,16 @@ function stepColumns(steps: readonly Step[]): string {
  * stepper — a node a step, done ones ticked, the one the task stands on ringed in its ink, the line
  * between them drawing itself in.
  */
-function Path({ desk, now }: { desk: DeskTask; now: Date }) {
+function Path({ desk, now, relay = null }: { desk: DeskTask; now: Date; relay?: Tone | null }) {
   const task = desk.task as TaskWithPeople;
   // a task passed down has a fifth step, «Делегировал», between «В работе» and «На проверке»: the
-  // head accepts the person's work first, then the task goes up (`delegatedPath`)
+  // head accepts the person's work first, then the task goes up (`delegatedPath`); while the task
+  // stands on it, it wears the stage's colour (`relay`)
   const { last } = useDelegation(task);
-  const handoffs = last ? handoffSteps({ delegate: last, delegatedAt: delegatedAtOf(desk.messages, last.id), holder: task.assignee?.full_name ?? null }) : NO_HANDOFFS;
+  const reader: RelayReader = task.assignee_id === desk.meId ? "holder" : "above";
+  const handoffs = last ? handoffSteps({ delegate: last, delegatedAt: delegatedAtOf(desk.messages, last.id), holder: task.assignee?.full_name ?? null, reader }) : NO_HANDOFFS;
   const { steps } = delegatedPath(stepsOf(task, now, { declinedAt: desk.signals.declinedAt }), handoffs);
+  const ink = (step: Step) => stepInk(step, relay);
   return (
     <ol className="tasks-steps grid gap-1" style={{ gridTemplateColumns: stepColumns(steps) }} data-testid="task-steps" data-stations={steps.length}>
       {steps.map((step, index) => {
@@ -200,13 +206,14 @@ function Path({ desk, now }: { desk: DeskTask; now: Date }) {
             className="tasks-step min-w-0"
             data-state={step.state}
             data-next={next?.state}
-            style={{ "--own": stepInk(step), "--bar": next ? stepInk(next) : "transparent", "--i": index } as CSSProperties}
+            data-key={step.key}
+            style={{ "--own": ink(step), "--bar": next ? ink(next) : "transparent", "--i": index } as CSSProperties}
           >
             <span aria-hidden className="tasks-step-bar block h-[2px]" />
             <span aria-hidden className="tasks-step-dot">
               {step.state === "done" ? <Check size={11} /> : step.state === "bad" ? <X size={11} /> : null}
             </span>
-            <span className={`tasks-step-label mt-1 block truncate text-[12px] leading-4 ${pending ? "font-semibold" : step.state === "todo" ? "text-muted" : ""}`} style={pending ? { color: stepInk(step) } : undefined}>
+            <span className={`tasks-step-label mt-1 block truncate text-[12px] leading-4 ${pending ? "font-semibold" : step.state === "todo" ? "text-muted" : ""}`} style={pending ? { color: ink(step) } : undefined}>
               {step.label}
             </span>
             <span className="nums block h-4 truncate text-[11px] leading-4 text-muted">{time}</span>
@@ -265,7 +272,11 @@ export function TaskHead({
   branch?: ReactNode;
 }) {
   const task = desk.task as TaskWithPeople;
-  const stage = stageOf(task, desk.reason, now);
+  // an order passed down stands at «Делегирована · Ерлан · в работе» (D-269): to the reader above, and
+  // to the head who holds it in his own words
+  const { live } = useDelegation(task);
+  const relay = relayStage(task, live, desk.meId, now);
+  const stage = relay ?? stageOf(task, desk.reason, now);
   const closed = task.status === "done" || task.status === "revoked";
   const gone = useGoneIds().has(task.assignee_id) && !closed;
   const flags = { request: Boolean(desk.signals.request), suggestion: Boolean(task.status === "declined" && desk.signals.suggestion) };
@@ -279,8 +290,9 @@ export function TaskHead({
   const handedIn = (task.status === "pending_review" || task.status === "done") && Boolean(task.completed_at);
   const verdict = handInVerdict(task);
   const from = (target: HTMLElement) => ({ at: target, scope: scope?.() ?? null });
-  // the pen and the pencil are for what waits on the director; a stage on its way stays in print
-  const stageInk = stage.tone === "danger" ? "var(--danger)" : desk.reason ? TONE_VAR[stage.tone] : "var(--text-muted)";
+  // the pen and the pencil are for what waits on the director; a stage on its way stays in print —
+  // but «Делегирована» has its own colour wherever it is said (D-269)
+  const stageInk = relay ? TONE_VAR[relay.tone] : stage.tone === "danger" ? "var(--danger)" : desk.reason ? TONE_VAR[stage.tone] : "var(--text-muted)";
   // the person's face before the name, as the table has it (D-174)
   const avatars = useAvatars();
   const who = <FaceName id={task.assignee_id} name={task.assignee?.full_name} avatar={avatars.get(task.assignee_id)} size={22} gone={gone} full />;
@@ -301,7 +313,7 @@ export function TaskHead({
       {large && !form ? null : (
         <div className={`tasks-topbar flex min-h-8 items-center gap-3 ${large ? "" : "pr-11"}`}>
           {large ? null : (
-            <span className="tasks-stage desk-label min-w-0 truncate uppercase" style={{ color: stageInk }} data-testid="desk-task-stage">
+            <span className="tasks-stage desk-label min-w-0 truncate uppercase" style={{ color: stageInk }} data-testid="desk-task-stage" data-relay={relay ? relay.reader : undefined} title={stage.text}>
               {stage.text}
             </span>
           )}
@@ -385,7 +397,7 @@ export function TaskHead({
           </dl>
 
           <div className="tasks-path">
-            <Path desk={desk} now={now} />
+            <Path desk={desk} now={now} relay={relay?.tone ?? null} />
             {branch}
           </div>
         </>

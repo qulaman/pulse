@@ -7,13 +7,14 @@ import { motion, useIsPresent } from "motion/react";
 import { Fragment, type MouseEvent, type ReactNode, type Ref } from "react";
 
 import type { MenuItem } from "@/components/desk/ui/Menu";
+import { StageGlyph } from "@/components/desk/ui/StageGlyph";
+import { TONE_VAR, type Tone } from "@/components/desk/ui/tone";
 import { CallButton, DraftMark, MiniButton, MoreButton, MoveButton, MoveRow } from "@/components/desk/tasks/RowMoves";
 import { Icon } from "@/components/tasks/icons";
-import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { humanAqtobe } from "@/lib/ai/time";
 import type { TeamDayRow } from "@/lib/daily-report/types";
 import { dueFigure } from "@/lib/desk/cards";
-import { attentionLine, decisionLine, decisionParts, DESK_STATUS_LABEL, type Move } from "@/lib/desk/tasks";
+import { attentionLine, decisionLine, decisionParts, DESK_STATUS_LABEL, relaySmall, type Move, type RelayStage } from "@/lib/desk/tasks";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import type { BoardTask } from "@/lib/pulse/board";
 import type { AttentionReason } from "@/lib/tasks/attention";
@@ -45,6 +46,8 @@ export type ExtraDecision = {
   moves: { key: string; label: string; main: boolean; busy: boolean; onPress: () => void }[];
   /** the card's sign in place of the kind's own (a task's stage) */
   glyph?: ReactNode;
+  /** the line's colour: an order passed down speaks in the stage's own (D-269) */
+  lineTone?: Tone | null;
 };
 
 /**
@@ -213,6 +216,29 @@ function Title({ text }: { text: string }) {
 }
 
 /**
+ * The stage «Делегирована» of an order its holder passed down (D-269, `relayStage`), the reader's own
+ * reading of it — the director's, a head's over his group's task, the holder's on his own order. Null
+ * — the task's own stage.
+ */
+export type RelayOf = (task: TaskWithPeople) => RelayStage | null;
+
+const NO_RELAY: RelayOf = () => null;
+
+/** A card's sign: the stage's ring, «Делегирована» in its own colour with the doer's shape. */
+function Sign({ task, relay, overdue }: { task: TaskWithPeople; relay: RelayStage | null; overdue: boolean }) {
+  return <StageGlyph status={relay?.ring ?? task.status} overdue={overdue} tone={relay?.tone ?? null} size={16} />;
+}
+
+/** «Делегирована · Ерлан · в работе» under a card's title, in its colour: who has the work now. */
+function RelayLine({ stage }: { stage: RelayStage }) {
+  return (
+    <span className="day-tc-line" style={{ color: TONE_VAR[stage.tone] }} title={stage.text} data-relay={stage.reader} data-testid="today-relay">
+      {stage.text}
+    </span>
+  );
+}
+
+/**
  * «Ждут вас» (D-154, D-250): hand-ins, requests for time, questions, refusals — the queue's own
  * order, each card with who, what, what exactly waits and the reason's moves at hand; a click opens
  * the task in the panel. The late ones have a list of their own. After the tasks — disputes and
@@ -239,6 +265,7 @@ export function Decisions({
   watching = false,
   links = DIRECTOR_LINKS,
   emptyWords = "Сданная работа, вопросы, просьбы о сроке и отказы встанут сюда",
+  relayOf = NO_RELAY,
 }: {
   items: readonly DeskItem[];
   limit: number;
@@ -269,6 +296,8 @@ export function Decisions({
   links?: WorkLinks;
   /** what an empty block says will come into it */
   emptyWords?: string;
+  /** an order passed down: its ring in the colour of «Делегирована» (the decision is the card's line) */
+  relayOf?: RelayOf;
 }) {
   const carousel = useDayCarousel();
   const shown = items.slice(0, limit);
@@ -318,7 +347,7 @@ export function Decisions({
               >
                 <CardTop
                   who={<Who id={item.task.assignee_id} name={item.task.assignee?.full_name} act={{ for: id, act: "reassign handoff" }} />}
-                  sign={<StatusGlyph status={item.task.status} overdue={isOverdue(item.task, now)} size={16} />}
+                  sign={<Sign task={item.task} relay={relayOf(item.task)} overdue={isOverdue(item.task, now)} />}
                 />
                 <Title text={item.task.title} />
                 <DecisionLine item={item} now={now} draft={drafts.has(id)} />
@@ -388,7 +417,7 @@ function ExtraCard({ ref, extra, keys }: { ref?: Ref<HTMLDivElement>; extra: Ext
         }
       />
       <Title text={extra.title} />
-      <span className="day-tc-line" title={extra.line}>
+      <span className="day-tc-line" title={extra.line} style={extra.lineTone ? { color: TONE_VAR[extra.lineTone] } : undefined} data-relay={extra.lineTone ? "holder" : undefined}>
         {extra.line}
       </span>
       <span className="day-tc-moves">
@@ -423,6 +452,7 @@ export function Attention({
   menuOf,
   onMenu,
   now,
+  relayOf = NO_RELAY,
 }: {
   items: readonly WatchItem[];
   /**
@@ -439,6 +469,8 @@ export function Attention({
   menuOf: (task: BoardTask) => MenuItem[];
   onMenu: (task: BoardTask, event: MouseEvent) => void;
   now: Date;
+  /** an order passed down: its ring in the colour of «Делегирована» */
+  relayOf?: RelayOf;
 }) {
   const carousel = useDayCarousel();
   if (items.length === 0 && !departments) return null;
@@ -470,6 +502,7 @@ export function Attention({
           const move = moveOf(item);
           const tel = telOf?.(item) ?? null;
           const line = attentionLine(item.reason, item.task, now) ?? "";
+          const relay = relayOf(item.task);
           return (
             <TaskCard
               key={id}
@@ -480,14 +513,16 @@ export function Attention({
               onOpen={() => onOpen(id)}
               onMenu={(event) => onMenu(item.task, event)}
             >
-              <CardTop
-                who={<Who id={item.task.assignee_id} name={item.task.assignee?.full_name} />}
-                sign={<StatusGlyph status={item.task.status} overdue={isOverdue(item.task, now)} size={16} />}
-              />
+              <CardTop who={<Who id={item.task.assignee_id} name={item.task.assignee?.full_name} />} sign={<Sign task={item.task} relay={relay} overdue={isOverdue(item.task, now)} />} />
               <Title text={item.task.title} />
-              <span className="day-tc-line" data-tone="warn" title={line} data-testid="today-attention-line">
-                {line}
-              </span>
+              {/* an order already passed down is no «не принята с …» by its own status: it is where its doer is */}
+              {relay && item.reason === "unaccepted" ? (
+                <RelayLine stage={relay} />
+              ) : (
+                <span className="day-tc-line" data-tone="warn" title={line} data-testid="today-attention-line">
+                  {line}
+                </span>
+              )}
               <span className="day-tc-moves">
                 {tel ? <CallButton tel={tel} /> : move ? <MoveButton move={move} onPress={(pressed, target) => onMove(pressed, item.task, target)} showKey={false} /> : null}
                 <span className="day-tc-more-btn">
@@ -518,6 +553,7 @@ export function Overdue({
   now,
   drafts,
   href = DIRECTOR_LINKS.overdue,
+  relayOf = NO_RELAY,
 }: {
   items: readonly DeskItem[];
   openId: string | null;
@@ -531,6 +567,8 @@ export function Overdue({
   drafts: ReadonlySet<string>;
   /** where «В задачах» leads (`WorkLinks.overdue`) */
   href?: string;
+  /** an order passed down: «Делегирована · Ерлан · в работе» under its title */
+  relayOf?: RelayOf;
 }) {
   const carousel = useDayCarousel();
   if (items.length === 0) return null;
@@ -547,6 +585,7 @@ export function Overdue({
           const [nudge] = movesOf(item);
           // the list's head says «Просрочено»: a card says by how much — «на 1 день 3 ч»
           const late = decisionLine("overdue", { ...item.task, nudged_at: null }, now).replace(/^просрочено /, "");
+          const relay = relayOf(item.task);
           return (
             <TaskCard
               key={id}
@@ -558,8 +597,9 @@ export function Overdue({
               onOpen={() => onOpen(id)}
               onMenu={(event) => onMenu(item, event)}
             >
-              <CardTop who={<Who id={item.task.assignee_id} name={item.task.assignee?.full_name} />} sign={<StatusGlyph status={item.task.status} overdue size={16} />} />
+              <CardTop who={<Who id={item.task.assignee_id} name={item.task.assignee?.full_name} />} sign={<Sign task={item.task} relay={relay} overdue />} />
               <Title text={item.task.title} />
+              {relay ? <RelayLine stage={relay} /> : null}
               <span className="day-tc-late">
                 <span className="day-tc-late-words nums" data-act-for={id} data-act="extend retime">
                   {late}
@@ -584,7 +624,20 @@ export function Overdue({
  * «Только что отправлено» (D-164, D-250): what the director gave in the last half hour, newest
  * first — the order line's work is found again on the home, with where it stands now.
  */
-export function JustSent({ tasks, now, onOpen, openId }: { tasks: readonly TaskWithPeople[]; now: Date; onOpen: (id: string) => void; openId: string | null }) {
+export function JustSent({
+  tasks,
+  now,
+  onOpen,
+  openId,
+  relayOf = NO_RELAY,
+}: {
+  tasks: readonly TaskWithPeople[];
+  now: Date;
+  onOpen: (id: string) => void;
+  openId: string | null;
+  /** an order passed down: «делегирована · Ерлан · в работе» for where it stands */
+  relayOf?: RelayOf;
+}) {
   const carousel = useDayCarousel();
   if (tasks.length === 0) return null;
   const keys = tasks.map((task) => task.id).join(" ");
@@ -594,23 +647,31 @@ export function JustSent({ tasks, now, onOpen, openId }: { tasks: readonly TaskW
         <DayArrows of={carousel} />
       </Head>
       <DayCarousel of={carousel} label="Только что отправлено">
-        {tasks.map((task) => (
-          <TaskCard key={task.id} keys={keys} rowKey={task.id} testId="today-sent-row" chosen={openId === task.id} onOpen={() => onOpen(task.id)}>
-            <CardTop who={<Who id={task.assignee_id} name={task.assignee?.full_name} />} sign={<StatusGlyph status={task.status} overdue={isOverdue(task, now)} size={16} />} />
-            <Title text={task.title} />
-            <span className="day-tc-line">{sentLine(task, now)}</span>
-          </TaskCard>
-        ))}
+        {tasks.map((task) => {
+          const relay = relayOf(task);
+          return (
+            <TaskCard key={task.id} keys={keys} rowKey={task.id} testId="today-sent-row" chosen={openId === task.id} onOpen={() => onOpen(task.id)}>
+              <CardTop who={<Who id={task.assignee_id} name={task.assignee?.full_name} />} sign={<Sign task={task} relay={relay} overdue={isOverdue(task, now)} />} />
+              <Title text={task.title} />
+              <span className="day-tc-line" style={relay ? { color: TONE_VAR[relay.tone] } : undefined} data-relay={relay?.reader}>
+                {sentLine(task, now, relay)}
+              </span>
+            </TaskCard>
+          );
+        })}
       </DayCarousel>
     </Card>
   );
 }
 
-/** «отправлена в 14:05 · ещё не принята»: when it went and where it stands now. */
-function sentLine(task: TaskWithPeople, now: Date): string {
+/**
+ * «отправлена в 14:05 · ещё не принята»: when it went and where it stands now; an order passed down
+ * stands at «делегирована · Ерлан · в работе».
+ */
+function sentLine(task: TaskWithPeople, now: Date, relay: RelayStage | null = null): string {
   const when = humanAqtobe(new Date(task.created_at), now);
   const sent = when.startsWith("сегодня ") ? `в ${when.slice("сегодня ".length)}` : when;
-  const stage = task.status === "sent" ? "ещё не принята" : DESK_STATUS_LABEL[task.status].toLowerCase();
+  const stage = relay ? relaySmall(relay) : task.status === "sent" ? "ещё не принята" : DESK_STATUS_LABEL[task.status].toLowerCase();
   return `отправлена ${sent} · ${stage}`;
 }
 
@@ -630,6 +691,7 @@ export function Working({
   onMenu,
   now,
   href = "/desk/tasks?tab=working",
+  relayOf = NO_RELAY,
 }: {
   /** the cards of the row, nearest deadline first */
   tasks: readonly TaskWithPeople[];
@@ -643,6 +705,8 @@ export function Working({
   now: Date;
   /** «Все в задачах» and «…ещё N» */
   href?: string;
+  /** an order passed down: «Делегирована · Ерлан · в работе» under its title */
+  relayOf?: RelayOf;
 }) {
   const carousel = useDayCarousel();
   if (tasks.length === 0) return null;
@@ -655,19 +719,23 @@ export function Working({
         <DayArrows of={carousel} />
       </Head>
       <DayCarousel of={carousel} label="В работе" testId="today-working-list">
-        {tasks.map((task) => (
-          <TaskCard key={task.id} keys={keys} rowKey={task.id} testId="today-working-row" chosen={openId === task.id} onOpen={() => onOpen(task.id)} onMenu={(event) => onMenu(task, event)}>
-            {/* the stage by its ring only: the list never says «late» in red */}
-            <CardTop who={<Who id={task.assignee_id} name={task.assignee?.full_name} act={{ for: task.id, act: "reassign handoff" }} />} sign={<StatusGlyph status={task.status} size={16} />} />
-            <Title text={task.title} />
-            <span className="day-tc-due-foot">
-              <DueFact task={task} now={now} />
-              <span className="day-tc-more-btn">
-                <MoreButton items={() => menuOf(task)} taskId={task.id} />
+        {tasks.map((task) => {
+          const relay = relayOf(task);
+          return (
+            <TaskCard key={task.id} keys={keys} rowKey={task.id} testId="today-working-row" chosen={openId === task.id} onOpen={() => onOpen(task.id)} onMenu={(event) => onMenu(task, event)}>
+              {/* the stage by its ring only: the list never says «late» in red */}
+              <CardTop who={<Who id={task.assignee_id} name={task.assignee?.full_name} act={{ for: task.id, act: "reassign handoff" }} />} sign={<Sign task={task} relay={relay} overdue={false} />} />
+              <Title text={task.title} />
+              {relay ? <RelayLine stage={relay} /> : null}
+              <span className="day-tc-due-foot">
+                <DueFact task={task} now={now} />
+                <span className="day-tc-more-btn">
+                  <MoreButton items={() => menuOf(task)} taskId={task.id} />
+                </span>
               </span>
-            </span>
-          </TaskCard>
-        ))}
+            </TaskCard>
+          );
+        })}
         {more > 0 ? <MoreCard key="more" keys={keys} href={href} count={more} words="в «Задачах»" /> : null}
       </DayCarousel>
     </Card>

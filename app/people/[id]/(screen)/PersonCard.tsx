@@ -124,7 +124,7 @@ export function PersonCard() {
     <div className="flex flex-col gap-3">
       {list.map((task) => (
         <div key={task.id} className="card-in">
-          <TaskCard task={task} variant="director" actions={actions} companyId={me.data?.companyId ?? ""} href={`/tasks/${task.id}`} delegate={delegates.get(task.id) ?? null} now={clock} />
+          <TaskCard task={task} variant="director" actions={actions} companyId={me.data?.companyId ?? ""} href={`/tasks/${task.id}`} delegate={delegates.get(task.id) ?? null} now={clock} readerId={me.data?.userId ?? null} />
         </div>
       ))}
     </div>

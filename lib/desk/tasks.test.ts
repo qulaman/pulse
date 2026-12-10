@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { addDays, todayYmd, weekdayOf } from "@/lib/datetime/calendar";
+import { doerStatus } from "@/lib/tasks/department";
 import { closedSections } from "@/lib/tasks/overview";
 import type { DeliveryRow } from "@/lib/tasks/receipts";
 
@@ -41,6 +42,8 @@ import {
   pickedInOrder,
   pickRange,
   reasonHeadline,
+  relaySmall,
+  relayStage,
   rowKeys,
   rowMoves,
   stackMoves,
@@ -49,6 +52,7 @@ import {
   statusFilterLabel,
   stepHm,
   tableSections,
+  todayCounts,
   togglePick,
   underTitle,
   wallIso,
@@ -768,5 +772,69 @@ describe("«Доставка» reads only rows of the database (D-245)", () => {
         { id: "6a08828c-9d0d-4dd5-8b1c-3abb48b1d419", status: "accepted" },
       ]),
     ).toEqual([row]);
+  });
+});
+
+describe("«Делегирована» on the desk (D-269)", () => {
+  // the director's order, held by Марат, passed down to Ерлан
+  const order = { status: "accepted" as const, deadline: at("2026-11-04T13:00:00Z"), assignee_id: "marat", assignee: { full_name: "Марат Сейткали" } };
+  const doer = (status: "sent" | "accepted" | "rework" | "pending_review" | "declined") => ({ status, assignee: { full_name: "Ерлан Бекенов" } });
+
+  it("says the doer's step to the director, in the stage's own colour", () => {
+    const words = (["sent", "accepted", "rework", "pending_review", "declined"] as const).map((status) => relayStage(order, doer(status), "director", NOW));
+    expect(words.map((stage) => stage?.text)).toEqual([
+      "Делегирована · Ерлан · ждёт принятия",
+      "Делегирована · Ерлан · в работе",
+      "Делегирована · Ерлан · на доработке",
+      "Делегирована · Ерлан · сдано · проверяет Марат",
+      "Делегирована · Ерлан · отказ · решает Марат",
+    ]);
+    expect(words.every((stage) => stage?.tone === "relay" && stage.reader === "above")).toBe(true);
+    // the ring is the doer's: not yet taken while Ерлан has not taken it
+    expect(words.map((stage) => stage?.ring)).toEqual(["sent", "accepted", "accepted", "accepted", "accepted"]);
+  });
+
+  it("tells the holder what is his move: amber for a hand-in, red for a refusal", () => {
+    expect(relayStage(order, doer("pending_review"), "marat", NOW)).toMatchObject({ text: "Делегирована · Ерлан · сдано · ждёт вашей проверки", tone: "warn", reader: "holder" });
+    expect(relayStage(order, doer("declined"), "marat", NOW)).toMatchObject({ text: "Делегирована · Ерлан · отказ · решение за вами", tone: "danger", reader: "holder" });
+    expect(relayStage(order, doer("accepted"), "marat", NOW)).toMatchObject({ text: "Делегирована · Ерлан · в работе", tone: "relay" });
+  });
+
+  it("is red to everybody once late", () => {
+    const late = { ...order, deadline: at("2026-11-03T06:00:00Z") };
+    expect(relayStage(late, doer("accepted"), "director", NOW)?.tone).toBe("danger");
+    expect(relayStage(late, doer("accepted"), "marat", NOW)?.tone).toBe("danger");
+  });
+
+  it("is none without a live subtask, or once the order left its holder's hands", () => {
+    expect(relayStage(order, null, "director", NOW)).toBeNull();
+    expect(relayStage({ ...order, status: "pending_review" }, doer("accepted"), "director", NOW)).toBeNull();
+    expect(relayStage({ ...order, status: "done" }, doer("accepted"), "director", NOW)).toBeNull();
+  });
+
+  it("says it small in a line of words", () => {
+    const stage = relayStage(order, doer("accepted"), "director", NOW);
+    expect(stage && relaySmall(stage)).toBe("делегирована · Ерлан · в работе");
+  });
+});
+
+describe("the counters of «Сегодня» count as «Задачи» do (D-194, D-269)", () => {
+  // Марат accepted three orders and passed two down; Ерлан has not taken one of them yet
+  const row = (id: string, status: "sent" | "accepted" | "scheduled", deadline: string | null = at("2026-11-05T13:00:00Z")) => ({ id, status, deadline });
+  const all = [row("own", "accepted"), row("down-untaken", "accepted"), row("down-taken", "accepted"), row("fresh", "sent"), row("held", "scheduled"), row("asked", "accepted")];
+  const below = new Map([
+    ["down-untaken", { status: "sent" as const }],
+    ["down-taken", { status: "accepted" as const }],
+  ]);
+  const reasons = new Map([["asked", "time"]]);
+  const open = all.filter((task) => task.status !== "scheduled");
+
+  it("an order passed down stands «не принята» until its doer takes it", () => {
+    const counts = todayCounts(all, open, reasons, (task) => doerStatus(task, below.get(task.id)), NOW);
+    expect(counts).toMatchObject({ working: 2, untaken: 2, held: 1 });
+  });
+
+  it("by the order's own status alone it would be «в работе»", () => {
+    expect(todayCounts(all, open, reasons, (task) => task.status, NOW)).toMatchObject({ working: 3, untaken: 1 });
   });
 });

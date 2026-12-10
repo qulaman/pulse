@@ -8,8 +8,8 @@ import { SetupEntry } from "@/components/setup/SetupEntry";
 import { useReportDue } from "@/lib/daily-report/queries";
 import { dayProgress } from "@/lib/home/day";
 import { focusOf } from "@/lib/home/focus";
-import { stageOf } from "@/lib/home/stage";
-import { employeeVerdict, leadPiece, newsTone, splitNews } from "@/lib/home/verdict";
+import { checkOf, stageOf } from "@/lib/home/stage";
+import { checksLine, employeeVerdict, leadPiece, newsTone, splitNews, type Checker } from "@/lib/home/verdict";
 import { useNamesKey } from "@/lib/people/names";
 import { lanesOf, type BoardTask, type Phrase } from "@/lib/pulse/board";
 import { greeting, quoteTitle } from "@/lib/pulse/briefing";
@@ -102,6 +102,14 @@ export function EmployeeHome({ me, look = HOME_LOOK }: { me: Me; /** how the scr
       .filter((task) => stageOf(task, now) === "soon")
       .map((task) => new Date(task.deadline!).getTime() - now.getTime())
       .sort((a, b) => a - b);
+    // work that waits for somebody else's check — handed in, or accepted by the head with the order above
+    // open (D-269): with nothing in hand the line says that, never the greeting alone
+    const checks = checksLine(
+      orders.open.flatMap((task): Checker[] => {
+        const check = checkOf(task);
+        return check ? [check.by ?? "returned"] : [];
+      }),
+    );
     return employeeVerdict({
       line: (asks?.text ?? said).replace(/[.!]$/, ""),
       tone: asks?.tone ?? opening.tone,
@@ -110,6 +118,7 @@ export function EmployeeHome({ me, look = HOME_LOOK }: { me: Me; /** how the scr
       holds: LINE_HOLDS,
       // a day closed — everything handed in, nothing left in hand — is said in the line, with the ring's own count
       closed: closedSaid ? day : null,
+      checks,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey re-reads the words of the department tree inside
   }, [lanes, now, name, hello, report.asking, focus, orders.open, orders.bossKey, day, closedSaid]);
@@ -131,8 +140,10 @@ export function EmployeeHome({ me, look = HOME_LOOK }: { me: Me; /** how the scr
         // what happened in large type, the order it is about under it: the place holds two large
         // lines, and a whole phrase with a title in it would lose its last word — the news itself
         const cut = splitNews(last.phrase.text, quoteTitle(last.task.title));
+        // the order above sent back over accepted work (D-269) is the orange of a return, as its card says
+        const status = checkOf(last.task)?.returned ? "rework" : last.task.status;
         setSaid(said + 1);
-        setNews({ id: `news-${said + 1}`, text: cut.text, tone: newsTone(last.phrase, last.task.status), quote: cut.quote ?? undefined });
+        setNews({ id: `news-${said + 1}`, text: cut.text, tone: newsTone(last.phrase, status), quote: cut.quote ?? undefined });
       }
     }
     setSeenRows(orders.rows);

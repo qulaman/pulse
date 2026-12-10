@@ -25,6 +25,7 @@
   --phone-danger: #FF5A52;
   --phone-fresh: #4DA3FF;
   --phone-redo: #FF7A1A;
+  --phone-relay: #B8E84A;
 
   --bg: var(--phone-bg);
   --surface: var(--phone-surface);
@@ -39,12 +40,14 @@
   --danger: var(--phone-danger);
   --fresh: var(--phone-fresh);
   --redo: var(--phone-redo);
+  --relay: var(--phone-relay);
   --overlay: rgba(4,8,12,.6);
 
   /* State colours (lib/tasks/tone.ts): what a state means, said once for the phone, the desk and the
      wall. Blue — a new order on its holder's screen; green — taken, in work; amber — time presses or
      somebody waits (a deadline inside a day, work to check, an order nobody takes); red — late,
-     refused; orange — returned for rework; gold — closed, points; grey — waits for the other side
+     refused; orange — returned for rework; lime — passed down, somebody below does the work;
+     gold — closed, points; grey — waits for the other side
      (a bar draws it hollow), held, recalled. The brand accent (--accent, a client's colour, sometimes
      green) is never one of them. */
   --state-new: var(--fresh);
@@ -53,6 +56,7 @@
   --state-attention: var(--warn);
   --state-bad: var(--danger);
   --state-rework: var(--redo);
+  --state-relay: var(--relay);
   --state-reward: var(--gold);
   --state-off: var(--text-muted);
 
@@ -115,6 +119,7 @@
   --color-danger: var(--danger);
   --color-fresh: var(--fresh);
   --color-redo: var(--redo);
+  --color-relay: var(--relay);
 
   --font-sans: var(--font-body), -apple-system, "SF Pro", Roboto, "Segoe UI", system-ui, sans-serif;
   --font-display: var(--font-display), var(--font-body), system-ui, sans-serif;

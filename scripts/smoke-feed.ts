@@ -65,11 +65,21 @@ const pageErrors: string[] = [];
 async function open(
   browser: Browser,
   query: string,
-  { size = IPHONE, draft = false }: { size?: { width: number; height: number }; draft?: boolean } = {},
+  { size = IPHONE, draft = false, watch = false }: { size?: { width: number; height: number }; draft?: boolean; /** count every frame «Дел нет» stood on, from the first */ watch?: boolean } = {},
 ): Promise<Opened> {
   const context = await browser.newContext({ viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: IPHONE_UA, locale: "ru-RU", colorScheme: "dark" });
   // the phone's motor and speaker are counters here: every page of the run says what it would have played
   await spyFeel(context);
+  if (watch) {
+    // from before the app's first frame: every change of the page that leaves «Дел нет» standing is counted (D-269, М-4)
+    await context.addInitScript(() => {
+      const seen = { empty: 0 };
+      (window as unknown as { __emptySeen: typeof seen }).__emptySeen = seen;
+      new MutationObserver(() => {
+        if (document.querySelector("[data-testid='home-empty']")) seen.empty += 1;
+      }).observe(document, { subtree: true, childList: true });
+    });
+  }
   // the words of today's report typed on /report and not handed in: «Сдать» is then one tap (D-183).
   // The profile is this run's own: nobody's real draft is touched.
   if (draft) {
@@ -827,6 +837,9 @@ async function main() {
     const words = page.getByTestId("home-words");
     const meetings = page.getByTestId("home-meetings");
     record("ждёт ответа: непрочитанное слово директора — одно на экране, не в «дне» внизу", (await words.count()) === 1 && (await words.getByTestId("message-row").count()) >= 1 && (await day.getByTestId("message-row").count()) === 0);
+    // the head over them names the director only while every unread word is the giver's (`unreadTitle`)
+    const wordsHead = ((await words.textContent()) ?? "").slice(0, 40);
+    record("ждёт ответа: над словом того, кто дал поручение, — «Слово директора»", wordsHead.includes("Слово директора"), wordsHead);
     record("ждёт ответа: встреча с приглашением — одна на экране, не в «дне» внизу", (await meetings.count()) === 1 && (await meetings.getByTestId("event-row").count()) >= 1 && (await day.getByTestId("event-row").count()) === 0);
     await day.scrollIntoViewIfNeeded();
     record("день: очки и серия", (await day.getByTestId("home-tile-points").count()) === 1 && (await day.getByTestId("home-tile-streak").count()) === 1);
@@ -1195,7 +1208,13 @@ async function main() {
     await page.getByTestId("home-fold-work").click();
     const doing = page.getByTestId("card-doing");
     await until(async () => (await doing.count()) >= 1, 3_000);
-    record("руководитель: на делегированной задаче «делает … · стадия»", (await doing.count()) >= 1 && (await doing.first().innerText()).includes("делает"), (await doing.count()) > 0 ? (await doing.first().innerText()).trim() : "нет");
+    // the holder's words of the chain (D-269): «Делегирована» on the card, who does it and where the work is in the keys' place
+    const relayCard = page.locator("[data-testid='home-order']").filter({ has: doing });
+    record(
+      "руководитель: делегированная — «Делегирована», вместо кнопок «Айгуль · в работе» в салатовом",
+      (await doing.count()) >= 1 && (await doing.first().innerText()).trim() === "Айгуль · в работе" && (await relayCard.first().getByTestId("order-stage").innerText()).trim() === "Делегирована" && (await relayCard.first().locator("[data-tone='relay']").count()) > 0,
+      (await doing.count()) > 0 ? `${(await relayCard.first().getByTestId("order-stage").innerText()).trim()} · ${(await doing.first().innerText()).trim()}` : "нет",
+    );
     record("руководитель: «Делегировать» на своей задаче", (await page.getByTestId("task-action-delegate").count()) >= 1, `кнопок ${await page.getByTestId("task-action-delegate").count()}`);
     record("руководитель: на карточках не больше трёх кнопок", (await maxKeys(page)) <= 3, `кнопок ${await maxKeys(page)}`);
     await doing.first().scrollIntoViewIfNeeded();
@@ -1414,6 +1433,145 @@ async function main() {
     record("закрытый день: знак доиграл и стоит", await until(async () => (await last.page.getByTestId("home-mark-cheer").count()) === 0, 4_000));
     await shot(last.page, "day-closed");
     await last.close();
+  });
+
+  // ---- the chain above the person's work (D-269): handed in → accepted by the head → the director ----
+  await run("цепочка: проверка руководителя, затем директора", async () => {
+    const { page, close } = await open(browser, "case=checking", { watch: true });
+    const id = "5e000000-0000-0000-0000-00000000002a";
+    const card = page.locator(`[data-testid='home-my-work'] [data-task='${id}']`);
+    await card.waitFor({ state: "visible", timeout: 20_000 });
+    await settle(page);
+    const label = () => card.getByTestId("order-stage").innerText().then((text) => text.replace(/\s+/g, " ").trim());
+    const verdict = () => page.getByTestId("home-verdict").innerText().then((text) => text.replace(/\s+/g, " ").trim());
+    const emptySeen = () => page.evaluate(() => (window as unknown as { __emptySeen: { empty: number } }).__emptySeen.empty);
+    record("последнее сдано руководителю: «Дел нет» не стояло ни кадра", (await emptySeen()) === 0 && (await page.getByTestId("home-empty").count()) === 0, `кадров с «Дел нет»: ${await emptySeen()}`);
+    record("сдано руководителю: карточка «Ждёт проверки руководителя»", (await label()) === "Ждёт проверки руководителя", await label());
+    record("сдано руководителю: слова сверху говорят то же", (await verdict()).includes("Ждёт проверки руководителя"), await verdict());
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, "chain-1-handed-waits-head");
+
+    // the moment the head accepts: the card keeps its place, its words turn; no goodbye, no «Дел нет»
+    await page.evaluate((taskId) => {
+      const seen = { gone: 0, farewell: 0, empty: 0 };
+      (window as unknown as { __chainSeen: typeof seen }).__chainSeen = seen;
+      new MutationObserver(() => {
+        if (!document.querySelector(`[data-testid='home-my-work'] [data-task='${taskId}']`)) seen.gone += 1;
+        if (document.querySelector("[data-testid='home-farewell']")) seen.farewell += 1;
+        if (document.querySelector("[data-testid='home-empty']")) seen.empty += 1;
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    }, id);
+    await page.getByTestId("sandbox-рук. принял").click();
+    const turned = await until(async () => (await label()) === "Ждёт проверки директора", 4_000);
+    await settle(page, 1_500);
+    const moment = await page.evaluate(() => (window as unknown as { __chainSeen: { gone: number; farewell: number; empty: number } }).__chainSeen);
+    record("руководитель принял: карточка на месте, «Ждёт проверки директора»", turned, await label());
+    record("руководитель принял: тихая строка «Руководитель принял работу»", (await card.getByTestId("order-check").innerText()).includes("Руководитель принял работу"), await card.getByTestId("order-check").innerText());
+    record("руководитель принял: карточка не исчезала ни на кадр, прощания и «Дел нет» не было", moment.gone === 0 && moment.farewell === 0 && moment.empty === 0, JSON.stringify(moment));
+    record("руководитель принял: слова сверху — «Ждёт проверки директора»", await until(async () => (await verdict()).includes("Ждёт проверки директора"), 8_000), await verdict());
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, "chain-2-head-accepted-waits-director");
+
+    await page.getByTestId("sandbox-дир. вернул выше").click();
+    record("директор вернул руководителю: «Возвращена на доработку», оранжевая", await until(async () => (await label()) === "Возвращена на доработку" && (await card.locator("[data-tone='redo']").count()) > 0, 4_000), await label());
+    record("возвращена выше: у сотрудника ни одной кнопки на карточке", (await card.locator("button, [data-testid^='task-action']").count()) === 0);
+    await settle(page);
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, "chain-3-returned-above");
+
+    await page.getByTestId("sandbox-дир. принял выше").click();
+    const farewell = await until(async () => (await page.getByTestId("home-farewell").count()) > 0, 4_000);
+    record("цепочка закрылась: прощание «Готово»", farewell && (await page.getByTestId("home-farewell").first().innerText()).includes("Готово"), farewell ? (await page.getByTestId("home-farewell").first().innerText()).replace(/\s+/g, " ") : "");
+    record("цепочка закрылась: карточка ушла", await until(async () => (await card.count()) === 0, 4_000));
+    if (farewell) await page.getByTestId("home-farewell").first().scrollIntoViewIfNeeded();
+    await shot(page, "chain-4-chain-closed-farewell");
+    await close();
+
+    // opened on the next stage straight away: the words and colours of the chain, nothing to press
+    const above = await open(browser, "case=above&bare", { watch: true });
+    const aboveCard = above.page.locator("[data-testid='home-my-work'] [data-task='5e000000-0000-0000-0000-00000000002b']");
+    await aboveCard.waitFor({ state: "visible", timeout: 20_000 });
+    await settle(above.page);
+    const aboveSeen = await above.page.evaluate(() => (window as unknown as { __emptySeen: { empty: number } }).__emptySeen.empty);
+    record(
+      "принято руководителем: «Ждёт проверки директора», серая, «Дел нет» ни кадра",
+      (await aboveCard.getByTestId("order-stage").innerText()).trim() === "Ждёт проверки директора" && (await aboveCard.locator("[data-tone='muted']").count()) > 0 && aboveSeen === 0,
+      `${(await aboveCard.getByTestId("order-stage").innerText()).trim()}, кадров с «Дел нет»: ${aboveSeen}`,
+    );
+    record("принято руководителем: на плитке «На проверке» — 1, «Ждут вас» — 0", (await tile(above.page, "review")) === "1" && (await tile(above.page, "mine")) === "0", `проверка ${await tile(above.page, "review")}, ждут ${await tile(above.page, "mine")}`);
+    await shot(above.page, "chain-above-waits-director");
+    await above.close();
+
+    const back = await open(browser, "case=returned&bare");
+    const backCard = back.page.locator("[data-testid='home-my-work'] [data-task='5e000000-0000-0000-0000-00000000002c']");
+    await backCard.waitFor({ state: "visible", timeout: 20_000 });
+    await settle(back.page);
+    record(
+      "возвращена выше: «Возвращена на доработку» и «Что делать дальше, скажет руководитель»",
+      (await backCard.getByTestId("order-stage").innerText()).trim() === "Возвращена на доработку" && (await backCard.getByTestId("order-check").innerText()).includes("скажет руководитель"),
+      (await backCard.innerText()).replace(/\s+/g, " ").slice(0, 160),
+    );
+    await shot(back.page, "chain-returned-above");
+    await back.close();
+  });
+
+  // ---- one transaction, two writes: the socket's fold lands the row's last state only (М-3) ----
+  await run("свёртка двух записей", async () => {
+    const id = "5e000000-0000-0000-0000-000000000002";
+    const watchStages = (page: Page) =>
+      // (no named functions inside: the script runner would wrap them in a helper the page does not have)
+      page.evaluate((taskId) => {
+        const seen: string[] = [];
+        (window as unknown as { __stagesSeen: string[] }).__stagesSeen = seen;
+        const now = document.querySelector(`[data-task='${taskId}']`)?.getAttribute("data-stage");
+        if (now) seen.push(now);
+        new MutationObserver(() => {
+          for (const node of document.querySelectorAll(`[data-task='${taskId}']`)) {
+            const stage = node.getAttribute("data-stage");
+            if (stage && seen[seen.length - 1] !== stage) seen.push(stage);
+          }
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-stage", "data-task"] });
+      }, id);
+    const stagesSeen = (page: Page) => page.evaluate(() => (window as unknown as { __stagesSeen: string[] }).__stagesSeen);
+
+    const folded = await open(browser, "case=rework");
+    await folded.page.locator(`[data-task='${id}']`).first().waitFor({ state: "visible", timeout: 20_000 });
+    await settle(folded.page);
+    await watchStages(folded.page);
+    await folded.page.getByTestId("sandbox-сдал возврат").click();
+    const handedIn = await until(async () => (await tile(folded.page, "review")) === "1", 4_000);
+    await settle(folded.page, 600);
+    const seenFolded = await stagesSeen(folded.page);
+    record("две записи подряд (доработка → в работе → на проверке): карточка сразу «На проверке», середины не было", handedIn && !seenFolded.some((stage) => stage === "working" || stage === "soon" || stage === "overdue"), seenFolded.join(" → "));
+    await shot(folded.page, "fold-two-writes-one-change");
+    await folded.close();
+
+    // the control: the same two writes landed one by one show the half-way state — the check above can see it
+    const unfolded = await open(browser, "case=rework");
+    await unfolded.page.locator(`[data-task='${id}']`).first().waitFor({ state: "visible", timeout: 20_000 });
+    await settle(unfolded.page);
+    await watchStages(unfolded.page);
+    await unfolded.page.getByTestId("sandbox-сдал возврат без свёртки").click();
+    await until(async () => (await tile(unfolded.page, "review")) === "1", 4_000);
+    await settle(unfolded.page, 600);
+    const seenUnfolded = await stagesSeen(unfolded.page);
+    record("контроль: без свёртки середина «в работе» видна — проверка выше её поймала бы", seenUnfolded.some((stage) => stage === "working" || stage === "soon"), seenUnfolded.join(" → "));
+    await unfolded.close();
+  });
+
+  // ---- the phone's empty copy is not «Дел нет» before the server has answered (М-4) ----
+  await run("пустая копия на телефоне", async () => {
+    const { page, close } = await open(browser, "case=kept&bare", { watch: true });
+    await page.waitForTimeout(700);
+    await shot(page, "kept-copy-waits-for-server");
+    const waiting = (await page.getByTestId("home-empty").count()) === 0;
+    const card = page.locator("[data-testid='home-my-work'] [data-task='5e000000-0000-0000-0000-00000000002a']");
+    const came = await card.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
+    const seen = await page.evaluate(() => (window as unknown as { __emptySeen: { empty: number } }).__emptySeen.empty);
+    record("пустая копия: пока сервер не ответил, «Дел нет» не стояло ни кадра, потом пришла сданная работа", waiting && came && seen === 0, `карточка ${came ? "пришла" : "не пришла"}, кадров с «Дел нет»: ${seen}`);
+    await settle(page);
+    await shot(page, "kept-copy-server-answered");
+    await close();
   });
 
   // ---- a card opens into the task's screen and the screen goes back into it (`scripts/lib/card-screen.ts`) ----

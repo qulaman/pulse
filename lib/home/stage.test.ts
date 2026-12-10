@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupsOf, nearestDeadline, stageCalls, stageOf, stageTone, STAGE_LABEL, summaryOf, waitingHint, waitingLabel, waitingTone, type HomeStage } from "./stage";
+import { checkOf, groupsOf, nearestDeadline, stageCalls, stageOf, stageTone, STAGE_LABEL, summaryOf, waitingHint, waitingLabel, waitingTone, type HomeStage } from "./stage";
 
 const NOW = new Date("2026-12-07T06:00:00Z"); // 11:00 in Aqtobe
 const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000).toISOString();
@@ -172,5 +172,32 @@ describe("groupsOf — the cards in their three groups", () => {
   it("equal cards keep the order they came in", () => {
     const groups = groupsOf([task("a", "accepted"), task("b", "accepted"), task("c", "accepted")], NOW);
     expect(groups.work.map((t) => t.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("checkOf — handed-in work as its doer reads it (D-269)", () => {
+  const above = (above_status: Status | null, above_lane: string | null = "director") => ({ ...task("a", "done", at(-2)), above_status, above_lane });
+
+  it("handed in: who runs the order checks it, in grey", () => {
+    expect(checkOf({ ...task("a", "pending_review"), department_id: null, assignee_id: "u" })).toEqual({ label: "Ждёт проверки директора", note: null, tone: "muted", by: "director", returned: false });
+    expect(checkOf({ ...task("a", "pending_review"), department_id: "sales", assignee_id: "u" })?.label).toBe("Ждёт проверки руководителя");
+  });
+
+  it("accepted by the head: the order above says who checks it, or that it went back", () => {
+    expect(checkOf(above("pending_review"))).toEqual({ label: "Ждёт проверки директора", note: "Руководитель принял работу", tone: "muted", by: "director", returned: false });
+    expect(checkOf(above("pending_review", "head"))?.by).toBe("head");
+    expect(checkOf(above("rework"))).toEqual({ label: "Возвращена на доработку", note: "Что делать дальше, скажет руководитель", tone: "redo", by: null, returned: true });
+  });
+
+  it("stays «На проверке» on the dashboard until the chain closes; nothing else is a check", () => {
+    expect(stageOf(above("pending_review"), NOW)).toBe("review");
+    expect(stageOf(above("accepted"), NOW)).toBe("review");
+    expect(stageOf(above(null), NOW)).toBeNull();
+    expect(stageOf(above("done"), NOW)).toBeNull();
+    expect(checkOf(above(null))).toBeNull();
+    expect(checkOf(task("a", "accepted"))).toBeNull();
+    // counted with the work handed in, never as something to do
+    expect(summaryOf([above("pending_review"), task("b", "pending_review")], NOW)).toMatchObject({ review: 2, mine: 0, work: 0 });
+    expect(nearestDeadline([{ ...above("pending_review"), deadline: at(1) }], NOW)).toBeNull();
   });
 });

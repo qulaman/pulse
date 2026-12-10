@@ -1,13 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import type { CSSProperties } from "react";
 
 import { PassedReactionNote, ReactionBadge, ReactionBar } from "@/components/points/ReactionBar";
 import { DeliveryStatus } from "@/components/tasks/DeliveryStatus";
 import { QuickAnswers } from "@/components/tasks/director/QuickAnswers";
 import { Icon } from "@/components/tasks/icons";
-import { DirectorKeys, LifecycleNotes, SCREEN_LABEL } from "@/components/tasks/list/DirectorTaskCard";
+import { DirectorKeys, LifecycleNotes, RelayRow, SCREEN_LABEL } from "@/components/tasks/list/DirectorTaskCard";
 import { EmployeeKeys, type EmployeeAction } from "@/components/tasks/list/EmployeeKeys";
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
 import { Face } from "@/components/tasks/list/TaskList";
@@ -16,8 +15,9 @@ import { humanAqtobe } from "@/lib/ai/time";
 import { shortName } from "@/lib/people/names";
 import type { PassedReaction } from "@/lib/points/doer";
 import type { ReactionCode } from "@/lib/points/reactions";
-import type { Doing, TaskDetailModel } from "@/lib/tasks/detail-model";
-import { bossLead, bossText } from "@/lib/tasks/issued";
+import { aboveNote } from "@/lib/tasks/chain";
+import type { DetailRelay, Doing, TaskDetailModel } from "@/lib/tasks/detail-model";
+import { bossLead, bossText, fromName } from "@/lib/tasks/issued";
 import { delegatedPath } from "@/lib/tasks/handoffs";
 import { moveWords, useMoveWay } from "@/lib/tasks/in-flight";
 import { closedAtOf, stepsOf } from "@/lib/tasks/overview";
@@ -79,7 +79,7 @@ export function TaskStatusCard({
   onlyIds?: ReadonlySet<string> | null;
 }) {
   // the keys and notes of whoever runs the task — the director, or a head on the department's (D-222)
-  const { isDirector, runs, mine, question, request, suggestion, waiting, tone, from, to, doing } = model;
+  const { isDirector, runs, mine, question, request, suggestion, waiting, tone, from, to, doing, relay, above } = model;
   // a subtask's request past its order's date is no one-press «Согласовать» (D-242)
   const ceiling = useDeadlineCeiling(task);
   // the holder's move the server has not answered yet: its done-words wait for the answer (D-266)
@@ -92,14 +92,24 @@ export function TaskStatusCard({
     <article
       data-testid="task-screen"
       data-status={task.status}
+      // the stage of the chain (D-269): «Делегирована», or the doer's accepted work waiting above
+      data-stage={relay ? "relay" : above ? `above-${above.kind}` : undefined}
       data-reacted={reaction ? true : undefined}
       className="status-screen mt-1 rounded-[22px] px-4 pb-3.5 pt-3.5"
       style={{ "--tone": TONE_VAR[tone] } as CSSProperties}
     >
       <div className="flex items-center justify-between gap-3">
         <span className="inline-flex min-w-0 items-center gap-2">
-          <StatusGlyph status={task.status} overdue={model.overdue} mine={mine && !runs && !doing} size={18} />
-          <span className="truncate font-display text-[12px] font-semibold uppercase leading-4 tracking-[0.09em]" style={{ color: TONE_VAR[tone] }}>
+          {/* accepted work waiting above draws as handed in, or as back for rework — not as done */}
+          <StatusGlyph
+            status={above ? (above.kind === "review" ? "pending_review" : "rework") : task.status}
+            overdue={model.overdue}
+            mine={mine && !runs && !doing}
+            tone={relay?.tone ?? null}
+            size={18}
+          />
+          {/* «Ждёт проверки руководителя» is longer than the room beside the capsule: two lines, never «…» (D-269) */}
+          <span className="line-clamp-2 min-w-0 font-display text-[12px] font-semibold uppercase leading-4 tracking-[0.09em]" style={{ color: TONE_VAR[tone] }}>
             {model.word}
           </span>
         </span>
@@ -119,7 +129,7 @@ export function TaskStatusCard({
             {/* a task passed on by its holder: who handed it over, quietly, next to its author (D-226) */}
             {model.passedFrom ? (
               <span className="shrink-0 text-muted" data-testid="task-passed-from">
-                · передал {shortName(model.passedFrom.name)}
+                · передано {fromName(model.passedFrom.name)}
               </span>
             ) : null}
             {from && to ? (
@@ -127,8 +137,8 @@ export function TaskStatusCard({
                 <Icon name="right" size={13} />
               </span>
             ) : null}
-            {/* a task passed down: «Марат · делает Ерлан» (D-223) */}
-            {to ? <Person name={to} short={Boolean(doing)} words={doing ? `${shortName(to)} · делает ${shortName(doing.name) || "сотрудник"}` : null} /> : null}
+            {/* a task passed down names its holder only: who does the work is the stage's line below (D-269) */}
+            {to ? <Person name={to} short={false} /> : null}
           </span>
         ) : null}
         {/* when it was handed out is the first step below; only «уйдёт» is news here */}
@@ -152,7 +162,12 @@ export function TaskStatusCard({
       <div className="mt-4">
         {/* the date is the capsule's; the path says how much of the time is gone (D-187). The holder
             reads a new one as «Ждёт вас», not «В работе» (D-173) */}
-        <TaskPath {...delegatedPath(stepsOf(task, now, { declinedAt: model.declinedAt, forAssignee: mine }), model.handoffs)} now={now} clock={pathClockOf(task, now)} />
+        <TaskPath
+          {...delegatedPath(stepsOf(task, now, { declinedAt: model.declinedAt, forAssignee: mine, above }), model.handoffs)}
+          now={now}
+          clock={pathClockOf(task, now)}
+          relay={relay?.tone ?? null}
+        />
       </div>
 
       {/* what waits on this task: the employee's question, a refusal, a return, a recall */}
@@ -215,7 +230,7 @@ export function TaskStatusCard({
       ) : null}
 
       {/* the work passed down (D-223): who does it now, at which stage — a tap opens the subtask */}
-      {doing ? <DoingRow doing={doing} /> : null}
+      {doing ? <DoingRow doing={doing} relay={relay} /> : null}
 
       {/* what the person who did it handed in, under their own name, over «Принять» (D-223) */}
       {model.upReport ? (
@@ -236,7 +251,19 @@ export function TaskStatusCard({
       {canReact ? <ReactionBar taskId={task.id} pointsEnabled={pointsEnabled} className="mt-3" /> : null}
       {/* only the holder answers: a head opening the director's order to their person reads it, no more */}
       {mine && !doing ? (
-        task.status === "pending_review" ? (
+        above ? (
+          // the doer's work accepted by their head while the order above is open (D-269): no keys —
+          // what has happened, or that the head says what comes next
+          <p
+            className="mt-4 flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px]"
+            style={{ color: TONE_VAR[tone] }}
+            data-testid="task-above"
+            data-above={above.kind}
+          >
+            <Icon name={above.kind === "review" ? "check" : "rotate"} size={16} />
+            <span>{aboveNote(above)}</span>
+          </p>
+        ) : task.status === "pending_review" ? (
           // one line: when it was handed in is the station «Сдана» and the foot below — said a third
           // time here it wraps into two broken columns (D-173)
           <p className="mt-4 flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-surface-2/70 px-3 text-[14px] text-muted">
@@ -260,7 +287,7 @@ export function TaskStatusCard({
 
 /**
  * A face and a name; the giver is shortened when the doer stands next to him. `words` — what is said
- * in place of the name when there is more to say: «от Марата», «Марат · делает Ерлан» (D-222, D-223).
+ * in place of the name when there is more to say: «от Марата» (D-222).
  */
 function Person({ name, short, words = null }: { name: string; short: boolean; words?: string | null }) {
   return (
@@ -274,33 +301,23 @@ function Person({ name, short, words = null }: { name: string; short: boolean; w
 }
 
 /**
- * The person doing the work of a task passed down (D-223), in the place of the head's keys: «делает
- * Ерлан · в работе», the subtask's stage on the one ladder (D-194); a refusal is the head's move — in
- * red; a tap opens the subtask, where the head decides. While the tap is in its «Отменить» window the
- * subtask is not made yet: the row stands, quiet, with nothing to open.
+ * The person doing the work of a task passed down (D-223), in the place of the head's keys: the step
+ * of the stage «Делегирована» (D-269) — «Ерлан · в работе», «Ерлан · сдано · ждёт вашей проверки» to
+ * the holder, «… · проверяет Марат» to the reader above — in the stage's colour (`relayTone`); a tap
+ * opens the subtask, where the head decides. While the tap is in its «Отменить» window the subtask is
+ * not made yet: the row stands, quiet, with nothing to open.
  */
-function DoingRow({ doing }: { doing: Doing }) {
-  const refused = doing.status === "declined";
-  const color = refused ? "var(--danger)" : doing.status === "pending_review" ? "var(--warn)" : "var(--text-muted)";
-  const inner = (
-    <>
-      <Icon name="swap" size={16} />
-      <span className="min-w-0 flex-1 truncate text-left">
-        делает {shortName(doing.name) || "сотрудник"} · {refused ? "не может" : doing.stage}
-      </span>
-      {doing.id ? <Icon name="open" size={14} /> : null}
-    </>
-  );
-  const box = "mt-4 flex min-h-[44px] w-full items-center gap-2 rounded-[12px] border px-3 text-[14px] font-medium";
-  const style = { color, borderColor: `color-mix(in srgb, ${color} 32%, transparent)`, background: `color-mix(in srgb, ${color} 7%, transparent)` };
-  return doing.id ? (
-    <Link href={`/tasks/${doing.id}`} className={`${box} transition-colors duration-[120ms] active:bg-surface-2`} style={style} data-testid="task-doing" data-stage={doing.status}>
-      {inner}
-    </Link>
-  ) : (
-    <p className={box} style={style} data-testid="task-doing" data-stage="pending">
-      {inner}
-    </p>
+function DoingRow({ doing, relay }: { doing: Doing; relay: DetailRelay | null }) {
+  return (
+    <RelayRow
+      text={relay ? relay.detail : `${shortName(doing.name) || "Сотрудник"} · ${doing.stage}`}
+      tone={relay?.tone ?? "muted"}
+      step={relay?.step ?? doing.status}
+      href={doing.id ? `/tasks/${doing.id}` : null}
+      className="mt-4"
+      testId="task-doing"
+      dataStage={doing.id ? doing.status : "pending"}
+    />
   );
 }
 
@@ -320,8 +337,9 @@ function WhenCapsule({ task, model, now, onPress }: { task: TaskWithPeople; mode
   }
   if (task.deadline) {
     const text = humanAqtobe(new Date(task.deadline), now);
-    // handed-in work has met its deadline: the date stays, the alarm goes — as in the list (D-173)
-    const color = task.status === "pending_review" ? "var(--text-muted)" : TONE_VAR[model.deadlineTone === "accent" ? "muted" : model.deadlineTone];
+    // handed-in work has met its deadline: the date stays, the alarm goes — as in the list (D-173);
+    // so has the doer's work accepted while the order above is open (D-269)
+    const color = task.status === "pending_review" || model.above ? "var(--text-muted)" : TONE_VAR[model.deadlineTone === "accent" ? "muted" : model.deadlineTone];
     const label = deadlineMove === "ask" ? `Сдать ${text}. Попросить больше времени` : press ? `Сдать ${text}. Изменить` : `Сдать ${text}`;
     return (
       <DeadlineCapsule

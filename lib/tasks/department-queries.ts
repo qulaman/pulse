@@ -7,12 +7,12 @@ import { create } from "zustand";
 import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
 
-import { CHAT_TYPES, toBoardTask, type BoardTask } from "@/lib/pulse/board";
+import { applySubtaskChange, CHAT_TYPES, toBoardTask, wantsNames, type BoardTask } from "@/lib/pulse/board";
 import { useRealtimeListener, useRealtimeQuery } from "@/lib/realtime/useRealtimeQuery";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/types";
 
-import { BOARD_NOTES, BOARD_SELECT } from "./board-queries";
+import { BOARD_NOTES, BOARD_SELECT, namesOf } from "./board-queries";
 import { batchesOf, fromDirectorLane, linksWanted, type ChainLink, type HeadTree, type Reach } from "./department";
 import { headAskCount, readHeadAsks, type HeadAsk } from "./head-decisions";
 import { setCompanyDepartments, useDepartmentsKey } from "./issued";
@@ -43,6 +43,8 @@ export const departmentTaskKeys = {
   subtasks: (parentId: string) => [...taskKeys.root, "subtasks", parentId] as const,
   /** a head's «Отдел» — board rows of the department's work (D-222); the reach is in the key, a move re-reads */
   head: (headId: string, reach: string) => [...taskKeys.root, "head", headId, reach] as const,
+  /** every head's «Отдел» list on the phone — what «Делегировать» reads anew for its subtask (D-269) */
+  heads: () => [...taskKeys.root, "head"] as const,
   /** a count, not a list of tasks: outside the tasks' root, no optimistic patch is laid on a number */
   decisions: (headId: string, departments: string) => ["head-decisions", headId, departments] as const,
 };
@@ -375,22 +377,46 @@ export function useBossWords(enabled: boolean): string {
   return useDepartmentsKey();
 }
 
+/** How many subtasks of one order are read — the newest; the live one is always among them. */
+const SUBTASKS_READ = 20;
+
 /**
  * The subtasks made of a task passed down (D-223), the newest first: who does the work while the
- * task stays on the head. `delegatesByParent` (lib/tasks/department.ts) picks the live one.
+ * task stays on the head. `delegatesByParent` (lib/tasks/department.ts) picks the live one. A row of
+ * the socket is patched in from its payload (`applySubtaskChange`): a new subtask stands on the task's
+ * screen at once, with the names the phone knows; a name it does not know yet is read after.
  */
 export function useSubtasks(parentId: string | null | undefined, enabled = true) {
   const id = parentId ?? "";
   const live = enabled && Boolean(parentId);
   useTaskDeletes(live);
+  const queryKey = departmentTaskKeys.subtasks(id);
   return useRealtimeQuery<TaskWithPeople[], TaskRow>({
-    queryKey: departmentTaskKeys.subtasks(id),
+    queryKey,
     queryFn: async () => {
-      const { data, error } = await createBrowserSupabase().from("tasks").select(TASK_SELECT).eq("delegated_from", id).order("created_at", { ascending: false }).limit(20);
+      const { data, error } = await createBrowserSupabase()
+        .from("tasks")
+        .select(TASK_SELECT)
+        .eq("delegated_from", id)
+        .order("created_at", { ascending: false })
+        .limit(SUBTASKS_READ);
       if (error) throw new Error(error.message);
       return data ?? [];
     },
     channel: { table: "tasks", filter: live ? `delegated_from=eq.${id}` : undefined },
+    onEvent: (payload, client) => {
+      // a filtered socket hears no DELETE (`useTaskDeletes` takes them); any other change of the kind is read
+      if (payload.eventType !== "INSERT" && payload.eventType !== "UPDATE") return refetchSoon(client, queryKey);
+      const row = payload.new as TaskRow;
+      const cached = client.getQueryData<TaskWithPeople[]>(queryKey);
+      if (!cached) return;
+      const next = applySubtaskChange(cached, row, namesOf(client), SUBTASKS_READ);
+      if (next === "refetch") return refetchSoon(client, queryKey);
+      if (!next) return;
+      client.setQueryData(queryKey, next);
+      // a row born of its payload is read once — the names not known here, and a row already deleted goes
+      if (!cached.some((task) => task.id === row.id) || wantsNames(next, row.id)) refetchSoon(client, queryKey);
+    },
     enabled: live,
   });
 }

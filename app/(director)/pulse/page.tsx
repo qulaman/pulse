@@ -46,6 +46,7 @@ import { useMascotActs } from "@/components/pulse/useMascotActs";
 import { useNoPush } from "@/components/pulse/useNoPush";
 import { useSpeech } from "@/components/pulse/useSpeech";
 import { useDirectorControls } from "@/components/tasks/list/useDirectorControls";
+import { useReadSinceOpen } from "@/components/tasks/list/useFirstLook";
 import { ERROR_THING, ERROR_VIEW, PhraseErrorButtons } from "@/components/voice/phraseErrors";
 import { nextEvent, startsSoon, todayCount } from "@/lib/calendar/agenda";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
@@ -57,7 +58,7 @@ import { activeCount, isActive } from "@/lib/errands/queries";
 import { etaLeftMin, sceneOfAction, untilLine, urgencyOf } from "@/lib/errands/scene";
 import { useEther } from "@/lib/ether/queries";
 import { crewTree, fieldMembers } from "@/lib/idle/crew";
-import { crewRowOf, tasksOf, type Member, type Pick } from "@/lib/idle/people";
+import { crewRowOf, tasksOf, withRelay, type Member, type Pick } from "@/lib/idle/people";
 import { shortName, useNamesKey } from "@/lib/people/names";
 import { useDepartments } from "@/lib/people/org-queries";
 import { usePeople } from "@/lib/people/queries";
@@ -247,13 +248,19 @@ export default function PulsePage() {
   /** the phrase owns the screen from the parse until the swing after the tap is over */
   const phraseInHand = confirming || throwing;
 
-  const loading = me.isLoading || board.isLoading;
   // The first render reads as the server drew it — without data. The tab bar in the layout
   // fetches the board (and a kept snapshot comes back) before this streamed segment hydrates, so
   // the face drew «alert» over the server's «sleeping» and React threw the page away (D-142).
   const hydrated = useHydrated();
-  const rows = hydrated ? own : undefined;
-  const allRows = hydrated ? all : undefined;
+  // the phone's copy (D-127) of an empty board while the server is being asked is no answer: the face
+  // said «Пока тихо», the field stood empty — and a second later the same tasks came as news. The
+  // screen waits for the server instead, as on a first open (D-269, F1); offline the read is paused
+  // and the copy is what there is
+  const boardFresh = useReadSinceOpen(board.dataUpdatedAt);
+  const emptyCopy = hydrated && !boardFresh && (all?.length ?? 0) === 0 && board.fetchStatus === "fetching";
+  const loading = me.isLoading || board.isLoading || emptyCopy;
+  const rows = hydrated && !emptyCopy ? own : undefined;
+  const allRows = hydrated && !emptyCopy ? all : undefined;
   const lanes = useMemo(() => lanesOf(rows ?? [], now, meId), [rows, now, meId]);
   const counts = countsOf(lanes);
   // what waits for the morning (D-38): no lane of its own, named on the closing card (D-139)
@@ -290,7 +297,7 @@ export default function PulsePage() {
   const departments = useDepartments();
   const departmentRows = hydrated ? departments.data : undefined;
   const settled = (query: { data: unknown; isError: boolean; fetchStatus: string }) => query.data !== undefined || query.isError || query.fetchStatus === "paused";
-  const fieldReady = hydrated && settled(departments) && settled(board);
+  const fieldReady = hydrated && !emptyCopy && settled(departments) && settled(board);
   // the secretary's desk next to the face and everything round it — only when the company has
   // somebody to ask (D-79 §4, D-85)
   const desk = useDeskState({ people: peopleRows, hydrated, now, events });
@@ -302,7 +309,7 @@ export default function PulsePage() {
   // Эфир is news too: an announcement going out and every «ознакомился» coming back;
   // so are the calendar — an answer, a move, the reminder the tick has just written —
   // and the errands: «Айгуль · кофе принят»
-  const speech = useSpeech(rows, lanes, now, directorName, meId, ether.data, calendar.data, desk.errandsData);
+  const speech = useSpeech(rows, lanes, now, directorName, meId, ether.data, calendar.data, desk.errandsData, delegates);
   const nextMeeting = useMemo(() => nextEvent(events, now), [events, now]);
   const eventSoon = startsSoon(nextMeeting, now);
   const [openEvent, setOpenEvent] = useState<CalendarEvent | null>(null);
@@ -630,8 +637,13 @@ export default function PulsePage() {
   const field = useMemo(() => {
     const byPerson = tasksOf(
       (allRows ?? []).map((t) =>
-        // a department's task in a vacant branch waits for the director (D-224): his own, loud
-        isDepartmentTask(t) && !vacant.has(t.id) ? crewRowOf(t, meId, { department: true, from: fromName(t.author?.full_name) || null, bare: true }) : crewRowOf(t, meId),
+        // a department's task in a vacant branch waits for the director (D-224): his own, loud; an order
+        // passed down wears «Делегирована» (D-269)
+        withRelay(
+          isDepartmentTask(t) && !vacant.has(t.id) ? crewRowOf(t, meId, { department: true, from: fromName(t.author?.full_name) || null, bare: true }) : crewRowOf(t, meId),
+          t,
+          delegates.get(t.id),
+        ),
       ),
       now.getTime(),
     );
@@ -647,7 +659,7 @@ export default function PulsePage() {
     };
     // «от Ерлана Б.» once the roster tells the namesakes apart
     // eslint-disable-next-line react-hooks/exhaustive-deps -- namesKey re-reads the names inside fromName
-  }, [team, allRows, now, meId, namesKey, vacant, peopleRows, departmentRows]);
+  }, [team, allRows, now, meId, namesKey, vacant, delegates, peopleRows, departmentRows]);
   const teamScene = useMemo(() => ({ members: fieldReady ? field.members : NO_MEMBERS, onTaskMore: moreOf }), [field, fieldReady, moreOf]);
   const onPickOrb = useStableCallback((orb: Pick | null) => {
     // a sleeping face wakes up with a stretch before it looks

@@ -63,7 +63,7 @@ import { useNamesKey } from "@/lib/people/names";
 import { useMyBranch } from "@/lib/people/org-queries";
 import { useMascotTelegraph } from "@/lib/points/game";
 import { usePointsArrival, usePointsEnabled } from "@/lib/points/queries";
-import { hasUnread, isOnBoard, lanesOf, type BoardTask } from "@/lib/pulse/board";
+import { hasUnread, lanesOf, type BoardTask } from "@/lib/pulse/board";
 import { describeEtherForEmployee } from "@/lib/pulse/ether";
 import { arrivedDecisions, decisionsRow, describeDecisions } from "@/lib/pulse/head";
 import { employeeMascot } from "@/lib/pulse/scene-face";
@@ -81,10 +81,12 @@ import {
   tasksBallCount,
   waitingTasksLine,
 } from "@/lib/pulse/employee";
+import { aboveOf, staysWithDoer } from "@/lib/tasks/chain";
 import { canDelegate, delegatesByParent } from "@/lib/tasks/department";
 import { useBossWords, useHeadTasks, useHeadTree } from "@/lib/tasks/department-queries";
 import { decisionsOf, departmentLane, hasDepartmentView } from "@/lib/tasks/head-view";
-import { bossTextOf, type Delegate } from "@/lib/tasks/issued";
+import type { Delegate } from "@/lib/tasks/issued";
+import { reviewTitleOf } from "@/lib/tasks/overview";
 import { useTaskActions } from "@/lib/tasks/mutations";
 import { sortByUrgency, useMe, useMyTasks, usePulseBoard } from "@/lib/tasks/queries";
 import { pluralRu } from "@/lib/tasks/status-text";
@@ -113,6 +115,9 @@ function moveScene(scene: Scene, move: SceneMove): Scene {
   if (scene.mode === move.mode && scene.panel === move.panel && scene.reportTop === reportTop) return scene;
   return { mode: move.mode, panel: move.panel, cameFrom: move.mode !== scene.mode ? scene.mode : scene.cameFrom, reportTop };
 }
+
+/** Handed in, or accepted by the head while the order above is open (D-269): the work waits for a check. */
+const isHandedIn = (task: BoardTask) => task.status === "pending_review" || aboveOf(task) !== null;
 
 const NO_DECISIONS: BoardTask[] = [];
 const NO_DELEGATES: ReadonlyMap<string, Delegate & BoardTask> = new Map();
@@ -227,7 +232,8 @@ export function FaceHome() {
   // «у руководителя» or «у директора» follows the department tree, for whoever holds a department's task (D-222)
   const bossKey = useBossWords(me.data?.role === "manager" || (rows ?? []).some((task) => task.department_id != null));
   const loading = me.isLoading || board.isLoading;
-  const open = useMemo(() => (rows ?? []).filter((task) => isOnBoard(task.status)), [rows]);
+  // on the person's hands: what is on the board, and work their head has accepted while the order above is open (D-269)
+  const open = useMemo(() => (rows ?? []).filter(staysWithDoer), [rows]);
   const lanes = useMemo(() => lanesOf(open, now, meId), [open, now, meId]);
   const isSecretary = me.data?.role === "secretary";
   const pointsEnabled = usePointsEnabled().data === true;
@@ -265,7 +271,15 @@ export function FaceHome() {
   // «Дела»: what to accept or redo first, then what is in work, then what waits for the director
   const todo = useMemo(() => sortByUrgency(open.filter(isTodo), now), [open, now]);
   const inWork = useMemo(() => sortByUrgency(open.filter((task) => isOpenFor(task) && !isTodo(task)), now), [open, now]);
-  const onReview = useMemo(() => sortByUrgency(open.filter((task) => task.status === "pending_review"), now), [open, now]);
+  // handed in, and accepted by the head while the order above is open (D-269): the card of handed-in work
+  // draws both, and the line over them names who checks them now (`reviewTitleOf`)
+  const handedIn = useMemo(() => open.filter(isHandedIn), [open]);
+  // sorted as handed-in work is, and handed to the card as the rows are: the card reads the stage of
+  // the order above off the row itself («Ждёт проверки директора», «Возвращена на доработку»)
+  const onReview = useMemo(() => {
+    const rows = new Map(handedIn.map((task) => [task.id, task]));
+    return sortByUrgency(handedIn.map((task) => (task.status === "pending_review" ? task : { ...task, status: "pending_review" as const })), now).map((task) => rows.get(task.id) ?? task);
+  }, [handedIn, now]);
   const unread = useMemo(() => open.filter((task) => hasUnread(task, meId)), [open, meId]);
   const unacked = useMemo(() => (ether.data ?? []).filter((item) => !item.acks.some((ack) => ack.user_id === meId)), [ether.data, meId]);
   // meetings waiting for «Буду / Не смогу» (D-167); a series' weekly invitation is answered in its
@@ -732,7 +746,7 @@ export function FaceHome() {
         <div className="flex flex-col gap-3">
           <LocalPresence mode="popLayout" initial={false}>
             {[...todo, ...inWork, ...onReview].flatMap((task, i, all) => {
-              const review = task.status === "pending_review";
+              const review = isHandedIn(task);
               const card = (
                 <motion.div
                   key={task.id}
@@ -760,11 +774,11 @@ export function FaceHome() {
                   </div>
                 </motion.div>
               );
-              return review && all[i - 1]?.status !== "pending_review"
+              return review && !(all[i - 1] && isHandedIn(all[i - 1]!))
                 ? [
                     <motion.p key="on-review" layout="position" transition={BAND_SPRING} className="mt-1 px-1 text-[14px] leading-4 text-muted">
-                      {/* a department's work is checked by its head (D-222) */}
-                      {bossTextOf("На проверке у директора", onReview)} · {onReview.length}
+                      {/* a department's work is checked by its head (D-222); accepted by the head — whoever checks the order above (D-269) */}
+                      {reviewTitleOf(handedIn)} · {onReview.length}
                     </motion.p>,
                     card,
                   ]
@@ -815,7 +829,7 @@ export function FaceHome() {
       )
     ) : null,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- bossKey re-reads the words of the department tree inside
-  [panel, reportTop, reportTopNow, now, todo, inWork, onReview, actions, companyId, unread, meId, openThread, events, errandRows, catalogueRows, etherCount, decisions.length, isHead, headWho, branch, delegates, bossKey]);
+  [panel, reportTop, reportTopNow, now, todo, inWork, onReview, handedIn, actions, companyId, unread, meId, openThread, events, errandRows, catalogueRows, etherCount, decisions.length, isHead, headWho, branch, delegates, bossKey]);
   // the card's inside: the open ball's content, and the service cards under it
   const cardBody = useMemo(
     () => (

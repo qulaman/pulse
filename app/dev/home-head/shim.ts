@@ -8,7 +8,9 @@ import type { Me } from "@/lib/tasks/query-core";
  *  - who is signed in — the fixture's head; the people and the departments — the fixture's own;
  *  - his own day's report (`my_daily_report`) — the one the sandbox was opened with, or none;
  *  - the tasks and the announcements — never answered: the cache the sandbox filled stays as it is;
- *  - any other read — no rows; any write, any function, any other API call — an empty «ok».
+ *  - any other read — no rows; any write, any function, any other API call — an empty «ok»;
+ *  - «Делегировать» (`/api/tasks/:id/delegate`) — «ok», and the page is told (`home-head:delegated`):
+ *    the sandbox makes the subtask the server would make.
  * Everything that is not the app's API or PostgREST (the page's chunks, the dev server) goes on.
  */
 type Row = { id: string };
@@ -39,6 +41,11 @@ export function shimNetwork({ me, people, departments, report = null }: { me: Me
       if (path === "/api/me") return json({ profile: me });
       // the build's own version check is the page's, not the screen's
       if (path === "/api/version") return real(input, init);
+      const delegated = /^\/api\/tasks\/([^/]+)\/delegate$/.exec(path);
+      if (delegated && method === "POST") {
+        const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { assignee_id?: string };
+        window.dispatchEvent(new CustomEvent("home-head:delegated", { detail: { taskId: delegated[1], assigneeId: body.assignee_id ?? "" } }));
+      }
       return json({});
     }
     if (path.startsWith("/auth/v1/")) return json({});

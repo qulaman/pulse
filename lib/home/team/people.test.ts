@@ -118,6 +118,26 @@ describe("teamPeople", () => {
     expect(aigul).toMatchObject({ ring: "danger", word: "1 просрочка", late: 1, active: 2 });
   });
 
+  it("the holder of an order passed down further: a lime circle, its word the step below (D-269, `withRelay`)", () => {
+    // Марат's order to Ерлан, passed down by Ерлан to Дана, in time
+    const list = [task({ id: "order", status: "accepted", assignee_id: "erlan", assignee: { full_name: "Ерлан Бекмуханов" } }), task({ id: "sub", status: "accepted", assignee_id: "dana", author_id: "erlan", department_id: "opt", delegated_from: "order", assignee: { full_name: "Дана Жумабаева" } })];
+    const of = (id: string, rows: BoardTask[]) => people(rows).people.find((person) => person.id === id)!;
+    const erlan = of("erlan", list);
+    expect(erlan).toMatchObject({ relay: true, word: "делегирована · в работе" });
+    expect(erlan.look.tone).toBe("var(--relay)");
+    expect(erlan.look.lead?.relay?.doer).toBe("Дана");
+    // not taken below yet; handed in below — the step says so
+    expect(of("erlan", [list[0], { ...list[1], status: "sent" } as BoardTask]).word).toBe("делегирована · ждёт принятия");
+    expect(of("erlan", [list[0], { ...list[1], status: "pending_review" } as BoardTask]).word).toBe("делегирована · сдано");
+    // late, the order is the person's alarm in its own words, not the stage
+    const late = of("erlan", [{ ...list[0], deadline: at(-2) } as BoardTask, list[1]]);
+    expect(late.relay).toBe(false);
+    // the doer's own circle is her work, not the stage
+    expect(of("dana", list).relay).toBe(false);
+    // nothing passed down: no stage
+    expect(people().people.every((person) => !person.relay)).toBe(true);
+  });
+
   it("work handed in to him is amber; a director's late order and a group's late work keep the person busy, never red (D-224, D-234)", () => {
     const { people: list } = people();
     const of = (id: string) => list.find((person) => person.id === id)!;

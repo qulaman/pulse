@@ -19,6 +19,8 @@ import {
   type TimeRequest,
 } from "@/lib/tasks/lifecycle";
 import { attentionOf } from "@/lib/tasks/attention";
+import { staysWithDoer } from "@/lib/tasks/chain";
+import { delegatesByParent } from "@/lib/tasks/department";
 import type { TaskMessageRow, TaskRow, TaskWithPeople } from "@/lib/tasks/queries";
 import { isOverdue, pluralRu, verdict, type TaskStatus } from "@/lib/tasks/status-text";
 import { lowerFirst } from "@/lib/text/normalize";
@@ -229,7 +231,11 @@ export function countsOf(lanes: Lanes): LaneCounts {
 /* Patching the board from Realtime payloads — no refetch on the hot path      */
 /* -------------------------------------------------------------------------- */
 
-/** Columns a task event may change on a row that is already on the board. */
+/**
+ * Columns a task event may change on a row that is already on the board. `above_*` — where the order
+ * above stands, on a subtask its doer's head has accepted (D-269, written by SQL alone): a payload of a
+ * row read before the columns existed simply has none of them, and the row keeps reading them as none.
+ */
 const PATCHABLE = [
   "status",
   "deadline",
@@ -240,24 +246,37 @@ const PATCHABLE = [
   "completed_at",
   "closed_at",
   "updated_at",
+  "above_status",
+  "above_lane",
 ] as const satisfies readonly (keyof TaskRow)[];
 
 /**
  * A `tasks` row arrived over the socket. Known row: patch it in place (a closed task
  * keeps its row with the closed status so the tile can say goodbye — the caller prunes
  * it). Unknown row, or a new assignee: the joined names are not in the payload, so the
- * answer is «refetch». Unknown and already closed: nothing to do.
+ * answer is «refetch» — but for a subtask of an order the board holds (D-223): it stands at once, made
+ * of the payload with the names the phone knows (`nameOf`, then the board's own rows), so the order
+ * reads «Делегирована» in the frame it was passed down; names still missing — the caller reads them
+ * (`wantsNames`) while the row stands. Unknown and already closed: nothing to do.
+ *
+ * `doer` — the person's own board (D-269): it also holds work their head has accepted while the order
+ * above is open (`staysWithDoer`) — such a row turned `done` stays on it with its stage, and an unknown
+ * one is read; the chain closing above (`above_status` gone) is that row's closing.
  */
 export function applyTaskChange(
   board: readonly BoardTask[],
   row: Partial<TaskRow> & { id: string },
-  { held = false }: { held?: boolean } = {},
+  { held = false, doer = false, nameOf }: { held?: boolean; doer?: boolean; nameOf?: NameOf } = {},
 ): BoardTask[] | "refetch" | null {
   const index = board.findIndex((task) => task.id === row.id);
   if (index === -1) {
+    if (row.status && doer) return staysWithDoer({ status: row.status, above_status: row.above_status, above_lane: row.above_lane }) ? "refetch" : null;
     // the director's board takes tasks held for the morning too (D-139)
     if (row.status && !isOnBoard(row.status) && !(held && row.status === HELD_STATUS)) return null;
-    return "refetch";
+    // an order on the board passed down (D-223): its subtask stands at once, from the payload
+    const parent = row.delegated_from ? board.find((task) => task.id === row.delegated_from) : undefined;
+    const born = parent ? withPeopleOf(row, (id) => nameOf?.(id) ?? knownName(board, id)) : null;
+    return born ? [...board, toBoardTask(born, [])] : "refetch";
   }
   const current = board[index]!;
   if (row.assignee_id && row.assignee_id !== current.assignee_id) return "refetch";
@@ -280,6 +299,79 @@ export function applyTaskChange(
   if (changed && next.status !== "pending_review") next.partial = false;
   if (!changed) return null;
   const copy = [...board];
+  copy[index] = next;
+  return copy;
+}
+
+/** A person's full name by their id, when the phone knows it (the people's list it holds); null — not known. */
+export type NameOf = (personId: string) => string | null | undefined;
+
+/** A name the rows already carry: whoever is the assignee or the author of one of them. */
+export function knownName(rows: readonly TaskWithPeople[], personId: string): string | null {
+  for (const task of rows) {
+    if (task.assignee_id === personId && task.assignee) return task.assignee.full_name;
+    if (task.author_id === personId && task.author) return task.author.full_name;
+  }
+  return null;
+}
+
+/**
+ * A task row from a socket's payload with its people's names (`nameOf`; null — not known yet). Only a
+ * whole row — an INSERT's payload is one, under the subscription's RLS — makes one; a part of a row
+ * makes none. Columns a payload of an older base lacks read as none.
+ */
+export function withPeopleOf(row: Partial<TaskRow> & { id: string }, nameOf: NameOf): TaskWithPeople | null {
+  const { company_id, author_id, assignee_id, title, status, created_at } = row;
+  if (!company_id || !author_id || !assignee_id || !title || !status || !created_at) return null;
+  const person = (id: string | null | undefined) => {
+    const name = id ? nameOf(id) : null;
+    return name ? { full_name: name } : null;
+  };
+  return {
+    ...(row as TaskRow),
+    above_status: row.above_status ?? null,
+    above_lane: row.above_lane ?? null,
+    assignee: person(assignee_id),
+    author: person(author_id),
+    passed: person(row.passed_to),
+  };
+}
+
+/** A row put in from a payload whose people are not all known yet: one read brings their names, the row stands meanwhile. */
+export function wantsNames(rows: readonly TaskWithPeople[], taskId: string): boolean {
+  const task = rows.find((one) => one.id === taskId);
+  return Boolean(task && ((task.assignee_id && !task.assignee) || (task.author_id && !task.author)));
+}
+
+/**
+ * The subtasks of one order (D-223, `useSubtasks`), newest first, patched from a payload of their
+ * filtered socket: a known row takes the payload's columns and keeps its names; a new one stands at
+ * once with the names the phone knows. A new assignee nobody here knows by name — «refetch».
+ */
+export function applySubtaskChange(
+  rows: readonly TaskWithPeople[],
+  row: Partial<TaskRow> & { id: string },
+  nameOf: NameOf,
+  limit = 20,
+): TaskWithPeople[] | "refetch" | null {
+  const names: NameOf = (id) => nameOf(id) ?? knownName(rows, id);
+  const index = rows.findIndex((task) => task.id === row.id);
+  if (index === -1) {
+    const born = withPeopleOf(row, names);
+    if (!born) return "refetch";
+    return [born, ...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0)).slice(0, limit);
+  }
+  const current = rows[index]!;
+  let assignee = current.assignee;
+  if (row.assignee_id && row.assignee_id !== current.assignee_id) {
+    const name = names(row.assignee_id);
+    if (!name) return "refetch";
+    assignee = { full_name: name };
+  }
+  const next: TaskWithPeople = { ...current, ...row, assignee, author: current.author, passed: current.passed };
+  const same = (Object.keys(row) as (keyof TaskWithPeople)[]).every((key) => next[key] === current[key]) && assignee === current.assignee;
+  if (same) return null;
+  const copy = [...rows];
   copy[index] = next;
   return copy;
 }
@@ -411,9 +503,16 @@ function shortQuestion(words: string): string {
 /**
  * One phrase for one change of one task — the assistant comments on what just
  * happened, the tile shows the state. Every verb agrees with «задача», never with
- * the person («задача сдана», not «Марат сдал»): names give no gender.
+ * the person («задача сдана», not «Марат сдал»): names give no gender. `delegate` — the order's
+ * live subtask (`delegatesByParent`): taken in work by passing it down is «делегирована», not «принята».
  */
-export function describeChange(prev: BoardTask | undefined, next: BoardTask | undefined, now: Date, meId: string): Phrase | null {
+export function describeChange(
+  prev: BoardTask | undefined,
+  next: BoardTask | undefined,
+  now: Date,
+  meId: string,
+  delegate?: Pick<TaskWithPeople, "assignee"> | null,
+): Phrase | null {
   if (!prev && !next) return null;
   if (!prev && next) {
     if (!isOnBoard(next.status)) return null;
@@ -431,8 +530,11 @@ export function describeChange(prev: BoardTask | undefined, next: BoardTask | un
   if (after.status !== before.status) {
     switch (after.status) {
       case "accepted":
-      case "in_progress":
-        return { text: `${who}: задача ${title} принята в работу`, tone: "muted", kind: "accepted" };
+      case "in_progress": {
+        if (!delegate) return { text: `${who}: задача ${title} принята в работу`, tone: "muted", kind: "accepted" };
+        const doer = shortName(delegate.assignee?.full_name);
+        return { text: `${who}: задача ${title} делегирована${doer ? `, делает ${doer}` : ""}`, tone: "muted", kind: "accepted" };
+      }
       case "pending_review":
         return { text: `${who}: задача ${title} сдана, на проверке`, tone: "ok", kind: "handed" };
       case "declined": {
@@ -485,6 +587,8 @@ export function describeChange(prev: BoardTask | undefined, next: BoardTask | un
  * Every change between two boards, in board order — the last one is what the assistant says.
  * `undone` — a task whose tap the director has just taken back (D-139): its row coming back
  * («сдана» again, a deleted one reappearing as «новая») is said as what it is — «Отменено».
+ * `delegates` — the live subtasks of the whole board by their order (`delegatesByParent`): a screen that
+ * speaks of a part of the board (the director's own lane, D-224) hands them in; by default `next`'s own.
  */
 export function describeChanges(
   prev: readonly BoardTask[],
@@ -492,8 +596,10 @@ export function describeChanges(
   now: Date,
   meId: string,
   undone?: (taskId: string) => boolean,
+  delegates?: ReadonlyMap<string, Pick<TaskWithPeople, "assignee">>,
 ): Phrase[] {
   const before = new Map(prev.map((task) => [task.id, task]));
+  const live = delegates ?? delegatesByParent(next);
   const phrases: Phrase[] = [];
   for (const task of next) {
     const was = before.get(task.id);
@@ -501,7 +607,7 @@ export function describeChanges(
       phrases.push({ text: `Отменено: ${quoteTitle(task.title)}`, tone: "muted", kind: "undone" });
       continue;
     }
-    const phrase = describeChange(was, task, now, meId);
+    const phrase = describeChange(was, task, now, meId, live.get(task.id));
     if (phrase) phrases.push(phrase);
   }
   return phrases;

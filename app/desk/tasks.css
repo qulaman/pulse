@@ -427,6 +427,23 @@
       [data-late] {
         color: var(--pencil);
       }
+      /* an order passed down (D-269): «Делегирована · Ерлан · в работе» in its colour, up to three lines
+         (the holder's «сдано · ждёт вашей проверки» is whole on the narrowest card) — the ring stands by the first */
+      &[data-relay] {
+        align-items: flex-start;
+
+        > :first-child {
+          margin-top: 2px;
+        }
+      }
+    }
+    .tasks-card-relay {
+      display: -webkit-box;
+      min-width: 0;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      overflow-wrap: anywhere;
     }
     /* somebody's words about it: one quiet line */
     .tasks-card-said {

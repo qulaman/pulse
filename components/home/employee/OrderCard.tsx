@@ -11,14 +11,14 @@ import kit from "@/components/home/kit/kit.module.css";
 import { HapticSwitch } from "@/components/ui/HapticSwitch";
 import { humanAqtobe } from "@/lib/ai/time";
 import { startIsoOf } from "@/lib/home/countdown";
-import { STAGE_LABEL, stageCalls, stageOf, stageTone, type HomeStage } from "@/lib/home/stage";
-import { shortName } from "@/lib/people/names";
+import { checkOf, STAGE_LABEL, stageCalls, stageOf, stageTone, type HomeStage } from "@/lib/home/stage";
 import type { BoardTask } from "@/lib/pulse/board";
-import { bossLead, bossText, delegateStage, fromName, type Delegate } from "@/lib/tasks/issued";
+import { RELAY_LABEL, relayDetail, relayOf, relayTone } from "@/lib/tasks/chain";
+import { bossLead, bossText, fromName, type Delegate } from "@/lib/tasks/issued";
 import { moveWords, useMoveWay } from "@/lib/tasks/in-flight";
 import { isWorking } from "@/lib/tasks/lifecycle";
 import { reworkBannerText, TEXT } from "@/lib/tasks/status-text";
-import { deadlineToneOf, type Tone } from "@/lib/tasks/tone";
+import { deadlineToneOf, TONE_VAR, type Tone } from "@/lib/tasks/tone";
 
 /** The sign of each stage: read before the words are. */
 export const STAGE_ICON: Record<HomeStage, HomeIconName> = {
@@ -103,13 +103,18 @@ export function OrderKeys({
   // the tap the server has not answered yet: the receipt waits for the answer (D-266)
   const way = useMoveWay(task.id, task.status);
   const moving = way?.to ?? null;
-  if (delegate) {
-    // passed down (D-223): who does it and where it is, in the place of the head's keys
+  const relay = relayOf(task, delegate);
+  if (relay) {
+    // passed down (D-223, D-269): who does it and where it is, in the holder's words and in the card's
+    // colour (`relayTone`) — the hand-in is the head's own move (amber), a refusal his to solve (red)
+    const loud = tone === "warn" || tone === "danger";
     return (
-      <p className="mt-3 flex min-h-[48px] items-center gap-2 rounded-[16px] bg-surface-2/70 px-3 text-[15px] leading-5 text-text/85" data-testid="card-doing">
-        <HomeIcon name="delegate" size={18} />
-        <span className="min-w-0 truncate">
-          делает {shortName(delegate.assignee?.full_name) || "сотрудник"} · {delegateStage(delegate)}
+      <p className="mt-3 flex min-h-[48px] items-center gap-2 rounded-[16px] bg-surface-2/70 px-3 text-[15px] leading-5 text-text/85" data-testid="card-doing" data-step={relay.step}>
+        <span className="flex shrink-0" style={{ color: TONE_VAR[tone] }}>
+          <HomeIcon name="delegate" size={18} />
+        </span>
+        <span className="min-w-0 truncate" style={loud ? { color: TONE_VAR[tone] } : undefined}>
+          {relayDetail(relay, "holder")}
         </span>
       </p>
     );
@@ -181,11 +186,17 @@ export const OrderCard = memo(function OrderCard({
   roomy?: boolean;
 }) {
   const card = useRef<HTMLDivElement>(null);
+  // handed in and waiting on a check — the person's own, or accepted by their head while the order
+  // above is open (D-269): the words and the colour of who checks it (`checkOf`)
+  const check = checkOf(task);
   // the deadline comes while the card is looked at: it turns over, and its other face is «Просрочено» —
-  // the old face stands till the card is edge-on (`now` is the clock of the face shown)
-  const { now, turning } = useTurn(clock, task.deadline, task.status !== "pending_review");
+  // the old face stands till the card is edge-on (`now` is the clock of the face shown). Handed-in work has no clock.
+  const { now, turning } = useTurn(clock, task.deadline, check === null);
   const stage = stageOf(task, now) ?? "working";
-  const tone = stageTone(stage);
+  // passed down: «Делегирована» in the holder's colour, whatever the order's own stage (D-269)
+  const relay = relayOf(task, delegate);
+  const relayLate = relay !== null && task.deadline !== null && new Date(task.deadline).getTime() < now.getTime();
+  const tone = relay ? relayTone(relay, "holder", relayLate) : check ? check.tone : stageTone(stage);
   const calls = stageCalls(stage);
   // the person's own tap moved the order on: one small celebration over data already written (principle 1a)
   const [seen, setSeen] = useState(stage);
@@ -243,9 +254,9 @@ export const OrderCard = memo(function OrderCard({
             not one line of words; per-card links do not prefetch (D-126) */}
         <Link href={href} prefetch={false} className="relative block transition-transform duration-[120ms] ease-out active:scale-[0.99]" data-testid="order-open">
         <CardHead
-          icon={STAGE_ICON[stage]}
+          icon={relay ? "delegate" : check?.returned ? "rework" : STAGE_ICON[stage]}
           tone={tone}
-          label={STAGE_LABEL[stage]}
+          label={relay ? RELAY_LABEL : check ? check.label : STAGE_LABEL[stage]}
           meta={by}
           size={hero ? "lg" : "md"}
           look={review ? "hollow" : "solid"}
@@ -320,13 +331,14 @@ export const OrderCard = memo(function OrderCard({
         ) : null}
 
         {review && !settled ? (
-          <p className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-muted">
-            <span className="text-ok">
-              <HomeIcon name="checks" size={15} weight={2.2} />
+          // the stage over it says who checks it; the quiet line — what has already happened: when it was
+          // handed in, or that the head has accepted it (D-269) — the words turn in place, the card stays
+          <p className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-muted" data-testid="order-check">
+            <span style={{ color: TONE_VAR[check?.returned ? "redo" : "ok"] }}>
+              <HomeIcon name={check?.returned ? "rework" : "checks"} size={15} weight={2.2} />
             </span>
             <span className="nums min-w-0 truncate">
-              {task.completed_at ? `сдано ${humanAqtobe(new Date(task.completed_at), now)} · ` : ""}
-              {bossText("проверяет директор", task)}
+              {check?.note ?? (task.completed_at ? `сдано ${humanAqtobe(new Date(task.completed_at), now)}` : "сдано")}
             </span>
           </p>
         ) : (

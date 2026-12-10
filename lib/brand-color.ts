@@ -50,9 +50,9 @@ export function effectiveAccent(candidate: string | null | undefined): { accent:
 /**
  * The state colours a client's brand must keep away from (docs/DESIGN.md §1.3, the product's one
  * map of states, lib/tasks/tone.ts): green «done / in work», amber «needs attention», red «late»,
- * blue «a new order», orange «back for rework». A green brand beside a green «в работе» reads as a
+ * blue «a new order», orange «back for rework», lime «passed down». A green brand beside a green «в работе» reads as a
  * state — the pilot's own accent did. The hexes are the phone's tokens (app/globals.css
- * `--phone-ok/-warn/-danger/-fresh/-redo`).
+ * `--phone-ok/-warn/-danger/-fresh/-redo/-relay`).
  */
 export const STATE_COLORS = [
   { state: "ok", hex: "#34C759", word: "зелёному «готово, в работе»" },
@@ -60,6 +60,7 @@ export const STATE_COLORS = [
   { state: "danger", hex: "#FF5A52", word: "красному «просрочено»" },
   { state: "fresh", hex: "#4DA3FF", word: "синему «новая задача»" },
   { state: "redo", hex: "#FF7A1A", word: "оранжевому «на доработке»" },
+  { state: "relay", hex: "#B8E84A", word: "салатовому «делегирована»" },
 ] as const;
 
 export type StateColor = (typeof STATE_COLORS)[number]["state"];

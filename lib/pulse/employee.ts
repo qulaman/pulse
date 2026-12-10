@@ -5,9 +5,10 @@ import { greeting, quoteTitle } from "./briefing";
 import { hasUnread, isOnBoard, whoOf, type BoardTask, type Lanes, type Phrase } from "./board";
 import type { EtherPost } from "./ether";
 import { alarmOf, DEADLINE_SOON_MS } from "./mood";
+import { aboveLabel, aboveOf, staysWithDoer } from "@/lib/tasks/chain";
 import { bossLead, bossTextOf } from "@/lib/tasks/issued";
 import { awaitsMyMove } from "@/lib/tasks/my-move";
-import { pluralRu } from "@/lib/tasks/status-text";
+import { pluralRu, STATUS_LABEL } from "@/lib/tasks/status-text";
 
 /**
  * The employee's side of the same board (D-62): what the face on Лента says and counts.
@@ -111,10 +112,30 @@ export function employeeOpening(
  * accepted, sent back or wrote something. The person's own steps are not news to them.
  */
 export function describeForEmployee(prev: BoardTask | undefined, next: BoardTask | undefined, meId: string): Phrase | null {
+  // the order above moved over work the head has accepted: said in the chain's own words, as they stand
+  const above = describeAbove(prev, next);
+  if (above) return above;
   const phrase = describeOne(prev, next, meId);
   // a department's order is moved by its head, not the director (D-222): only the phrase's own first
   // word turns — the title inside it is the task's words and stays as it was
   return phrase && next ? { ...phrase, text: bossLead(phrase.text, next) } : phrase;
+}
+
+/**
+ * Work the person's head has accepted waits under the order above (D-269); that order moving is news
+ * to the person: it went up to the next check, came back to the head («Возвращена на доработку»), or
+ * the chain closed («Готово»). The words are the chain's (`lib/tasks/chain.ts`) — whoever moved the
+ * order above, its stage says where it stands; never «Директор вернул» turned into a head's word.
+ */
+function describeAbove(prev: BoardTask | undefined, next: BoardTask | undefined): Phrase | null {
+  if (!prev || !next || prev.status !== "done" || next.status !== "done") return null;
+  const was = aboveOf(prev);
+  if (!was) return null;
+  const is = aboveOf(next);
+  const title = quoteTitle(next.title);
+  if (!is) return { text: `${STATUS_LABEL.done}: ${title}`, tone: "ok" };
+  if (aboveLabel(is) === aboveLabel(was)) return null;
+  return { text: `${aboveLabel(is)}: ${title}`, tone: is.kind === "returned" ? "warn" : "muted" };
 }
 
 function describeOne(prev: BoardTask | undefined, next: BoardTask | undefined, meId: string): Phrase | null {
@@ -160,6 +181,35 @@ export function describeForEmployeeAll(prev: readonly BoardTask[], next: readonl
 /** The director as the person sees them in a thread — for the messages card. */
 export function otherSideOf(task: Pick<BoardTask, "author">): string {
   return whoOf({ assignee: task.author }) === "Без исполнителя" ? "Директор" : whoOf({ assignee: task.author });
+}
+
+type Worded = Pick<BoardTask, "author_id" | "author" | "last_message" | "department_id" | "assignee_id" | "assignee">;
+
+/** The last word of the thread is the word of whoever gave the order — its author, not the person themselves. */
+function fromGiver(task: Worded, meId: string): boolean {
+  return task.last_message !== null && task.last_message.sender_id === task.author_id && task.author_id !== meId;
+}
+
+/**
+ * The head over the unread words of the home (D-264): «Слово директора» / «Слово руководителя»
+ * (`bossTextOf` names which) only when every one of them is the word of whoever gave the order — the
+ * one above the person. Anybody else's word in a thread — a doer's report on a head's own order
+ * (D-269), a colleague's — is not that word: then it is «Новые сообщения».
+ */
+export function unreadTitle(unread: readonly Worded[], meId: string): string {
+  return unread.length > 0 && unread.every((task) => fromGiver(task, meId)) ? bossTextOf("Слово директора", unread) : "Новые сообщения";
+}
+
+/**
+ * Who wrote the unread word, as its card names them: the one who gave the order, or whoever else
+ * wrote it. A word that came over the socket carries no name — the doer's own is known from the row.
+ */
+export function writerOf(task: Worded, meId: string): string {
+  const last = task.last_message;
+  if (!last || fromGiver(task, meId)) return otherSideOf(task);
+  if (last.sender) return whoOf({ assignee: last.sender });
+  if (last.sender_id === task.assignee_id) return whoOf({ assignee: task.assignee });
+  return "Сотрудник";
 }
 
 /* -------------------------------------------------------------------------- */
@@ -219,7 +269,7 @@ export function employeeLoad(tasks: readonly BoardTask[], now: Date, meId: strin
           ? "report"
           : carried.length > 0
           ? "working"
-          : onBoard.some((task) => task.status === "pending_review")
+          : onBoard.some((task) => task.status === "pending_review") || tasks.some((task) => aboveOf(task) !== null)
             ? "review"
             : "free";
   return { rest, carry: carried.length, hot };
@@ -399,6 +449,8 @@ function eased(prev: BoardTask, next: BoardTask): boolean {
 function taskEvent(prev: BoardTask | undefined, next: BoardTask, meId: string): EmployeeEvent | null {
   if (!prev) return next.status === "sent" ? "arrived" : null;
   if (next.status !== prev.status) return statusEvent(prev, next);
+  // the order above closed over work the head had accepted (D-269): the chain is done, the work with it
+  if (staysWithDoer(prev) && !staysWithDoer(next) && next.status === "done") return "approved";
   if (!prev.question && next.question) return "asked";
   if (eased(prev, next)) return "moved";
   if (hasUnread(next, meId) && next.last_message!.id !== prev.last_message?.id) return "message";

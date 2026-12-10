@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import {
+  notifyManager,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -16,6 +17,7 @@ import type {
 import { useSessionMe } from "@/lib/people/me";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
+import { createFold } from "./fold";
 import { deletedId, passesWhere, planChannel, type ChannelEvent, type ChannelSpec, type Session } from "./plan";
 
 export { lastSeqOf, mergeBySeq } from "./mergeBySeq";
@@ -100,6 +102,17 @@ export function registerDeleteJudge(table: string, judge: (client: QueryClient, 
 }
 
 /**
+ * Tables whose rows one transaction may write twice (`tasks`: a status walked through two steps, the
+ * chain's `above_*`, D-269): on their sockets the UPDATEs of one row that come together are folded into
+ * the last one (./fold.ts) — no screen ever paints the half-way state. Registered by the domain.
+ */
+const foldedTables = new Set<string>();
+
+export function registerUpdateFold(table: string): void {
+  foldedTables.add(table);
+}
+
+/**
  * One Supabase channel per session + table + filter + event, shared by every mounted hook that asks
  * for it, whatever its query: the board and the tab bar badge on the same rows, a feed and
  * its paired table — one socket join, one settle snapshot and one resubscribe on foreground
@@ -156,7 +169,7 @@ export function acquire<TRow extends Record<string, unknown>>(topic: string, { t
       deliver((l) => l.onResync());
     };
 
-    const onChange = (payload: RealtimeEvent<Record<string, unknown>>) => {
+    const handle = (payload: RealtimeEvent<Record<string, unknown>>) => {
       const id = deletedId(payload);
       const judge = id ? deleteJudges.get(table) : undefined;
       if (id && judge) {
@@ -169,6 +182,13 @@ export function acquire<TRow extends Record<string, unknown>>(topic: string, { t
         }
       }
       deliver((l) => l.onEvent(payload));
+    };
+    // a row written twice by one transaction reaches the listeners once, as it ended up (М-3, D-269);
+    // an order and its subtask together, their patches notifying the screens as one change (D-223)
+    const fold = foldedTables.has(table) ? createFold(handle, { batch: (run) => notifyManager.batch(run) }) : null;
+    const onChange = (payload: RealtimeEvent<Record<string, unknown>>) => {
+      if (fold) fold.push(payload);
+      else handle(payload);
     };
 
     const subscribe = () => {
@@ -250,6 +270,7 @@ export function acquire<TRow extends Record<string, unknown>>(topic: string, { t
         window.removeEventListener("online", resync);
         clearTimer(settleTimer);
         clearTimer(fallbackTimer);
+        fold?.clear();
         if (active) void supabase.removeChannel(active);
       },
     };
