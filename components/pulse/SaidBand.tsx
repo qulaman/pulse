@@ -12,8 +12,13 @@ import { useBandGlide } from "./useBandGlide";
 
 /** The face's spring on a mode change: the words ride it with the face and the cards (D-60, D-166). */
 const BAND_SPRING = springs.object;
-/** The face dozing off takes its words with it in a short fade, not in one frame. */
-const FADE_AWAY = { opacity: 0, transition: { duration: 0.15, ease: "easeOut" } } as const;
+/**
+ * The face dozing off takes its words with it in a short fade, not in one frame. The words lift as
+ * they fade — the way a line that is replaced leaves (`leave` in Assistant.module.css: up by 0.4em of
+ * the 20 px headline). One way out for the words, whatever sends them away. 150 ms on one node, in the
+ * same frames the face's own glide already runs by script.
+ */
+const FADE_AWAY = { opacity: 0, y: -8, transition: { duration: 0.15, ease: "easeOut" } } as const;
 
 type Props = {
   /** there is something to say: the words come, and go in a short fade */

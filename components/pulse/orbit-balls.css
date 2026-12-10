@@ -1,0 +1,235 @@
+/*
+ * The balls round the mark and the card a ball opens (components/pulse/OrbitBalls.tsx,
+ * components/pulse/home/PanelSwap.tsx). Part of app/globals.css by its @import. The whole flight of
+ * the ring and of the row is CSS transitions and keyframes on `transform` and `opacity` — nothing of
+ * it is driven by script, so a tap costs the main thread no frame of it.
+ */
+
+/* ───────── the flight, all of it on the compositor ───────── */
+
+/* `springs.alive` (260/24, lib/design/tokens.ts) written out for CSS the way `--ease-object` is
+   `springs.object`: springCurve(springs.alive) → 480 ms, 3 % past the end and back. */
+.ob {
+  --ob-alive: linear(0, 0.062, 0.203, 0.372, 0.537, 0.682, 0.799, 0.888, 0.95, 0.991, 1.014, 1.026, 1.03, 1.028, 1.025, 1.02, 1.015, 1.01, 1.006, 1.004, 1);
+  --ob-alive-t: 480ms;
+  /* how far round the head a ball swings on its way out of it */
+  --ob-swirl: 60deg;
+}
+
+/* The arm of a ball: a point at the face's middle. In the head it is wound back and has no size;
+   out, it has unwound — the turn and the size move in one `transform`, function by function, so the
+   ball's way is a spiral in the direction the orbit goes. Out: the living spring, each ball
+   `--ob-out` after the tap. In: quicker and gathering speed (D-166), `--ob-in`. */
+.ob-arm {
+  transform: rotate(calc(-1 * var(--ob-swirl))) scale(0);
+  opacity: 0;
+  transition:
+    transform 200ms cubic-bezier(0.4, 0, 1, 1) var(--ob-in, 0ms),
+    opacity 200ms cubic-bezier(0.4, 0, 1, 1) var(--ob-in, 0ms);
+}
+.ob-ring[data-out="1"] .ob-arm {
+  transform: rotate(0deg) scale(1);
+  opacity: 1;
+  transition:
+    transform var(--ob-alive-t) var(--ob-alive) var(--ob-out, 0ms),
+    opacity 120ms linear var(--ob-out, 0ms);
+}
+/* the ball turns back by as much as its arm is wound, on the same curve from the same moment: the
+   label is upright the whole way */
+.ob-arm .ob-ball {
+  transform: rotate(var(--ob-swirl));
+  transition: transform 200ms cubic-bezier(0.4, 0, 1, 1) var(--ob-in, 0ms);
+}
+.ob-ring[data-out="1"] .ob-arm .ob-ball {
+  transform: rotate(0deg);
+  transition: transform var(--ob-alive-t) var(--ob-alive) var(--ob-out, 0ms);
+}
+
+/* A place on the orbit: turn, step out by the radius, turn back — one loop per ball, and
+   the label stays upright. Twenty turns in one iteration (28 s a turn): an iteration's end wakes the
+   main thread, and this way it comes once in ten minutes;
+   each ball is further along the same loop (its `animation-delay`, set by the component). Paused in
+   the head, not stopped: the balls come out where they went in. */
+.ob-orbit {
+  animation: orbit-ball 560s linear infinite paused;
+}
+.ob-ring[data-out="1"] .ob-orbit {
+  animation-play-state: running;
+}
+@keyframes orbit-ball {
+  from { transform: rotate(0turn) translateY(calc(-1 * var(--ob-r))) rotate(0turn); }
+  to { transform: rotate(20turn) translateY(calc(-1 * var(--ob-r))) rotate(-20turn); }
+}
+
+/* the mark's ring grown into the track: from the size of the mark's own ring, on the same spring as the balls */
+.ob-track {
+  transform: scale(0.42);
+  opacity: 0;
+  transition:
+    transform 200ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 200ms cubic-bezier(0.4, 0, 1, 1);
+}
+.ob-ring[data-out="1"] .ob-track {
+  transform: scale(1);
+  opacity: 1;
+  transition:
+    transform var(--ob-alive-t) var(--ob-alive),
+    opacity 160ms linear;
+}
+
+/* A ball of the row. The row's box stands at the face's middle; in the head a ball is at that middle
+   (`--ob-hx`, `--ob-hy` — where it is from the ball's place in the box) and has no size; out, it
+   is `--ob-top` below it, in the row. */
+.ob-slot {
+  transform: translate(var(--ob-hx, 0px), var(--ob-hy, 0px)) scale(0);
+  opacity: 0;
+  transition:
+    transform 180ms cubic-bezier(0.4, 0, 1, 1) var(--ob-in, 0ms),
+    opacity 180ms cubic-bezier(0.4, 0, 1, 1) var(--ob-in, 0ms);
+}
+.ob-row[data-out="1"] .ob-slot {
+  transform: translate(0px, var(--ob-top, 0px)) scale(1);
+  opacity: 1;
+  transition:
+    transform var(--ob-alive-t) var(--ob-alive) var(--ob-out, 0ms),
+    opacity 120ms linear var(--ob-out, 0ms);
+}
+
+/* What is out on the very first frame comes out of the head too — unless the screen said it stands
+   as it was left (`data-still`: a card remembered open, D-167). */
+@starting-style {
+  .ob:not([data-still]) .ob-ring[data-out="1"] .ob-arm {
+    transform: rotate(calc(-1 * var(--ob-swirl))) scale(0);
+    opacity: 0;
+  }
+  .ob:not([data-still]) .ob-ring[data-out="1"] .ob-arm .ob-ball {
+    transform: rotate(var(--ob-swirl));
+  }
+  .ob:not([data-still]) .ob-ring[data-out="1"] .ob-track {
+    transform: scale(0.42);
+    opacity: 0;
+  }
+  .ob:not([data-still]) .ob-row[data-out="1"] .ob-slot {
+    transform: translate(var(--ob-hx, 0px), var(--ob-hy, 0px)) scale(0);
+    opacity: 0;
+  }
+}
+
+/* The press and the open ball, on the circle itself: it gives under the finger in the finger's own
+   frame and comes back on the living spring; open, it is a little bigger (0.92 and 1.12). */
+.ob-disc {
+  transition: scale var(--ob-alive-t) var(--ob-alive);
+}
+.ob-ball[aria-pressed="true"] .ob-disc {
+  scale: 1.12;
+}
+.ob-ball:active .ob-disc {
+  scale: 0.92;
+  transition: scale 90ms cubic-bezier(0.2, 0, 0, 1);
+}
+.ob-ball[aria-pressed="true"]:active .ob-disc {
+  scale: 1.03;
+}
+
+/* The number: the new digit comes down from above on the object spring, the old one drops out under
+   it (D-166), without script. `backwards`: once it has landed, nothing of
+   the animation is left on the digit. */
+.ob-digit-in {
+  animation: ball-digit-in var(--t-object) var(--ease-object) backwards;
+}
+.ob-digit-out {
+  animation: ball-digit-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes ball-digit-in {
+  from { opacity: 0; translate: 0 -14px; }
+}
+@keyframes ball-digit-out {
+  to { opacity: 0; translate: 0 14px; }
+}
+
+/* ───────── the picked ball answers ───────── */
+
+/* the open ball's halo, 4 px, grows in on the living spring and goes quicker than it came */
+.ob-halo {
+  opacity: 0;
+  scale: 0.8;
+  transition:
+    opacity 100ms cubic-bezier(0.4, 0, 1, 1),
+    scale 100ms cubic-bezier(0.4, 0, 1, 1);
+}
+.ob-ball[aria-pressed="true"] .ob-halo {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity 140ms linear,
+    scale var(--ob-alive-t) var(--ob-alive);
+}
+/* one thin ring leaves the ball and is gone: a pick (after `--ob-echo-delay`, while the ball lands
+   in the row) and a number that grew. It shows only while it flies. */
+.ob-echo {
+  opacity: 0;
+  animation: ball-echo 520ms cubic-bezier(0.2, 0, 0, 1) var(--ob-echo-delay, 0ms) both;
+}
+@keyframes ball-echo {
+  0% { opacity: 0; transform: scale(1); }
+  14% { opacity: 0.7; }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+
+/* ───────── the orbit answers the mark's wave ───────── */
+
+/* The mark's wave leaves its ring at 0 % (the component puts this loop on the mark's own clock,
+   beat.ts) and its front reaches the balls about a second later: the orbit gives by a hair and
+   settles. One loop on top of the five orbits. */
+.ob-ring[data-pulse][data-out="1"] {
+  animation: orbit-swell 3.4s linear infinite;
+}
+@keyframes orbit-swell {
+  0%, 27% { transform: scale(1); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  37% { transform: scale(1.028); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  68%, 100% { transform: scale(1); }
+}
+
+/* ───────── a number appears, a number grows ───────── */
+
+/* the first number pops into the ball on the living spring; a grown one bumps once */
+.ob-badge-pop {
+  animation: ball-badge-pop var(--ob-alive-t) var(--ob-alive) backwards;
+}
+.ob-badge-bump {
+  animation: ball-badge-bump 420ms linear backwards;
+}
+@keyframes ball-badge-pop {
+  from { scale: 0; }
+}
+@keyframes ball-badge-bump {
+  0% { scale: 1; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  28% { scale: 1.24; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  100% { scale: 1; }
+}
+
+/* ───────── the content turns the way the finger went ───────── */
+
+/* `--swap-x` (set by the component): the side the new content comes from, 16 px — the card's own
+   side padding. In: the slide rides the object spring, as the card itself does; the content shows
+   once the old one is gone (50 ms). `backwards`: once it stands, nothing of the animation is left
+   on it — no transform, no stacking context over the deck inside. */
+.panel-swap-in {
+  animation:
+    panel-swap-slide var(--t-object) var(--ease-object) backwards,
+    panel-swap-show 160ms var(--ease-out) 50ms backwards;
+}
+/* out: in a blink, gathering speed, a step to the other side; it takes no taps on its way */
+.panel-swap-out {
+  pointer-events: none;
+  animation: panel-swap-out 70ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes panel-swap-slide {
+  from { translate: var(--swap-x, 0px) 0; }
+}
+@keyframes panel-swap-show {
+  from { opacity: 0; }
+}
+@keyframes panel-swap-out {
+  to { opacity: 0; translate: calc(var(--swap-x, 0px) * -0.6) 0; }
+}

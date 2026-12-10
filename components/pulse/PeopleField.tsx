@@ -6,9 +6,9 @@ import Link from "next/link";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { CrewCard } from "@/components/pulse/CrewCard";
-import { CrewCircle, IdleCircle } from "@/components/pulse/CrewCircle";
+import { CrewCircle, IdleCircle, shiverOf } from "@/components/pulse/CrewCircle";
 import { alignField, BEATS, restingClock, waveLife, type FieldClock } from "@/components/pulse/beat";
-import { fieldRadius, fieldWaveDelay } from "@/components/pulse/IdleField";
+import { FIELD_HELLO_MS, FIELD_WAVE_REACH, fieldHelloDelay, fieldRadius, fieldWaveDelay } from "@/components/pulse/IdleField";
 import { haptic } from "@/lib/haptics";
 import { crewTasks } from "@/lib/idle/crew";
 import { lookOf, wordOf, type CrewTask, type Look } from "@/lib/idle/look";
@@ -29,6 +29,24 @@ const DONE_MS = 1_400;
 const RIM = 90;
 /** The rings of the swallow live just outside the face. */
 const RING = 136;
+
+/**
+ * How far a passing wave pushes a circle away from the mark, px — strongest by the ring, weaker towards the edge of
+ * the field, never under PUSH_LEAST (the front has faded there, the water still moves).
+ */
+const PUSH_NEAR = 4;
+const PUSH_FADE = 2.4;
+const PUSH_LEAST = 1.4;
+/**
+ * Loops the field spares for the team's answers: its five motes hold one tint, with no colour drift of their own
+ * (IdleField). It must match what the field gives up.
+ */
+const FREED_IN_FIELD = 5;
+/** The team has come in by then — the last circle's delay behind the wave of arrival, and its own 320 ms. */
+const ARRIVE_MS = Math.round(FIELD_HELLO_MS * 0.55) + 320 + 60;
+
+/** What a circle does when a wave reaches it: `at` — when, ms after the wave leaves the ring; `brush` — its bob. */
+type Answer = { at: number; brush?: string };
 
 type Flight = { up: boolean; from: Seat; to: Seat; look: Look };
 
@@ -69,7 +87,7 @@ function signOf(tasks: CrewTask[]): string {
  * The team on the waiting screen (D-90, D-91; circles since D-118). Two halves with the face
  * between them, everybody the same circle of the same size:
  *
- * **Below** — the idlers, grey, standing in their rows and shivering (D-72). A tap **picks** one
+ * **Below** — the idlers, grey, standing in their rows and stirring as a wave reaches them (D-72). A tap **picks** one
  * (D-84): the face turns to look at him and the ways to give him a task come out over its head
  * — the screen owns that card, this layer only says who was picked.
  *
@@ -86,6 +104,11 @@ function signOf(tasks: CrewTask[]): string {
  *
  * A wave of the field going past bobs the team (D-206). Nobody touching the screen for three minutes
  * stops the rings (the battery of a board left open).
+ *
+ * The wave goes *through* the team — it pushes each circle away from the mark and each answers by what it is: with
+ * work it bobs like a buoy, handed in it lets a ring of its own go, not taken up yet its ring flares, with nothing to
+ * do it lights up and stirs, and stands still until the next wave. The team comes in from the mark outwards, as the
+ * field's wave of arrival passes.
  */
 export function PeopleField({
   members,
@@ -353,20 +376,60 @@ export function PeopleField({
   // its distance. Its start is the field's clock, not the moment the circle appeared or moved: a
   // circle that has just landed or slid over bobs with the wave in flight (`alignField` below).
   const beat = clock.beat;
-  const ripple = useMemo(() => {
+  const fieldReach = fieldRadius(hx, hy);
+  // One looping answer a circle: a push away from the mark (`--ux`, `--uy`, `--amp` on the circle) with its own way
+  // back, by what the circle is: `crew-swell` — work; `crew-stir` — nothing to do: lit by the front and
+  // stirred. An idler has no breath and no shiver of his own then — both kept clocks of their own. Whoever stands
+  // past the reach of the visible wave answers when the front is at the edge — weakest, but the far ones (on a phone
+  // the whole first row of those with work) feel it too.
+  const answers = useMemo(() => {
     if (!waves) return null;
-    const reach = fieldRadius(hx, hy);
     const life = waveLife(beat);
-    const byId = new Map<string, string>();
-    for (const { member } of crew) {
+    const period = BEATS[beat].ms;
+    const edge = Math.round(life * FIELD_WAVE_REACH);
+    const seated = crew.flatMap(({ member, look }) => {
       const seat = layout.seats.get(member.id);
-      if (!seat) continue;
-      const late = fieldWaveDelay(Math.hypot(seat.x, seat.y), reach, life);
-      // a wave leaves every beat: every circle bobs at each
-      if (late !== null) byId.set(member.id, `crew-ripple ${BEATS[beat].ms}ms var(--ease-out) ${late}ms infinite both`);
+      return seat ? [{ id: member.id, busy: look.busy, late: fieldWaveDelay(Math.hypot(seat.x, seat.y), fieldReach, life) }] : [];
+    });
+    // The loops of the screen never grow in number. An idler runs one loop in place of a breath, a shiver and a
+    // bob: within the wave's reach that spares two, past it (no bob there) one; the field spares FREED_IN_FIELD.
+    // A far circle with work gets a bob — a loop it would not have — only out of what is spared.
+    let spare = FREED_IN_FIELD;
+    for (const one of seated) {
+      if (!one.busy) spare += one.late === null ? 1 : 2;
+    }
+    const byId = new Map<string, Answer>();
+    for (const one of seated) {
+      const at = one.late ?? edge;
+      if (one.busy && one.late === null) {
+        if (spare <= 0) {
+          // nothing spared: its ring still answers the wave (CrewCircle), the circle itself stands still
+          byId.set(one.id, { at });
+          continue;
+        }
+        spare -= 1;
+      }
+      const name = one.busy ? "crew-swell" : "crew-stir";
+      // linear: every stop of the keyframes carries its own curve
+      byId.set(one.id, { at, brush: `${name} ${period}ms linear ${at}ms infinite both` });
     }
     return byId;
-  }, [crew, layout, waves, hx, hy, beat]);
+  }, [crew, layout, waves, fieldReach, beat]);
+  // The team comes in as the field's wave of arrival passes — nearest first, each `--arrive` after the first frame
+  // (globals.css: `[data-arriving]`, `crew-arrive`). The mark is set once there is somebody to bring in and
+  // taken off when all have come; a circle that appears later (a flight landing) plays no arrival. Nothing waits
+  // for it: a circle takes a finger from the first frame.
+  const arrivals = useMemo(
+    () => new Map([...layout.seats.values()].map((seat) => [seat.id, fieldHelloDelay(Math.hypot(seat.x, seat.y), fieldReach)] as const)),
+    [layout, fieldReach],
+  );
+  const somebody = crew.length > 0;
+  const [arriving, setArriving] = useState(true);
+  useEffect(() => {
+    if (!somebody) return;
+    const timer = setTimeout(() => setArriving(false), ARRIVE_MS);
+    return () => clearTimeout(timer);
+  }, [somebody]);
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (root.current && waves) alignField(root.current, clock);
@@ -383,11 +446,13 @@ export function PeopleField({
       data-busy={busyCount}
       data-idle={crew.length - busyCount}
       data-asleep={asleep ? "" : undefined}
+      data-arriving={arriving ? "" : undefined}
     >
       <LookLine seat={picked ? (layout.seats.get(picked) ?? null) : null} size={layout.size} />
       {crew.map(({ member, tasks, look, sign, leadSaid }) => {
         const seat = layout.seats.get(member.id);
         if (!seat || flights.has(member.id)) return null;
+        const answer = answers?.get(member.id);
         return (
           <Seated
             key={member.id}
@@ -402,7 +467,12 @@ export function PeopleField({
             y={seat.y}
             size={layout.size}
             hit={layout.spacing - 2}
-            brush={ripple?.get(member.id)}
+            // the bob, and when the wave reaches him — for his ring's own answer
+            brush={answer?.brush}
+            waveAt={answer?.at}
+            waveBeat={answer ? BEATS[beat].ms : undefined}
+            reach={fieldReach}
+            arrive={arrivals.get(member.id)}
             fresh={landed.has(member.id)}
             picked={picked === member.id}
             dimmed={(picked !== null && picked !== member.id && !look.busy) || (opened !== null && opened !== member.id)}
@@ -455,6 +525,10 @@ const Seated = memo(
     size,
     hit,
     brush,
+    waveAt,
+    waveBeat,
+    reach,
+    arrive,
     fresh,
     picked,
     dimmed,
@@ -475,6 +549,13 @@ const Seated = memo(
     size: number;
     hit: number;
     brush?: string;
+    /** when a wave of the field reaches him, ms after it leaves the ring, and how often one leaves */
+    waveAt?: number;
+    waveBeat?: number;
+    /** the field's radius, px — the push of a wave weakens towards it */
+    reach?: number;
+    /** when he comes in, ms after the team starts to */
+    arrive?: number;
     fresh: boolean;
     picked: boolean;
     dimmed: boolean;
@@ -494,6 +575,12 @@ const Seated = memo(
         : picked
           ? `${name}: выбран — снять выбор`
           : `${name}: без задач — дать задачу`;
+    // which way the mark is — a wave pushes him away from it, and he comes in from its side
+    const far = Math.hypot(x, y) || 1;
+    const push = reach ? Math.max(PUSH_LEAST, PUSH_NEAR - PUSH_FADE * Math.min(1, far / reach)) : 0;
+    // an idler stirs by his own couple of pixels (`shiverOf`: the same for him every time)
+    const shiver = look.busy ? null : shiverOf(id);
+    const onWave = brush !== undefined;
     return (
       <button
         type="button"
@@ -506,28 +593,51 @@ const Seated = memo(
         aria-pressed={look.busy ? undefined : picked}
         onClick={() => onTap(id)}
         className="crew-hit pointer-events-auto absolute left-1/2 top-1/2 flex items-center justify-center"
-        style={{
-          width: hit,
-          height: hit,
-          marginLeft: -hit / 2,
-          marginTop: -hit / 2,
-          transform: `translate(${x}px, ${y}px)`,
-          transition: "transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 260ms var(--ease-out)",
-          // the others step back while one is picked or read: the room looks where the face looks
-          opacity: dimmed ? 0.3 : 1,
-          zIndex: lifted ? 30 : undefined,
-          touchAction: "manipulation",
-          WebkitTapHighlightColor: "transparent",
-        }}
+        style={
+          {
+            width: hit,
+            height: hit,
+            marginLeft: -hit / 2,
+            marginTop: -hit / 2,
+            transform: `translate(${x}px, ${y}px)`,
+            transition: "transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 260ms var(--ease-out)",
+            // the others step back while one is picked or read: the room looks where the face looks
+            opacity: dimmed ? 0.3 : 1,
+            zIndex: lifted ? 30 : undefined,
+            touchAction: "manipulation",
+            WebkitTapHighlightColor: "transparent",
+            // read by the keyframes of his layers below — `crew-swell` and its kin (idle-field.css),
+            // `crew-arrive` (globals.css) — and by his ring (CrewCircle)
+            "--ux": (x / far).toFixed(3),
+            "--uy": (y / far).toFixed(3),
+            "--amp": `${push.toFixed(1)}px`,
+            "--arrive": `${arrive ?? 0}ms`,
+            "--wave-at": waveAt === undefined ? undefined : `${waveAt}ms`,
+            "--wave-beat": waveBeat === undefined ? undefined : `${waveBeat}ms`,
+            "--orb-dx": shiver ? `${shiver.dx}px` : undefined,
+            "--orb-dy": shiver ? `${shiver.dy}px` : undefined,
+          } as CSSProperties
+        }
       >
         {/* the bob when a wave of the field goes past (D-206): a layer of its own, the circle owns the rest */}
         <span className="crew-anim block" style={{ animation: brush }}>
           <span className="crew-press block">
-            <span className="block" style={{ animation: lifted ? "crew-lift 240ms var(--ease-out) forwards" : undefined }}>
+            {/* he stands up out of the crowd with a small spring — and sits back down in 160 ms when the card
+                goes, instead of dropping in one frame: a transition has a way back, a `forwards` keyframe has none */}
+            <span
+              className="block"
+              style={{
+                transform: lifted ? "scale(1.1)" : undefined,
+                transition: lifted ? "transform 260ms cubic-bezier(0.34, 1.4, 0.64, 1)" : "transform 160ms cubic-bezier(0.2, 0, 0, 1)",
+              }}
+            >
               {look.busy ? (
-                <CrewCircle id={id} initials={initials} size={size} look={look} fresh={fresh} people={count} />
+                // `wave`: his ring answers the field's wave; `live`: a change of stage plays its moment
+                <CrewCircle id={id} initials={initials} size={size} look={look} fresh={fresh} people={count} wave={waveAt !== undefined} live />
               ) : (
-                <IdleCircle id={id} initials={initials} size={size} picked={picked} count={count} />
+                // `wave`: the field's wave lights him; `calm`: no shiver of his own — also while the waves are off
+                // (news, a pick): the floor does not start to shiver then
+                <IdleCircle id={id} initials={initials} size={size} picked={picked} count={count} wave={onWave} calm />
               )}
             </span>
           </span>
@@ -557,6 +667,10 @@ const Seated = memo(
     a.size === b.size &&
     a.hit === b.hit &&
     a.brush === b.brush &&
+    a.waveAt === b.waveAt &&
+    a.waveBeat === b.waveBeat &&
+    a.reach === b.reach &&
+    a.arrive === b.arrive &&
     a.fresh === b.fresh &&
     a.picked === b.picked &&
     a.dimmed === b.dimmed &&
@@ -699,7 +813,8 @@ function Overflow({ count, x, y }: { count: number; x: number; y: number }) {
       href="/people"
       aria-label={`Ещё ${count} — вся команда`}
       data-testid="crew-more"
-      className="pointer-events-auto absolute left-1/2 top-1/2 block rounded-full border border-border bg-surface px-2 py-0.5 font-display text-[11px] font-semibold leading-4 text-muted"
+      // `crew-more`: it comes in after the last of the team (globals.css)
+      className="crew-more pointer-events-auto absolute left-1/2 top-1/2 block rounded-full border border-border bg-surface px-2 py-0.5 font-display text-[11px] font-semibold leading-4 text-muted"
       style={{ transform: `translate(${x}px, ${y}px)` }}
     >
       +{count}

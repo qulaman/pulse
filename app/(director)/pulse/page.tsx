@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import { motion, useMotionValue } from "motion/react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { ACT_MS, type MascotAct, type MascotState } from "@/components/brand/Mascot";
@@ -39,7 +39,8 @@ import { OrbitBalls, type OrbitBall, type OrbitId } from "@/components/pulse/Orb
 import { AFTER_CARD, recede } from "@/components/pulse/PanelCard";
 import type { Picked } from "@/components/pulse/PickCard";
 import { SaidBand } from "@/components/pulse/SaidBand";
-import { DESK_FACE, DESK_H, DESK_W, SecretaryDesk } from "@/components/pulse/SecretaryDesk";
+import { DESK_FACE, SecretaryDesk } from "@/components/pulse/SecretaryDesk";
+import { SecretarySlot } from "@/components/pulse/SecretarySlot";
 import { useStableActions, useStableCallback } from "@/components/pulse/stable";
 import { newsActOf } from "@/components/pulse/newsActs";
 import { useMascotActs } from "@/components/pulse/useMascotActs";
@@ -52,7 +53,6 @@ import { nextEvent, startsSoon, todayCount } from "@/lib/calendar/agenda";
 import { useCalendar, type CalendarEvent } from "@/lib/calendar/queries";
 import { nextEventLine } from "@/lib/calendar/say";
 import { isCountable, isSendable, whyNothingToSend } from "@/lib/confirm/entities";
-import { springs } from "@/lib/design/tokens";
 import { askSecretary, usePendingErrands } from "@/lib/errands/pending";
 import { activeCount, isActive } from "@/lib/errands/queries";
 import { etaLeftMin, sceneOfAction, untilLine, urgencyOf } from "@/lib/errands/scene";
@@ -154,8 +154,11 @@ const TOO_SHORT_NOTE_MS = 2_200;
  * middle of the face to the top-left corner of the secretary's box.
  */
 const DESK_AT = { x: 82, y: -10 };
-/** The secretary comes out from the right edge and leaves the same way (D-212): this far, px. */
-const DESK_SLIDE = 48;
+/**
+ * The secretary comes out from the right edge and leaves the same way (D-212): this far, px — on a
+ * phone it starts beyond the edge of the screen and really comes from behind it.
+ */
+const DESK_SLIDE = 96;
 
 /**
  * Пульс — the director's home (D-57, D-60, D-212): the mascot asleep in the middle of
@@ -221,6 +224,8 @@ export default function PulsePage() {
   const [deskOpen, setDeskOpen] = useState(false);
   // the mark is being pulled to the right and not let go yet: the secretary looks out (D-212)
   const [deskPeek, setDeskPeek] = useState(false);
+  // how far the pull to the right has gone, 0…1 of the way that calls the secretary: the lever writes it, the secretary's slot reads it
+  const deskPull = useMotionValue(0);
   // the card of somebody at work is open on the waiting screen: the face looks at him (D-118)
   const [looking, setLooking] = useState<Pick | null>(null);
   useEffect(
@@ -916,6 +921,7 @@ export default function PulsePage() {
               // the secretary is called only from a quiet pipeline, and only when there is one
               onPullRight={hasSecretary && stage === "idle" ? onPullRight : undefined}
               onPeek={setDeskPeek}
+              pullRight={deskPull}
               around={orbit}
               play={playAct}
               // what the failure is about stays in the ring while its words are up (2026-11-26)
@@ -935,15 +941,37 @@ export default function PulsePage() {
                 it, and the errand buttons come out */}
             <LocalPresence>
               {showDesk ? (
-                <motion.div
+                <SecretarySlot
                   key="desk"
-                  className="absolute left-1/2 top-1/2 z-20"
-                  style={{ marginLeft: DESK_AT.x, marginTop: DESK_AT.y, width: DESK_W, height: DESK_H }}
-                  initial={{ opacity: 0, x: DESK_SLIDE }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: DESK_SLIDE, transition: { duration: 0.2, ease: "easeIn" } }}
-                  transition={springs.object}
-                  data-testid="desk-slot"
+                  at={DESK_AT}
+                  slide={DESK_SLIDE}
+                  // called or busy — it stands in its place; only pulled — it looks out as far as the finger has gone
+                  held={deskOpen || deskBusy}
+                  pull={deskPull}
+                  // «Не беспокоить?» travels with the secretary but does not lean with it
+                  aside={
+                    dndOffer && meetingNow && meetingEndsAt && dndAction && !asking ? (
+                      // a meeting is on: one tap guards the door until it ends (D-99)
+                      // right-aligned under the secretary: it stands right of the face, a centred pill ran off the screen
+                      <div className="absolute top-full mt-8 flex items-center gap-1 whitespace-nowrap" style={{ right: -42 }} data-testid="dnd-offer">
+                        <button
+                          type="button"
+                          className="card-in rounded-full border px-3 py-1.5 text-[13px] font-semibold leading-4"
+                          style={{ borderColor: "color-mix(in srgb, var(--danger) 45%, var(--border))", background: "var(--surface)" }}
+                          onClick={() => {
+                            const left = Math.max(5, Math.ceil((new Date(meetingEndsAt).getTime() - Date.now()) / 60_000));
+                            askSecretary(dndAction, "на встречу", () => void refetchErrands(), undefined, { untilMin: left });
+                            desk.setDndOffered(meetingNow.id);
+                          }}
+                        >
+                          🔕 Не беспокоить {untilLine(meetingEndsAt)}?
+                        </button>
+                        <button type="button" aria-label="Не надо" className="h-8 w-8 text-[16px] text-muted" onClick={() => desk.setDndOffered(meetingNow.id)}>
+                          ×
+                        </button>
+                      </div>
+                    ) : null
+                  }
                 >
                   {/* a narrow phone keeps the desk a little smaller, so it never touches the edge;
                       words for the face, not for the desk, send it a step back (D-166) */}
@@ -961,6 +989,13 @@ export default function PulsePage() {
                     asking={errandRows.some((e) => isActive(e) && e.question && !e.answer)}
                     listening={dictating}
                     acceptKey={deskStage.acceptKey}
+                    // looked for with the pull — its eye is on the big face
+                    peeking={deskPeek}
+                    // a request has just left for the secretary — it catches it
+                    onTheWay={errandsOnTheWay}
+                    // the small mark breathes after the big one
+                    beat={mascot === "sleeping" ? "sleep" : "awake"}
+                    face={mascot}
                     onHold={(down) => {
                       // hold the desk — say it to the secretary in your own words (D-99)
                       if (down) {
@@ -983,28 +1018,7 @@ export default function PulsePage() {
                     }}
                   />
                   </div>
-                  {dndOffer && meetingNow && meetingEndsAt && dndAction && !asking ? (
-                    // a meeting is on: one tap guards the door until it ends (D-99)
-                    // right-aligned under the secretary: it stands right of the face, a centred pill ran off the screen
-                    <div className="absolute top-full mt-8 flex items-center gap-1 whitespace-nowrap" style={{ right: -42 }} data-testid="dnd-offer">
-                      <button
-                        type="button"
-                        className="card-in rounded-full border px-3 py-1.5 text-[13px] font-semibold leading-4"
-                        style={{ borderColor: "color-mix(in srgb, var(--danger) 45%, var(--border))", background: "var(--surface)" }}
-                        onClick={() => {
-                          const left = Math.max(5, Math.ceil((new Date(meetingEndsAt).getTime() - Date.now()) / 60_000));
-                          askSecretary(dndAction, "на встречу", () => void refetchErrands(), undefined, { untilMin: left });
-                          desk.setDndOffered(meetingNow.id);
-                        }}
-                      >
-                        🔕 Не беспокоить {untilLine(meetingEndsAt)}?
-                      </button>
-                      <button type="button" aria-label="Не надо" className="h-8 w-8 text-[16px] text-muted" onClick={() => desk.setDndOffered(meetingNow.id)}>
-                        ×
-                      </button>
-                    </div>
-                  ) : null}
-                </motion.div>
+                </SecretarySlot>
               ) : null}
             </LocalPresence>
             <LocalPresence>

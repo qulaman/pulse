@@ -100,8 +100,8 @@ const STATES: StateEntry[] = [
   {
     state: "alert",
     title: "Насторожен",
-    note: "Насторожён: знак своего цвета, кольцо держится туго; зрачок обводит взглядом края и поднимается к янтарному огоньку над кольцом",
-    keys: "bk-sweep · bk-taut · bk-light",
+    note: "Насторожён: знак своего цвета; зрачок оглядывается и поднимается к янтарному огоньку над кольцом, кольцо поворачивается следом, глаз моргает, с каждым ударом — одна тихая волна",
+    keys: "bk-sweep · bk-sweep-ring · bk-wave-out · bk-blink · bk-light",
   },
   {
     state: "calling",
@@ -161,8 +161,8 @@ const STATES: StateEntry[] = [
   {
     state: "celebrating",
     title: "Празднует",
-    note: "Золото. Точка — звезда; дуги летят по кругу, знак прыгает, сильные волны, конфетти",
-    keys: "bk-jump · bk-turn · bk-burst · bk-confetti · bk-g-twirl",
+    note: "Золото. Точка — звезда; дуги летят по кругу, знак прыгает, сильная волна, конфетти — один бросок",
+    keys: "bk-jump · bk-turn · bk-burst-party · bk-confetti · bk-g-twirl",
   },
   {
     state: "working",
@@ -620,7 +620,7 @@ export function MascotGallery() {
                   <Mascot state="sleeping" size={96} />
                 </div>
               </Stage>
-              <Caption title={crowd ? "Поле и команда" : "Поле"} note={crowd ? "У директора: кружки команды стоят в поле и вздрагивают от волны" : "У сотрудника: только поле вокруг спящего маскота"} keys="idle-wave · idle-turn · idle-flare · idle-echo · idle-hue · idle-comet · crew-ripple" />
+              <Caption title={crowd ? "Поле и команда" : "Поле"} note={crowd ? "У директора: волна знака проходит сквозь команду — занятых относит и возвращает, свободные шевелятся и замирают" : "У сотрудника: только поле вокруг спящего маскота"} keys="idle-wave · idle-turn · idle-flare · idle-echo · idle-hue · idle-comet · crew-swell · crew-stir" />
             </div>
           ))}
         </div>

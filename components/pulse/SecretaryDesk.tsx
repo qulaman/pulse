@@ -1,9 +1,11 @@
 "use client";
 
+import { useIsPresent } from "motion/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { Blend } from "@/components/brand/Blend";
-import { SEC_ACT_MS, SECRETARY_TONE, SecretaryMascot } from "@/components/secretary/SecretaryMascot";
+import { BEATS, type Beat } from "@/components/pulse/beat";
+import { SEC_ACT_MS, SEC_FLARE_MS, SECRETARY_TONE, SecretaryMascot, type SecretaryFlare } from "@/components/secretary/SecretaryMascot";
 import { untilLine, type DeskPhase, type DeskScene, type Urgency } from "@/lib/errands/scene";
 import { haptic } from "@/lib/haptics";
 import { useMascotSeason } from "@/lib/mascot/useSeason";
@@ -22,11 +24,66 @@ const MARK = 48;
 const EDGE = "color-mix(in srgb, var(--border) 70%, var(--text-muted))";
 /** How long the way out of the frame or back takes (D-103). */
 const MOVE_MS = 1_600;
-/** The nod of «увидел» (D-106 §8). */
-const NOD_MS = 1_400;
+/** The nod of «увидел» (D-106 §8) and the call of a question just come: two bows to the big face. */
+const NOD_MS = 1_100;
 
 const CAPTION = "absolute left-1/2 top-full mt-1 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap text-[11px] font-medium leading-3";
 const BADGE = "absolute flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold leading-none text-bg";
+
+// nothing round the ring comes in one frame — a sign pops out on a spring (the curve is in
+// the keyframes), a new number drops in from above, a new line under the mark rises into place
+const BADGE_IN = "desk-badge-in 360ms linear both";
+const NUM_IN = "desk-num-in 240ms var(--ease-out) both";
+const LINE_IN = "desk-line-in 220ms var(--ease-out) both";
+
+// where the pupil goes — to the big face; down, in the bow of leaving; up to the
+// left, where the request comes from
+const TO_FACE = { x: -1, y: -0.2 };
+const BOWED = { x: -0.5, y: 0.8 };
+const TO_CARD = { x: -0.8, y: -0.6 };
+
+// The small mark keeps the big mark's clock.
+/** The loops of the small mark that go by the beat: the ring's breath, its light, its waves. */
+const ON_BEAT = new Set(["bk-calm", "bk-breath", "bk-halo-beat", "bk-wave-out"]);
+/** The small mark takes each beat this much after the big one: the pulse is seen passing from one to the other. */
+const BEAT_LAG_MS = 280;
+/** How far up from the small mark the big one is looked for: the face's box holds both. */
+const CLIMB = 8;
+
+/** The first wave of the big mark beside the desk (the nearest one up the tree, as components/pulse/beat.ts finds it). */
+function bigWave(from: Element): Element | null {
+  let node = from.parentElement;
+  for (let step = 0; node && step < CLIMB; step++, node = node.parentElement) {
+    const wave = node.querySelector(".mascot:not(.secretary-mascot) .bk-wave-1");
+    if (wave) return wave;
+  }
+  return null;
+}
+
+/**
+ * Puts the small mark's loops of this `period` on the big mark's clock, `BEAT_LAG_MS` behind it — by
+ * their `startTime`, already running, as the field's loops are put (`alignField`). A big mark that
+ * beats at another pace, or does not beat at all, leaves the small one its own clock; a loop already
+ * on the beat, a paused one and one not started yet are left alone. Read once per call, nothing per frame.
+ */
+function keepBeat(root: Element, period: number): void {
+  const lead = bigWave(root)
+    ?.getAnimations()
+    .find((one): one is CSSAnimation => one instanceof CSSAnimation && one.animationName === "bk-wave-out");
+  if (!lead || lead.playState !== "running" || lead.startTime === null) return;
+  if (Math.abs(Number(lead.effect?.getComputedTiming().duration) - period) > 40) return;
+  const base = Number(lead.startTime) + BEAT_LAG_MS;
+  const clock = document.timeline.currentTime;
+  const now = clock === null ? performance.now() : Number(clock);
+  for (const anim of root.getAnimations({ subtree: true })) {
+    if (!(anim instanceof CSSAnimation) || anim.playState !== "running" || anim.startTime === null) continue;
+    if (!ON_BEAT.has(anim.animationName)) continue;
+    if (Math.abs(Number(anim.effect?.getComputedTiming().duration) - period) > 40) continue;
+    const off = (((Number(anim.startTime) - base) % period) + period) % period;
+    if (Math.min(off, period - off) < 2) continue;
+    anim.startTime = base + Math.floor((now - base) / period) * period;
+  }
+}
 
 /**
  * The secretary on the waiting screen (D-85, D-207, D-210): not a circle among the idlers and not a
@@ -58,6 +115,10 @@ export function SecretaryDesk({
   asking = false,
   listening = false,
   acceptKey = 0,
+  peeking = false,
+  onTheWay = 0,
+  beat = "awake",
+  face = "",
   onTap,
   onHold,
 }: {
@@ -92,6 +153,14 @@ export function SecretaryDesk({
    * the ring open, the dot the bars of the voice, the voice's level; the time runs under it
    */
   listening?: boolean;
+  /** the mark is being pulled to the right and the secretary is looking out: its eye is on the big face */
+  peeking?: boolean;
+  /** requests on their way to the server right now; one more — the secretary catches it */
+  onTheWay?: number;
+  /** the beat of the big mark beside it (components/pulse/beat.ts): the small one breathes after it */
+  beat?: Beat;
+  /** the big mark's state — a new one starts that mark's clock anew, and the small one takes it again */
+  face?: string;
   onTap: () => void;
   /** holding the mark: the director says a request to the secretary in his own words (D-99) */
   onHold?: (down: boolean) => void;
@@ -108,6 +177,8 @@ export function SecretaryDesk({
     }
     return false;
   };
+  // the screen has let the secretary go and it is on its way out (SecretarySlot): it leaves with a bow
+  const leaving = !useIsPresent();
   const handing = phase === "done" && !attending;
   // «ушёл / вернулся»: the moment the presence turns, the mark slides out of the frame or back —
   // the empty ring is shown only once the way out is over
@@ -142,6 +213,20 @@ export function SecretaryDesk({
     return () => clearTimeout(timer);
   }, [nod]);
   const nodding = nod && saw && !move && !attending;
+  // a question for the director has just come — the same two bows to the big face call him,
+  // as the «?» pops out at the ring. A question the desk was drawn with is not news (adjusted during render)
+  const [askedBefore, setAskedBefore] = useState(asking);
+  const [hail, setHail] = useState(false);
+  if (askedBefore !== asking) {
+    setAskedBefore(asking);
+    if (asking) setHail(true);
+  }
+  useEffect(() => {
+    if (!hail) return;
+    const timer = setTimeout(() => setHail(false), NOD_MS);
+    return () => clearTimeout(timer);
+  }, [hail]);
+  const hailing = hail && asking && !move && !attending;
   // «Принял»: somebody has taken the request — the mark nods once with a tick in its ring, where the
   // thing asked for has just stopped hopping. The value it was drawn with is not news (adjusted during render)
   const [acceptSeen, setAcceptSeen] = useState(acceptKey);
@@ -155,11 +240,32 @@ export function SecretaryDesk({
     const timer = setTimeout(() => setAccepting(false), SEC_ACT_MS.accept);
     return () => clearTimeout(timer);
   }, [accepting]);
+  // the desk's own one-shots (`SecretaryFlare`). A request has just left for the
+  // secretary — it catches it: a wave into the ring, a gulp, the mark knocked back a little. Nobody
+  // has taken the request and it now calls harder — a kick of the ring and one strong wave mark the
+  // step. The values the desk was drawn with are not news (adjusted during render)
+  const [flare, setFlare] = useState<{ kind: SecretaryFlare; n: number } | null>(null);
+  const [waySeen, setWaySeen] = useState(onTheWay);
+  if (waySeen !== onTheWay) {
+    setWaySeen(onTheWay);
+    if (onTheWay > waySeen) setFlare({ kind: "take", n: (flare?.n ?? 0) + 1 });
+  }
+  const [urgencySeen, setUrgencySeen] = useState(urgency);
+  if (urgencySeen !== urgency) {
+    setUrgencySeen(urgency);
+    if (urgency > urgencySeen && phase === "asked") setFlare({ kind: "urge", n: (flare?.n ?? 0) + 1 });
+  }
+  useEffect(() => {
+    if (!flare) return;
+    const timer = setTimeout(() => setFlare(null), SEC_FLARE_MS[flare.kind]);
+    return () => clearTimeout(timer);
+  }, [flare]);
+  const catching = flare?.kind === "take" && !move && !listening;
   // deep rest (nobody has touched the screen for minutes): a mark with nothing to show stops where
   // it is (D-119); anything the director should see (a request, a job, a way out) keeps moving
   const deep = useDeepRest();
   const season = useMascotSeason();
-  const frozen = deep && phase === "rest" && !attending && !move && !nodding && !listening && !accepting;
+  const frozen = deep && phase === "rest" && !attending && !move && !nodding && !hailing && !listening && !accepting && !flare && !peeking && !leaving;
   // out of the frame or in; the nod; the small hop of turning round to the big face; or, after
   // «Готово», the lean over to the big face with the tick and back (D-97). A mark listening to the
   // director stays where it is: its ring tells it
@@ -167,13 +273,19 @@ export function SecretaryDesk({
     ? "none"
     : move
       ? `${move === "leave" ? "bk-d-leave" : "bk-d-arrive"} ${MOVE_MS}ms ease-in-out both`
-      : nodding
-        ? `bk-d-nod ${NOD_MS}ms ease-in-out both`
-        : attending
-          ? "bk-d-turn 380ms cubic-bezier(0.34, 1.5, 0.64, 1) both"
-          : handing
-            ? "bk-d-handoff 2.2s ease-in-out both"
-            : "none";
+      : nodding || hailing
+        ? // two bows to the big face, the second let go on a spring (the curves are in the keyframes)
+          `bk-d-nod ${NOD_MS}ms ease-in-out both`
+        : catching
+          ? // knocked back by the request as its card flies in (SecretaryCard: 260 ms), and springs back
+            "bk-d-catch 520ms linear 180ms both"
+          : attending
+            ? // it leans to the big face a beat after that face's eye has gone to it, and stays leaning while it is asked
+              "bk-d-turn 420ms ease-out 90ms both"
+            : handing
+              ? // a wind-up, a dart to the big face, the tick held out, and back on a spring
+                "bk-d-handoff 2.2s linear both"
+              : "none";
 
   // The voice reaches the listening mark as it reaches the big one: `--mascot-level` on its own box,
   // painted straight from the microphone ~20 times a second, never through React state (D-126)
@@ -205,6 +317,18 @@ export function SecretaryDesk({
     const id = setInterval(paint, 500);
     return () => clearInterval(id);
   }, [listening, recordingStartedAt]);
+  // whenever the small mark's loops or the big mark's clock are new, the small one takes the
+  // big one's beat — a moment after the change, so the read of the animations never lands in the
+  // frame of a tap (it would make the browser work the styles out in the middle of the commit)
+  const period = BEATS[beat].ms;
+  useEffect(() => {
+    const root = markRef.current;
+    if (!root || frozen) return;
+    const timer = setTimeout(() => keepBeat(root, period), 160);
+    return () => clearTimeout(timer);
+  }, [period, face, phase, scene, attending, listening, gone, move, frozen]);
+  // the promise under the mark, as one string: a new minute is a new line that rises into place
+  const etaText = etaLeft === null ? "" : etaLeft > 0 ? `${etaLeft} мин` : etaLeft >= -1 ? "вот-вот" : `+${-etaLeft} мин`;
   return (
     <button
       type="button"
@@ -257,7 +381,8 @@ export function SecretaryDesk({
       <span
         ref={markRef}
         hidden={gone}
-        className="absolute block"
+        // `desk-mark` — the name the stylesheet delays this mark's glance by
+        className="desk-mark absolute block"
         style={{ left: DESK_FACE.x - MARK / 2, top: DESK_FACE.y - MARK / 2, width: MARK, height: MARK, "--accent": SECRETARY_TONE } as CSSProperties}
         data-testid="desk-secretary"
         data-move={move ?? undefined}
@@ -278,15 +403,37 @@ export function SecretaryDesk({
               listening={listening}
               // «Принял»: the nod with a tick, over the thing now at work
               act={accepting && !listening && !move ? "accept" : null}
+              // a request caught, a call stepped up — never over «Принял»
+              flare={flare && !accepting && !listening && !move ? flare.kind : null}
+              // the ring of a job in hand breathes at the big mark's beat
+              pace={period}
               // the way it goes; the big face while it nods or hands the job over; else it looks about —
-              // listening, its dot is the voice, not a pupil
-              look={listening ? null : move ? { x: move === "leave" ? 1 : -1, y: 0 } : attending || nodding || handing ? { x: -1, y: -0.2 } : null}
+              // listening, its dot is the voice, not a pupil. Leaving, the eye goes down with the bow;
+              // looking out, it is on the big face; catching a request, it looks up to where the card comes from
+              look={
+                listening
+                  ? null
+                  : move
+                    ? { x: move === "leave" ? 1 : -1, y: 0 }
+                    : leaving
+                      ? BOWED
+                      : catching
+                        ? TO_CARD
+                        : attending || nodding || hailing || handing || peeking
+                          ? TO_FACE
+                          : null
+              }
             />
           </span>
         </Blend>
         {saw ? (
           // «увидел»: a green tick at the ring — the secretary is on it, nobody has taken it yet
-          <span className={`${BADGE} -bottom-1 -left-1 h-4 min-w-4 px-0`} style={{ background: "var(--ok)", boxShadow: "0 0 0 2px var(--bg)" }} data-testid="desk-seen">
+          // it pops out as the first bow goes down, not in the frame the news came in
+          <span
+            className={`${BADGE} -bottom-1 -left-1 h-4 min-w-4 px-0`}
+            style={{ background: "var(--ok)", boxShadow: "0 0 0 2px var(--bg)", animation: "desk-badge-in 360ms linear 180ms both" }}
+            data-testid="desk-seen"
+          >
             <svg aria-hidden width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M2 5.3 4.1 7.3 8 3" />
             </svg>
@@ -294,7 +441,12 @@ export function SecretaryDesk({
         ) : null}
         {asking ? (
           // a question waits for the director's answer: «?» at the ring
-          <span className={`${BADGE} -left-1.5 -top-1.5 h-4 min-w-4 px-0 font-black`} style={{ background: "var(--warn)", animation: "smc-glow 1.2s ease-in-out infinite" }} data-testid="desk-question">
+          // it pops out, then glows
+          <span
+            className={`${BADGE} -left-1.5 -top-1.5 h-4 min-w-4 px-0 font-black`}
+            style={{ background: "var(--warn)", animation: `${BADGE_IN}, smc-glow 1.2s ease-in-out infinite` }}
+            data-testid="desk-question"
+          >
             ?
           </span>
         ) : null}
@@ -302,8 +454,15 @@ export function SecretaryDesk({
 
       {/* how many errands are in the air — the number the ball used to carry */}
       {count > 0 ? (
-        <span className={`nums ${BADGE} -right-1 -top-1`} style={{ background: tone, boxShadow: "0 0 0 2px var(--bg)" }} data-testid="secretary-count">
-          {count}
+        // the badge pops out, a new number drops in from above, the colour of «взяли» comes over 240 ms
+        <span
+          className={`nums ${BADGE} -right-1 -top-1`}
+          style={{ background: tone, boxShadow: "0 0 0 2px var(--bg)", animation: BADGE_IN, transition: "background-color 240ms var(--ease-out)" }}
+          data-testid="secretary-count"
+        >
+          <span key={count} className="block" style={{ animation: NUM_IN }}>
+            {count}
+          </span>
         </span>
       ) : null}
 
@@ -329,7 +488,10 @@ export function SecretaryDesk({
       ) : etaLeft !== null && phase === "doing" && !attending ? (
         // the promise counting down: «4 мин», then «вот-вот», then late in the warning colour
         <span className={`nums ${CAPTION} font-bold`} style={{ color: etaLeft < -1 ? "var(--warn)" : "var(--text)" }} data-testid="desk-eta">
-          {etaLeft > 0 ? `${etaLeft} мин` : etaLeft >= -1 ? "вот-вот" : `+${-etaLeft} мин`}
+          {/* each new minute rises into place */}
+          <span key={etaText} className="block" style={{ animation: LINE_IN }}>
+            {etaText}
+          </span>
         </span>
       ) : null}
     </button>

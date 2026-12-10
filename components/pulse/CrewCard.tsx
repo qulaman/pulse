@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type Ref } from "react";
 
 import { StatusGlyph } from "@/components/tasks/list/StatusGlyph";
+import { springs } from "@/lib/design/tokens";
 import { crewLook, peopleOrder, personLine } from "@/lib/idle/crew";
 import { isLate, lookOf, wordOf, type Look } from "@/lib/idle/look";
 import type { Member, Seat } from "@/lib/idle/people";
@@ -14,6 +15,8 @@ import { pluralRu } from "@/lib/tasks/status-text";
 
 /** `--ease-out` of DESIGN §2. */
 const EASE_OUT = [0.2, 0, 0, 1] as const;
+/** `--ease-in` of DESIGN §2 — what leaves gathers speed. */
+const EASE_IN = [0.4, 0, 1, 1] as const;
 /** The step into a person of «Люди отдела» and back: a short slide, the card's height follows. */
 const STEP = { duration: 0.2, ease: EASE_OUT };
 /** The head of the card (name, «+», «×») — what stays above the part that scrolls. */
@@ -52,8 +55,9 @@ function personAt(top: Member, trail: readonly string[]): { person: Member; pare
  *
  * It stands next to him — under him when he is high up, above him when not — and never runs
  * off the screen. `reach` — how far out of his seat the card starts (his ring and a gap).
- * It comes up next to him and, closed or given way to another person's card, fades back the same
- * way in 150 ms (the field keeps it in an AnimatePresence, keyed by person).
+ * It grows out of his circle — the point it scales from is the circle, wherever along the card's edge that is — on
+ * the object spring, and, closed or given way to another person's card, goes back into the circle in 140 ms (the
+ * field keeps it in an AnimatePresence, keyed by person).
  */
 export function CrewCard({
   ref,
@@ -83,6 +87,8 @@ export function CrewCard({
   const width = Math.min(box.w - 24, 304);
   const left = Math.max(-box.w / 2 + 12, Math.min(box.w / 2 - 12 - width, seat.x - width / 2));
   const below = seat.y < -box.h / 6;
+  // where his circle is along the card's edge — the card comes out of there
+  const originX = Math.round(Math.max(20, Math.min(width - 20, seat.x - left)));
   // the room on its side of the circle, on the screen itself: from where the card starts to the tab bar
   // (under him) or to the top (over him) — the card stays inside it and scrolls what does not fit
   const frame = useRef<HTMLDivElement | null>(null);
@@ -131,11 +137,12 @@ export function CrewCard({
     >
       <motion.div
         className="rounded-[20px] border border-border bg-surface p-3"
-        style={{ boxShadow: "var(--shadow-raised)", transformOrigin: below ? "50% 0" : "50% 100%" }}
-        // the old `crew-card` keyframes, and their way back
-        initial={{ opacity: 0, y: 6, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.22, ease: EASE_OUT } }}
-        exit={{ opacity: 0, y: 4, scale: 0.97, transition: { duration: 0.15, ease: EASE_OUT } }}
+        // out of the circle and back into it. A thing arriving — the object spring, no bounce; the light comes on
+        // at once (120 ms), the size follows; the way back is shorter and gathers speed
+        style={{ boxShadow: "var(--shadow-raised)", transformOrigin: `${originX}px ${below ? "0" : "100%"}` }}
+        initial={{ opacity: 0, scale: 0.78 }}
+        animate={{ opacity: 1, scale: 1, transition: { ...springs.object, opacity: { duration: 0.12, ease: EASE_OUT } } }}
+        exit={{ opacity: 0, scale: 0.86, transition: { duration: 0.14, ease: EASE_IN } }}
         data-testid="crew-card"
         data-person={person.id}
       >

@@ -7,6 +7,7 @@ import type { MascotSeason } from "@/lib/mascot/season";
 import { Bit } from "./glyphs";
 import { GlyphSwap } from "./GlyphSwap";
 import { FULL_PX, LITE_PX, type ActLook, type StateLook } from "./look";
+import { LookEase } from "./LookEase";
 
 /**
  * The mark is drawn once, in a 240-box, and scaled to the size asked for: one transform, not a new
@@ -52,10 +53,20 @@ const PILLS = [
 /** The looks of the pupil a state names. */
 const LOOKS = {
   wander: "bk-wander 14.6s linear infinite",
-  sweep: "bk-sweep 4.6s linear infinite",
   follow: "bk-follow 1.15s linear infinite",
   desk: "bk-desk-look 7s linear infinite",
   ponder: "bk-ponder 5.6s linear infinite",
+  // the watch of the director's face: a look round the edges and up to the lamp, two beats of the mark long (2 × 3.4 s)
+  watch: "bk-sweep 6.8s linear infinite",
+};
+/**
+ * What the ring does while the pupil looks about by itself — it leans the same way, a moment later
+ * and a quarter as far, on the clock of that look (the two start in one style change and are taken
+ * off together, so they never part). Only the looks named here have a partner.
+ */
+const RING_LOOKS: Partial<Record<keyof typeof LOOKS, string>> = {
+  wander: "bk-wander-ring 14.6s linear infinite",
+  watch: "bk-sweep-ring 6.8s linear infinite",
 };
 /** Never a metronome: five blinks at uneven gaps, on a clock that shares no beat with the looks. */
 const BLINK = "bk-blink 16.9s linear infinite";
@@ -83,8 +94,10 @@ const at = (x: number, y: number) => ({ "--x": `${x}px`, "--y": `${y}px` }) as C
  * (components/secretary/SecretaryMascot.tsx). It knows nothing of states: it is handed a look (what
  * the three figures do, `look.ts`) and, for the length of an act, the act's part over it.
  *
- * Drawn by the server; the one client part swaps the thing the dot has turned into. Motion —
- * `mark.css`, on `transform` and `opacity` only.
+ * Drawn by the server, with two client parts inside: `GlyphSwap` swaps the thing the dot has turned
+ * into, and `LookEase` stands round the pupil's look and round the ring's lean, so a look that is
+ * taken off (an act, a `gaze`, a new state) is carried home instead of cut. Motion — `mark.css`, on
+ * `transform` and `opacity` only.
  */
 export function Mark({
   kind = "mascot",
@@ -128,11 +141,21 @@ export function Mark({
 
   const glyph = part?.glyph ?? look.glyph ?? null;
   const ring = part?.ring ?? look.ring ?? "whole";
-  const lookAnim = once(part?.lookAnim) ?? (gaze || !look.look ? undefined : LOOKS[look.look]);
+  // the kind of light — the waves are keyed by it (below)
+  const glow = look.glow ?? "quiet";
+  const actLook = once(part?.lookAnim);
+  const lookAnim = actLook ?? (gaze || !look.look ? undefined : LOOKS[look.look]);
+  // the ring leans after the pupil while the pupil looks about by itself — in the big mark
+  // only (smaller, the lean is under a pixel), never under an act's look or a `gaze` (the ring has
+  // its own answer to a gaze, `.bk-ring-gaze`)
+  const lean = tier === "full" && !actLook && !gaze && look.look ? RING_LOOKS[look.look] : undefined;
   const lidAnim = once(part?.lidAnim) ?? (look.blink ? BLINK : undefined);
   // The dot is hidden while it is a thing: an act of the lid or of the dot alone — a wink, a sigh, a
   // thump — plays on the thing then, or nobody would see it
-  const thingAnim = once(part?.glyphAnim) ?? (glyph ? (once(part?.lidAnim) ?? once(part?.coreAnim)) : undefined) ?? look.glyphAnim;
+  // …but not on the shut eye: the line IS the lid, and a lid act would squeeze it to a hair for a
+  // second (the yawn of dozing off would rub the eye out right after it had shut)
+  const lidOnThing = glyph && glyph !== "shut" ? once(part?.lidAnim) : undefined;
+  const thingAnim = once(part?.glyphAnim) ?? (glyph ? (lidOnThing ?? once(part?.coreAnim)) : undefined) ?? look.glyphAnim;
   const clamped = Math.min(1, Math.max(0, level));
 
   const root = { width: size, height: size, color: part?.color ?? look.color } as CSSProperties;
@@ -151,7 +174,9 @@ export function Mark({
         data-tier={tier}
         data-ring={ring}
         data-core={look.core ?? "dot"}
-        data-glow={look.glow ?? "quiet"}
+        data-glow={glow}
+        // the ring is leaning after the pupil — the fibres of the iris stand still meanwhile
+        data-lean={lean ? "" : undefined}
         data-spin={look.spin}
         data-comet={look.comet || part?.comet ? "" : undefined}
         data-glyph={glyph ?? undefined}
@@ -166,8 +191,13 @@ export function Mark({
               <span className="bk-p bk-aura" />
             </span>
             <span className="bk-p bk-waves">
-              <span className="bk-p bk-wave bk-wave-1" />
-              <span className="bk-p bk-wave bk-wave-2" />
+              {/* keyed by the kind of light. Every kind names the same keyframes (`bk-wave-out`), and a browser
+                  keeps an animation whose name has not changed: unkeyed, the wave of a sleeper would go on,
+                  re-timed, through «говорит» into «спокоен» and leave the ring at any moment of the heartbeat.
+                  A new kind of light is a new wave, started with the beat of its state. `components/pulse/beat.ts`
+                  finds the new node by itself (it looks `.bk-wave-1` up at every read). */}
+              <span key={`wave-1-${glow}`} className="bk-p bk-wave bk-wave-1" />
+              <span key={`wave-2-${glow}`} className="bk-p bk-wave bk-wave-2" />
               <span className="bk-p bk-inwave" />
               <span className="bk-p bk-burst" />
               <span className="bk-p bk-awave" />
@@ -185,48 +215,54 @@ export function Mark({
 
             <span className="bk-p bk-ring">
               <span className="bk-p bk-ring-gaze">
-                <Part className="bk-ring-act" anim={once(part?.ringAnim)}>
-                  <Part className="bk-ring-live" anim={look.ringAnim}>
-                    <span className="bk-p bk-glow" />
-                    <span className="bk-p bk-iris">
-                      <svg viewBox="-60 -60 120 120" aria-hidden>
-                        <circle r={IRIS_R} fill="none" stroke="currentColor" strokeWidth="2.6" strokeDasharray={fibres(60, 0.5)} />
-                        <circle r={IRIS_R} fill="none" stroke="currentColor" strokeWidth="4.4" strokeDasharray={fibres(12, 0.7)} />
-                      </svg>
-                    </span>
-                    <span className="bk-p bk-arcs">
-                      <span className="bk-p bk-spin-step">
-                        <span className="bk-p bk-spin-drift">
-                          <span className="bk-p bk-spin-fast">
-                            {[0, 120, 240].map((turn) => (
-                              <span key={turn} className="bk-p" style={{ transform: `rotate(${turn}deg)` }}>
-                                <span className="bk-p bk-arc-split">
-                                  <span className="bk-p bk-arc-level">
-                                    <svg viewBox="-60 -60 120 120" aria-hidden>
-                                      <path d={ARC} fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
-                                    </svg>
+                {/* the lean has a node of its own — on `.bk-ring-gaze` a loop would take the
+                    transition of a `gaze` away; `LookEase` carries it home when it is taken off */}
+                <LookEase sig={lean ?? ""} on={tier === "full"}>
+                  <Part className="bk-ring-lean" anim={lean}>
+                    <Part className="bk-ring-act" anim={once(part?.ringAnim)}>
+                      <Part className="bk-ring-live" anim={look.ringAnim}>
+                        <span className="bk-p bk-glow" />
+                        <span className="bk-p bk-iris">
+                          <svg viewBox="-60 -60 120 120" aria-hidden>
+                            <circle r={IRIS_R} fill="none" stroke="currentColor" strokeWidth="2.6" strokeDasharray={fibres(60, 0.5)} />
+                            <circle r={IRIS_R} fill="none" stroke="currentColor" strokeWidth="4.4" strokeDasharray={fibres(12, 0.7)} />
+                          </svg>
+                        </span>
+                        <span className="bk-p bk-arcs">
+                          <span className="bk-p bk-spin-step">
+                            <span className="bk-p bk-spin-drift">
+                              <span className="bk-p bk-spin-fast">
+                                {[0, 120, 240].map((turn) => (
+                                  <span key={turn} className="bk-p" style={{ transform: `rotate(${turn}deg)` }}>
+                                    <span className="bk-p bk-arc-split">
+                                      <span className="bk-p bk-arc-level">
+                                        <svg viewBox="-60 -60 120 120" aria-hidden>
+                                          <path d={ARC} fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+                                        </svg>
+                                      </span>
+                                    </span>
                                   </span>
-                                </span>
+                                ))}
                               </span>
-                            ))}
+                            </span>
                           </span>
                         </span>
-                      </span>
-                    </span>
-                    <span className="bk-p bk-shine">
-                      <i className="bk-p bk-sheen" />
-                      <svg viewBox="-60 -60 120 120" aria-hidden>
-                        <path d={SHINE} fill="none" stroke="rgba(255,255,255,0.62)" strokeWidth="1.2" strokeLinecap="round" />
-                      </svg>
-                    </span>
-                    <span className="bk-p bk-comet" />
-                    {wear ? (
-                      <Part className="bk-wear-own" anim={once(part?.wearAnim) ?? look.wearAnim}>
-                        {wear}
+                        <span className="bk-p bk-shine">
+                          <i className="bk-p bk-sheen" />
+                          <svg viewBox="-60 -60 120 120" aria-hidden>
+                            <path d={SHINE} fill="none" stroke="rgba(255,255,255,0.62)" strokeWidth="1.2" strokeLinecap="round" />
+                          </svg>
+                        </span>
+                        <span className="bk-p bk-comet" />
+                        {wear ? (
+                          <Part className="bk-wear-own" anim={once(part?.wearAnim) ?? look.wearAnim}>
+                            {wear}
+                          </Part>
+                        ) : null}
                       </Part>
-                    ) : null}
+                    </Part>
                   </Part>
-                </Part>
+                </LookEase>
               </span>
             </span>
 
@@ -243,42 +279,47 @@ export function Mark({
             <span className="bk-p bk-ghost bk-ghost-1" />
 
             <Part className="bk-core" anim={look.coreAnim}>
-              <Part className="bk-look" anim={lookAnim}>
-                <span className="bk-p bk-gaze">
-                  <span className="bk-p bk-dot">
-                    <Part className="bk-dot-act" anim={once(part?.coreAnim) ?? look.dotAnim}>
-                      <Part className="bk-blink" anim={lidAnim}>
-                        {PILLS.map((pill) => (
-                          <span
-                            key={pill.i}
-                            className="bk-p bk-pill"
-                            style={
-                              {
-                                "--i": pill.i,
-                                "--b": pill.rest,
-                                "--len": pill.len,
-                                "--lx": pill.lx,
-                                "--bk-lv": pill.voice === 1 ? "var(--mascot-level, 0)" : `calc(var(--mascot-level, 0) * ${pill.voice})`,
-                                "--bk-lag": pill.lag,
-                              } as CSSProperties
-                            }
-                          >
-                            <span className="bk-p bk-pill-hop">
-                              <i className="bk-p bk-cap bk-cap-a" />
-                              <i className="bk-body" />
-                              <i className="bk-p bk-cap bk-cap-b" />
+              {/* a look taken off — by an act, a `gaze`, a state that does not look about — would put the
+                  pupil back in the middle in one frame; `LookEase` carries it (and the thing the dot turns
+                  into at that moment) there in 240 ms */}
+              <LookEase sig={lookAnim ?? ""} on={tier !== "lite"}>
+                <Part className="bk-look" anim={lookAnim}>
+                  <span className="bk-p bk-gaze">
+                    <span className="bk-p bk-dot">
+                      <Part className="bk-dot-act" anim={once(part?.coreAnim) ?? look.dotAnim}>
+                        <Part className="bk-blink" anim={lidAnim}>
+                          {PILLS.map((pill) => (
+                            <span
+                              key={pill.i}
+                              className="bk-p bk-pill"
+                              style={
+                                {
+                                  "--i": pill.i,
+                                  "--b": pill.rest,
+                                  "--len": pill.len,
+                                  "--lx": pill.lx,
+                                  "--bk-lv": pill.voice === 1 ? "var(--mascot-level, 0)" : `calc(var(--mascot-level, 0) * ${pill.voice})`,
+                                  "--bk-lag": pill.lag,
+                                } as CSSProperties
+                              }
+                            >
+                              <span className="bk-p bk-pill-hop">
+                                <i className="bk-p bk-cap bk-cap-a" />
+                                <i className="bk-body" />
+                                <i className="bk-p bk-cap bk-cap-b" />
+                              </span>
                             </span>
+                          ))}
+                          <span className="bk-p bk-shade">
+                            <i className="bk-glint" />
                           </span>
-                        ))}
-                        <span className="bk-p bk-shade">
-                          <i className="bk-glint" />
-                        </span>
+                        </Part>
                       </Part>
-                    </Part>
+                    </span>
+                    <GlyphSwap id={glyph} count={count} hot={hot} anim={thingAnim} leaves={part?.leaves === true} />
                   </span>
-                  <GlyphSwap id={glyph} count={count} hot={hot} anim={thingAnim} leaves={part?.leaves === true} />
-                </span>
-              </Part>
+                </Part>
+              </LookEase>
             </Part>
 
             {badge && tier !== "lite" ? <span className="bk-badge">{badge}</span> : null}
@@ -292,7 +333,12 @@ export function Mark({
                       </span>
                     ))
                   : null}
-                {look.extra === "light" ? <span className="bk-light" data-prop="light" /> : null}
+                {/* the lamp of a watchful face has a seat that is always there, so the lamp grows in and
+                    shrinks out (amber leaves by size, D-151) instead of being put up and taken off in one
+                    frame; the seat moves nothing while it is off */}
+                <span className="bk-lamp-seat" data-on={look.extra === "light" ? "" : undefined}>
+                  <i className="bk-lamp" data-prop={look.extra === "light" ? "light" : undefined} />
+                </span>
                 {look.extra === "confetti"
                   ? CONFETTI.map((bit, n) => (
                       <span

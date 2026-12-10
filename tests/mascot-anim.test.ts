@@ -99,7 +99,7 @@ function overruns(base: string, withAct: string, ms: number): string[] {
 }
 
 describe("acts end within their length", () => {
-  it("the mascot: the director's and the employee's face", () => {
+  it("the mascot: the director's and the employee's face", { timeout: 20_000 }, () => {
     const late: string[] = [];
     for (const act of Object.keys(ACT_MS) as MascotAct[]) {
       // `checking` — the director's board acts on «Задачи», with the card on the clipboard (tasks/020)

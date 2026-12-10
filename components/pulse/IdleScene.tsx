@@ -112,7 +112,8 @@ export const IdleScene = memo(function IdleScene({
           </Fade>
         ) : null}
         {active && area && team ? (
-          <Fade key="team">
+          // the circles bring themselves in, one after another from the mark outwards — no fade of the layer over that
+          <Fade key="team" own>
             <PeopleField
               members={team.members}
               hx={area.hx}
@@ -138,18 +139,27 @@ export const IdleScene = memo(function IdleScene({
 /**
  * A layer of the scene coming and going: in over 240 ms, out over 180 ms. While it goes, nothing in
  * it takes a finger — a circle half faded is not a button any more.
+ *
+ * The scene comes out of the mark and goes back into it. In — the field unfolds from the ring and sends one
+ * quick wave (idle-field.css: `idle-unfold`, `idle-hello`), the team comes in as the wave passes
+ * (`own`: its layer does not fade in over that). Out — in the same 180 ms the layer is drawn 6 % towards the
+ * mark while it dissolves: plain CSS on a wrapper, so the tap's frame runs no script for it.
  */
-function Fade({ children }: { children: ReactNode }) {
+function Fade({ children, own = false }: { children: ReactNode; own?: boolean }) {
   const present = useIsPresent();
   return (
     <motion.div
       className="pointer-events-none absolute inset-0"
-      initial={{ opacity: 0 }}
+      // a layer that brings itself in (`own`) stands at full opacity from its first frame
+      initial={own ? false : { opacity: 0 }}
       animate={{ opacity: 1, transition: { duration: 0.24, ease: "easeOut" } }}
       exit={{ opacity: 0, transition: { duration: 0.18, ease: "easeOut" } }}
       inert={!present}
     >
-      {children}
+      {/* the box of the face — its middle is the middle of the mark, which the layer gathers to */}
+      <div className="absolute inset-0" style={present ? undefined : { animation: "idle-gather 180ms cubic-bezier(0.2, 0, 0, 1) forwards" }}>
+        {children}
+      </div>
     </motion.div>
   );
 }

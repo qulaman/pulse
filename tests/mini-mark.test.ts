@@ -93,7 +93,8 @@ describe.each(SHEETS)("%s", (file) => {
 
   it("moves transform and opacity only", () => {
     for (const block of css.matchAll(/@keyframes\s+([\w-]+)\s*\{([\s\S]*?\})\s*\}/g)) {
-      const props = [...block[2]!.matchAll(/([a-z-]+)\s*:/g)].map((match) => match[1]!);
+      // the curve of a stretch between two stops is not a thing that moves
+      const props = [...block[2]!.matchAll(/([a-z-]+)\s*:/g)].map((match) => match[1]!).filter((prop) => prop !== "animation-timing-function");
       for (const prop of props) expect(["transform", "opacity"], `${block[1]}: ${prop}`).toContain(prop);
     }
   });

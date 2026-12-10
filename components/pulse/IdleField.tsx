@@ -6,6 +6,8 @@ import { alignField, BEATS, finishWave, restingClock, waveLife, type Beat, type 
 
 /** The share of a wave's time it takes to cross the field: it starts at the ring and is gone at the edge. */
 export const FIELD_WAVE_REACH = 0.82;
+/** The wave the field arrives with crosses it this fast — the team comes in as its front passes (PeopleField). */
+export const FIELD_HELLO_MS = 440;
 
 /**
  * What rides an orbit. `mark` — a small copy of the mark itself, a dot in a ring; `dot` — a mote.
@@ -60,8 +62,8 @@ const DEFAULT_CLOCK = restingClock("sleep");
  * screen. Three faint orbits round it, and on them small copies of the mark — a dot in a ring — and
  * motes, each at its own pace; a wave leaves the ring with each of the mark's own and crosses the
  * field to its edge, and whatever it passes repeats the pulse: flares, and a small mark lets go of a
- * wave of its own. Each rider drifts slowly from the field's colour to one of its own and back; a
- * speck goes round one of them; once in a while a comet runs a stretch of the middle orbit. It is the
+ * wave of its own. Each small mark drifts slowly from the field's colour to one of its own and back,
+ * each mote holds one tint of its own; a speck goes round one of them; once in a while a comet runs a stretch of the middle orbit. It is the
  * same language as the mark — rings, dots, waves — and nothing in it means anything: decoration,
  * transparent to the finger.
  *
@@ -99,6 +101,9 @@ export function IdleField({
   if (current.key !== clock.key) {
     setSets([...sets.map((set) => (set.ending ? set : { ...set, ending: true })), { id: ++lastSet, beat: clock.beat, key: clock.key, ending: false }]);
   }
+
+  // the wave of arrival belongs to the moment the field comes up — never to waves coming back after news
+  const [hello] = useState(!still);
 
   const root = useRef<HTMLDivElement>(null);
   const ended = useRef(new Set<number>());
@@ -139,6 +144,9 @@ export function IdleField({
           <circle key={orbit.r} r={Math.round(radius * orbit.r)} fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray={n === 1 ? "1.5 10" : "1.5 7"} strokeLinecap="round" opacity={0.2 - n * 0.045} />
         ))}
       </svg>
+      {/* the field arrives with one quick wave of its own, from the ring to the edge — once; it stays in the tree,
+          spent and unseen, so nothing after it remounts */}
+      {hello ? <span className="idle-hello" style={{ animationDuration: `${FIELD_HELLO_MS}ms` }} /> : null}
       {/* one flat list: a set dropped from the front must not remount the waves of the next */}
       {still
         ? null
@@ -168,7 +176,17 @@ export function IdleField({
               {rider.kind === "mark" ? <i className="idle-echo" /> : null}
               <i className="idle-flare">
                 <i className="idle-ink" />
-                <i className="idle-ink idle-ink-to" style={{ animationDuration: `${rider.hue}s`, animationDelay: `${(-rider.at * rider.hue).toFixed(1)}s` }} />
+                {/* a mote holds one tint of its colour, with no drift: the five loops a drift would take on dots of
+                    4–6 px pay for the far circles of the team answering the wave (PeopleField, FREED_IN_FIELD); a
+                    small mark drifts */}
+                <i
+                  className="idle-ink idle-ink-to"
+                  style={
+                    rider.kind === "dot"
+                      ? { animation: "none", opacity: Number((0.25 + 0.6 * ((rider.at * 7) % 1)).toFixed(2)) }
+                      : { animationDuration: `${rider.hue}s`, animationDelay: `${(-rider.at * rider.hue).toFixed(1)}s` }
+                  }
+                />
               </i>
               {rider.moon ? (
                 <i className="idle-moon">
@@ -206,4 +224,12 @@ export function fieldWaveDelay(distance: number, radius: number, life: number): 
     else high = middle;
   }
   return Math.round(at(x1, x2, low) * life * FIELD_WAVE_REACH);
+}
+
+/**
+ * When the front of the wave of arrival (`idle-hello`, the same curve over FIELD_HELLO_MS) is
+ * `distance` px from the middle of the mark. Past the reach of a wave — a little after the last one it reaches.
+ */
+export function fieldHelloDelay(distance: number, radius: number): number {
+  return fieldWaveDelay(distance, radius, FIELD_HELLO_MS / FIELD_WAVE_REACH) ?? Math.round(FIELD_HELLO_MS * 0.55);
 }

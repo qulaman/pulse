@@ -44,6 +44,26 @@ export const SEC_ACT_MS: Record<SecretaryAct, number> = {
   thanks: 2600,
 };
 
+// The one-shots of the small secretary at the director's desk that are not acts of
+// the secretary's own face — a request arriving in its ring, the call stepping up. Kept out of
+// `SecretaryAct` on purpose: the galleries and the tests list every act by name.
+/**
+ * `take` — the director's request has just gone to it: a wave comes into the ring and the ring gulps;
+ * `urge` — nobody has taken the request and it now calls harder: the ring kicks, one strong wave leaves.
+ */
+export type SecretaryFlare = "take" | "urge";
+
+/** How long each flare plays: its one-shots last exactly this (the wave of `urge` ends at 1130 ms). */
+export const SEC_FLARE_MS: Record<SecretaryFlare, number> = {
+  take: 1000,
+  urge: 1150,
+};
+
+const FLARES: Record<SecretaryFlare, ActLook> = {
+  take: { ringAnim: "bk-a-gulp", glow: "in" },
+  urge: { ringAnim: "bk-a-kick", glow: "burst" },
+};
+
 /** How long the finish after «Готово» plays: the tick stands this long. */
 export const FINISH_MS = 2_200;
 
@@ -82,6 +102,9 @@ const ACTS: Record<SecretaryAct, ActLook> = {
 const BREATH = "bk-breath 3.4s var(--ease-in-out) infinite";
 const CALM = "bk-calm 4.6s var(--ease-in-out) infinite";
 const RING = "bk-ring-ring 1.1s linear infinite";
+// the small secretary's hardest call is a telephone ringing — 0.6 s of ringing, 1.1 s of
+// silence, two rings to one waking beat of the mark (3.4 s) — not a shiver with no end
+const RING_BURSTS = "bk-sec-ring 1.7s linear infinite";
 
 /** What the three figures do for a request in a phase — the secretary's own table over the mark's language. */
 function lookOf({
@@ -95,7 +118,10 @@ function lookOf({
   cheer,
   mini,
   listening,
+  pace,
 }: {
+  /** the beat of the big mark beside the small secretary, ms — the ring of a job in hand breathes at it */
+  pace: number | null;
   scene: DeskScene | null;
   phase: DeskPhase;
   bare: boolean;
@@ -124,7 +150,8 @@ function lookOf({
       color: alarm || urgency === 2 ? "var(--danger)" : urgency === 1 ? "var(--warn)" : TONE,
       glyph: SCENE_GLYPH[scene],
       glow: "fast",
-      all: urgency === 2 ? "bk-shake 0.3s linear infinite" : `bk-call ${urgency === 1 ? "1.3s" : "1.8s"} var(--ease-in-out) infinite`,
+      // the small secretary rings in bursts; the secretary's own face keeps its shake
+      all: urgency === 2 ? (mini ? RING_BURSTS : "bk-shake 0.3s linear infinite") : `bk-call ${urgency === 1 ? "1.3s" : "1.8s"} var(--ease-in-out) infinite`,
       ...(mini ? null : { wearAnim: RING }),
       ...(alarm ? ({ ring: "dim", comet: true } as const) : null),
       ...party,
@@ -134,7 +161,8 @@ function lookOf({
     // the job: its thing in the ring, at work; the guards are called under a red light going round
     return alarm
       ? { color: "var(--danger)", ring: "dim", comet: true, glyph: "shield", glow: "fast", ...party }
-      : { color: TONE, glyph: SCENE_GLYPH[scene], glow: "quiet", ringAnim: CALM, ...party };
+      : // beside the director's mark the ring of a job in hand breathes at that mark's beat, not on a clock of its own
+        { color: TONE, glyph: SCENE_GLYPH[scene], glow: "quiet", ringAnim: mini && pace ? `bk-calm ${pace}ms var(--ease-in-out) infinite` : CALM, ...party };
   }
   if (phase === "done") {
     return { color: TONE, glyph: "check", glow: "pulse", ringAnim: BREATH, halo: "bk-halo-beat 3.4s var(--ease-in-out) infinite", ...party };
@@ -202,10 +230,16 @@ export function SecretaryMascot({
   still = false,
   season = null,
   listening = false,
+  flare = null,
+  pace = null,
 }: {
   scene: DeskScene | null;
   phase: DeskPhase;
   size?: number;
+  /** a one-shot of the small secretary's own (see `SecretaryFlare`); an act outranks it */
+  flare?: SecretaryFlare | null;
+  /** the beat of the mark it stands beside, ms (components/pulse/beat.ts) — `mini` only */
+  pace?: number | null;
   talking?: boolean;
   bare?: boolean;
   /** the director is saying a request into it (D-99): it listens, as the big mark does */
@@ -235,6 +269,8 @@ export function SecretaryMascot({
   const asleep = rest && daypart === "night" && !listening;
   // an avatar plays no acts; neither does a sleeper, nor a listener — its dot is the voice
   const doing = size < LITE_PX || asleep || listening ? null : act;
+  // a flare plays where an act would, and only when no act does
+  const flaring = doing || size < LITE_PX || asleep || listening ? null : flare;
   const state = listening ? "listening" : bare ? (talking ? "talking" : "bare") : asleep ? "asleep" : phase;
   const waiting = !bare && !listening && phase === "asked" && queue > 0;
   return (
@@ -243,9 +279,9 @@ export function SecretaryMascot({
       state={state}
       act={doing}
       size={size}
-      look={lookOf({ scene, phase, bare, talking, urgency, asleep, still, cheer, mini, listening })}
-      part={doing ? ACTS[doing] : null}
-      ms={doing ? SEC_ACT_MS[doing] : 0}
+      look={lookOf({ scene, phase, bare, talking, urgency, asleep, still, cheer, mini, listening, pace })}
+      part={doing ? ACTS[doing] : flaring ? FLARES[flaring] : null}
+      ms={doing ? SEC_ACT_MS[doing] : flaring ? SEC_FLARE_MS[flaring] : 0}
       gaze={look}
       season={season}
       wear={<Headset tieOnly={mini} />}

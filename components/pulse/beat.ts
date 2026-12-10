@@ -160,8 +160,12 @@ export function useFieldClock(anchor: RefObject<Element | null>, beat: Beat, on:
   return clock;
 }
 
-/** The loops that answer a wave: put on its phase, whatever their own delay. */
-const ANSWERS = new Set(["idle-flare", "idle-echo", "crew-ripple"]);
+/**
+ * The loops that answer a wave: put on its phase, whatever their own delay. The field's — a rider's flare,
+ * a small mark's echo — and the team's: the bob of a circle with work, an idler's light and stir, the ring
+ * a handed-in circle lets go of, the flare of a ring that waits to be taken up.
+ */
+const ANSWERS = new Set(["idle-flare", "idle-echo", "crew-swell", "crew-stir", "crew-ping-wave", "crew-wait-wave"]);
 /** Waves already put on a clock: a wave in flight is never moved — it finishes, a new one starts. */
 const placed = new WeakSet<Animation>();
 

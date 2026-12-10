@@ -10,6 +10,10 @@ import { isAway, untilLine } from "@/lib/errands/scene";
 import { shortName } from "@/lib/people/names";
 import type { SecretaryAction } from "@/lib/settings";
 
+// the point of the card its tail hangs from — it grows out of there and, a request sent,
+// folds back into it: a share of the card's width, at its bottom edge
+const ORIGIN_X = 0.8;
+
 /**
  * The errand buttons over the face (D-85) — what the ball «Секретарь» used to open, now asked
  * of the secretary at the desk. It comes out a beat after the tap, once the two faces have
@@ -77,14 +81,43 @@ export function SecretaryCard({
   }, []);
   const shift = fit?.shift ?? 0;
 
+  // a request sent — the card does not just fade: it folds into its tail and flies into the
+  // small secretary, which catches it (SecretaryDesk). The request has gone already (`askSecretary`
+  // runs before this), so the flight is over data that is on its way. Where to fly is measured once,
+  // at the tap: from the tail's point of the card to the middle of the small mark of the same screen
+  const card = useRef<HTMLDivElement>(null);
+  const [fly, setFly] = useState<{ x: number; y: number } | null>(null);
+  const sendOff = () => {
+    const from = card.current?.getBoundingClientRect();
+    const desk = (card.current?.closest("main") ?? document).querySelector('[data-testid="desk-secretary"]')?.getBoundingClientRect();
+    // a secretary who has stepped away is not drawn (no box): the card goes the usual way
+    if (from && desk && desk.width > 0) {
+      setFly({ x: desk.left + desk.width / 2 - (from.left + from.width * ORIGIN_X), y: desk.top + desk.height / 2 - from.bottom });
+    }
+    onClose();
+  };
+
   return (
     <div ref={self} style={{ transform: shift ? `translateY(${shift}px)` : undefined, transition: "transform 200ms var(--ease-out)" }}>
     <motion.div
-      initial={{ opacity: 0, y: 22, scale: 0.9 }}
+      ref={card}
+      // it grows out of the tail, from a little under its size: the card is the secretary's
+      initial={{ opacity: 0, y: 18, scale: 0.82 }}
       // the buttons come almost with the look: the faces turn while they rise, nobody waits for it
       animate={{ opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 420, damping: 30, delay: 0.1 } }}
-      exit={{ opacity: 0, y: 14, scale: 0.94, transition: { duration: 0.16 } }}
-      style={{ transformOrigin: "80% 100%" }}
+      exit={
+        fly
+          ? // into the secretary — 0.26 s, speeding up (`--ease-in`), seen for the first 60 % of the way
+            {
+              opacity: [1, 1, 0],
+              x: fly.x,
+              y: fly.y,
+              scale: 0.12,
+              transition: { duration: 0.26, ease: [0.4, 0, 1, 1], opacity: { duration: 0.26, times: [0, 0.6, 1], ease: "linear" } },
+            }
+          : { opacity: 0, y: 14, scale: 0.94, transition: { duration: 0.16 } }
+      }
+      style={{ transformOrigin: `${ORIGIN_X * 100}% 100%` }}
       className="pointer-events-auto relative w-[min(92vw,360px)]"
       data-testid="secretary-card"
     >
@@ -137,8 +170,8 @@ export function SecretaryCard({
             thanks={thanks}
             secretaries={secretaries}
             meetingEndsAt={meetingEndsAt}
-            // the request is given: the card goes, the desk plays the rest
-            onSent={onClose}
+            // the request is given: the card goes into the secretary, the desk plays the rest
+            onSent={sendOff}
           />
         </div>
       </div>

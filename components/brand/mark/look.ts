@@ -21,8 +21,11 @@ export const FULL_PX = 96;
 export type Ring = "whole" | "apart" | "open" | "dim";
 /** The dot: itself, three bars of the voice, three lines of text being read, three dots taking turns. */
 export type Core = "dot" | "bars" | "lines" | "dots";
-/** The light: waves leaving, coming in, the voice, nothing, and the special cases of a few states. */
-export type Glow = "pulse" | "sleep" | "fast" | "talk" | "press" | "in" | "voice" | "burst" | "party" | "quiet";
+/**
+ * The light: waves leaving, coming in, the voice, nothing, and the special cases of a few states.
+ * `watch` — one faint wave a beat, on the same clock as `pulse` (the field reads it, beat.ts).
+ */
+export type Glow = "pulse" | "sleep" | "fast" | "talk" | "press" | "in" | "voice" | "burst" | "party" | "quiet" | "watch";
 
 export type StateLook = {
   color: string;
@@ -35,8 +38,8 @@ export type StateLook = {
   glow?: Glow;
   /** the colour of the waves when it is not the mark's own (gold for Эфир) */
   wave?: string;
-  /** where the pupil looks by itself */
-  look?: "wander" | "sweep" | "follow" | "desk" | "ponder";
+  /** where the pupil looks by itself (`watch` — the sweep of a watchful face, two beats long) */
+  look?: "wander" | "follow" | "desk" | "ponder" | "watch";
   blink?: boolean;
   /** a comet runs the ring */
   comet?: boolean;
@@ -84,8 +87,11 @@ export const STATE_LOOK: Record<MascotState, StateLook> = {
   processing: { color: "var(--accent)", ring: "dim", comet: true, look: "follow", glow: "in", coreAnim: "bk-sync-dot 1.15s var(--ease-in-out) infinite" },
   // «обрати внимание»: a card with «!», two hops
   calling: { color: "var(--warn)", glyph: "card-bang", glow: "fast", all: "bk-call 1.8s var(--ease-in-out) infinite" },
-  // watchful: the pupil sweeps the room, an amber light over the ring
-  alert: { color: "var(--accent)", glow: "quiet", look: "sweep", extra: "light", ringAnim: "bk-taut 2.3s var(--ease-in-out) infinite" },
+  // watchful: the pupil sweeps the room, an amber light over the ring — on the mark's clock: the
+  // sweep takes two beats and the ring turns after the pupil (`watch`, Mark.tsx), one faint wave
+  // leaves with every beat (`glow: "watch"`: the field's waves have a wave of the mark to leave
+  // with), and the eye blinks
+  alert: { color: "var(--accent)", glow: "watch", look: "watch", blink: true, extra: "light" },
   // an unread word of the director: the envelope frets — a burst of shivers, a look up, and quiet
   nervous: { color: "var(--warn)", glyph: "envelope", glow: "quiet", ringAnim: "bk-tremble 2.3s linear infinite", glyphAnim: "bk-fret 2.3s var(--ease-in-out) infinite" },
   // the deadline burns: a clock racing, the mark shaking in bursts, the ring jolting on its own clock

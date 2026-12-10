@@ -4,6 +4,7 @@
 @import "../components/brand/mark/mark.css";
 @import "../components/brand/mini-mark.css";
 @import "../components/pulse/idle-field.css";
+@import "../components/pulse/orbit-balls.css";
 @import "../components/ui/page-head.css";
 @import "./desk/surface.css";
 
@@ -373,10 +374,6 @@ h1 { letter-spacing: -0.025em; }
   70% { transform: scale(1.18); }
   100% { transform: scale(1); }
 }
-/* the one whose card is open stands up out of the crowd */
-@keyframes crew-lift {
-  to { transform: scale(1.1); }
-}
 /* his card comes up next to him */
 @keyframes crew-card {
   0% { transform: translateY(6px) scale(0.96); opacity: 0; }
@@ -450,17 +447,6 @@ h1 { letter-spacing: -0.025em; }
    components/pulse/loops.tsx: many cycles in one iteration, so the main thread is not woken at
    every cycle's end while a dream flies. */
 
-/* the balls orbit the face; each ball turns the other way so its label stays upright. Twenty
-   turns in one iteration (OrbitBalls multiplies the turn by the same): an iteration end wakes the
-   main thread, and this way it comes once in ten minutes */
-@keyframes orbit-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(20turn); }
-}
-@keyframes orbit-counter {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(-20turn); }
-}
 
 
 /* mascot scenes (components/brand/MascotScene.tsx) */
@@ -714,4 +700,63 @@ html[data-surface="desk"] .above-tabbar:not([data-testid="toasts-low"]) {
 html[data-surface="desk"] [data-testid="toasts-low"] {
   left: 232px;
   translate: none;
+}
+
+/* ═══════════════════════════ The team on the waiting screen: arriving, a stage changed, a pick let go ═══════════════════════════ */
+
+/* ───────────────────────── the team comes in from the mark outwards ───────────────────────── */
+
+/*
+ * While the team is coming in (PeopleField sets `data-arriving` on its root for the first 0.6 s it has
+ * somebody to show): each circle comes from the mark's side — 12 px nearer to it, a little smaller —
+ * `--arrive` after the first frame, which is when the field's wave of arrival reaches its place
+ * (`fieldHelloDelay`), so the team is laid out by the wave: nearest first. The curve is the one the
+ * circle already springs back on under a finger (`.crew-hit .crew-press`): somebody alive, a small
+ * overshoot. `backwards` holds the circle unseen until its turn; no `to` — it lands on whatever the
+ * circle is (pressed, too: a tap is taken from the first frame). On the press layer: the bob layer above
+ * it and the circle's own layers below keep their animations.
+ */
+[data-arriving] .crew-hit .crew-press {
+  animation: crew-arrive 320ms cubic-bezier(0.34, 1.4, 0.64, 1) var(--arrive, 0ms) backwards;
+}
+@keyframes crew-arrive {
+  from { opacity: 0; transform: translate(calc(var(--ux, 0) * -12px), calc(var(--uy, 0) * -12px)) scale(0.82); }
+}
+/* «+N» — those who did not fit — comes in after the last of the team */
+[data-arriving] .crew-more {
+  animation: overlay-in 240ms cubic-bezier(0.2, 0, 0, 1) 260ms backwards;
+}
+
+/* ───────────────────────── a change of stage is seen ───────────────────────── */
+
+/*
+ * Somebody's stage has changed while he is on the screen — took the task up, handed it in, is late,
+ * refused, passed it down (CrewCircle `live`). Three things at once, all once:
+ * the disc jumps in its new colour… */
+@keyframes crew-stage-pop {
+  0% { transform: scale(1); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  30% { transform: scale(1.16); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  64% { transform: scale(0.97); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  100% { transform: scale(1); }
+}
+/* …the new ring lands on it from a little further out (instead of fading over, `crew-in`)… */
+@keyframes crew-ring-land {
+  0% { transform: scale(1.32); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+/* …and a ring of the new colour leaves the circle — a wave, the mark's own word for «something happened» */
+@keyframes crew-stage-echo {
+  0% { transform: scale(1); opacity: 0.9; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+
+/* ───────────────────────── the way back from a tap ───────────────────────── */
+
+/*
+ * An idler let go (the pick taken off): he settles from the size he was caught at (`orb-caught` ends at
+ * 1.1) instead of dropping to 1 in one frame. No `to`: it lands on whatever runs underneath — his breath,
+ * or nothing (CrewCircle `IdleCircle`).
+ */
+@keyframes orb-release {
+  from { transform: scale(1.1); }
 }

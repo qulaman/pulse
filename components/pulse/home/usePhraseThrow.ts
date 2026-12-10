@@ -15,36 +15,51 @@ const THROW_MS = 1200;
  * froze mid wind-up and the card never left the hand. The batch has landed (the store went from
  * «sending» to done): the face celebrates — after the swing, never over it. A failed send goes to
  * «error» and gets no confetti. `startThrow` keeps its identity for the screen's life.
+ *
+ * The swing's own end starts the joy, in one render: two timers set for the same moment could let a
+ * frame fall between them, with the face back at rest (asleep, its eye shut) before it jumped.
  */
 export function usePhraseThrow(): { throwing: boolean; cheering: boolean; startThrow: () => void } {
   const [throwing, setThrowing] = useState(false);
   const throwTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const throwEndsAt = useRef(0);
+  // the swing is in the air, and whether the batch has landed under it
+  const inFlight = useRef(false);
+  const landed = useRef(false);
   const [cheering, setCheering] = useState(false);
   const cheerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // the joy lasts `CHEER_MS`: the confetti are a single throw that lands inside it
+  const cheer = useCallback(() => {
+    setCheering(true);
+    if (cheerTimer.current) clearTimeout(cheerTimer.current);
+    cheerTimer.current = setTimeout(() => setCheering(false), CHEER_MS);
+  }, []);
   useEffect(() => {
     const unsubscribe = useIngestStore.subscribe((current, previous) => {
       if (previous.stage !== "sending" || (current.stage !== "done" && current.stage !== "idle")) return;
-      if (cheerTimer.current) clearTimeout(cheerTimer.current);
-      cheerTimer.current = setTimeout(
-        () => {
-          setCheering(true);
-          cheerTimer.current = setTimeout(() => setCheering(false), CHEER_MS);
-        },
-        Math.max(0, throwEndsAt.current - Date.now()),
-      );
+      // landed under the swing — the swing's end celebrates; landed after it — at once
+      if (inFlight.current) landed.current = true;
+      else cheer();
     });
     return () => {
       unsubscribe();
       if (throwTimer.current) clearTimeout(throwTimer.current);
       if (cheerTimer.current) clearTimeout(cheerTimer.current);
     };
-  }, []);
+  }, [cheer]);
   const startThrow = useCallback(() => {
     setThrowing(true);
-    throwEndsAt.current = Date.now() + THROW_MS;
+    inFlight.current = true;
+    landed.current = false;
     if (throwTimer.current) clearTimeout(throwTimer.current);
-    throwTimer.current = setTimeout(() => setThrowing(false), THROW_MS);
-  }, []);
+    throwTimer.current = setTimeout(() => {
+      // the end of the swing and the start of the joy are one render
+      inFlight.current = false;
+      setThrowing(false);
+      if (landed.current) {
+        landed.current = false;
+        cheer();
+      }
+    }, THROW_MS);
+  }, [cheer]);
   return { throwing, cheering, startThrow };
 }
